@@ -222,6 +222,18 @@ def test_date_only_from_rmc_and_it_ages_separately():
     assert s["time"] == "12:35:19" and s["time_has_date"] is False
 
 
+def test_the_time_carries_its_age_at_the_snapshot_and_none_once_stale():
+    p, c = _parser()
+    assert p.snapshot()["time_age"] is None
+    c.t += 0.3
+    p.feed(RMC_A)
+    c.t += 2.2
+    assert p.snapshot()["time_age"] == pytest.approx(2.2, abs=1e-9)
+    c.t += 21
+    s = p.snapshot()
+    assert s["time"] is None and s["time_age"] is None
+
+
 # --- GSV / GSA satellites ----------------------------------------------------------------------
 
 def test_gsv_assembly_used_flags_and_dedup_across_signals():

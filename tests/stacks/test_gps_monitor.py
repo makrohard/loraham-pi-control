@@ -5,6 +5,7 @@ import contextlib
 import copy
 import json
 import socket
+import types
 
 import pytest
 
@@ -346,8 +347,17 @@ def test_auto_probes_live_without_touching_config(tmp_path, monkeypatch):
 
 _EMPTY = {"ok": False, "error": "", "state": "unavailable", "devices": [], "device": None,
           "mode": None, "lat": None, "lon": None, "alt": None, "alt_kind": None, "time": None,
-          "time_has_date": False, "sats_used": None, "sats_seen": None, "satellites": [],
+          "time_age": None, "time_has_date": False, "sats_used": None, "sats_seen": None, "satellites": [],
           "nmea": [], "nmea_ok": True, "note": ""}
+
+
+def test_an_early_answer_keeps_its_own_state_and_error_through_the_monitor(tmp_path, fake_gpsd):
+    srv = fake_gpsd(json_lines=[VERSION, DEV_NONE])
+    m = _svc(tmp_path, source="gpsd", host="127.0.0.1", port=srv.port).gps_monitor()
+    assert m["state"] == "no-device" and m["error"] == ""
+    with _refusing_port() as port:
+        m = _svc(tmp_path / "u", source="gpsd", host="127.0.0.1", port=port).gps_monitor()
+    assert m["state"] == "unavailable" and m["error"] and "monitor failed" not in m["error"]
 
 
 def test_gpsd_source_unreachable_is_unavailable_and_never_raises(tmp_path):
@@ -395,3 +405,27 @@ def test_ownership_refused_connection_is_free_timeout_is_indeterminate(monkeypat
     assert _gps.gpsd_owns_device("/dev/mine", "127.0.0.1", 2947)[0] is False
     monkeypatch.setattr(_gps, "gpsd_devices", lambda h, p, timeout=3.0: ([], "TimeoutError: x"))
     assert _gps.gpsd_owns_device("/dev/mine", "127.0.0.1", 2947)[0] is None
+
+
+# --- the time's age ----------------------------------------------------------------------------
+
+def _scripted_read(clock, script):
+    """`_gpsd_lines` for one read: each (seconds later, gpsd line) in turn on `clock`, then quiet to the deadline."""
+    def lines(host, port, request, deadline):
+        for later, line in script:
+            clock.advance(later)
+            yield "json", json.loads(line)
+        clock.advance(max(0.0, deadline - clock.monotonic()))
+    return lines
+
+
+def test_the_time_carries_the_age_of_its_last_tpv_at_the_end_of_the_read(fake_clock, monkeypatch):
+    monkeypatch.setattr(_gps, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic))
+    monkeypatch.setattr(_gps, "_SKY_MEMO", {})
+    monkeypatch.setattr(_gps, "_gpsd_lines", _scripted_read(fake_clock, [
+        (0.0, VERSION), (0.0, DEV_A), (0.3, _tpv(3, time="2026-09-19T12:34:56.000Z")),
+        (1.0, _tpv(3, time="2026-09-19T12:34:57.000Z")), (0.0, _sky([_sat(1)]))]))
+    r = _gps.gpsd_snapshot("gpsd.test", 2947, timeout=2.5)          # TPVs at 0.3 and 1.3, the read ends at 2.5
+    assert r["state"] == "3d" and r["time"] == "2026-09-19T12:34:57.000Z"
+    assert r["time_age"] == pytest.approx(1.2, abs=1e-9)
+

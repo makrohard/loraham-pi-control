@@ -841,7 +841,7 @@ class NmeaSnapshot:
     def _snapshot(self, now: float) -> dict:
         out = {"ok": True, "error": "", "state": "no-data", "mode": None,
                "lat": None, "lon": None, "alt": None, "alt_kind": None,
-               "time": None, "time_has_date": False, "sats_used": None, "sats_seen": None,
+               "time": None, "time_age": None, "time_has_date": False, "sats_used": None, "sats_seen": None,
                "satellites": [], "nmea": list(self._tail), "nav_age": None,
                "raw_bytes": self.raw_bytes, "sentences": self.sentences}
         # expire incomplete assemblies and old groups
@@ -872,7 +872,7 @@ class NmeaSnapshot:
         if self._fresh(self._sats_used_at, now):
             out["sats_used"] = self._sats_used
         if self._fresh(self._time_at, now):
-            out["time"] = self._time
+            out["time"], out["time_age"] = self._time, now - self._time_at
             if self._fresh(self._date_at, now) and self._date:
                 out["time"] = f"{self._date} {self._time}"
                 out["time_has_date"] = True
@@ -1086,7 +1086,7 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
     wait_until = started + max(0.05, timeout, SKY_WAIT_S)
     out = {"ok": False, "error": "", "state": "unavailable", "devices": [], "device": None,
            "mode": None, "lat": None, "lon": None, "alt": None, "alt_kind": None,
-           "time": None, "time_has_date": False, "sats_used": None, "sats_seen": None,
+           "time": None, "time_age": None, "time_has_date": False, "sats_used": None, "sats_seen": None,
            "satellites": [], "nmea": [], "nmea_ok": True, "note": ""}
     devices: list | None = None
     records: dict = {}                        # device path -> record
@@ -1102,7 +1102,7 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
             else:
                 return None
         return records.setdefault(dev, {"tpv": False, "mode": None, "lat": None, "lon": None,
-                                        "alt": None, "alt_kind": None, "time": None,
+                                        "alt": None, "alt_kind": None, "time": None, "time_at": None,
                                         "sats_used": None, "sats_seen": None,
                                         "satellites": None})
 
@@ -1180,7 +1180,7 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
                     r["alt"], r["alt_kind"] = alt, akind
             t = msg.get("time")
             if isinstance(t, str) and t:
-                r["time"] = t
+                r["time"], r["time_at"] = t, time.monotonic()
         elif cls == "SKY":
             r = rec_for(msg)
             if r is None:
@@ -1242,6 +1242,8 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
         out["lat"], out["lon"] = r["lat"], r["lon"]
         out["alt"], out["alt_kind"] = r["alt"], r["alt_kind"]
     out["time"] = r["time"]
+    # seconds the time has aged since its TPV came in, so a reader can count it on to now
+    out["time_age"] = None if r["time_at"] is None else time.monotonic() - r["time_at"]
     out["time_has_date"] = bool(r["time"])
     key = (host, port, dev)
     if r["satellites"] is not None:                 # a satellite SKY in this window, even an empty one

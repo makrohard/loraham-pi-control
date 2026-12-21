@@ -97,7 +97,7 @@ def test_no_coordinate_reaches_the_log_on_any_path(web, tmp_path, monkeypatch, c
     caplog.set_level(logging.DEBUG)
     good = {"ok": True, "error": "", "state": "3d", "devices": ["/dev/x"], "device": "/dev/x",
             "mode": 3, "lat": LAT, "lon": LON, "alt": 1.0, "alt_kind": "msl", "time": "t",
-            "time_has_date": True, "sats_used": 1, "sats_seen": 1, "satellites": [],
+            "time_age": None, "time_has_date": True, "sats_used": 1, "sats_seen": 1, "satellites": [],
             "nmea": [], "nmea_ok": True, "note": ""}
     monkeypatch.setattr(_gps, "gpsd_snapshot", lambda h, p, timeout=2.5: good)
     c, _ = _client(web, tmp_path, source="gpsd", host="127.0.0.1", port=2947)

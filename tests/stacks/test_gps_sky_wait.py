@@ -145,6 +145,27 @@ def test_no_wait_without_a_position(preloaded_gpsd, monkeypatch):
     assert r["state"] == "gpsd-no-data" and srv.connects == 1
 
 
+def test_a_tpv_that_ends_the_wait_is_not_taken_and_the_kept_time_ages_on(fake_clock, monkeypatch):
+    # The box's reads (M-2b): the wait often ends on the next second's TPV, which is not read; the time
+    # shown is the one before it, so its age runs on to the end of the wait.
+    monkeypatch.setattr(_gps, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic))
+    monkeypatch.setattr(_gps, "_SKY_MEMO", {})
+    first = _line({"class": "TPV", "device": A, "mode": 3, "lat": 51.5, "lon": -0.12, "time": "2026-09-19T12:34:56.000Z"})
+    next_ = _line({"class": "TPV", "device": A, "mode": 3, "lat": 51.5, "lon": -0.12, "time": "2026-09-19T12:34:57.000Z"})
+    reads = iter([[(0.0, VERSION), (0.0, DEV_A), (0.3, first), (0.0, _dop_sky())],     # the budget's read, to 2.5
+                  [(0.0, VERSION), (0.0, DEV_A), (0.5, _sky(3, 7)), (0.5, next_)]])     # the wait, ends at 3.5
+
+    def lines(host, port, request, deadline):
+        for later, line in next(reads):
+            fake_clock.advance(later)
+            yield "json", json.loads(line)
+        fake_clock.advance(max(0.0, deadline - fake_clock.monotonic()))
+    monkeypatch.setattr(_gps, "_gpsd_lines", lines)
+    r = _gps.gpsd_snapshot("gpsd.test", 2947, timeout=2.5)
+    assert [s["prn"] for s in r["satellites"]] == [3, 7] and r["time"] == "2026-09-19T12:34:56.000Z"
+    assert r["time_age"] == pytest.approx(3.2, abs=1e-9)
+
+
 def test_the_memo_covers_the_measured_worst_miss(monkeypatch):
     # ~27 s measured (a 5.5 s read cycle against the 5.0 s list period); the wait covers a period.
     monkeypatch.undo()              # the shipped values, not the isolation fixture's

@@ -55,11 +55,14 @@ def saved_epoch(fs) -> float | None:
 
 
 def gnss_epoch(gps: dict) -> float | None:
-    """The receiver's time from a GPS Monitor snapshot (`gps_monitor`), only with a 2D or 3D fix and a full date."""
+    """The receiver's time from a GPS Monitor snapshot (`gps_monitor`), only with a 2D or 3D fix and a full date;
+    counted on by the snapshot's `time_age` (the seconds since that time came in) when it has one."""
     if gps.get("state") not in ("2d", "3d") or not gps.get("time_has_date"):
         return None
     try:
         at = datetime.datetime.fromisoformat(str(gps.get("time")).removesuffix("Z"))
     except ValueError:
         return None
-    return at.replace(tzinfo=datetime.UTC).timestamp()
+    age = gps.get("time_age")
+    lag = age if isinstance(age, (int, float)) and not isinstance(age, bool) else 0.0
+    return at.replace(tzinfo=datetime.UTC).timestamp() + lag

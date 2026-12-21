@@ -8,6 +8,7 @@ import time
 import pytest
 
 from lhpc.core import clock_controls, deps, gps, pki, reslock, webserver
+from lhpc.core.config import save_gps
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
@@ -283,6 +284,84 @@ def test_a_slow_receiver_does_not_put_the_clock_ahead(box, monkeypatch):
     monkeypatch.setattr(ControllerService, "gps_monitor", lambda s: b.pass_time(6) or _gps())
     assert b.svc.clock_use("gnss", apply=True).ok
     assert b.set_to() == NOW + DAY                   # its time is the one when the read returns
+
+
+# --- the GNSS row counts the receiver's time on from when it came in, on each source -------------------------------
+# One read through the real gps_monitor() on the box's fake clock: the receiver's time (12:00:00 on the day after NOW)
+# comes in, the read goes on, and the clock is set to that time plus the seconds since.
+
+def _nmea(body: str) -> bytes:
+    cs = 0
+    for b in body.encode():
+        cs ^= b
+    return f"${body}*{cs:02X}".encode()
+
+
+_FIX = [_nmea("GPGGA,120000.00,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,"),
+        _nmea("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1"),
+        _nmea("GPRMC,120000.00,A,4807.038,N,01131.000,E,0.1,0.0,211226,,,A")]
+
+
+def _receiver(b, later):
+    """A direct receiver's snapshot: the fix comes in now, the snapshot is taken `later` seconds after."""
+    snap = gps.NmeaSnapshot()
+    for line in _FIX:
+        snap.feed(line)
+    b.pass_time(later)
+    return snap.snapshot()
+
+
+@pytest.fixture
+def nmea_device():
+    master, slave = os.openpty()
+    yield os.ttyname(slave)
+    os.close(master)
+    os.close(slave)
+
+
+def test_gpsd_the_set_time_is_the_tpv_time_plus_its_age(box, monkeypatch):
+    b = box(on=False)
+    (b.svc._paths.runtime_root / "config").mkdir(parents=True, exist_ok=True)
+    save_gps(b.svc._paths, source="gpsd", host="gpsd.test", port=2947)
+    monkeypatch.setattr(gps, "_SKY_MEMO", {})
+
+    def lines(host, port, request, deadline):
+        yield "json", {"class": "VERSION", "proto_major": gps.GPSD_PROTO_MAJOR}
+        yield "json", {"class": "DEVICES", "devices": [{"path": "/dev/ttyACM0"}]}
+        b.pass_time(0.3)
+        yield "json", {"class": "TPV", "device": "/dev/ttyACM0", "mode": 3, "lat": 48.1, "lon": 11.5,
+                       "time": "2026-12-21T12:00:00.000Z"}
+        yield "json", {"class": "SKY", "device": "/dev/ttyACM0", "satellites": [{"PRN": 4, "used": True}]}
+        b.pass_time(deadline - b.clock.monotonic())                 # the read ends at its budget, 2.5 s
+    monkeypatch.setattr(gps, "_gpsd_lines", lines)
+    assert b.svc.clock_use("gnss", apply=True).ok
+    assert b.set_to() == pytest.approx(NOW + DAY + 2.2, abs=1e-5)
+
+
+def test_feed_the_set_time_is_the_receivers_time_plus_its_age(box, monkeypatch, nmea_device):
+    b = box(on=False)
+    (b.svc._paths.runtime_root / "config").mkdir(parents=True, exist_ok=True)
+    save_gps(b.svc._paths, source="nmea", device=nmea_device, nmea_baud=9600)
+    monkeypatch.setattr(ControllerService, "_gps_monitor_holders", lambda s, snap=None: [
+        {"cid": "meshcom-gps", "stack": "meshcom", "kind": "feed", "unknown": False, "consumer": "meshcom"}])
+    monkeypatch.setattr(gps, "feed_state_dirs", lambda paths, consumer: ["/run/feed"])
+    monkeypatch.setattr(ControllerService, "_gps_feed_monitor", lambda s, consumer, state_dir="": {
+        **_receiver(b, 0.4), "ok": True})                           # the bridge answers 0.4 s after the fix came in
+    m = b.svc.gps_monitor()
+    assert "via the meshcom GPS feed" in m["note"] and m["time_age"] == pytest.approx(0.4, abs=1e-9)
+    assert b.svc.clock_use("gnss", apply=True).ok
+    assert b.set_to() == pytest.approx(NOW + DAY + 0.4, abs=1e-5)
+
+
+def test_direct_the_set_time_is_the_receivers_time_plus_its_age(box, monkeypatch, nmea_device):
+    b = box(on=False)
+    (b.svc._paths.runtime_root / "config").mkdir(parents=True, exist_ok=True)
+    save_gps(b.svc._paths, source="nmea", device=nmea_device, nmea_baud=9600)
+    monkeypatch.setattr(ControllerService, "_gps_monitor_holders", lambda s, snap=None: [])
+    monkeypatch.setattr(ControllerService, "_gps_direct_sample", lambda s, plan: {
+        **_receiver(b, 0.6), "device": plan.device, "nmea_ok": True})   # the sample ends 0.6 s after the fix
+    assert b.svc.clock_use("gnss", apply=True).ok
+    assert b.set_to() == pytest.approx(NOW + DAY + 0.6, abs=1e-5)
 
 
 def test_a_time_by_hand_is_in_the_boxs_zone(box, monkeypatch):

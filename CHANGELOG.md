@@ -37,6 +37,7 @@ Main features
   switches the firewall's AP rules on when they are off.
 - Apps › LoRaHAM Pi Control › Time shows what sets the clock, switches NTP/GPS on or off and sets the time by hand.
   On an installed box, run once the command the page shows to get the buttons.
+- Time page: "Use this" on the GNSS row compensates for the time spent reading GPS data.
 - GPS: LHPC's feed no longer stays stale after the clock has gone back.
 - The web console clears a stuck update and renews a client certificate (**Renew** in the certificate table), and a
   remote browser with a valid client certificate can download the `.p12` files.

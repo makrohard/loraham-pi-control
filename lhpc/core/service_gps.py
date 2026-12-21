@@ -198,7 +198,7 @@ class GpsOpsMixin:
                 out.update(resolved_source="gpsd", available=True)
                 snap = _gps.gpsd_snapshot(host, port)
                 out.update({k: snap[k] for k in ("state", "devices", "device", "mode", "lat",
-                                                  "lon", "alt", "alt_kind", "time",
+                                                  "lon", "alt", "alt_kind", "time", "time_age",
                                                   "time_has_date", "sats_used", "sats_seen",
                                                   "satellites", "nmea_ok", "note", "error")})
                 if not snap["ok"]:
@@ -362,7 +362,7 @@ class GpsOpsMixin:
             if got is None:
                 held["note"] = f"feed running ({h['cid']}); monitor unavailable"
                 return held
-            res = {k: got.get(k) for k in ("state", "mode", "lat", "lon", "alt", "alt_kind", "time",
+            res = {k: got.get(k) for k in ("state", "mode", "lat", "lon", "alt", "alt_kind", "time", "time_age",
                                             "time_has_date", "sats_used", "sats_seen",
                                             "satellites", "nmea")}
             res.update(device=plan.device, nmea_ok=True,
