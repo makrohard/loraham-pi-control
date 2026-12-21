@@ -1,9 +1,11 @@
 """A test that runs script in a console page never assigns a window global the console's own scripts set (`window.X =`
-in lhpc/adapters/web/static/*.js). The backup panel's browser test once kept its record in `window.lhpcShown`, the
-function every in-tree poller calls (shown.js); once the Time panel ticked on the same page, each tick threw and the
-test went red on the page's console error.
+in lhpc/adapters/web/static/*.js). A test that sets `window.lhpcShown`, the function shown.js gives the in-tree
+pollers, makes every call to it on that page throw, and the test fails on that error.
 
-A census over the test trees (tests/README.md rule 1, exception): a new test that assigns one of those names fails here."""
+A census over the test trees that no driven path can prove for every test (tests/README.md rule 1, exception): a
+browser test that takes one of those names fails only when the page calls it during the test, so a new one fails
+here. It sees `window.X =` assignments only. Behavioural twin: testlab/tests/browser/test_backup_console_flow.py,
+which watches the backup banners on the stacks page while the Time panel ticks."""
 import re
 
 import repo_paths
