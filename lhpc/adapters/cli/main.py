@@ -1178,8 +1178,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _units_repair(svc) -> int:
-    """`lhpc _units-repair`: the repair while *units-stale* is recorded; exit 1 when it did not finish or the record
-    cannot be read."""
+    """`lhpc _units-repair`: the repair while *units-stale* is recorded; exit 1 when it did not finish or its record
+    is unreadable or invalid."""
     state, detail = svc.self_update_incomplete()
     if state == "recovery-required":
         print(f"unit repair: not finished: {' '.join(detail.split())}")
@@ -1189,7 +1189,7 @@ def _units_repair(svc) -> int:
         return 0
     try:
         res = svc.self_update_repair_integration(restart=False)
-    except OSError as exc:                                   # a full disk, a read-only unit folder
+    except OSError as exc:                                   # one line for an OSError the shared repair does not answer
         print(f"unit repair: not finished: {exc}")
         return 1
     print(f"unit repair: {' '.join(res.summary.split())}")

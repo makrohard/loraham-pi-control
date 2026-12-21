@@ -1596,7 +1596,7 @@ class SelfUpdateOpsMixin:
         except reslock.ResourceBusy as busy:
             return ActionResult(False, f"Nothing was repaired: {busy.message('a task is starting right now')}.",
                                 data={"contended": True}, next_commands=["lhpc self-update --repair-integration"])
-        except (OSError, PathContainmentError) as exc:          # the lock or its owner record, e.g. on a full disk
+        except (OSError, PathContainmentError) as exc:   # the lock, its owner record or a unit file, e.g. a full disk
             return res or ActionResult(False, f"Unit repair could not finish: {' '.join(str(exc).split())}",
                                        next_commands=["lhpc self-update --repair-integration"])
 
