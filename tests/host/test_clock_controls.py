@@ -319,11 +319,11 @@ def test_a_time_daemon_that_does_not_end_is_waited_for_five_seconds_only(box):
 
 
 @pytest.mark.parametrize("set_answer", [TIMEOUT, OK])
-def test_a_set_ends_within_the_60_seconds_nginx_waits(box, monkeypatch, set_answer):
-    """The whole apply request, every wait at its bound: the route's rights check asks polkit again (its memo has
-    expired), the GNSS row reads gpsd for its whole budget, every call times out, the time daemon does not end, the
-    CRL check takes its nginx reload's bound. A failed set (switch back on) and a set that worked (with the save) stay
-    within the 60 s nginx waits."""
+def test_apply_wait_budget_fits_within_60_seconds(box, monkeypatch, set_answer):
+    """Sums the configured bound of every wait of the apply request: the route's rights check asking polkit again
+    (its memo has expired), the GNSS row's gpsd budget, each call's bound as the runner gets it, the seconds waited for
+    a time daemon that does not end, and the CRL check's nginx reload bound. For a failed set (switch back on) and a
+    set that worked (with the save) that sum fits within the 60 s nginx waits."""
     b = box()
     b.fake.paths.update({FHC, UNIT, "/usr/bin/pkcheck"})
     monkeypatch.setattr(ControllerService, "gps_monitor", lambda s: _gps())

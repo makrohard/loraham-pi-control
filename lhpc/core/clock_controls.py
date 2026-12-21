@@ -163,7 +163,7 @@ def _set(svc, row: str, value: str) -> ActionResult:
         # nginx refuses every client while its CRL is out of date. Checked after every tried set: one that timed out
         # may have set the clock all the same.
         crl = svc._crl_refresh()
-    # The switch back waits for timedate1 5 s at most (its call 7 s), so the whole request stays within nginx's 60 s;
+    # The switch back waits for timedate1 5 s at most (its call 7 s), so the configured waits fit within nginx's 60 s;
     # after a timeout the answer says that the switch may still change.
     back = _flip(svc, True, wait=5) if why and was_on else ""
     state = _switch_text(_switch(svc))
