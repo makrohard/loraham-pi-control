@@ -497,19 +497,20 @@ def _assert_prev_units(prev: str, env: dict) -> None:
     `%h/loraham-pi-control`, that root replaced by this box's). No import, so it cannot repeat the installer's."""
     root = env["LHPC_RUNTIME_ROOT"]
     unit_dir = Path(env["HOME"]) / ".config" / "systemd" / "user"
+    want = _deploy_units(prev)
     names = sorted(u.name for u in unit_dir.iterdir())
-    assert names == sorted(_deploy_units(prev)), f"the installed units are not {prev}'s set: {names}"
-    for unit in sorted(unit_dir.iterdir()):
-        want = subprocess.run(["git", "-C", str(REPO), "show", f"{prev}:deploy/{unit.name}"], check=True,
-                              capture_output=True, text=True, timeout=600).stdout
-        assert unit.read_text() == want.replace("%h/loraham-pi-control", root), f"{unit.name} is not {prev}'s"
+    assert names == sorted(want), f"the installed units are not {prev}'s set: {names}"
+    for name in names:
+        assert (unit_dir / name).read_text() == want[name].replace("%h/loraham-pi-control", root), \
+            f"{name} is not {prev}'s"
 
 
 def _deploy_units(rev: str) -> dict[str, str]:
-    """The managed units at `rev`: each `deploy/<unit>` (the exact render for the default root,
-    tests/host/test_updater_units.py), by file name."""
+    """The managed units at `rev`: each `deploy/<unit>` as git holds it, unstripped (the exact render for the
+    default root, tests/host/test_updater_units.py), by file name."""
     names = _git("-C", str(REPO), "ls-tree", "--name-only", f"{rev}:deploy").split()
-    return {n: _git("-C", str(REPO), "show", f"{rev}:deploy/{n}") for n in names}
+    return {n: subprocess.run(["git", "-C", str(REPO), "show", f"{rev}:deploy/{n}"], check=True,
+                              capture_output=True, text=True, timeout=600).stdout for n in names}
 
 
 def _units_changed(prev_units: dict[str, str], cand_units: dict[str, str]) -> bool:

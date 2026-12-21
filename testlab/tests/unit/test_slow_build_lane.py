@@ -144,26 +144,40 @@ _PREV_UNITS = {"lhpc-web.service": "[Unit]\nDescription=web\n",
                "lhpc-selfupdate.service": "[Service]\nExecStart=%h/loraham-pi-control/venv/lhpc/bin/lhpc\n"}
 
 
-@pytest.mark.parametrize("skip", [(), ("lhpc-selfupdate.service",), tuple(_PREV_UNITS)])
-def test_the_box_must_hold_exactly_the_previous_releases_units(monkeypatch, tmp_path, skip):
-    """The previous tag's deploy/<unit> files (here two, read through a fake git): the box passes with all of
-    them installed and fails with one or all of them missing."""
+def _prev_box(monkeypatch, tmp_path, units: dict[str, str]) -> dict:
+    """A box whose installed units are `units` (rendered for its root); the previous tag's deploy/<unit> files
+    are `_PREV_UNITS` (a fake `_deploy_units`). Returns the box's env."""
     monkeypatch.setattr(lane, "_deploy_units", lambda rev: dict(_PREV_UNITS))
-    monkeypatch.setattr(lane, "subprocess", types.SimpleNamespace(
-        run=lambda a, **k: _done(stdout=_PREV_UNITS[a[-1].rsplit("/", 1)[1]]),
-        CompletedProcess=subprocess.CompletedProcess))
     root, home = tmp_path / "runtime", tmp_path / "home"
     unit_dir = home / ".config" / "systemd" / "user"
     unit_dir.mkdir(parents=True)
-    for name, text in _PREV_UNITS.items():
-        if name not in skip:
-            (unit_dir / name).write_text(text.replace("%h/loraham-pi-control", str(root)))
-    env = {"LHPC_RUNTIME_ROOT": str(root), "HOME": str(home)}
+    for name, text in units.items():
+        (unit_dir / name).write_text(text.replace("%h/loraham-pi-control", str(root)))
+    return {"LHPC_RUNTIME_ROOT": str(root), "HOME": str(home)}
+
+
+@pytest.mark.parametrize("skip", [(), ("lhpc-selfupdate.service",), tuple(_PREV_UNITS)])
+def test_the_box_must_hold_exactly_the_previous_releases_units(monkeypatch, tmp_path, skip):
+    """The box passes with all of the previous tag's units installed and fails with one or all of them missing."""
+    env = _prev_box(monkeypatch, tmp_path, {n: t for n, t in _PREV_UNITS.items() if n not in skip})
     if not skip:
         lane._assert_prev_units("v0.0.1", env)
     else:
         with pytest.raises(AssertionError, match=r"are not v0\.0\.1's set"):
             lane._assert_prev_units("v0.0.1", env)
+
+
+def test_a_previous_unit_with_other_contents_fails_the_box(monkeypatch, tmp_path):
+    env = _prev_box(monkeypatch, tmp_path, {**_PREV_UNITS, "lhpc-web.service": "[Unit]\nDescription=other\n"})
+    with pytest.raises(AssertionError, match=r"lhpc-web\.service is not v0\.0\.1's"):
+        lane._assert_prev_units("v0.0.1", env)
+
+
+def test_verify_set_without_ok_fails_the_lane(monkeypatch, tmp_path):
+    monkeypatch.setattr(lane, "subprocess", types.SimpleNamespace(
+        run=lambda a, **k: _done(stdout=""), CompletedProcess=subprocess.CompletedProcess))
+    with pytest.raises(AssertionError, match=r"not this commit's after the update"):
+        lane._units_after_helper(tmp_path / "lhpc", tmp_path, {}, False)
 
 
 def test_the_deb_fetch_times_the_pinned_release_and_asks_github_nothing(monkeypatch, tmp_path):
