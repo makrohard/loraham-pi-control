@@ -1176,10 +1176,12 @@ def test_the_line_goes_with_the_repair_which_never_writes_the_status_file(after_
     assert svc.self_update_status()["last_apply"]["finished_at"] == at
 
 
+@pytest.mark.parametrize("route", ["hidden command", "shared repair"])
 def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(after_the_button, units_repair,
-                                                                            monkeypatch):
+                                                                            monkeypatch, route):
     """The repair holds task admission from its record check through the clear: an update from a shell that starts
-    just before the clear is refused as busy and records nothing, so the repair clears only the state it repaired."""
+    just before the clear is refused as busy and records nothing, so the repair clears only the state it repaired.
+    The shared repair holds it itself: every other route calls it."""
     import threading
     svc, _fake, _ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
@@ -1193,7 +1195,10 @@ def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(afte
         assert competitor and svc.self_update_incomplete() == recorded
         return real_clear(state)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
-    assert units_repair(svc)[0] == 0
+    if route == "hidden command":
+        assert units_repair(svc)[0] == 0
+    else:
+        assert svc.self_update_repair_integration(restart=False).ok
     assert not competitor[0].ok and competitor[0].data.get("contended"), competitor[0].summary
     assert svc.self_update_incomplete() == ("", "")
 
