@@ -974,10 +974,11 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
         assert "Read-only file system" in r.summary and "by hand" in said, r
     else:
         assert "Input/output error" in r.summary and "readable" in said, r
-        assert "remove" not in f"{r.summary} {said}", r          # it may hold another step's state
+        assert "remove" not in f"{r.summary} {said}".replace(str(rec), ""), r      # it may hold another step's state
     assert svc.self_update_incomplete()[0] == state
     own = {"venv-unsynced": "lhpc self-update --apply", "units-stale": "lhpc self-update --repair-integration"}[state]
-    assert any(f"resolve it with: {own}" in d for d in svc.status().details)
+    told = [d.split("resolve it with: ", 1)[1] for d in svc.status().details if "resolve it with: " in d]
+    assert told == [own], told
 
 
 def test_the_repair_does_not_clear_venv_unsynced(op_svc, monkeypatch):
@@ -1026,7 +1027,7 @@ def test_the_repair_reads_the_record_once(op_svc, monkeypatch, state):
     assert r.ok and reads and "recovery-required" not in words and "by hand" not in words, r
     if state == "venv-unsynced":
         assert "Still recorded" in r.summary and "venv-unsynced: x" in r.summary, r.summary   # from the one read
-        assert "Resolve it with: lhpc self-update --apply" in r.summary, r.summary
+        assert r.summary.split("Resolve it with: ", 1)[1] == "lhpc self-update --apply", r.summary
         assert rec.exists()
     else:
         assert r.summary == "repaired" and not rec.exists(), r
