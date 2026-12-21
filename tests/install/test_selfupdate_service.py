@@ -562,13 +562,15 @@ def test_recovery_from_the_web_leaves_a_waiting_request_alone(tmp_path, op_svc, 
     assert svc.classify_request() == "absent"
 
 
-def test_recovery_keeps_the_record_of_an_update_started_since_its_check(tmp_path, monkeypatch, op_svc, dead_pid):
+@pytest.mark.parametrize("mode", ["normal", "restart"])
+def test_recovery_keeps_the_record_of_an_update_started_since_its_check(tmp_path, monkeypatch, op_svc, dead_pid,
+                                                                        mode):
     """The helper is proven stopped, then another recovery clears its record and a new update is claimed."""
     import json
     from lhpc.core import service_selfupdate
     svc, _fake = op_svc(units=True, invocation=True)
     inflight = tmp_path / "state" / "selfupdate.inflight"
-    inflight.write_text(json.dumps({"mode": "normal", "pid": dead_pid, "start_time": 1}))
+    inflight.write_text(json.dumps({"mode": mode, "pid": dead_pid, "start_time": 1}))
     started_since = json.dumps({"mode": "normal", "pid": os.getpid(), "start_time": 2})
     real = service_selfupdate._proc_ceased
 
@@ -582,13 +584,14 @@ def test_recovery_keeps_the_record_of_an_update_started_since_its_check(tmp_path
     assert inflight.read_text() == started_since
 
 
-def test_recovery_removes_no_record_while_task_admission_is_held(tmp_path, op_svc, dead_pid):
-    """An update is queued and claimed under that lock."""
+@pytest.mark.parametrize("mode", ["normal", "restart"])
+def test_recovery_removes_no_record_while_task_admission_is_held(tmp_path, op_svc, dead_pid, mode):
+    """An update or a console restart is queued and claimed under that lock."""
     import json
     svc, _fake = op_svc(units=True, invocation=True)
     svc._SELF_LOCK_WAIT_S = 0.0
     inflight = tmp_path / "state" / "selfupdate.inflight"
-    inflight.write_text(json.dumps({"mode": "normal", "pid": dead_pid, "start_time": 1}))
+    inflight.write_text(json.dumps({"mode": mode, "pid": dead_pid, "start_time": 1}))
     with reslock.operation_lock(svc._paths, svc.ADMISSION_KEY, "start", "chat"):
         r = svc.self_update_recover_request()
     assert not r.ok and "unexpectedly" not in r.summary and inflight.exists()
