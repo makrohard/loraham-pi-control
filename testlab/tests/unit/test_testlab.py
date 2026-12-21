@@ -259,6 +259,17 @@ def test_busctl_and_systemctl_sim(tmp_path, monkeypatch):
     assert runner.run(["systemctl", "start", "sshd"], 5.0).returncode == 1
 
 
+def test_systemctl_sim_loads_a_user_unit_from_the_user_unit_folder(tmp_path, monkeypatch):
+    runner = build_lab_system(make_lab_root(tmp_path, monkeypatch)).runner
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    show = ["systemctl", "--user", "show", "-p", "FragmentPath", "-p", "DropInPaths", "lhpc-web.service"]
+    assert runner.run(show, 5.0).stdout == "FragmentPath=\nDropInPaths=\n"
+    unit = tmp_path / "home" / ".config" / "systemd" / "user" / "lhpc-web.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Unit]\n")
+    assert runner.run(show, 5.0).stdout == f"FragmentPath={unit}\nDropInPaths=\n"
+
+
 def test_power_auth_scenario_flag(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner

@@ -6,6 +6,9 @@ the scenario's `power_auth` flag.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from lhpc.core.probes.backends import CommandResult
 
 from . import scenarios, supervisor
@@ -57,7 +60,10 @@ def simulate_systemctl(paths, argv: list) -> CommandResult:
             # No foreign system units exist in the lab — stacks are direct spawns.
             return _ok(_show_props(False, False, loaded=False))
         if "FragmentPath" in " ".join(args):
-            return _ok("FragmentPath=\nDropInPaths=\n")
+            # The user manager loads a unit from the user unit folder when the file is there; the lab has no drop-ins.
+            # `-p <name>` values are words too: the unit is the last one.
+            frag = Path(os.path.expanduser("~")) / ".config" / "systemd" / "user" / words[-1]
+            return _ok(f"FragmentPath={frag if frag.is_file() else ''}\nDropInPaths=\n")
         rec = supervisor.unit(paths, unit)
         return _ok(_show_props(rec["active"], rec["enabled"]))
 
