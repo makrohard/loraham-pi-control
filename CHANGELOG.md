@@ -20,7 +20,7 @@ Upgrading from 0.16.15:
 Main features
 
 - Self-update: an update that changes LHPC's systemd units installs them itself, from the shell and from the console.
-  If it records units-stale, `lhpc status` names the repair command.
+  While units-stale remains recorded, `lhpc status` names the repair command.
 - Self-update: from 0.17.0 an update leaves an empty LHPC unit set empty (an install made with `--no-service`).
 - The update may warn that a reboot starts the console loopback-only. If you last applied the firewall with LHPC 0.16.12
   to 0.16.15, that can be wrong: before you reboot, do what `lhpc firewall` says.
