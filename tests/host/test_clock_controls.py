@@ -300,7 +300,7 @@ def test_a_box_without_a_sync_service_says_so(box):
 
 
 def test_a_set_that_renews_the_crl_says_so(box):
-    """The web answer waits for nginx's reload then (`clock_action`)."""
+    """The web answer then lets nginx's reload end before the Time page (`clock_action`)."""
     b = box()
     b.renews = True
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)

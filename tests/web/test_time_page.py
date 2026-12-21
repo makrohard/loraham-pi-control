@@ -227,7 +227,8 @@ def test_a_row_asks_first_and_then_sets_what_was_asked(clock):
 
 
 def test_a_set_that_renewed_the_crl_answers_itself_and_goes_on_later(clock, monkeypatch):
-    """nginx reloads the renewed CRL after the answer: a redirect's new connection could still meet the old one."""
+    """nginx's reload of the renewed CRL may end after the answer: a redirect's new connection could still meet the old
+    list; the page says what to do if the Time page then shows a certificate error."""
     from lhpc.core.service_base import ActionResult
     post, _calls = clock
     monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
@@ -238,6 +239,7 @@ def test_a_set_that_renewed_the_crl_answers_itself_and_goes_on_later(clock, monk
     assert int(delay) >= 3 and url.strip() == "url=/stacks?open=time#time-row"
     doc = parse(done.get_data(as_text=True))
     assert "The clock is set: Sat 30 Jan 2027, 04:01:00." in doc.text
+    assert "certificate error" in doc.text and "again in a few minutes" in doc.text     # a failed or slow reload
     assert any(a["href"] == "/stacks?open=time#time-row" for a in doc.find("a"))
 
 
