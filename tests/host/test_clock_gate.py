@@ -1190,7 +1190,7 @@ def test_a_stale_provisional_crl_under_an_unverified_clock_is_left(tmp_path, mon
 
 
 @pytest.mark.parametrize("make, outcome", [("none", "current"), ("fresh", "current"), ("stale", "acted"),
-                                           ("empty", "left")])
+                                           ("empty", "left"), ("garbage", "left")])
 def test_the_crl_check_names_its_outcome(tmp_path, monkeypatch, make, outcome):
     _init_pki(tmp_path)
     now = _dt.datetime.now(_dt.UTC)
@@ -1203,5 +1203,7 @@ def test_the_crl_check_names_its_outcome(tmp_path, monkeypatch, make, outcome):
         _stale_crl(tmp_path, last_update=now - _dt.timedelta(days=60), next_update=now - _dt.timedelta(days=30))
     elif make == "empty":
         crl.write_text("")
+    elif make == "garbage":
+        crl.write_text("-----BEGIN X509 CRL-----\nnot a CRL\n-----END X509 CRL-----\n")      # the check's error branch
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     assert svc._crl_refresh() == outcome
