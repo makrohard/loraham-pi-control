@@ -1561,14 +1561,18 @@ def test_controller_logs_page_and_header_link(tmp_path, web):
     assert c.get("/controller/logs?src=selfupdate").status_code == 200
 
 
-def test_self_update_apply_get_redirects_not_405(tmp_path, web):
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_self_update_apply_get_redirects_not_405(tmp_path, monkeypatch, web, csrf, method):
     # Both apply stages render INLINE at /self-update/apply, so the browser tab stays there; a
-    # reload/Back/post-outage GET must redirect to the controller Update panel, NEVER 405.
-    _write_selfcache(tmp_path, {"is_git": True, "head": "a" * 40, "head_short": "aaaaaaaaa",
-                                "branch": "main"}, {})
+    # reload/Back/post-outage GET must redirect to the controller Update panel, NEVER 405. Only a
+    # POST applies: on a managed update box, a GET or its automatic HEAD with a valid token and a
+    # confirmed form defers no update request.
+    req, deferred = _managed_update_box(tmp_path, monkeypatch)
     c = web()
-    r = c.get("/self-update/apply")
-    assert r.status_code == 302 and r.headers["Location"].endswith("#controller-update")
+    r = c.open("/self-update/apply", method=method, data={"_csrf": csrf(c), "confirmed": "yes"})
+    assert (r.status_code, r.headers.get("Location")) == (302, "/stacks#controller-update")
+    r.close()                                                        # the WSGI close, as waitress does
+    assert deferred == [] and not req.exists()
 
 
 @pytest.mark.contract
@@ -1782,7 +1786,7 @@ def test_restart_console_get_and_head_go_home_and_restart_nothing(tmp_path, monk
     c = web()
     tok = csrf(c, "/")
     r = c.open("/console/restart", method=method, data={"_csrf": tok})
-    assert (r.status_code, r.headers["Location"]) == (302, "/")
+    assert (r.status_code, r.headers.get("Location")) == (302, "/")
     r.close()
     assert deferred == [] and not req.exists()
 
@@ -2464,9 +2468,13 @@ def test_firewall_settings_section_present(web):
 
 @pytest.mark.contract
 @pytest.mark.safety("firewall-fail-closed")
-def test_firewall_configure_get_redirects(web):
-    resp = web(guard=ReadOnlyGuard).get("/firewall/configure")
-    assert resp.status_code == 302 and resp.headers["Location"].endswith("#firewall-row")
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_firewall_configure_get_redirects(web, csrf, method):
+    """Only a POST configures: a GET or its automatic HEAD, even with a valid token and a
+    recommended-settings form, is sent to the firewall row (the guard fails any mutating call)."""
+    c = web(guard=ReadOnlyGuard)
+    resp = c.open("/firewall/configure", method=method, data={"_csrf": csrf(c), "recommended": "yes"})
+    assert (resp.status_code, resp.headers.get("Location")) == (302, "/stacks#firewall-row")
 
 
 # --- GPS: the console and the CLI must never disagree about the position source ------------

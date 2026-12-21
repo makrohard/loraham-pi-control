@@ -2279,7 +2279,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # controller-runtime lock SHARED so its own code is never mutated underneath it);
         # a confirmed request starts the PARAMETER-FREE updater unit, which stops this
         # service, applies (all gates), syncs the venv and starts the console again.
-        if request.method == "GET":
+        if request.method != "POST":                    # GET and its automatic HEAD never apply
             # Both stages render INLINE at this URL, so the browser tab stays on /self-update/apply.
             # A stray GET (reload, Back button, or the browser re-requesting through the restart
             # outage) must NOT 405 — send it to the controller row instead.
@@ -3756,7 +3756,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.route("/firewall/configure", methods=["GET", "POST"])
     def firewall_configure():
-        if request.method == "GET":
+        if request.method != "POST":                    # GET and its automatic HEAD never configure
             return redirect(url_for("stacks_overview") + "#firewall-row")
         if not _csrf_ok():
             abort(400)
