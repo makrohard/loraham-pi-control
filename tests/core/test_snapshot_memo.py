@@ -1002,6 +1002,15 @@ def test_the_dashboard_signature_and_a_log_running_flag_run_no_git(tmp_path):
     assert [c for c in calls[before:] if c[:1] == ["git"]] == []
 
 
+def test_home_assesses_the_stacks_once(tmp_path, monkeypatch, web):
+    # Its signature is read first, on the request's full snapshot; without that it would build one of its own.
+    from lhpc.core.status import StatusProber
+    seen, real = [], StatusProber.assess_stacks
+    monkeypatch.setattr(StatusProber, "assess_stacks", lambda self, *a, **k: seen.append(1) or real(self, *a, **k))
+    assert web().get("/").status_code == 200
+    assert len(seen) == 1
+
+
 @pytest.mark.parametrize("running", [True, False])
 def test_the_rf_log_badge_runs_no_git(tmp_path, running):
     # The RF-log page polls its writer's run state (every 5 s); like the process-log badge it needs run

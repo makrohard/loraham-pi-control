@@ -759,6 +759,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # Radio-centric overview: one card per enabled radio with its own daemon, live monitor, stacks and start
         # control, then a card with Stop per stray daemon (still live on a band with no enabled radio).
         from lhpc.core import radio_start as _radio_start
+        # The signature first, on the request's one snapshot: what changes while the cards are read differs from it, and
+        # the next poll reloads the page.
+        service.build_snapshot()
+        restart_required = service.restart_required_stacks()      # read once: box + signature
+        dash_sig = service.dash_signature(restart_required=restart_required)
         strays: list = []                                # one pass for the radio and the stray cards
         radios = [{**r, "log": _radio_start.start_log_name(service.DAEMON_ID, r["band"], r["rid"])}   # its daemon log
                   for r in service.radio_overview(strays)] + [{**x, "stray": True, "interactive": []} for x in strays]
@@ -850,7 +855,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             fw_reapply = service.firewall_reapply_notice(firewall) if firewall else None
         except Exception:
             fw_reapply = None
-        restart_required = service.restart_required_stacks()      # read once: box + signature
         try:                           # the maintenance tasks whose last pass failed (file read)
             from lhpc.core import maintenance as _maintenance
             maintenance_failing = _maintenance.failing(service.paths)
@@ -890,7 +894,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             console_restart_ok=service.console_restart_supported(),
             network_row=_network_row_safe(service),
             autostart=_autostart_dash_safe(service),
-            dash_sig=service.dash_signature(restart_required=restart_required))
+            dash_sig=dash_sig)
 
     @app.get("/api/dash-signature")
     def dash_signature_api():

@@ -5,6 +5,7 @@ page for the band card (Home renders an instance row's state only; its links are
 import dataclasses
 import types
 
+import pytest
 import radios_fixture
 from seams import entry_args, exe
 from htmlq import parse
@@ -394,6 +395,30 @@ def test_the_dash_signature_follows_a_rows_shown_state(tmp_path, monkeypatch, fa
     starting = _mc(tmp_path, {"r4": ["meshcore-node"]}).dash_signature()
     fake_clock.advance(31)
     assert starting != _mc(tmp_path, {"r4": ["meshcore-node"]}).dash_signature()  # starting -> degraded at 60 s
+
+
+@pytest.mark.parametrize("case", ["port", "booting"])
+def test_an_app_that_comes_up_after_the_cards_were_read_reloads_home(tmp_path, monkeypatch, web, case):
+    # The page's signature is read before its cards, so a card that still shows the old state leaves a signature the
+    # next poll differs from. red-before (a8aaf3777): equal, so the card kept the old state until a manual reload.
+    # "port": r4's port comes up while r2 still starts; "booting": the post-start runner ends.
+    run, up, done = {"r2": ["meshcore-node"], "r4": ["meshcore-node"]}, [], []
+    real = ControllerService.radio_overview
+
+    def cards(self, *a, **k):
+        out = real(self, *a, **k)
+        done.append(1)
+        if case == "port":
+            up.append(MC_NODE["r4"])
+            self._system = _mc(tmp_path, run, ports=up)._system
+        return out
+    monkeypatch.setattr(ControllerService, "radio_overview", cards)
+    monkeypatch.setattr(ControllerService, "_component_booting",
+                        lambda self, cid, rid=None: case == "booting" and not done and cid == "meshcore-node" and rid in (None, "r4"))
+    c = web(service_factory=lambda: _mc(tmp_path, run, ports=up))
+    grid = next(d for d in parse(c.get("/").get_data(as_text=True)).find("div") if d.has_attr("data-dash-sig"))
+    assert done and ("booting" if case == "booting" else "degraded") in grid.text              # read before the change
+    assert grid["data-dash-sig"] != c.get("/api/dash-signature").get_json()["sig"]
 
 
 def test_an_instance_rows_flip_alone_changes_the_dash_signature(tmp_path):

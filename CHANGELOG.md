@@ -9,6 +9,7 @@
 - Home: a new radio's card comes first in the first row, also when this browser keeps its own card layout.
 - After Start, Restart or Connect only the task banner shows, now on an app's own pages too. A finished start can
   be closed.
+- Home: a radio's card no longer keeps an old state when an app comes up while the page loads.
 
 ## 0.17.0
 
