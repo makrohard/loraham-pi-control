@@ -1202,6 +1202,30 @@ def test_the_repair_runs_beside_no_other_task(after_the_button, units_repair, mo
     assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
 
 
+def test_the_shell_updates_repair_ends_ok_when_the_record_before_it_cannot_be_put_back(after_the_button,
+                                                                                       units_repair, monkeypatch):
+    """The owner record that names the repair is put back after it as far as it can be: a full disk then does not turn
+    a finished repair into a failed one."""
+    import fcntl
+    import os
+    from lhpc.core import runtime_fs
+    svc, _fake, ud = after_the_button()
+    parent = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(parent, fcntl.LOCK_EX)                    # the shell update holds admission
+    real_unlink = runtime_fs.unlink
+
+    def unlink(paths, path, *a, **kw):
+        if path.name.endswith(".owner") and not svc.units_stale():   # after the repair's clear
+            raise OSError(28, "No space left on device")
+        return real_unlink(paths, path, *a, **kw)
+    monkeypatch.setattr(runtime_fs, "unlink", unlink)
+    try:
+        code, out = units_repair(svc, "--lock-fd", str(parent))
+    finally:
+        os.close(parent)
+    assert code == 0 and svc.self_update_incomplete() == ("", "") and _verdicts(svc) == {"ok"}, out
+
+
 @pytest.mark.parametrize("route", ["shell", "repair unit", "console repair", "console update"])
 def test_no_route_repairs_while_another_task_holds_admission(after_the_button, units_repair, monkeypatch, capsys,
                                                               route):
@@ -1290,25 +1314,30 @@ def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_pare
 def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_button, units_repair, monkeypatch,
                                                                      tmp_path, given):
     """`--lock-fd` names a descriptor of the admission lock file that holds its flock; any other while another task
-    holds admission: busy, nothing repaired. While nobody holds admission, also when its holder lets it go just before
-    the check, the plain admission runs with every gate: a pending shutdown refuses it."""
+    holds admission: busy, nothing repaired. While nobody holds admission, the plain admission runs with every gate:
+    a pending shutdown refuses it. A holder that lets go the moment a first try to take the lock finds it busy: the
+    check of the descriptor takes no lock, so the plain admission decides."""
     import contextlib
     import fcntl
     import os
     svc, fake, ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
     free = given.startswith("fresh, ")
-    if free:
+    if given == "fresh, lock free":
         monkeypatch.setattr(svc, "_power_pending_blocked", lambda: ("a shutdown is pending", "power-pending"))
     if given == "fresh, freed at the check":
-        holder = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
-        fcntl.flock(holder, fcntl.LOCK_EX)                # another process holds it, and lets it go at the check
-        real = reslock.owns
+        holder = [os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)]
+        real_flock = fcntl.flock
+        real_flock(holder[0], fcntl.LOCK_EX)              # another process holds it
 
-        def owns(*a):
-            os.close(holder)
-            return real(*a)
-        monkeypatch.setattr(reslock, "owns", owns)
+        def flock(fd, how):
+            try:
+                return real_flock(fd, how)
+            except BlockingIOError:
+                if holder:                                # ... and lets it go when a first try finds it busy
+                    os.close(holder.pop())
+                raise
+        monkeypatch.setattr(fcntl, "flock", flock)
     path = tmp_path / "other.lock" if given == "other file" else reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY)
     fd = 999_999 if given == "closed" else os.open(path, os.O_RDWR | os.O_CREAT, 0o600)   # no open file there
     try:
