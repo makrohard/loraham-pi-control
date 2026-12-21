@@ -84,7 +84,7 @@ naming the official repo when it is another one.
   before the console starts again. An older release's helper has no such unit: while *units-stale* is recorded, the
   console's start asks for one nginx restart, and nginx's pre-start starts the same repair as a transient unit (at
   boot, after boot restore), so the page drops for a few seconds. The repair may run while the console starts.
-  If one fails, the
+  If the sync or the refresh fails, the
   checkout has moved and the update ends in a named state on the controller row or, where it cannot
   record one, *recovery-required*: [what happens when an update fails](operations.md#what-happens-when-an-update-fails).
 - **Stack proxies re-rendered.** Before the checkout moves the update records
@@ -172,8 +172,9 @@ loginctl enable-linger "$USER"     # keep running after logout
 ### What the sandbox does not stop
 
 The console can write LHPC's own program files. Two units run that program with the user bus in reach, and the console
-can cause both to start: `lhpc-nginx.service` (the console can ask for an nginx restart) and `lhpc-unit-repair.service`
-(after an update that did not finish). So someone who has taken over the console can get all rights of LHPC's user, and
+can cause both to start: `lhpc-nginx.service` (the console can ask for an nginx restart; while *units-stale* is
+recorded its pre-start also starts the unit repair, as the transient `lhpc-unit-repair-start`) and
+`lhpc-unit-repair.service` (after an update that did not finish). So someone who has taken over the console can get all rights of LHPC's user, and
 root where its `sudo` asks for no password. On a box where the nginx service is not set up or its restart does not work,
 the unit repair is the first such way. Its record condition and its missing network access guard against accidents, not
 against an intruder.

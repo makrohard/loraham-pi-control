@@ -2277,13 +2277,16 @@ def test_tcp_mode_still_refuses_non_loopback():
     assert run_server(host="1.2.3.4", port=8770, socket=False) == 1
 
 
-def test_socket_mode_fail_closed_without_waitress(monkeypatch, tmp_path: Path):
+@pytest.mark.parametrize("stale", [False, True])
+def test_socket_mode_fail_closed_without_waitress(monkeypatch, tmp_path: Path, stale):
     # Simulate waitress absent: productive (socket) serving must FAIL CLOSED, never fall back
     # to the Flask dev server.
     monkeypatch.setitem(sys.modules, "waitress", None)   # `from waitress import serve` -> ImportError
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     (tmp_path / "config").mkdir()
     (tmp_path / "state" / "locks").mkdir(parents=True)
+    if stale:                       # a control: units-stale recorded, a refused start still asks no nginx restart
+        assert _svc_webserver_service(tmp_path)._incomplete_mark("units-stale", "the update's reason") == ""
     before = {t for t in threading.enumerate() if t.name.startswith("lhpc-")}
     files = sorted(tmp_path.rglob("*"))
     rc = run_server(socket=True)
@@ -2347,8 +2350,9 @@ def test_a_console_start_with_units_stale_asks_nginx_once_for_the_unit_repair(mo
 
 
 def test_a_console_start_without_units_stale_asks_nothing(monkeypatch, tmp_path):
-    request, _at = _console_start(monkeypatch, tmp_path, stale=False)
-    assert run_server(socket=True) == 0
+    """A control: the parent passes it too (it never asks); it guards the record check."""
+    request, at_reconcile = _console_start(monkeypatch, tmp_path, stale=False)
+    assert run_server(socket=True) == 0 and at_reconcile == [False]      # the start reached the request's place
     assert not request.exists()
 
 
@@ -2362,13 +2366,6 @@ def test_a_failed_repair_request_is_one_warning_and_the_console_starts(monkeypat
     out = capsys.readouterr().out
     assert "WARN self-update: could not ask for the unit repair (OSError:" in out
     assert _svc_webserver_service(tmp_path).units_stale()             # the record stays
-
-
-def test_a_refused_console_start_asks_nothing_even_with_units_stale(monkeypatch, tmp_path):
-    request, _at = _console_start(monkeypatch, tmp_path, stale=True)
-    monkeypatch.setitem(sys.modules, "waitress", None)
-    assert run_server(socket=True) == 1
-    assert not request.exists()
 
 
 def _svc_webserver_service(tmp_path: Path, fake: FakeSystem | None = None) -> ControllerService:

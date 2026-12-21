@@ -957,9 +957,11 @@ def _repair_start(unit_box, monkeypatch, answer=None, *, bus=True):
     command with its timeout, answered by `answer` (a result or an exception; default: systemd-run started it)."""
     svc, _fake, _ud = unit_box()
     probes, runs = [], []
-    monkeypatch.setattr(svc, "_user_bus_ok", lambda timeout=20.0: probes.append(timeout) or bus)
 
     def run(argv, timeout, cwd=None, env=None):
+        if [str(a) for a in argv[:3]] == ["systemctl", "--user", "show"]:      # the bus probe
+            probes.append(timeout)
+            return CommandResult(0 if bus else 1, "Version=257\n" if bus else "", "")
         runs.append(([str(a) for a in argv], timeout))
         if isinstance(answer, BaseException):
             raise answer
@@ -1001,6 +1003,7 @@ def test_the_transient_unit_takes_a_changed_property_of_the_repair_units_render(
 
 @pytest.mark.parametrize("state, bus, why", [("", True, "units-stale is not recorded"),
                                              ("venv-unsynced", True, "units-stale is not recorded"),
+                                             ("recovery-required", True, "units-stale is not recorded"),
                                              ("units-stale", False, "the user's systemd cannot be reached")])
 def test_without_units_stale_or_the_bus_no_repair_is_started(unit_box, monkeypatch, state, bus, why):
     svc, probes, runs = _repair_start(unit_box, monkeypatch, bus=bus)

@@ -13,8 +13,8 @@ How to fix
 
 Upgrading from 0.16.15:
 
-- If you use LHPC's managed services, run `lhpc self-update --repair-integration` once after upgrading. The console may
-  show `units-stale` until its next update; `lhpc status` is authoritative.
+- Without LHPC's nginx front end, if you use LHPC's managed services: run `lhpc self-update --repair-integration` once
+  after upgrading. The console may show `units-stale` until its next update; `lhpc status` is authoritative.
 - Installed with `--no-service`: an update to 0.17.0 from the shell still runs 0.16.15's updater, which adds LHPC's
   systemd units and enables them where the user's systemd runs.
 
