@@ -50,6 +50,12 @@
         {% if not clock_view.supported %}<p class="muted">To switch NTP/GPS or set the clock here, run this once in a shell on the box:</p>
         {{ cmdbox('clk-rule', clock_view.install) }}{% endif %}
       </div>
+      {% if clock_view.supported %}{# the same command repairs the rule or the save unit when a set says so #}
+      <details class="advcfg" id="clk-repair"><summary>Install or repair</summary>
+        <section class="cfgsec"><p class="muted">If a set says the saved time was not updated every time, run this
+          once in a shell on the box:</p>
+          {{ cmdbox('clk-repair-cmd', clock_view.install) }}</section>
+      </details>{% endif %}
     </div>
   </details>
 {% endif %}

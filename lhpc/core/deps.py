@@ -343,36 +343,64 @@ def network_rule_install_cmd(user: str) -> str:
 
 # --- clock controls (the Time page's switch and "Use this") ------------------------------------
 # systemd's timedate1 asks polkit before it switches the time sync or sets the clock. The system ties
-# the time zone to set-time, so this right covers it too; LHPC never changes the zone. Delivered like
-# the two rules above.
+# the time zone to set-time, so this right covers it too; LHPC never changes the zone. The same rule
+# lets LHPC's user start one fixed unit that saves the clock for fake-hwclock after a set. Delivered
+# like the two rules above.
 CLOCK_RULE_PATH = "/etc/polkit-1/rules.d/49-lhpc-clock.rules"
+CLOCK_SAVE_UNIT = "lhpc-clock-save.service"
+# The rule lets LHPC's user start this unit, so the unit is never removed while the rule stays, and every write of
+# the unit goes through clock_install_lines.
+CLOCK_SAVE_UNIT_PATH = "/etc/systemd/system/" + CLOCK_SAVE_UNIT
+_CLOCK_SAVE_UNIT_TMP = "/etc/systemd/system/." + CLOCK_SAVE_UNIT + ".new"      # never loads: dot name, not .service
+
+
+def clock_save_unit_text() -> str:
+    """The unit the Time page starts after a set: fake-hwclock saves the clock now. No [Install], so it runs only when
+    started."""
+    return (
+        "[Unit]\n"
+        "Description=LoRaHAM Pi Control: save the clock for fake-hwclock now\n"
+        "ConditionPathExists=/usr/sbin/fake-hwclock\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        "ExecStart=/usr/sbin/fake-hwclock save force\n"
+    )
 
 
 def clock_rule_text(user: str) -> str:
     """The polkit rule that lets `user` (a literal name, or `$OP` in the bootstrap scaffold) switch the
-    time synchronisation and set the clock."""
+    time synchronisation, set the clock and start the clock save unit."""
     return (
         "// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation "
-        "on or off and set the clock.\n"
+        "on or off, set the clock and save it for fake-hwclock.\n"
         "polkit.addRule(function(action, subject) {\n"
         f'    if (subject.user == "{user}" &&\n'
         '        (action.id == "org.freedesktop.timedate1.set-ntp" ||\n'
-        '         action.id == "org.freedesktop.timedate1.set-time")) {\n'
+        '         action.id == "org.freedesktop.timedate1.set-time" ||\n'
+        '         (action.id == "org.freedesktop.systemd1.manage-units" &&\n'
+        f'          action.lookup("unit") == "{CLOCK_SAVE_UNIT}" && action.lookup("verb") == "start"))) {{\n'
         "        return polkit.Result.YES;\n"
         "    }\n"
         "});\n"
     )
 
 
+def clock_install_lines(user: str, sudo: str, tail: str = "") -> list[str]:
+    """The one way the unit and the rule are written (the copybox and the bootstrap scaffold): the unit to a temporary
+    name and renamed into place, then the rule, in one `&&` line, so a failed step writes no rule without the fixed
+    unit in place. `sudo` "sudo " quotes the heredocs (a pasted command); "" leaves the rule's `$OP` to the shell."""
+    q = "'" if sudo else ""
+    return [f"{sudo}install -D -m 0644 /dev/stdin {_CLOCK_SAVE_UNIT_TMP} <<{q}CLOCKUNIT{q}"
+            f" && {sudo}mv -f {_CLOCK_SAVE_UNIT_TMP} {CLOCK_SAVE_UNIT_PATH}"
+            f" && {sudo}install -D -m 0644 /dev/stdin {CLOCK_RULE_PATH} <<{q}CLOCKRULE{q}{tail}",
+            *clock_save_unit_text().rstrip("\n").split("\n"), "CLOCKUNIT",
+            *clock_rule_text(user).rstrip("\n").split("\n"), "CLOCKRULE"]
+
+
 def clock_rule_install_cmd(user: str) -> str:
-    """Paste-ready command(s) that let `user` use the Time page's buttons: polkitd + the rule file,
-    `install -D -m 0644` (same rationale as the power rule)."""
-    return (
-        "sudo apt install -y polkitd\n"
-        f"sudo install -D -m 0644 /dev/stdin {CLOCK_RULE_PATH} <<'CLOCKRULE'\n"
-        + clock_rule_text(user)
-        + "CLOCKRULE"
-    )
+    """Paste-ready command(s) that let `user` use the Time page's buttons: polkitd, the save unit and the rule file
+    (clock_install_lines), `install -D -m 0644` (same rationale as the power rule)."""
+    return "sudo apt install -y polkitd\n" + "\n".join(clock_install_lines(user, "sudo "))
 
 
 # The user D-Bus socket unit dbus-user-session ships (measured on Debian 13, Ubuntu 26.04 and a Pi). Without that
@@ -1047,9 +1075,10 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#                        default; the rule file is " + NETWORK_RULE_PATH + "; the panel",
         "#                        itself appears only on AP-managed boxes — desktop images pass",
         "#                        this flag).",
-        "#     --no-clock-controls  do NOT install the polkit rule that lets the operator switch NTP/GPS",
-        "#                        and set the clock on the console's Time page (installed by default; the",
-        "#                        rule file is " + CLOCK_RULE_PATH + ").",
+        "#     --no-clock-controls  do NOT install the polkit rule and the unit that let the operator",
+        "#                        switch NTP/GPS, set the clock and save it for fake-hwclock on the",
+        "#                        console's Time page (installed by default; files " + CLOCK_RULE_PATH + ",",
+        "#                        " + CLOCK_SAVE_UNIT_PATH + ").",
         "#                        polkitd is installed unless power, network AND clock controls are all",
         "#                        opted out.",
         "#     --no-usb-setup     do NOT write the USB radios' udev rule (" + usb_rules_path + ") or",
@@ -2006,16 +2035,15 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "fi",
         "")
 
-    out("# --- clock controls: polkit rule for the console's Time page (opt-out) ----------------------",
+    out("# --- clock controls: polkit rule + save unit for the console's Time page (opt-out) ----------",
         'if [ -n "$NO_CLOCK" ]; then',
         '\techo "[bootstrap-deps] clock controls: skipped (--no-clock-controls)."',
-        "else",
-        f"\tinstall -D -m 0644 /dev/stdin {CLOCK_RULE_PATH} <<CLOCKRULE")
-    for ln in clock_rule_text("$OP").rstrip("\n").split("\n"):
-        out(ln)
-    out("CLOCKRULE",
-        '\techo "[bootstrap-deps] clock controls: time sync and clock polkit rule installed for $OP'
-        f' ({CLOCK_RULE_PATH})."',
+        "else")
+    # `set -e` does not stop on a failed step of an && list other than its last: the line exits itself.
+    first, *rest = clock_install_lines("$OP", "", tail=" || exit 1")
+    out("\t" + first, *rest,
+        '\techo "[bootstrap-deps] clock controls: clock polkit rule and save unit installed for $OP'
+        f' ({CLOCK_RULE_PATH}, {CLOCK_SAVE_UNIT_PATH})."',
         "fi",
         "")
 

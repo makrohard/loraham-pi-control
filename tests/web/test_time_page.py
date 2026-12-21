@@ -18,6 +18,7 @@ RTC = {"/sys/class/rtc/rtc0/name": "rtc-ds3231\n", "/sys/class/rtc/rtc0/since_ep
 SAVED = {"/etc/fake-hwclock.data": "2026-10-08 17:17:01\n"}
 RIGHT = {("pkcheck", "--action-id", a, "--process", str(os.getpid())): CommandResult(0, "", "")
          for a in clock_controls.ACTIONS}
+UNIT = "/etc/systemd/system/lhpc-clock-save.service"              # the clock save unit (deps.CLOCK_SAVE_UNIT_PATH)
 CHRONYD = {"dirs": {"/proc": ["412"]}, "files": {"/proc/412/comm": "chronyd\n"}}
 
 
@@ -30,7 +31,7 @@ def page(web, monkeypatch):
 
     def _open(synced=False, *, url=PAGE, **fake):
         files = {**fake.pop("files", {}), **fake.pop("more", {})}
-        fake["paths"] = {"/usr/bin/pkcheck", *fake.pop("paths", ())}
+        fake["paths"] = {"/usr/bin/pkcheck", UNIT, *fake.pop("paths", ())}
         monkeypatch.setattr(ControllerService, "_kernel_time_state",
                             lambda self: {"synced": synced, "maxerror_us": 1000 if synced else 9_000_000})
         response = web(system=FakeSystem(files=files, **fake).system).get(url)
@@ -189,6 +190,25 @@ def test_without_both_rights_the_page_has_the_command_and_no_button(page, web, c
         assert client.post(url, data={"_csrf": csrf(client)}).status_code == 404
 
 
+def test_both_rights_without_the_save_unit_give_the_command_and_no_button(web, csrf):
+    client = web(system=FakeSystem(commands=RIGHT, paths={"/usr/bin/pkcheck", CHRONY}, files={**RTC, **SAVED}).system)
+    doc = parse(client.get(PAGE).get_data(as_text=True))
+    assert doc.within(doc.by_id("time-row")).find("form") == []
+    assert UNIT in doc.by_id("clk-rule").text and doc.by_id("clk-repair") is None
+    for url in ("/clock/sync/on", "/clock/use/hand"):
+        assert client.post(url, data={"_csrf": csrf(client)}).status_code == 404
+
+
+def test_with_both_rights_and_the_unit_the_command_waits_folded_under_install_or_repair(page):
+    doc = page(commands=RIGHT, paths={CHRONY}, more={**RTC, **SAVED})
+    assert doc.within(doc.by_id("time-row")).find("form") != [] and doc.by_id("clk-rule") is None
+    repair = doc.by_id("clk-repair")
+    assert repair.tag == "details" and not repair.has_attr("open") and "Install or repair" in repair.text
+    cmd = doc.within(repair).by_id("clk-repair-cmd")
+    assert UNIT in cmd.text and "49-lhpc-clock.rules" in cmd.text
+    assert doc.within(doc.by_id("clk-switch")).by_id("clk-repair") is None
+
+
 @pytest.fixture
 def clock(web, csrf, monkeypatch):
     """(post(url, **form), the service calls it caused); the clock is never touched."""
@@ -202,7 +222,7 @@ def clock(web, csrf, monkeypatch):
     monkeypatch.setattr(ControllerService, "clock_use", _use)
     monkeypatch.setattr(ControllerService, "clock_sync",
                         lambda self, on: calls.append(("sync", on)) or ActionResult(True, "switched"))
-    client = web(system=FakeSystem(commands=RIGHT, paths={CHRONY, "/usr/bin/pkcheck"}, files=SAVED).system)
+    client = web(system=FakeSystem(commands=RIGHT, paths={CHRONY, "/usr/bin/pkcheck", UNIT}, files=SAVED).system)
 
     def post(url, **form):
         return client.post(url, data={"_csrf": csrf(client), "return": PAGE, **form})

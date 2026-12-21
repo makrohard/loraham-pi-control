@@ -85,8 +85,8 @@ sudo bash bootstrap-deps.sh --spi-mode soft-cs
 - **Beyond apt it** disables the root `nginx.service` ([why](webserver.md#first-time-bootstrap)) ·
   adds a swapfile on small-RAM boards and turns off Wi-Fi power-save during a Wi-Fi install
   ([Running on a Pi](maintenance.md#running-on-a-pi)) · installs `polkitd` and three polkit rules
-  for the WebGUI's Reboot/Shut down, Network panel and Time page · installs `chrony`, `gpsd` and `fake-hwclock`,
-  replacing `systemd-timesyncd` ([Clock](operations.md#clock)) · disables a packaged
+  for the WebGUI's Reboot/Shut down, Network panel and Time page, and the Time page's clock save unit · installs
+  `chrony`, `gpsd` and `fake-hwclock`, replacing `systemd-timesyncd` ([Clock](operations.md#clock)) · disables a packaged
   `meshtasticd.service` · writes the USB radios' udev rule and grants `plugdev`
   ([host access](usb-radios.md#host-access)).
 

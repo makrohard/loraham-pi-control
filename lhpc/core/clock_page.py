@@ -40,7 +40,7 @@ def view(svc) -> dict:
             "utc": time.strftime("%H:%M:%S", time.gmtime(now["epoch"])),
             "zone": time.strftime("%Z", lt), "offset_s": lt.tm_gmtoff,
             "date": time.strftime("%Y-%m-%d", lt), "minute": time.strftime("%H:%M", lt),
-            "supported": supported, "install": "" if supported else deps.clock_rule_install_cmd(getpass.getuser()),
+            "supported": supported, "install": deps.clock_rule_install_cmd(getpass.getuser()),
             "back_note": sync == "off" and any(svc.stack_running(s.id) for s in svc.stacks())}
 
 

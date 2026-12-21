@@ -475,12 +475,16 @@ the clock runs on by itself.
 
 After a far jump a login can be refused until LHPC has renewed its revocation list by itself, usually
 within 5 minutes; reload other open pages. While the clock is set back, an expired client certificate
-can work again: revoke what must end for good. Where fake-hwclock is installed, it saves the time hourly
-and at shutdown; a power cut before that can lose it.
+can work again: revoke what must end for good. Where fake-hwclock is installed, a set on the page saves
+the time at once; if that save fails, the answer says so with `sudo fake-hwclock save force`. After any
+other step back (a shell, NTP) that command saves it before fake-hwclock's hourly save; a power cut
+before a save brings back the later time.
 
-The buttons need `polkitd` and the rule `/etc/polkit-1/rules.d/49-lhpc-clock.rules`: the page,
-Dependencies and `lhpc doctor` show the command while it is missing. With it, every program that runs
-as LHPC's user can switch the sync, set the clock and, on Debian 13, change the time zone.
+The buttons need `polkitd`, the rule `/etc/polkit-1/rules.d/49-lhpc-clock.rules` and the unit
+`/etc/systemd/system/lhpc-clock-save.service`: the page, Dependencies and `lhpc doctor` show the
+command while they are missing, and the page keeps it under Install or repair. With them, every
+program that runs as LHPC's user can switch the sync, set the clock, save the current time for
+fake-hwclock and, on Debian 13, change the time zone.
 
 More detail in a shell:
 

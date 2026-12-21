@@ -26,9 +26,10 @@
 #                        default; the rule file is /etc/polkit-1/rules.d/49-lhpc-network.rules; the panel
 #                        itself appears only on AP-managed boxes — desktop images pass
 #                        this flag).
-#     --no-clock-controls  do NOT install the polkit rule that lets the operator switch NTP/GPS
-#                        and set the clock on the console's Time page (installed by default; the
-#                        rule file is /etc/polkit-1/rules.d/49-lhpc-clock.rules).
+#     --no-clock-controls  do NOT install the polkit rule and the unit that let the operator
+#                        switch NTP/GPS, set the clock and save it for fake-hwclock on the
+#                        console's Time page (installed by default; files /etc/polkit-1/rules.d/49-lhpc-clock.rules,
+#                        /etc/systemd/system/lhpc-clock-save.service).
 #                        polkitd is installed unless power, network AND clock controls are all
 #                        opted out.
 #     --no-usb-setup     do NOT write the USB radios' udev rule (/etc/udev/rules.d/90-lhpc-usb-radio.rules) or
@@ -1384,21 +1385,30 @@ NETWORKRULE
 	echo "[bootstrap-deps] network controls: Wi-Fi polkit rule installed for $OP (/etc/polkit-1/rules.d/49-lhpc-network.rules)."
 fi
 
-# --- clock controls: polkit rule for the console's Time page (opt-out) ----------------------
+# --- clock controls: polkit rule + save unit for the console's Time page (opt-out) ----------
 if [ -n "$NO_CLOCK" ]; then
 	echo "[bootstrap-deps] clock controls: skipped (--no-clock-controls)."
 else
-	install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-clock.rules <<CLOCKRULE
-// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation on or off and set the clock.
+	install -D -m 0644 /dev/stdin /etc/systemd/system/.lhpc-clock-save.service.new <<CLOCKUNIT && mv -f /etc/systemd/system/.lhpc-clock-save.service.new /etc/systemd/system/lhpc-clock-save.service && install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-clock.rules <<CLOCKRULE || exit 1
+[Unit]
+Description=LoRaHAM Pi Control: save the clock for fake-hwclock now
+ConditionPathExists=/usr/sbin/fake-hwclock
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/fake-hwclock save force
+CLOCKUNIT
+// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation on or off, set the clock and save it for fake-hwclock.
 polkit.addRule(function(action, subject) {
     if (subject.user == "$OP" &&
         (action.id == "org.freedesktop.timedate1.set-ntp" ||
-         action.id == "org.freedesktop.timedate1.set-time")) {
+         action.id == "org.freedesktop.timedate1.set-time" ||
+         (action.id == "org.freedesktop.systemd1.manage-units" &&
+          action.lookup("unit") == "lhpc-clock-save.service" && action.lookup("verb") == "start"))) {
         return polkit.Result.YES;
     }
 });
 CLOCKRULE
-	echo "[bootstrap-deps] clock controls: time sync and clock polkit rule installed for $OP (/etc/polkit-1/rules.d/49-lhpc-clock.rules)."
+	echo "[bootstrap-deps] clock controls: clock polkit rule and save unit installed for $OP (/etc/polkit-1/rules.d/49-lhpc-clock.rules, /etc/systemd/system/lhpc-clock-save.service)."
 fi
 
 _DISABLE_FAILED=""

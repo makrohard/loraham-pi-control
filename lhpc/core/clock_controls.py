@@ -1,6 +1,8 @@
 """The Time page's two actions: the switch "Use NTP/GPS if available" and setting the clock once.
 
 Both go through the system's own `timedate1` service, which a polkit rule opens to LHPC's user (`deps.clock_rule_text`).
+Where fake-hwclock is installed, a set is then saved through the unit `deps.CLOCK_SAVE_UNIT`, which the same rule lets
+that user start.
 LHPC stores nothing: the switch is read from the system's files, so a result says what they say, whatever a call answered.
 """
 
@@ -9,7 +11,7 @@ from __future__ import annotations
 import os
 import time
 
-from . import clock_sources, pki, reslock
+from . import clock_sources, deps, pki, reslock
 from .clock_page import clock_text
 from .service_base import ActionResult
 
@@ -26,8 +28,12 @@ _UNREADABLE = {"gnss": "GNSS has no time with a date now", "rtc": "the hardware 
 
 
 def supported(svc) -> bool:
-    """LHPC's user may do both actions; asked from polkit, as the rule's folder is closed to that user. Cached 60 s."""
+    """Two checked rights plus the unit installation prerequisite: LHPC's user may do both actions (asked from polkit,
+    as the rule's folder is closed to that user; cached 60 s) and the save unit's file is there. Starting the unit is
+    not asked here: polkit answers that only to its own callers, so the start itself decides."""
     if not svc._system.fs.exists("/usr/bin/pkcheck"):                         # no polkitd, so no rule works
+        return False
+    if not svc._system.fs.exists(deps.CLOCK_SAVE_UNIT_PATH):
         return False
     now = time.monotonic()
     hit = getattr(svc, "_clock_right_memo", None)
@@ -148,10 +154,11 @@ def _set(svc, row: str, value: str) -> ActionResult:
         return ActionResult(False, why)
     was_on = _switch(svc) == "on"
     why = _flip(svc, False) if was_on else ""
-    crl = ""
+    crl = saved = ""
     if not why:
         usec = round((at + time.monotonic() - read) * 1e6)
         why = _call(svc, 5, "SetTime", "xbb", str(usec), "false", "false")
+        saved = "" if why else _save(svc)                       # before the CRL check: a power cut can undo the set
         # nginx refuses every client while its CRL is out of date. Checked after every tried set: one that timed out
         # may have set the clock all the same.
         crl = svc._crl_refresh()
@@ -163,7 +170,23 @@ def _set(svc, row: str, value: str) -> ActionResult:
         # A call that timed out may have set the clock all the same, so the text gives what the clock reads now.
         return ActionResult(False, f"Setting the clock failed: {why}. It reads {clock_text(time.time())} now. {state}",
                             data={"crl": crl})
-    return ActionResult(True, f"The clock is set: {clock_text(time.time())}. {state}", data={"crl": crl})
+    return ActionResult(True, f"The clock is set: {clock_text(time.time())}. {state}{saved}", data={"crl": crl})
+
+
+def _save(svc) -> str:
+    """Where fake-hwclock is installed, save the set clock through its unit at once (else it saves hourly and at a
+    shutdown). "" or what the answer adds."""
+    if not svc._system.fs.exists("/usr/sbin/fake-hwclock"):
+        return ""
+    res = svc._system.runner.run(["systemctl", "start", "--no-ask-password", deps.CLOCK_SAVE_UNIT], 10.0)
+    if res.timed_out:              # a start that timed out may have saved all the same
+        what = "The saved time could not be confirmed (no answer in time)"
+    elif res.returncode != 0:
+        what = f"The saved time was not updated ({(res.stderr.strip().splitlines() or [f'exit code {res.returncode}'])[0]})"
+    else:
+        return ""
+    return (f" {what}; in a shell: sudo fake-hwclock save force. If this happens every time, run the command under "
+            "Install or repair on the Time page again.")
 
 
 def _flip(svc, on: bool) -> str:

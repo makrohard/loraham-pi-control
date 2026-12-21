@@ -300,7 +300,7 @@ class SelfUpdateOpsMixin:
                             "buttons stay hidden until this is installed)"},
             ]},
             {"title": "Clock controls", "deps": [       # as the Power row above: polkit's verdict, cached
-                {"what": "time sync and clock authorization (polkitd + polkit rule)",
+                {"what": "time sync and clock authorization (polkitd + polkit rule + save unit)",
                  "required": False, "bootstrap": False,
                  "satisfied": self.clock_supported(),
                  "install": _deps_mod.clock_rule_install_cmd(_getpass.getuser()),

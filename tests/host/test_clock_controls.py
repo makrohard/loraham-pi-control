@@ -1,6 +1,7 @@
 """The Time page's two actions: the switch "Use NTP/GPS if available" and setting the clock from one row."""
 import datetime
 import os
+import subprocess
 import time
 
 import pytest
@@ -13,6 +14,8 @@ from lhpc.core.services import ControllerService
 CHRONY = "/usr/lib/systemd/system/chrony.service"
 CHRONY_ON = "/etc/systemd/system/multi-user.target.wants/chrony.service"
 SAVED = "/etc/fake-hwclock.data"
+FHC = "/usr/sbin/fake-hwclock"
+UNIT = "/etc/systemd/system/lhpc-clock-save.service"
 NOW = datetime.datetime(2026, 12, 20, 12, 0, tzinfo=datetime.UTC).timestamp()
 DAY = 86_400.0
 BUS = ["busctl", "--allow-interactive-authorization=no", "--timeout={}", "call", "org.freedesktop.timedate1",
@@ -23,11 +26,12 @@ TIMEOUT = CommandResult(-15, "", "", timed_out=True)
 
 class Box:
     """A box whose system holds the clock and the switch: `busctl` acts on both, time passes only by `sleep` and by what
-    a call takes. `ntp_answers` / `time_answers`: what the next calls answer (the last one stays)."""
+    a call takes. `ntp_answers` / `time_answers` / `save_answers`: what the next calls answer (the last one stays).
+    `order`: every busctl method, "systemctl" and "crl-refresh" in the order they came."""
 
     def __init__(self, tmp_path, monkeypatch, clock, on=True):
         clock.epoch = NOW
-        self.clock, self.on, self.calls = clock, on, []
+        self.clock, self.on, self.calls, self.order, self.saves, self.save_answers = clock, on, [], [], [], [OK]
         self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, "current"
         self.ntp_answers, self.time_answers = [OK], [OK]
         self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
@@ -45,6 +49,7 @@ class Box:
 
     def _repair(self):
         self.repairs += 1
+        self.order.append("crl-refresh")
         if self.crl_end is not None:                            # the CRL's outcome follows the box's clock
             return "left" if self.clock.time() > self.crl_end else "current"
         return self.renews                                      # "current", "acted" or "left" (_crl_refresh)
@@ -61,9 +66,14 @@ class Box:
     def run(self, argv, timeout, cwd=None, env=None):
         if argv[0] == "chronyc":
             return CommandResult(0, f"C0A8B201,{self.source},3,1790461010.9,0,0,0.001\n", "")
+        if argv[0] == "systemctl":
+            self.order.append("systemctl")
+            self.saves.append((argv, timeout))
+            return self.save_answers.pop(0) if len(self.save_answers) > 1 else self.save_answers[0]
         if argv[0] != "busctl":
             return CommandResult(127, "", "", not_found=True)
         self.calls.append((argv, timeout))
+        self.order.append(argv[7])
         answers = self.ntp_answers if argv[7] == "SetNTP" else self.time_answers
         answer = answers.pop(0) if len(answers) > 1 else answers[0]
         if argv[7] == "SetNTP":
@@ -106,20 +116,85 @@ def _gps(state="3d", at="2026-12-21T12:00:00.000Z", dated=True):
 
 # --- the right -----------------------------------------------------------------------------------------------------
 
-def test_the_rule_opens_the_two_actions_to_one_user():
-    assert deps.clock_rule_text("om") == """\
-// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation on or off and set the clock.
+_RULE = """\
+// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation on or off, set the clock and save it for fake-hwclock.
 polkit.addRule(function(action, subject) {
     if (subject.user == "om" &&
         (action.id == "org.freedesktop.timedate1.set-ntp" ||
-         action.id == "org.freedesktop.timedate1.set-time")) {
+         action.id == "org.freedesktop.timedate1.set-time" ||
+         (action.id == "org.freedesktop.systemd1.manage-units" &&
+          action.lookup("unit") == "lhpc-clock-save.service" && action.lookup("verb") == "start"))) {
         return polkit.Result.YES;
     }
 });
 """
-    cmd = deps.clock_rule_install_cmd("om")
-    assert "sudo install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-clock.rules" in cmd
-    assert deps.clock_rule_text("om") in cmd
+_UNIT = """\
+[Unit]
+Description=LoRaHAM Pi Control: save the clock for fake-hwclock now
+ConditionPathExists=/usr/sbin/fake-hwclock
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/fake-hwclock save force
+"""
+
+
+def test_the_rule_opens_the_two_actions_and_the_save_unit_start_to_one_user():
+    assert deps.clock_rule_text("om") == _RULE
+
+
+def test_the_save_unit_is_one_fixed_oneshot():
+    assert deps.clock_save_unit_text() == _UNIT                 # no [Install]: it runs only when started
+
+
+def test_the_copybox_writes_the_unit_aside_moves_it_in_then_writes_the_rule():
+    tmp = "/etc/systemd/system/.lhpc-clock-save.service.new"
+    assert deps.clock_rule_install_cmd("om") == (
+        "sudo apt install -y polkitd\n"
+        f"sudo install -D -m 0644 /dev/stdin {tmp} <<'CLOCKUNIT' && sudo mv -f {tmp} {UNIT}"
+        " && sudo install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-clock.rules <<'CLOCKRULE'\n"
+        f"{_UNIT}CLOCKUNIT\n{_RULE}CLOCKRULE")
+
+
+_FAKES = {   # every write lands under $ROOT; FAIL=install-tmp / mv makes that step fail
+    "sudo": 'exec "$@"',
+    "apt": "exit 0",
+    "install": 'dst="${@: -1}"; echo "install $dst" >> "$ROOT/order.log"\n'
+               '/usr/bin/mkdir -p "$ROOT$(dirname "$dst")"\n'
+               'if [ "$FAIL" = install-tmp ] && [ "${dst##*/}" = .lhpc-clock-save.service.new ]; then\n'
+               '  head -c 9 > "$ROOT$dst"; exit 1; fi\n'
+               '/usr/bin/cat > "$ROOT$dst"',
+    "mv": 'echo "mv $3" >> "$ROOT/order.log"; [ "$FAIL" = mv ] && exit 1; exec /usr/bin/mv "$1" "$ROOT$2" "$ROOT$3"',
+}
+
+
+@pytest.mark.parametrize("set_up, fail", [(False, None), (False, "install-tmp"), (True, None), (True, "install-tmp"),
+                                          (True, "mv")])
+def test_the_copybox_writes_no_rule_without_the_new_unit_in_place(tmp_path, set_up, fail):
+    """The copybox text itself runs in bash, with sudo/apt/install/mv faked onto a scratch root."""
+    root, rule = tmp_path / "root", "/etc/polkit-1/rules.d/49-lhpc-clock.rules"
+    root.mkdir()
+    (tmp_path / "bin").mkdir()
+    for name, body in _FAKES.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+    seeds = {UNIT: "old unit\n", rule: "old rule\n"} if set_up else {}
+    for path, text in seeds.items():
+        (root / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+        (root / path.lstrip("/")).write_text(text)
+    env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "ROOT": str(root), "FAIL": fail or ""}
+    run = subprocess.run(["bash", "-c", deps.clock_rule_install_cmd("om")], env=env, capture_output=True, text=True,
+                         timeout=30)
+    log = (root / "order.log").read_text().split("\n")[:-1]
+    if fail:
+        assert run.returncode != 0 and not any(ln.endswith(rule) for ln in log), log
+        for path in (UNIT, rule):
+            got = root / path.lstrip("/")
+            assert (got.read_text() if got.exists() else None) == seeds.get(path), path
+    else:
+        assert run.returncode == 0, run.stderr
+        assert log == ["install /etc/systemd/system/.lhpc-clock-save.service.new", f"mv {UNIT}", f"install {rule}"]
+        assert (root / UNIT.lstrip("/")).read_text() == _UNIT
+        assert (root / rule.lstrip("/")).read_text() == _RULE
 
 
 _RIGHTS = ("org.freedesktop.timedate1.set-ntp", "org.freedesktop.timedate1.set-time")
@@ -128,7 +203,7 @@ _RIGHTS = ("org.freedesktop.timedate1.set-ntp", "org.freedesktop.timedate1.set-t
 @pytest.mark.parametrize("missing", [None, *_RIGHTS])
 def test_both_rights_are_needed_and_asked_once_a_minute(tmp_path, monkeypatch, fake_clock, missing):
     fake = FakeSystem(commands={("pkcheck", "--action-id", a, "--process", str(os.getpid())): OK
-                                for a in _RIGHTS if a != missing}, paths={"/usr/bin/pkcheck"})
+                                for a in _RIGHTS if a != missing}, paths={"/usr/bin/pkcheck", UNIT})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     monkeypatch.setattr(time, "monotonic", fake_clock.monotonic)
     assert svc.clock_supported() is (missing is None)
@@ -142,6 +217,15 @@ def test_both_rights_are_needed_and_asked_once_a_minute(tmp_path, monkeypatch, f
     row = next(g for g in svc.controller_system_deps() if g["title"] == "Clock controls")["deps"][0]
     assert (row["satisfied"], row["required"], row["bootstrap"]) == (missing is None, False, False)
     assert "49-lhpc-clock.rules" in row["install"]
+
+
+def test_both_rights_without_the_save_unit_are_not_enough(tmp_path):
+    fake = FakeSystem(commands={("pkcheck", "--action-id", a, "--process", str(os.getpid())): OK for a in _RIGHTS},
+                      paths={"/usr/bin/pkcheck"})
+    svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    assert svc.clock_supported() is False
+    row = next(g for g in svc.controller_system_deps() if g["title"] == "Clock controls")["deps"][0]
+    assert row["satisfied"] is False and UNIT in row["install"]
 
 
 # --- setting the clock ---------------------------------------------------------------------------------------------
@@ -333,6 +417,46 @@ def test_a_set_says_what_the_crl_check_did(box, outcome):
     b.renews = outcome
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
     assert res.ok and res.data["crl"] == outcome and b.repairs == 1, res
+
+
+def test_a_set_saves_the_clock_for_fake_hwclock_before_the_crl_check(box):
+    b = box()
+    b.fake.paths.add(FHC)
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert res.ok and "saved time" not in res.summary, res.summary
+    assert b.saves == [(["systemctl", "start", "--no-ask-password", "lhpc-clock-save.service"], 10.0)]
+    assert b.order == ["SetNTP", "SetTime", "systemctl", "crl-refresh"]
+
+
+def test_a_box_without_fake_hwclock_saves_nothing(box):
+    b = box()
+    assert b.svc.clock_use("browser", value=str(NOW + DAY), apply=True).ok
+    assert b.order == ["SetNTP", "SetTime", "crl-refresh"]
+
+
+@pytest.mark.parametrize("answer, said", [
+    (CommandResult(1, "", "Job for lhpc-clock-save.service failed.\n"),
+     "The saved time was not updated (Job for lhpc-clock-save.service failed.)"),
+    (CommandResult(1, "", ""), "The saved time was not updated (exit code 1)"),
+    (TIMEOUT, "The saved time could not be confirmed (no answer in time)")])
+def test_a_save_that_did_not_work_leaves_the_set_done_and_gives_the_shell_command(box, answer, said):
+    b = box()
+    b.fake.paths.add(FHC)
+    b.save_answers = [answer]
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert res.ok and "The clock is set:" in res.summary, res.summary
+    assert said in res.summary and "sudo fake-hwclock save force" in res.summary
+    assert "Install or repair" in res.summary
+
+
+@pytest.mark.parametrize("answer, said", [(REFUSED, "Access denied"), (TIMEOUT, "no answer in time")])
+def test_a_set_that_failed_saves_nothing(box, answer, said):
+    b = box()
+    b.fake.paths.add(FHC)
+    b.time_answers = [answer]
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert not res.ok and "Setting the clock failed" in res.summary and said in res.summary
+    assert "SetTime" in b.order and b.saves == []
 
 
 def test_two_clicks_at_once_do_not_mix(box):

@@ -140,7 +140,12 @@ def _fakebin(tmp_path, *, no_sudo=False):
     # write (mode, path, $OP-resolved content) independently.
     pw = tmp_path / "power.log"
     nw = tmp_path / "network.log"
-    w("install", 'if printf "%s" "$*" | grep -q "49-lhpc-power"; then\n'
+    cu = tmp_path / "clock-unit.log"      # the clock save unit's temp write, its rename and the clock rule, in order
+    w("install", 'if printf "%s" "$*" | grep -q "lhpc-clock-save.service.new"; then\n'
+                 f'  echo "install $*" >> "{cu}"\n'
+                 '  if [ -n "${FAKE_CLOCK_UNIT_FAIL:-}" ]; then head -c 20 > "$CLOCK_UNIT_OUT.new"; exit 1; fi\n'
+                 '  cat > "$CLOCK_UNIT_OUT.new"\n'
+                 'elif printf "%s" "$*" | grep -q "49-lhpc-power"; then\n'
                  f'  echo "install $*" >> "{pw}"\n'
                  '  cat > "${POWER_RULE_OUT:-/dev/null}"\n'
                  'elif printf "%s" "$*" | grep -q "49-lhpc-network"; then\n'
@@ -148,6 +153,7 @@ def _fakebin(tmp_path, *, no_sudo=False):
                  '  cat > "${NETWORK_RULE_OUT:-/dev/null}"\n'
                  'elif printf "%s" "$*" | grep -q "49-lhpc-clock"; then\n'
                  f'  echo "install $*" >> "{tmp_path / "clock.log"}"\n'
+                 f'  echo "rule $*" >> "{cu}"\n'
                  '  cat > "${CLOCK_RULE_OUT:-/dev/null}"\n'
                  # A real install ONLY when the DESTINATION (the last argument) is inside this test's
                  # tmp tree -- a source under tmp_path with a system destination stays a no-op.
@@ -229,7 +235,10 @@ def _fakebin(tmp_path, *, no_sudo=False):
     eu = tmp_path / "etc-udev"; eu.mkdir(exist_ok=True)
     w("mktemp", f'case "${{1:-}}" in /etc/udev/rules.d/*) t="{eu}/${{1##*/}}"; t="${{t%XXXXXX}}tmp"; : > "$t"; '
                 f'echo "mktemp $*" >> "{tmp_path / "etc-udev.log"}"; echo "$t"; exit 0 ;; esac\nexec /usr/bin/mktemp "$@"\n')
+    # The clock save unit's rename: the scratch temp replaces CLOCK_UNIT_OUT, which gets bytes only this way.
     w("mv", 'last=""; for a in "$@"; do last="$a"; done\n'
+            f'case "$last" in /etc/systemd/system/lhpc-clock-save.service) echo "mv $*" >> "{cu}"; '
+            'exec /usr/bin/mv -f "$CLOCK_UNIT_OUT.new" "$CLOCK_UNIT_OUT" ;; esac\n'
             f'case "$last" in /etc/udev/rules.d/*) echo "mv $*" >> "{tmp_path / "etc-udev.log"}"; '
             f'src=""; for a in "$@"; do case "$a" in -*) ;; *) [ "$a" = "$last" ] || src="$a";; esac; done; '
             f'exec /usr/bin/mv -f "$src" "{eu}/${{last##*/}}" ;; esac\nexec /usr/bin/mv "$@"\n')
@@ -299,6 +308,7 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
            "FSTAB": str(fstab or (tmp_path / "fstab")),
            "WIFI_PSAVE_CONF": str(tmp_path / "wifi-nopowersave.conf"),   # redirect the Wi-Fi write to a temp
            "CLOCK_RULE_OUT": str(tmp_path / "clock-rule.out"),
+           "CLOCK_UNIT_OUT": str(tmp_path / "clock-unit.out"),
            "POWER_RULE_OUT": str(tmp_path / "power-rule.out"),   # capture the polkit-rule heredoc bodies
            "NETWORK_RULE_OUT": str(tmp_path / "network-rule.out")}
 
@@ -1578,6 +1588,43 @@ def test_power_controls_installed_by_default(tmp_path):
     assert clock_log.count("install") == 1
     assert "-D -m 0644" in clock_log and "/etc/polkit-1/rules.d/49-lhpc-clock.rules" in clock_log
     assert (tmp_path / "clock-rule.out").read_text() == deps_mod.clock_rule_text(_USER)
+    # the save unit: written to a temporary name, renamed into place, and only then the rule
+    assert _clock_steps(tmp_path) == _CLOCK_STEPS
+    assert (tmp_path / "clock-unit.out").read_text() == deps_mod.clock_save_unit_text()
+
+
+_CLOCK_STEPS = ["install -D -m 0644 /dev/stdin /etc/systemd/system/.lhpc-clock-save.service.new",
+                "mv -f /etc/systemd/system/.lhpc-clock-save.service.new /etc/systemd/system/lhpc-clock-save.service",
+                "rule -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-clock.rules"]
+
+
+def _clock_steps(d):
+    log = d / "clock-unit.log"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize("set_up", [False, True])
+def test_a_failed_clock_unit_write_leaves_unit_and_rule_and_stops_the_run(tmp_path, set_up):
+    """The unit's temporary write fails part-way: no rename, no rule, no done line, the run fails; on a box that is
+    already set up the unit and the rule keep their bytes. A good run over that box replaces both, unit first."""
+    unit, rule = tmp_path / "clock-unit.out", tmp_path / "clock-rule.out"
+    if set_up:
+        unit.write_text("old unit\n")
+        rule.write_text("old rule\n")
+    r, *_ = _run(tmp_path, ["--spi-mode", "skip"], extra_env={"FAKE_CLOCK_UNIT_FAIL": "1"})
+    assert r.returncode != 0
+    assert _clock_steps(tmp_path) == _CLOCK_STEPS[:1] and not (tmp_path / "clock.log").exists()
+    assert "clock controls: clock polkit rule and save unit installed" not in r.stdout
+    if set_up:
+        assert (unit.read_text(), rule.read_text()) == ("old unit\n", "old rule\n")
+    else:
+        assert not unit.exists() and not rule.exists()
+    (tmp_path / "clock-unit.log").unlink()
+    r, *_ = _run(tmp_path, ["--spi-mode", "skip"])
+    from lhpc.core import deps as deps_mod
+    assert r.returncode == 0, r.stderr
+    assert _clock_steps(tmp_path) == _CLOCK_STEPS
+    assert (unit.read_text(), rule.read_text()) == (deps_mod.clock_save_unit_text(), deps_mod.clock_rule_text(_USER))
 
 
 def test_polkit_package_matrix_of_the_three_flags(tmp_path):
@@ -1597,6 +1644,7 @@ def test_polkit_package_matrix_of_the_three_flags(tmp_path):
         assert (d / "power.log").exists() is want_power, flags
         assert (d / "network.log").exists() is want_net, flags
         assert (d / "clock.log").exists() is (clock not in flags), flags
+        assert (d / "clock-unit.log").exists() is (clock not in flags), flags
         assert ("clock controls: skipped (--no-clock-controls)" in r.stdout) is (clock in flags), flags
         if not want_power:
             assert "power controls: skipped (--no-power-controls)" in r.stdout
