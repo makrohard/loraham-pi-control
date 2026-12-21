@@ -1235,28 +1235,40 @@ def test_the_repair_runs_beside_no_other_task(after_the_button, units_repair, mo
     assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
 
 
+@pytest.mark.parametrize("before", ["the shell update's", "none"])
 def test_the_shell_updates_repair_ends_ok_when_the_record_before_it_cannot_be_put_back(after_the_button,
-                                                                                       units_repair, monkeypatch):
+                                                                                       units_repair, monkeypatch,
+                                                                                       before):
     """The owner record that names the repair is put back after it as far as it can be: a full disk then does not turn
-    a finished repair into a failed one."""
+    a finished repair into a failed one, whether the record before it is written back (the shell update's own) or
+    removed (none)."""
     import fcntl
     import os
+    from contextlib import ExitStack
     from lhpc.core import runtime_fs
     svc, _fake, ud = after_the_button()
-    parent = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
-    fcntl.flock(parent, fcntl.LOCK_EX)                    # the shell update holds admission
-    real_unlink = runtime_fs.unlink
+    fired = []
 
-    def unlink(paths, path, *a, **kw):
-        if path.name.endswith(".owner") and not svc.units_stale():   # after the repair's clear
-            raise OSError(28, "No space left on device")
-        return real_unlink(paths, path, *a, **kw)
-    monkeypatch.setattr(runtime_fs, "unlink", unlink)
-    try:
+    def full_disk(real):
+        def write(paths, path, *a, **kw):
+            if path.name.endswith(".owner") and not svc.units_stale():   # after the repair's clear
+                fired.append(path.name)
+                raise OSError(28, "No space left on device")
+            return real(paths, path, *a, **kw)
+        return write
+    with ExitStack() as held:
+        if before == "none":
+            parent = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
+            held.callback(os.close, parent)
+            fcntl.flock(parent, fcntl.LOCK_EX)            # admission held, no owner record
+            monkeypatch.setattr(runtime_fs, "unlink", full_disk(runtime_fs.unlink))
+        else:                                             # the shell update holds admission as it does
+            parent = held.enter_context(reslock.operation_lock(svc._paths, svc.ADMISSION_KEY,
+                                                               "self-update-operator")).fileno()
+            monkeypatch.setattr(runtime_fs, "write_marker", full_disk(runtime_fs.write_marker))
         code, out = units_repair(svc, "--lock-fd", str(parent))
-    finally:
-        os.close(parent)
-    assert code == 0 and svc.self_update_incomplete() == ("", "") and _verdicts(svc) == {"ok"}, out
+    assert fired and code == 0, (fired, out)
+    assert svc.self_update_incomplete() == ("", "") and _verdicts(svc) == {"ok"}, out
 
 
 @pytest.mark.parametrize("route", ["shell", "repair unit", "console repair", "console update"])
