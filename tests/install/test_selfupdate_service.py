@@ -1397,7 +1397,13 @@ def test_the_repair_takes_no_flag_that_skips_admission(tmp_path, monkeypatch, fl
     assert cli.main(["_units-repair", "--root", str(tmp_path), flag]) != 0       # refused before it runs
 
 
-def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the_button, units_repair, monkeypatch):
+@pytest.mark.parametrize("route, fault", [("hidden command", "full disk"), ("console or shell", "full disk"),
+                                          ("console or shell", "lock folder is a file")])
+def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the_button, units_repair, monkeypatch,
+                                                                       route, fault):
+    """The shared repair the console, doctor and `--repair-integration` call: a result, not an exception."""
+    import shutil
+
     from lhpc.core import runtime_fs
     svc, fake, ud = after_the_button()
     real = runtime_fs.write_marker
@@ -1406,12 +1412,38 @@ def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the
         if path.parent.name == "locks":
             raise OSError(28, "No space left on device")
         return real(paths, path, *a, **kw)
-    monkeypatch.setattr(runtime_fs, "write_marker", full_disk)
-    recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+    if fault == "full disk":
+        monkeypatch.setattr(runtime_fs, "write_marker", full_disk)
+    else:
+        locks = svc._paths.under("state", "locks")
+        shutil.rmtree(locks, ignore_errors=True)
+        locks.write_text("")
+    records, units = _records(svc), _unit_bytes(ud)
     del fake.calls[:]
-    code, out = units_repair(svc)
-    assert code == 1 and len(out) == 1 and "No space left on device" in out[0], out
-    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+    if route == "hidden command":
+        code, out = units_repair(svc)
+        assert code == 1 and len(out) == 1 and "No space left on device" in out[0], out
+    else:
+        res = svc.self_update_repair_integration(restart=False)
+        assert not res.ok and "could not finish: " in res.summary, res.summary
+        assert ("No space left on device" in res.summary) == (fault == "full disk"), res.summary
+        assert res.next_commands == [_REPAIR]
+    assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
+
+
+def test_a_finished_repair_stands_when_the_lock_owner_record_cannot_be_removed(after_the_button, monkeypatch):
+    from lhpc.core import runtime_fs
+    svc, _fake, ud = after_the_button()
+    real, failed = runtime_fs.unlink, []
+
+    def full_disk(paths, path, *a, **kw):
+        if path.parent.name == "locks" and svc.self_update_incomplete() == ("", ""):     # after the clear
+            failed.append(path.name)
+            raise OSError(28, "No space left on device")
+        return real(paths, path, *a, **kw)
+    monkeypatch.setattr(runtime_fs, "unlink", full_disk)
+    res = svc.self_update_repair_integration(restart=False)
+    assert failed and res.ok and _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", ""), res.summary
 
 
 def test_the_line_stays_while_the_repair_fails_and_goes_with_the_shells_update(after_the_button, units_repair,
