@@ -826,9 +826,9 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     started, real_run, after = [], subprocess.run, []
 
     def run(argv, *a, **k):
-        started.append([str(x) for x in argv])
+        started.append(([str(x) for x in argv], k.get("pass_fds", ())))
         done = real_run(argv, *a, **k)
-        if "_units-repair" in started[-1]:                    # the update still holds admission after its child
+        if "_units-repair" in started[-1][0]:                 # the update still holds admission after its child
             after.append((_admission_free(env["paths"]),
                           (reslock.read_owner(env["paths"], "controller-task-admission") or {}).get("operation")))
         return done
@@ -836,9 +836,10 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     gitrepo.upstream_commit(env["up"])
     assert main(["self-update", "--apply", "--yes"]) == 0, capsys.readouterr().out
     assert {kind: (units / kind).read_text() for kind in U.ALL_UNITS} == new
-    repairs = [a for a in started if "_units-repair" in a]          # under the update's admission, inherited
-    assert len(repairs) == 1 and repairs[0][:7] == [sys.executable, "-m", "lhpc", "_units-repair", "--root", root,
-                                                    "--lock-fd"], repairs
+    repairs = [(a, fds) for a, fds in started if "_units-repair" in a]   # under the update's admission, inherited
+    assert len(repairs) == 1 and len(repairs[0][1]) == 1, repairs
+    assert repairs[0][0] == [sys.executable, "-m", "lhpc", "_units-repair", "--root", root,
+                             "--lock-fd", str(repairs[0][1][0])], repairs
     assert after == [(False, "self-update-operator")]
     assert "systemd units installed again" in capsys.readouterr().out
     assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
