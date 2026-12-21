@@ -1729,8 +1729,8 @@ def _proxy_applied(tmp_path, monkeypatch=None, fw=None, **cfg):
     from lhpc.core import runtime_fs
     paths = Paths(runtime_root=tmp_path)
     boot = ControllerService(system=FakeSystem().system, paths=paths)
-    boot.webserver_init(dns_sans=["pi.local"])
-    boot.stack_web_configure("meshtastic@r1", **cfg)
+    assert boot.webserver_init(dns_sans=["pi.local"]).ok
+    assert boot.stack_web_configure("meshtastic@r1", **cfg).ok
     runtime_fs.mkdir(paths, "state", "run")
     runtime_fs.write_marker(paths, paths.under(*webserver.NGINX_PID), str(os.getpid()))
     staged = str(paths.under(*webserver.NGINX_CONF_STAGED))
