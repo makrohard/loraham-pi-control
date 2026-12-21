@@ -38,10 +38,10 @@ def test_the_backup_downloads_and_its_upload_shows_the_plan_that_cancel_leaves(p
 
 
 # Records each change of what #backup-progress shows (the texts of its unhidden banners), as it happens.
-_WATCH = """() => { const box = document.getElementById('backup-progress'); window.lhpcShown = [];
+_WATCH = """() => { const box = document.getElementById('backup-progress'); window.backupSeen = [];
   new MutationObserver(() => {
     const now = Array.from(box.children).filter(w => !w.hidden).map(w => w.textContent.trim()).join(' | ');
-    if (window.lhpcShown[window.lhpcShown.length - 1] !== now) window.lhpcShown.push(now); })
+    if (window.backupSeen[window.backupSeen.length - 1] !== now) window.backupSeen.push(now); })
     .observe(box, {attributes: true, attributeFilter: ['hidden'], subtree: true}); }"""
 
 
@@ -52,7 +52,7 @@ def test_create_backup_shows_creating_then_successful(page, lab):
     with page.expect_download():
         page.locator(PANEL + " form[action$='/backup/download'] button[type=submit]").click()
     page.wait_for_selector("#backup-progress >> text=Backup successful", state="visible")
-    assert page.evaluate("window.lhpcShown") == ["Creating backup...", "Backup successful"]
+    assert page.evaluate("window.backupSeen") == ["Creating backup...", "Backup successful"]
     assert not page.locator("#backup-progress >> text=Creating backup...").is_visible()
 
 
@@ -79,7 +79,7 @@ def test_only_this_clicks_done_cookie_shows_successful(page, lab):
         page.clock.run_for(1000)
 
     done(other)
-    assert page.evaluate("window.lhpcShown") == ["Creating backup..."]
+    assert page.evaluate("window.backupSeen") == ["Creating backup..."]
     assert page.locator("#backup-progress >> text=Creating backup...").is_visible()
     done(mark)
-    assert page.evaluate("window.lhpcShown") == ["Creating backup...", "Backup successful"]
+    assert page.evaluate("window.backupSeen") == ["Creating backup...", "Backup successful"]
