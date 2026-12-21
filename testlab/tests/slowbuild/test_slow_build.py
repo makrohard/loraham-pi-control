@@ -526,7 +526,7 @@ def _units_after_helper(lhpc: Path, root: Path, env: dict, changed: bool) -> Non
             timeout=HARNESS_S, check=False))
     out = _judged("verify-set", subprocess.run(
         [str(lhpc.parent / "python"), "-m", "lhpc.core.updater_units", "verify-set", str(root)], env=env,
-        capture_output=True, text=True, timeout=600, check=False))
+        cwd=str(root), capture_output=True, text=True, timeout=600, check=False))
     assert out.split() == ["ok"], f"the units are not this commit's after the update: {out.strip()}"
     record = root.joinpath(*updater_units.SELFUPDATE_INCOMPLETE_REL)
     assert not record.exists(), f"a state is still recorded after the update: {record.read_text()!r}"
@@ -620,7 +620,9 @@ def _box_at(tmp_path: Path, prev: str, cand: str) -> tuple[Path, dict, Path, Pat
     LabServer(root).init_and_reset()
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"reset-logs-{prev}.txt").write_text(lab_logs(lab_env(root), start, tails=0) + "\n")
-    env = _box_env(root, tmp_path / "home")
+    # The box's own processes import the box's venv: a local lab lane's PYTHONPATH names THIS commit's checkout
+    # (tests/README.md G3), which would run this commit's code in place of the previous release's.
+    env = {k: v for k, v in _box_env(root, tmp_path / "home").items() if k != "PYTHONPATH"}
     remote = tmp_path / "remote.git"
     co, venv = root / "src" / "loraham-pi-control", root / "venv" / "lhpc"
     _git("clone", "--quiet", "--bare", str(REPO), str(remote))
@@ -642,11 +644,9 @@ def _box_at(tmp_path: Path, prev: str, cand: str) -> tuple[Path, dict, Path, Pat
     pip = [str(venv / "bin" / "python"), "-m", "pip", "install", "-q"]
     for target in (co, co / "testlab"):          # release-1 and its own lab provider
         subprocess.run([*pip, "-e", str(target)], check=True, timeout=HARNESS_S)
-    # The release's own package first: a local lab lane's PYTHONPATH names THIS commit's checkout (tests/README.md G3).
-    prev_env = {**env, "PYTHONPATH": str(co)}
-    _kinds, source = _install_units(venv / "bin" / "python", root, prev_env)
+    _kinds, source = _install_units(venv / "bin" / "python", root, env)
     assert Path(source).is_relative_to(co), f"the units were rendered by {source}, not by {prev} at {co}"
-    _release1_overlay(venv / "bin" / "python", root, prev_env)
+    _release1_overlay(venv / "bin" / "python", root, env)
     if WHEELS:
         env = _offline(_local_pip(env, tmp_path / "pipconf"))
     return root, env, co, venv
