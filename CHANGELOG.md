@@ -20,6 +20,8 @@
 - The Firewall page and `lhpc firewall` name an unreadable settings file when LHPC needs it to build the rules.
 - Voice: opening the settings or quitting while talking ends the transmission first, and a stalled microphone no
   longer blocks them. Run `lhpc update voice --yes`, then `lhpc build voice --yes`.
+- MeshCore: the GPS file for openHop never takes over a file another account left at its temporary name. Run
+  `lhpc build meshcore --yes`.
 
 ## 0.16.15
 

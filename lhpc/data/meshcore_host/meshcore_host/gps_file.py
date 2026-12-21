@@ -65,8 +65,10 @@ class NmeaFile:
         tmp = self.path.with_name(f".{self.path.name}.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            # O_NOFOLLOW: in the shared /dev/shm another account could plant a link at the tmp name
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            self._drop_own_tmp(tmp)
+            # O_EXCL: in the shared /dev/shm another account could plant a file or a link at the tmp
+            # name; the open then fails instead of writing into it
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as fh:
                 fh.write(text)
             os.replace(tmp, self.path)
@@ -74,6 +76,16 @@ class NmeaFile:
             logger.warning("GPS file not written (%s)", exc)
             return False
         return True
+
+    @staticmethod
+    def _drop_own_tmp(tmp: Path) -> None:
+        """Remove a tmp file of ours that an earlier write left behind."""
+        try:
+            st = os.lstat(tmp)
+        except FileNotFoundError:
+            return
+        if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid():
+            os.unlink(tmp)
 
     def start(self) -> None:
         """Write once, then refuse a file that is not ours or that this write did not reach: in the

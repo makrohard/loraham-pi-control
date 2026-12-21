@@ -105,6 +105,28 @@ def test_a_link_planted_at_the_tmp_name_is_not_written_through(tmp_path):
     assert victim.read_text() == "keep" and not (tmp_path / "gps.nmea").exists()
 
 
+def test_a_tmp_file_another_account_left_is_not_taken_over(tmp_path, monkeypatch):
+    """A regular file at the tmp name that is not ours stays as it is and never becomes the GPS file."""
+    planted = tmp_path / ".gps.nmea.tmp"
+    planted.write_text("planted")
+    uid = os.geteuid()
+    monkeypatch.setattr(gps_file.os, "geteuid", lambda: uid + 1)     # the tmp now reads as another account's
+    f = NmeaFile(str(tmp_path / "gps.nmea"))
+    f.set_position(50.5, 8.0)
+    assert f.write() is False
+    assert planted.read_text() == "planted" and not (tmp_path / "gps.nmea").exists()
+
+
+def test_a_tmp_file_of_ours_left_behind_is_replaced(tmp_path):
+    (tmp_path / ".gps.nmea.tmp").write_text("left by an earlier write")
+    f = NmeaFile(str(tmp_path / "gps.nmea"))
+    f.set_position(50.5, 8.0)
+    assert f.write() is True
+    lines = (tmp_path / "gps.nmea").read_text().splitlines()
+    assert [line[:7] for line in lines] == ["$GPRMC,", "$GPGGA,"] and all(_valid(line) for line in lines)
+    assert not (tmp_path / ".gps.nmea.tmp").exists()
+
+
 @pytest.mark.parametrize("case", ["foreign owner", "directory at the path", "directory at the tmp name",
                                   "our old file, directory at the tmp name"])
 def test_a_gps_file_another_account_owns_refuses_the_start(tmp_path, monkeypatch, case):
