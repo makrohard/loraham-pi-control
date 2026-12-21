@@ -23,7 +23,7 @@ from lhpc.core import selfupdate
 from lhpc.core import updater_units as U
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import RealSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
 pytestmark = pytest.mark.safety("selfupdate-transaction")
 
@@ -310,8 +310,12 @@ def test_a_repair_cut_at_any_write_stays_recorded_and_the_next_one_finishes(unit
     """The state goes last, and the console's line about that run goes with it."""
     svc, _fake, ud = unit_box()
     _button_run(svc)
-    run_interrupted(ud.parents[2], lambda: svc.self_update_repair_integration(restart=False), fail_at=point,
-                    exc=FAILURES[failure], raw=UNIT_WRITES)
+    _log, outcome = run_interrupted(ud.parents[2], lambda: svc.self_update_repair_integration(restart=False),
+                                    fail_at=point, exc=FAILURES[failure], raw=UNIT_WRITES)
+    if failure == "KeyboardInterrupt":
+        assert isinstance(outcome, KeyboardInterrupt), outcome
+    else:                                                 # a write that fails is the repair's result, not a crash
+        assert isinstance(outcome, ActionResult) and not outcome.ok, outcome
     assert svc.units_stale() and svc.self_update_status()["last_apply"]["ok"] is False
     assert svc.self_update_repair_integration(restart=False).ok
     assert svc.self_update_incomplete() == ("", "") and svc.self_update_status()["last_apply"]["ok"] is True
