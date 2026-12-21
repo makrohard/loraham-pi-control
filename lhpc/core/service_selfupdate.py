@@ -1950,7 +1950,7 @@ class SelfUpdateOpsMixin:
         per = integ.get("per_unit", {})
         bad = {k: v for k, v in per.items() if v not in fixable_set}
         if bad and all(v == updater_units.COMPATIBLE for v in bad.values()):
-            # Another release's units: ours, but only the shell repair rewrites them.
+            # Another release's units: ours, but this update does not rewrite them; the unit repair does.
             return ActionResult(False, "The units are another release's (compatible): run "
                                 "`lhpc self-update --repair-integration` from an operator shell, "
                                 "then update.", data={"integration": status, "compatible": True},
