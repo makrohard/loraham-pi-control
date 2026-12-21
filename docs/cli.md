@@ -487,9 +487,9 @@ lhpc webserver expose [--cidr C ...] [--access-mode M] [--confirm-phrase P] [--r
 lhpc webserver proxy <page> [--mode local|lan|public] [--port P] [--scheme https|http] [--access-mode M] [--cidr C ...] [--confirm-phrase P]
 #   <page> = <stack>@<rid> (the stack's first web UI on that radio), or <stack>-<component>@<rid> for its further web UIs
 # --auth is an alias for --access-mode on configure / expose / proxy
-lhpc webserver disable-remote          # bind back to loopback
+lhpc webserver disable-remote          # save the loopback bind; `lhpc webserver apply` activates it
 lhpc webserver reset-defaults          # reset desired config to safe defaults
-lhpc webserver tls-renew               # renew the HTTPS server certificate
+lhpc webserver tls-renew               # renew the HTTPS server certificate; `lhpc webserver apply` serves it
 lhpc webserver logs [--access] [--lines N]   # error log by default, 300 lines
 lhpc webserver cert list
 lhpc webserver cert issue <label>      # issue a cert + one-time .p12 passphrase (shown once)

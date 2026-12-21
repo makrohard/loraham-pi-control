@@ -540,6 +540,7 @@ def test_the_marker_lives_inside_the_pki_tree(tmp_path):
 def test_init_under_an_unverified_clock_succeeds_with_the_provisional_window(tmp_path, monkeypatch):
     res = _svc(tmp_path, synced=False, monkeypatch=monkeypatch).webserver_init()
     assert res.ok, res.summary
+    assert res.next_commands == ["lhpc webserver verify", "lhpc webserver apply", "lhpc doctor"]
     # the normalisation runs in the console's watchdog only (finding 22): the message says so
     assert "console re-dates the server certificate" in res.summary, res.summary
     p = Paths(runtime_root=tmp_path)

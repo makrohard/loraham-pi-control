@@ -338,9 +338,9 @@ class WebserverOpsMixin:
             return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL) "
                                 "with a provisional date: the clock is not verified; the console "
                                 "re-dates the server certificate and CRL once it is",
-                                next_commands=["lhpc webserver verify", "lhpc doctor"])
+                                next_commands=["lhpc webserver verify", "lhpc webserver apply", "lhpc doctor"])
         return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL)",
-                            next_commands=["lhpc webserver verify"])
+                            next_commands=["lhpc webserver verify", "lhpc webserver apply"])
 
     # ---- one lock for the PKI writers --------------------------------------------------------
     # The watchdog rebuilds the CRL from a background thread: without a lock it could overwrite a revocation committed
@@ -435,8 +435,8 @@ class WebserverOpsMixin:
         except (ValidationError, _config.ConfigError) as exc:
             return ActionResult(False, f"invalid webserver config: {exc}")
         self._invalidate_config()
-        return ActionResult(True, "webserver configuration saved (desired; run verify/apply)",
-                            next_commands=["lhpc webserver verify"])
+        return ActionResult(True, "webserver configuration saved (desired; run apply, then verify)",
+                            next_commands=["lhpc webserver apply", "lhpc webserver verify"])
 
     @invalidates_snapshot
     def webserver_configure_apply(self, *, bind=None, port=None, scheme=None, access_mode=None,
@@ -1434,9 +1434,9 @@ class WebserverOpsMixin:
     def webserver_disable_remote(self) -> ActionResult:
         _config.save_webserver_config(self._paths, bind="127.0.0.1", remote_exposed=False)
         self._invalidate_config()
-        return ActionResult(True, "remote exposure disabled (bind reset to loopback) — "
-                            "verify to prove the remote listener has ceased",
-                            next_commands=["lhpc webserver verify"])
+        return ActionResult(True, "saved: remote access off (bind 127.0.0.1); the console stays reachable "
+                            "as before until you apply",
+                            next_commands=["lhpc webserver apply", "lhpc webserver verify"])
 
     @invalidates_snapshot
     def webserver_reset_defaults(self) -> ActionResult:
@@ -1567,7 +1567,7 @@ class WebserverOpsMixin:
         except _pki.PKIError as exc:
             return ActionResult(False, f"server certificate renewal failed: {exc}")
         return ActionResult(True, f"server certificate renewed (serial {summ['serial']})",
-                            data=summ)
+                            next_commands=["lhpc webserver apply"], data=summ)
 
     @invalidates_snapshot
     def webserver_cert_issue(self, label, passphrase, accept_unverified: bool = False) -> ActionResult:
