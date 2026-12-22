@@ -550,7 +550,7 @@ def test_the_firewalls_note_is_on_the_result_after_the_restart(moving, monkeypat
 
 @pytest.mark.parametrize("saved_meanwhile", [False, True])
 def test_a_later_restart_records_its_policy_only_while_it_is_the_saved_one(moving, saved_meanwhile):
-    """A second Apply between the first one's answer and its restart: nginx then runs the second one's settings."""
+    """Other settings saved between the answer and the restart: nginx may run those."""
     _seed_meshcom_public(moving.paths)
     moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
     moving.post("/webserver/apply")

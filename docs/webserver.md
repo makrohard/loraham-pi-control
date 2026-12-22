@@ -352,8 +352,9 @@ names the settings of every enabled saved page, its radio on or off: those the o
 that is not green, the worst first, with a link to the setting that helps; three or more of a kind share a line.
 The panels (the console's Monitor, a stack page's Info) and, for the console, `lhpc webserver status` use the same
 words. A page that only this box can reach is green, also with plain http. A page that nothing serves does not
-count, and its row says *proxy not active*. While the listeners or the firewall can't be read, or nginx runs but
-the record of its last Apply is lost, the box is never green, and a line says so. The ports' own colours: [firewall](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
+count, and its row says *proxy not active*. While the listeners or the firewall can't be read, or the console is
+opened through nginx and the record of the last Apply is lost, the box is never green, and a line says so (for a lost
+record press Apply). The ports' own colours: [firewall](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
 
 ## Applying changes and recovery
 
