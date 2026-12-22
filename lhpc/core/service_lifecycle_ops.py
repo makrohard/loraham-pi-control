@@ -1798,6 +1798,8 @@ class LifecycleOpsMixin:
         from . import commands
         if not comp.run_argv:
             return "(no run command)"
+        if refused := _meshcore_mode.no_client_command(self, comp.id, inst):
+            return f"(no run command: {refused})"
         op = self.config().operator
         runtime = str(self._paths.runtime_root)
         src = str(self._paths.resolve_source(comp.source.path)) if comp.source else runtime

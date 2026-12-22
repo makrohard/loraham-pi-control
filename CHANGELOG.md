@@ -45,6 +45,8 @@ Main features
 - Console: Firewall › Apply & commands also has an Apply web server button, below its command. Home's firewall apply
   instructions link there when its Apply button is available.
 - Home: NomadNet and Voice (terminal), opened with the command LHPC shows, now read running, on their own radio only.
+- MeshCore as repeater only: Home and the Apps page say why there is no MeshCore CLI command instead of showing one that
+  cannot connect.
 
 ## 0.17.0
 

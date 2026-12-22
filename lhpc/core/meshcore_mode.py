@@ -105,6 +105,16 @@ def _node_live(svc, inst) -> bool:
     return instances.instance_runs(svc, svc.stack(STACK_ID).component(NODE_ID), inst, inst.band)
 
 
+def no_client_command(svc, cid: str, inst) -> str:
+    """Why a Companion client of `inst` has no command to show, "" when it has one: by the running mode while the node
+    runs (its generated config outlives a stop), else by the saved one."""
+    if cid not in CLIENT_IDS:
+        return ""
+    mode = svc.meshcore_running_mode(inst) if _node_live(svc, inst) else svc.meshcore_mode_display(inst)
+    return "" if clients_available(mode) else \
+        "MeshCore is repeater only on this radio; its Web UI and CLI need mode chat or chat+repeater"
+
+
 def start_refusal(svc, target: str, inst):
     """What the MeshCore mode rules out, refused BEFORE any mutation: a Companion client
     (webui / cli) while the stack runs repeater-only — there is no TCP 5000 to connect to —

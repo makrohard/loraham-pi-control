@@ -4,6 +4,7 @@ r2's lock, never the template's port 5000. A radio's page lists the tools only w
 never while it runs only on another one. Through the rendered page, the command box's exact text."""
 import pathlib
 
+import pytest
 import radios_fixture
 from htmlq import parse
 
@@ -91,3 +92,43 @@ def test_a_command_of_lhpc_itself_is_shown_bare_on_every_page_and_in_the_shell(t
         assert home.by_id(f"runi-meshtastic-cli-{rid}").text == "lhpc meshtastic --help", rid
     plan = plain.start("meshtastic-cli", inst=instances.copy_of(plain, "meshtastic", "r2")[0])      # nothing runs yet
     assert plan.ok and plan.details[-1].strip() == "lhpc meshtastic --help", (plan.summary, plan.details)
+
+
+def _repeater_on_r2(tmp_path, live, saved="repeater", launched="repeater"):
+    """r2's MeshCore saved in mode `saved`, its generated config from a launch in mode `launched`, running if `live`; r3
+    runs as chat. The service."""
+    radios_fixture.write(tmp_path, (radios_fixture.R3, radios_fixture.R2_868))
+    table = {500 + n: ["python", "-m", "meshcore_host", f"{tmp_path}/config/files/{rid}/meshcore.toml"]
+             for n, rid in enumerate(("r2", "r3") if live else ("r3",))}
+    svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
+    assert svc.save_config("meshcore", {"file_mode": saved, "file_repeater_name": "Relay 1"},
+                           inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
+    gen = tmp_path / "config/files/r2/meshcore.toml"
+    gen.parent.mkdir(parents=True, exist_ok=True)
+    gen.write_text(f'[repeater]\nrole = "{launched}"\n')
+    return svc
+
+
+NO_CLI = "(no run command: MeshCore is repeater only on this radio; its Web UI and CLI need mode chat or chat+repeater)"
+
+
+def test_a_repeater_only_node_shows_why_there_is_no_cli_command(tmp_path, web):
+    # r2 runs as repeater only (no Companion port), r3 as chat; red before: r2's Apps page and Home card showed a command
+    # that ends in "Connect call failed"
+    svc = _repeater_on_r2(tmp_path, live=True)
+    client = web(service_factory=lambda: svc)
+    home = parse(client.get("/").get_data(as_text=True))
+    for rid, want in (("r2", NO_CLI), ("r3", _expected(tmp_path, "r3/", 5266))):
+        page = parse(client.get(f"/stacks?radio={rid}&open=meshcore").get_data(as_text=True))
+        assert page.by_id("runc-meshcore-cli").text == want, rid
+        assert home.by_id(f"runi-meshcore-cli-{rid}").text == want, rid
+
+
+@pytest.mark.parametrize("live, saved, launched, none", [
+    (True, "chat", "repeater", True), (True, "repeater", "chat+repeater", False),       # it runs: as launched
+    (False, "chat", "repeater", False), (False, "repeater", "chat", True)])             # stopped: as saved
+def test_the_cli_command_follows_the_running_mode_else_the_saved_one(tmp_path, live, saved, launched, none):
+    svc = _repeater_on_r2(tmp_path, live, saved, launched)
+    cli = svc.stack("meshcore").component("meshcore-cli")
+    got = svc.manual_start_command(cli, instances.copy_of(svc, "meshcore", "r2")[0])
+    assert got == (NO_CLI if none else _expected(tmp_path, "r2/", 5133))
