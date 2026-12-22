@@ -43,7 +43,7 @@ def test_home_says_what_the_firewall_panel_says_and_shows_the_command_only_when_
     box = doc.within(doc.by_id("wsbox"))
     home = box.within(box.find("div", class_="wsgroup")[0])
     panel = parse(client.get("/stacks").get_data(as_text=True))
-    said, = [p.text for p in panel.within(panel.by_id("firewall-row")).find("p", class_="muted") if says in p.text]
+    said, = {p.text for p in panel.within(panel.by_id("firewall-row")).find("p", class_="muted") if says in p.text}
     assert said in home.text
     assert ("firewall-apply.sh" in home.text, "lhpc webserver apply" in home.text) == (command, command)
 

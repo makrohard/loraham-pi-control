@@ -47,6 +47,7 @@ def _ssh(source):
 WHY = "nft refused the candidate transaction: not supported"
 # Settings the simulated kernel refuses, for its `refused` names their port.
 REFUSED = [*_ssh("anywhere"), {"name": "Refused", "port": "4999", "proto": "tcp", "from": "anywhere", "on": True}]
+EXTRA = [*_ssh("anywhere"), {"name": "Extra", "port": "4998", "proto": "tcp", "from": "anywhere", "on": True}]
 
 
 class _Kernel(_Nft):
@@ -74,12 +75,12 @@ class _AutoBox(Lab):
     def __init__(self, tmp_path, sockets, monkeypatch):
         super().__init__(tmp_path, monkeypatch, (R1, R2))
         self.paths, self.asked, self.done = Paths(runtime_root=self.root), [], threading.Semaphore(0)
-        self._said = []
+        self._said, self.units = [], True             # units: enabled at boot
         self.listen()
         self.nft = _Kernel(nft_table(monkeypatch).models)
         self.dirs = {"etc_dir": self.etc, "run_dir": self.run}
         monkeypatch.setattr(fw, "REQUEST_SOCKET", str(sockets / "request.sock"))
-        monkeypatch.setattr(ControllerService, "_fw_units_enabled", lambda svc: True)
+        monkeypatch.setattr(ControllerService, "_fw_units_enabled", lambda svc: self.units)
         monkeypatch.setattr(fh, "print", self._said.append, raising=False)       # what the unit sends back
         read = fh.read_request
 
@@ -1053,13 +1054,18 @@ class _Home:
     def look(self):
         """(what the page shows of the firewall, the signature it carries)"""
         doc = parse(self.client.get("/").get_data(as_text=True))
-        pill, = (p for p in doc.find("span") if (p["title"] or "").startswith("Managed firewall"))
+        pills = [p.text.strip() for p in doc.find("span") if (p["title"] or "").startswith(("Managed firewall", "Foreign"))]
         advice = [m.text for m in doc.find("span", class_="muted") if "apply" in m.text or "old openings" in m.text]
         grid, = (d for d in doc.find("div") if d.has_attr("data-dash-sig"))
-        return (pill.text.strip(), advice), grid["data-dash-sig"]
+        return (" · ".join(pills), advice), grid["data-dash-sig"]
 
     def poll(self):
         return self.client.get("/api/dash-signature").get_json()["sig"]
+
+
+def _receipt(box, **changed):
+    with open(fw.RECEIPT_PATH) as f:
+        box.write(fw.RECEIPT_PATH, {**json.load(f), **changed})
 
 
 def test_home_reloads_when_the_transition_cleanup_is_done(quiet, web):
@@ -1084,10 +1090,15 @@ def test_home_reloads_when_the_transition_cleanup_is_done(quiet, web):
 @pytest.mark.parametrize("before, change", [
     (lambda box: None, lambda box: (box.save(open_ports=REFUSED), box.svc().firewall_render())),
     (lambda box: (box.save(open_ports=REFUSED), box.svc().firewall_render()), lambda box: box.go(background=True)),
+    (lambda box: (box.save(open_ports=EXTRA), box.svc().firewall_render()), lambda box: box.go(background=True)),
     (lambda box: None, _unverified),
     (lambda box: None, lambda box: (setattr(box.nft, "late", -2.0 * fw.FRESH_WINDOW_S), box.check())),
     (lambda box: None, lambda box: box.write(fw.JOURNAL_DEST, {})),
-], ids=["saved, not asked for yet", "refused", "live rules gone", "last check too old", "apply at work"])
+    (lambda box: None, lambda box: _receipt(box, foreign_tables=["ip docker"])),
+    (lambda box: None, lambda box: _receipt(box, integration_rev="0" * 64)),
+    (lambda box: None, lambda box: setattr(box, "units", False)),
+], ids=["saved, not asked for yet", "refused", "applied", "live rules gone", "last check too old", "apply at work",
+        "foreign tables", "another helper", "not on at boot"])
 def test_home_reloads_when_its_firewall_line_changes(quiet, web, before, change):
     with quiet.serving():
         home = _Home(quiet, web)
