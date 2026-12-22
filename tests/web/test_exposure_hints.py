@@ -9,7 +9,7 @@ import pytest
 from htmlq import parse
 from lhpc.adapters.cli.main import main
 from lhpc.core import config as cfgmod
-from lhpc.core import webserver
+from lhpc.core import exposure_hints, webserver
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
@@ -57,9 +57,9 @@ def _applied(svc, console=None, page=None):
     svc._invalidate_config()
 
 
-def _home(web, svc):
+def _home(web, svc, **request):
     """(the box's pill, [(level, words, [link target])]) of the lines shown while the box is folded."""
-    r = web(service_factory=lambda: svc).get("/")
+    r = web(service_factory=lambda: svc).get("/", **request)
     assert r.status_code == 200
     doc = parse(r.get_data(as_text=True))
     box = doc.by_id("wsbox")
@@ -150,7 +150,7 @@ PORTS = {
     "open": (_open(8001), KISS, _fw((8001, [])), {}, "bad", ("LoRaHAM KISS TNC", "port 8001", "no login and open to everyone"),
              "allowed addresses", "#stack-settings-kiss"),
     "open, no list of its own": (_open(4403), MESHTASTIC, _fw((4403, [])), {}, "bad",
-                                 ("Meshtastic", "port 4403", "open to everyone"), "allowed addresses", FW_PORTS),
+                                 ("Meshtastic", "port 4403", "open to everyone"), "Firewall", FW_PORTS),
     "not verified": (_open(4403), MESHTASTIC, None, {}, "bad", ("Meshtastic", "port 4403", "firewall isn't verified"),
                      "Firewall", "/stacks?open=firewall#firewall-row"),
     "limited": (_open(8001), KISS, _fw((8001, HOME)), {}, "warn", ("port 8001", "no login", "only your allowed addresses"),
@@ -196,6 +196,15 @@ def test_the_worst_line_comes_first_and_many_of_a_kind_share_one(tmp_path, monke
     assert hrefs == [f"/stacks?open=app{n}&radio=r1#stack-webserver-app{n}@r1--settings" for n in range(3)]
 
 
+@pytest.mark.parametrize("lists,words", [
+    ([True] * 3, "allowed addresses"), ([False] * 3, "Firewall"), ([True, False, True], "allowed addresses / Firewall")])
+def test_a_shared_line_of_ports_names_the_setting_they_have(lists, words):
+    rows = [("warn", "port-lan", {"kind": "port", "name": "App", "sid": "app", "port": str(n), "has_bind": own})
+            for n, own in enumerate(lists)]
+    [line] = exposure_hints.lines(rows)
+    assert line["link"] == words and [i["allow_list"] for i in line["items"]] == lists
+
+
 def test_a_page_nobody_serves_does_not_colour_the_box_but_only_when_that_is_known(tmp_path, monkeypatch, web):
     risky = _policy("no-auth", EVERY, "http")
     svc = _svc(tmp_path, monkeypatch, [Listener("ipv4", "127.0.0.1", 8770, 1)], _fw(), {70: MESHTASTIC})
@@ -219,7 +228,57 @@ def test_a_page_nobody_serves_does_not_colour_the_box_but_only_when_that_is_know
                                         **_policy("auth-everywhere", HOME))
         pill, lines = _home(web, _svc(tmp_path, monkeypatch, [], _fw(), {70: MESHTASTIC}))
         assert (pill.text, [lvl for lvl, _t, _h in lines]) == (
-            ("exposed", ["bad", "warn"]) if safe == "console" else ("unknown", ["warn"]))
+            ("exposed", ["bad"]) if safe == "console" else ("unknown", ["warn"]))
+
+
+@pytest.mark.parametrize("saved,label,level", [
+    (_policy("no-auth", EVERY, "http"), "exposed", "bad"), (_policy("auth-everywhere", EVERY), "review", "warn"),
+    (_policy("auth-everywhere", HOME), "unknown", "warn")], ids=["no login", "public range", "nothing unsafe"])
+def test_a_running_nginx_whose_applied_record_is_lost_is_never_green(tmp_path, monkeypatch, web, saved, label, level):
+    # nginx still has the page on 8445 without a login; port 8446 is saved, not applied.
+    svc = _svc(tmp_path, monkeypatch, [Listener("ipv4", "127.0.0.1", 8443, 1), *_open(8445)], _fw(), {70: MESHTASTIC})
+    cfgmod.save_stackweb_config(svc._paths, "meshtastic@r1", mode="lan", port=8446, **saved)
+    svc._invalidate_config()
+    served = {"stack_id": "meshtastic@r1", "mode": "lan", "bind": "0.0.0.0", "port": 8445, **_policy("no-auth", EVERY)}
+    webserver.write_evidence(svc._paths, {"checked_at": "T", "applied_snapshot": {"console": {}, "proxies": [served]}})
+    through_nginx = {"headers": {"X-LHPC-Peer": "192.0.2.7"}}
+    pill, lines = _home(web, svc, **through_nginx)                          # the record is there: the page itself is named
+    assert (pill.text, len(lines)) == ("exposed", 1)
+    assert lines[0][0] == "bad" and all(w in lines[0][1] for w in ("Meshtastic", "no login")), lines
+    webserver.write_evidence(svc._paths, {"checked_at": "T"})
+    pill, lines = _home(web, svc, **through_nginx)
+    assert (pill.text, len(lines)) == (label, 1), lines
+    assert (lines[0][0], lines[0][2]) == (level, ["/"]) and "Can't be read right now" in lines[0][1]
+
+
+@pytest.mark.parametrize("listeners,level", [([], "warn"), ([Listener("ipv4", "127.0.0.1", 8770, 1)], "ok")],
+                         ids=["not read", "read"])
+def test_saved_local_http_is_green_in_the_panels_only_when_the_listeners_were_read(tmp_path, monkeypatch, web, listeners, level):
+    svc = _svc(tmp_path, monkeypatch, listeners, _fw())
+    cfgmod.save_webserver_config(svc._paths, bind="127.0.0.1", port=8443, remote_exposed=False, scheme="http",
+                                  access_mode="no-auth")
+    cfgmod.save_stackweb_config(svc._paths, "meshcom@r1", mode="local", port=8444, scheme="http",
+                                 access_mode="no-auth")
+    svc._invalidate_config()
+    assert [svc.webserver_monitor().data["posture"][k] for k in ("scheme_level", "sec_level")] == [level] * 2
+    assert [svc.stack_web_view("meshcom@r1")["posture"][k] for k in ("scheme_level", "sec_level")] == [level] * 2
+    pill, lines = _home(web, svc)
+    assert (pill.text, [lvl for lvl, _t, _h in lines]) == (("secure", []) if level == "ok" else ("unknown", ["warn"]))
+
+
+def test_what_cannot_be_read_has_one_line_in_its_worst_colour(tmp_path, monkeypatch, web):
+    svc = _svc(tmp_path, monkeypatch, [], _fw(), {70: MESHTASTIC})
+    risky = _policy("no-auth", EVERY)
+    _applied(svc, console=risky)
+    for n, page in enumerate(("meshtastic@r1", "meshcom@r1")):
+        cfgmod.save_stackweb_config(svc._paths, page, mode="lan", port=8445 + n, **risky)
+    svc._invalidate_config()
+    unsafe = [r for r in svc.dashboard_webservers() if r.get("posture") and r["posture"]["sec_level"] == "bad"]
+    assert len(unsafe) >= 2
+    monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: [*unsafe, *unsafe])
+    pill, lines = _home(web, svc)
+    assert "pill-bad" in pill.classes
+    assert lines == [("bad", "Can't be read right now reload the page", ["/"])]
 
 
 def test_what_cannot_be_read_is_never_green_and_a_red_row_stays_red(tmp_path, monkeypatch, web):

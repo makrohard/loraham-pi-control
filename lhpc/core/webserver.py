@@ -1158,14 +1158,15 @@ def stack_ui_urls(swc, port: int | None = None) -> list:
 def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | None = None,
                  served_via_nginx: bool | None = None,
                  firewall_contained: bool | None = None,
-                 applied_console: dict | None = None, live_port: int | None = None) -> dict:
+                 applied_console: dict | None = None, live_port: int | None = None,
+                 unread: bool = False) -> dict:
     """What the Monitor shows: the saved settings, the stored evidence and the PKI state. It makes no network or
     subprocess probe, and the saved settings never count as proof that something is active.
 
     `live_listener_scope`: what the caller read from /proc just now ("exposed", "loopback", "absent"); None takes the
     scope of the last `verify()`. A string and not a bool: "absent" is not "still loopback-only".
     `applied_console`: the console's entry of `applied_snapshot_of`. `live_port`: the port a listener was found on,
-    after a saved port move the old one."""
+    after a saved port move the old one. `unread`: the listeners could not be read, so "absent" is not proven."""
     ev = read_evidence(paths)
     effective = ev.get("effective", {}) if isinstance(ev.get("effective"), dict) else {}
     scope = live_listener_scope if live_listener_scope is not None else effective.get("listener_scope")
@@ -1182,7 +1183,7 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
                             "public": cidr_set_is_public(cfg.allowed_cidrs),
                             "access_mode": cfg.access_mode,
                             "has_cidrs": bool(cfg.allowed_cidrs), "scheme": cfg.scheme},
-                           applied_console, scope, firewall_contained=firewall_contained)
+                           applied_console, None if unread else scope, firewall_contained=firewall_contained)
     warnings = exposure_warnings(remote=cfg.remote_exposed, access_mode=cfg.access_mode,
                                  allowed_cidrs=cfg.allowed_cidrs, bind=bind, port=port,
                                  live_scope=scope, posture=security, name=exposure_hints.page_name({"kind": "console"}))

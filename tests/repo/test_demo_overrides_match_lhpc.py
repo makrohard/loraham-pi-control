@@ -2,7 +2,7 @@
 that lacks it breaks the demo at run time only (a TypeError in the browser), never at import. Test 1 is the generic
 guard: every method of a demo class that overrides an `lhpc.*` method takes all of the parent's parameter names (or
 **kwargs). Test 2 runs the real public caller, `install_dep_gate`, for every demo stack; test 3 opens every demo stack's
-System dependencies menu page and Install › Dependencies through the demo app; then Home's port rows, the IPv6 shim.
+System dependencies menu page and Install › Dependencies through the demo app; then Home's port rows and Webserver box, the IPv6 shim.
 
 Importing the demo sets LHPC_FW_PATH_PREFIX and installs its shims at import (demo/lhpc_demo/app.py), so all demo
 imports run in ONE child interpreter per module, with its own runtime root, HOME and TMPDIR: this test process changes
@@ -78,11 +78,12 @@ for st in svc.stacks():
 from lhpc.core import radios
 assert radios.save(svc._paths, [radios.Radio("r1", "low", "loraham", "433")]) == []
 svc = DemoService()                      # a fresh one: the requests above left their own state
+pill = DemoService().security_pill()
 svc._d("kiss").update(installed=True, built=True, running=True)
 ports = [[r["sid"], r["owner_unknown"], r["foreign"]] for r in svc.dashboard_webservers()
          if r["kind"] == "port" and r["live_scope"] in ("loopback", "exposed")]
 print(json.dumps({"modules": modules, "pairs": pairs, "offenders": offenders, "gates": gates, "panels": panels,
-                  "sections": sections, "ports": ports},
+                  "sections": sections, "ports": ports, "pill": pill},
                  default=str))
 '''
 
@@ -154,6 +155,10 @@ def test_the_demo_dependency_folds_count_their_rows_and_none_is_urgent(scan):
 def test_a_running_demo_stacks_port_is_its_own(scan):
     assert "kiss" in [sid for sid, _unknown, _foreign in scan["ports"]]
     assert [p for p in scan["ports"] if p[1] or p[2]] == []
+
+
+def test_a_fresh_demos_webserver_box_is_green(scan):
+    assert (scan["pill"]["level"], scan["pill"]["hints"]) == ("ok", [])
 
 
 _SHIM_CHILD = r'''

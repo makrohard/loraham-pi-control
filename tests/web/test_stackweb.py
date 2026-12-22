@@ -993,7 +993,7 @@ def test_dashboard_not_proxied_web_ui_shows_direct_address_and_name_link(tmp_pat
                          "run": "lhpc-web", "run_level": "ok"}},
             {"kind": "stack", "name": "MeshCom (QEMU)", "sid": "meshcom", "pid": "meshcom@r1",
              "anchor": "#stack-webserver-meshcom@r1", "enabled": False,
-             "posture": None, "port": None, "direct_port": "18083", "direct_scheme": "http",
+             "posture": None, "port": None, "direct_port": "18083", "direct_scheme": "http", "direct_level": "warn",
              "logs_component": None}]
     monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: rows)
     c, _ = _app(web, tmp_path)

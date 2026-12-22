@@ -71,7 +71,9 @@ class _DemoProcfs:
         return out
 
     def tcp_listeners(self):
-        return [*self._inner.tcp_listeners(), *self._owned()]
+        from lhpc.core.probes.backends import Listener
+        console = Listener("ipv4", "127.0.0.1", 8443, 1)           # the page the visitor looks at
+        return [console, *self._inner.tcp_listeners(), *self._owned()]
 
     def owner_pid(self, inode, budget_s):
         return next(((pid, False) for li, pid in self._owned().items() if li.inode == inode), None) \

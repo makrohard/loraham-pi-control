@@ -62,9 +62,11 @@ def row_reason(row: dict) -> tuple:
     found = page_reasons(row["posture"])
     if not found:
         return "ok", "", ""
-    # Counted although no listener was found: the listeners were not read, so only the saved settings speak.
-    level, kind = (found[0][0], "unread") if row.get("listen_scope") == "absent" else found[0]
-    return level, row["posture"].get("warn_reason") or "review", kind
+    level, kind = found[0]
+    if kind == "unread":                    # nothing unsafe is saved, it is only not known what runs
+        return level, "unread", kind
+    # Counted although no listener was found: that is not proven, so only the saved settings speak.
+    return level, row["posture"].get("warn_reason") or "review", "unread" if row.get("listen_scope") == "absent" else kind
 
 
 def page_name(row: dict) -> str:
@@ -83,18 +85,25 @@ def _named(row: dict, kind: str) -> str:
 
 def lines(found: list) -> list:
     """The lines of the box from [(level, kind, row)], the worst first: one for each page or port, or one for all of a
-    kind when there are `MANY`. `items`: the names and what their link needs; `joint`: the words after the names."""
+    kind when there are `MANY`. What can't be read names nothing: one line, in its worst colour. `items`: the names and
+    what their link needs; `joint`: the words after the names."""
     groups: dict = {}
     for level, kind, row in sorted(found, key=_worst_first):
-        item = {"name": _named(row, kind), "kind": row.get("kind", ""), "sid": row.get("sid", ""), "rid": row.get("rid", ""),
-                "pid": row.get("pid", ""), "allow_list": bool(row.get("logs_component"))}
+        if kind == "unread" and any(k == "unread" for _lvl, k in groups):
+            continue
+        of = {} if kind == "unread" else row
+        item = {"name": _named(of, kind), "kind": of.get("kind", ""), "sid": of.get("sid", ""), "rid": of.get("rid", ""),
+                "pid": of.get("pid", ""), "allow_list": bool(of.get("has_bind"))}
         items = groups.setdefault((level, kind), [])
         if item not in items:
             items.append(item)
     out = []
     for (level, kind), items in groups.items():
-        text, link, target = KINDS[kind]
+        text, words, target = KINDS[kind]
         for part in ([items] if len(items) >= MANY else [[i] for i in items]):
+            # A port without its own address list has only its direct access tick on the Firewall panel.
+            link = words if target != "allowed" else " / ".join(
+                dict.fromkeys(words if i["allow_list"] else "Firewall" for i in part))
             joint = "" if kind == "unread" else ": " if kind != "port-foreign" else " are " if len(part) > 1 else " is "
             out.append({"level": level, "kind": kind, "items": part, "joint": joint, "text": text, "link": link,
                         "target": target})

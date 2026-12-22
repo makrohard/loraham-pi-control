@@ -127,7 +127,7 @@ class WebserverOpsMixin:
         view = _ws.monitor_view(self._paths, cfg, live_listener_scope=live_scope,
                                 served_via_nginx=served_via_nginx,
                                 firewall_contained=contained,
-                                applied_console=ac, live_port=live_port)
+                                applied_console=ac, live_port=live_port, unread=not listeners)
 
         # The per-stack web-UI proxies are part of the config nginx loads — show them here too, with
         # the standing warning for any upstream that answers around this proxy.
@@ -820,7 +820,7 @@ class WebserverOpsMixin:
         security = _ws.posture_for({"local": swc.mode == "local", "public": _ws.cidr_set_is_public(swc.allowed_cidrs),
                                     "access_mode": swc.access_mode,
                                     "has_cidrs": bool(swc.allowed_cidrs), "scheme": swc.scheme},
-                                   ap, listen_scope, firewall_contained=contained)
+                                   ap, listen_scope if listeners else None, firewall_contained=contained)
         shown = eff.enabled
         plan = _ws.plan_stack_exposure(swc, ws.port, used)
         return {
@@ -899,10 +899,12 @@ class WebserverOpsMixin:
         # A console that nothing serves does not count, but only when that is proven: the listeners were read, and this
         # request did not come through nginx.
         scope = mon.get("live_scope")
+        # nginx runs but what it was applied with is not known: it may hold a port that nobody looks for.
+        unknown = not snap or bool(served_via_nginx and not _ws.read_applied(self._paths))
         rows: list[dict] = [{"kind": "console", "name": "LHPC", "posture": mon.get("posture"),
                              "listen_scope": scope,
-                             "in_summary": scope != "absent" or not snap or bool(served_via_nginx),
-                             "unread": not snap,
+                             "in_summary": scope != "absent" or bool(served_via_nginx),
+                             "unread": unknown,
                              # After a saved port move the old port, where the listener still is.
                              "port": mon.get("live_port") or mon.get("desired", {}).get("port"),
                              "logs_component": None}]
@@ -921,6 +923,8 @@ class WebserverOpsMixin:
             stack_rows += instances.off_list_page_rows(self, stk, configured, stack_rows, snap, fw_status)
             stack_rows += instances.listener_rows(self, stk, comps, snap, fw_status, _argvs, pages, configured, evidence, stack_rows)
             rows.extend(_ws.home_rows(stack_rows, insts, started=started))
+        if unknown:                                            # then no page is proven absent
+            rows = [r if r["kind"] == "port" else {**r, "in_summary": True} for r in rows]
         return rows
 
     @staticmethod
@@ -967,8 +971,8 @@ class WebserverOpsMixin:
                 # proxy socket only where it actually listens, so an enabled-but-local-only or inactive
                 # proxy never renders a dead request-host link.
                 "listen_scope": listen_scope,
-                # A page that nothing serves does not colour the box; without a listener list that is not proven.
-                "in_summary": listen_scope != "absent" or not listeners,
+                # A page that nothing serves does not colour the box, when that is proven (dashboard_webservers).
+                "in_summary": listen_scope != "absent",
                 "direct_port": direct_port, "direct_scheme": page.scheme,
                 "direct_scope": direct_scope}
 
@@ -1078,7 +1082,7 @@ class WebserverOpsMixin:
                     "warn_reason": warn_reason, "in_summary": in_summary, "hint": hint,
                     "foreign": holder == "other", "owner_unknown": holder == "unknown",
                     "restart_required": bool(self.restart_required(stk.id)) if has_bind else False,
-                    "logs_component": comp.id if has_bind else None}
+                    "has_bind": has_bind, "logs_component": comp.id if has_bind else None}
 
         if not verified:
             # A RUNNING component whose live port cannot be pinned down. This is NOT "absent" —
