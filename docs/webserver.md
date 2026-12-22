@@ -159,7 +159,8 @@ lhpc webserver apply
   (like `lan`; `--cidr 0.0.0.0/0` admits everyone). `local` needs no confirm phrase, even with
   `no-auth` or `http`. Non-`local` needs `--confirm-phrase enable-remote`; there a public range,
   `no-auth` or an `http` `--scheme` need `enable-remote-danger`.
-- `--port`: `0` = not proxied (omitted: the saved port is kept). An unsaved page `<page>@rN` is suggested
+- `--port`: `0` = not proxied (omitted: the saved port is kept). A page's **Settings** open on what is saved, so a
+  proxy switched off shows `0`: enter a port to switch it on. An unsaved page `<page>@rN` is suggested
   8444 + its kind's index + 133 × (N − 1), the kinds graywolf 0, meshcom 1, meshcore 2, meshtastic 3, reticulum 4,
   meshcore-meshcore-node 5 (meshtastic@r2: 8444 + 3 + 133 = `8580`); a taken port moves it to the next free one,
   and none free is refused by name. While a stack's settings file does not read, no port is suggested and a save

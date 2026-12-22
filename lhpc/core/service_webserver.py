@@ -801,7 +801,7 @@ class WebserverOpsMixin:
             "page_id": page_id, "stack": page.stack_id, "component_id": page.component_id,
             "name": page.name, "label": page.label, "primary": page.primary, "rid": page_id.partition("@")[2], "heading": page.heading,
             "mode_note": self.page_mode_note(page),
-            "cfg": swc, "upstream_address": address,
+            "cfg": swc, "saved": swc in self.config().stackweb.values(), "upstream_address": address,
             "upstream_scheme": upstream_scheme, "upstream_port": upstream_port,
             "upstream_scope": scope, "suggested_port": suggested, "suggested_note": suggested_note,
             "modes": STACKWEB_MODES, "access_modes": WEBSERVER_ACCESS_MODES,

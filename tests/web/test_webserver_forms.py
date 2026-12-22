@@ -1,0 +1,110 @@
+"""The console's own webserver form (LHPC Webserver) and each stack page's proxy form (Settings) open on the saved
+settings, so Apply as opened keeps them. The common form (Web Proxies All Stacks) is in test_stackweb.py."""
+from __future__ import annotations
+
+import pytest
+
+import radios_fixture
+from htmlq import parse
+from lhpc.core import config as cfgmod
+from lhpc.core import radios, webserver
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.service_base import ActionResult
+from lhpc.core.services import ControllerService
+
+FOUR = (*radios_fixture.RADIOS, radios.Radio("r3", "stick 433", "ch341-rfm98pw-433", "433", usb_serial="CHE1W433"),
+        radios.Radio("r4", "stick 868", "meshstick-1262", "868", usb_serial="MSTICK01"))
+PHRASE = {"confirm_phrase": "enable-remote-danger"}
+CONSOLE = "/stacks/controller/menu/webserver-row--lhpc-webgui"
+LAN = {"mode": "lan", "scheme": "https", "access_mode": "auth-everywhere", "allowed_cidrs": ["192.168.7.0/24", "10.1.0.0/16"]}
+# What the pages have saved, in turn; the first one's proxy is switched off (port 0).
+POLICIES = (LAN, LAN, {"mode": "public", "scheme": "http", "access_mode": "no-auth", "allowed_cidrs": ["0.0.0.0/0"]},
+            {**LAN, "mode": "local"})
+
+
+@pytest.fixture
+def box(tmp_path, web, monkeypatch):
+    """(client, service, the runs of nginx's Apply) on a box with four radios."""
+    radios_fixture.write(tmp_path, FOUR)
+    svc, applies = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)), []
+    monkeypatch.setattr(webserver, "local_ip", lambda: "192.168.7.5")      # an exposed console's certificate names it
+    monkeypatch.setattr(ControllerService, "webserver_apply",
+                        lambda self, *a, **k: applies.append(1) or ActionResult(True, "applied"))
+    return web(service_factory=lambda: svc), svc, applies
+
+
+def _opened(client, url, action):
+    """The fields a browser sends for the form as it opened."""
+    r = client.get(url)
+    assert r.status_code == 200, url
+    doc = parse(r.get_data(as_text=True))
+    form = doc.within(next(f for f in doc.find("form") if f["action"] == action))
+    names = [c["name"] for tag in ("input", "select") for c in form.find(tag) if c["name"] and c["type"] != "checkbox"]
+    return {n: form.field_default(n) or "" for n in names}
+
+
+def _saved(svc):
+    svc._invalidate_config()
+    return svc.config().stackweb
+
+
+def _shown(policy):
+    """The policy as its form's fields."""
+    return {**{k: str(v) for k, v in policy.items() if k != "allowed_cidrs"}, "cidrs": ",".join(policy["allowed_cidrs"])}
+
+
+def _applied_as_opened(client, applies, url, action):
+    """The fields the form opened with; it was then sent unchanged, with the phrase, and accepted."""
+    opened, before = _opened(client, url, action), len(applies)
+    assert client.post(action, data={**opened, **PHRASE}).status_code == 302 and len(applies) == before + 1
+    return opened
+
+
+def test_every_page_of_every_stack_opens_on_its_saved_proxy_and_apply_keeps_it(box):
+    """Red before for a page switched off: it opened with the default port, and Apply switched it on."""
+    client, svc, applies = box
+    pages = svc.web_pages()
+    assert {p.page_id.partition("@")[2] for p in pages} == {r.id for r in FOUR} and len({p.stack_id for p in pages}) == 5
+    saved = {p.page_id: {**POLICIES[n % len(POLICIES)], "port": 9100 + n if n % len(POLICIES) else 0}
+             for n, p in enumerate(pages)}
+    for page_id, policy in saved.items():
+        cfgmod.save_stackweb_config(svc._paths, page_id, **policy)
+    before = dict(_saved(svc))
+    for page in pages:
+        opened = _applied_as_opened(client, applies, f"/stacks/{page.stack_id}/menu/stack-webserver-{page.page_id}--settings",
+                                    f"/stacks/{page.stack_id}/webserver")
+        want = {**_shown(saved[page.page_id]), "page": page.page_id}
+        assert {k: opened[k] for k in want} == want
+        assert _saved(svc) == before, page.page_id
+
+
+def test_a_page_never_saved_opens_with_its_default_port(box):
+    client, svc, applies = box
+    url = "/stacks/meshtastic/menu/stack-webserver-meshtastic@r4--settings"
+    assert _saved(svc) == {}
+    default = svc.stack_web_view("meshtastic@r4")["suggested_port"]
+    opened = _applied_as_opened(client, applies, url, "/stacks/meshtastic/webserver")
+    assert default and opened["port"] == str(default) and opened["mode"] == "local"
+    assert _saved(svc)["meshtastic@r4"].port == default
+
+
+@pytest.mark.parametrize("saved", [
+    {"bind": "0.0.0.0", "port": 9443, "scheme": "https", "access_mode": "auth-everywhere", "remote_exposed": True,
+     "allowed_cidrs": ["192.168.7.0/24", "10.1.0.0/16"], "dns_sans": ["pi.local", "box.lan"], "ip_sans": ["192.168.7.5"]},
+    {"bind": "0.0.0.0", "port": 8080, "scheme": "http", "access_mode": "no-auth", "remote_exposed": True,
+     "allowed_cidrs": ["0.0.0.0/0"], "ip_sans": ["192.168.7.5"]},
+    {"bind": "127.0.0.1", "port": 8443, "access_mode": "local-open-remote-auth", "remote_exposed": False,
+     "allowed_cidrs": ["192.168.7.0/24"]},
+], ids=["lan", "public, no-auth, http", "this box only"])
+def test_the_consoles_own_form_opens_on_the_saved_settings_and_apply_keeps_them(box, saved):
+    client, svc, applies = box
+    cfgmod.save_webserver_config(svc._paths, **saved)
+    svc._invalidate_config()
+    before = svc.config().webserver
+    opened = _applied_as_opened(client, applies, CONSOLE, "/webserver/configure")
+    lists = {"allowed_cidrs": "cidrs", "dns_sans": "dns_sans", "ip_sans": "ip_sans"}
+    want = {lists.get(k, k): ",".join(v) if k in lists else str(v) for k, v in saved.items() if k != "remote_exposed"}
+    assert {k: opened[k] for k in want} == want
+    svc._invalidate_config()
+    assert svc.config().webserver == before
