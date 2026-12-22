@@ -37,7 +37,8 @@ def signature(svc) -> str:
         said = (receipt["intent_hash"], receipt["verdict"], receipt["transitional"], bool(receipt["foreign_tables"]),
                 svc._fw_receipt_fresh(receipt), _fw.rev_ok(receipt["integration_rev"]))
     files = (_changed(svc, "config", "files", "firewall", "firewall-apply.sh"), _changed(svc, "state", "firewall-auto.json"))
-    return "/".join(map(str, (svc._fw_integration_state(), svc._fw_units_enabled(), *said, *files)))
+    return "/".join(map(str, (svc._fw_integration_state(), svc._fw_units_enabled(), svc.firewall_auto_ready(), *said,
+                              *files)))
 
 
 def _changed(svc, *parts) -> int:

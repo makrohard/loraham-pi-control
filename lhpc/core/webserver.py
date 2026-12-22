@@ -67,7 +67,7 @@ def nginx_installed(system) -> bool:
 
 def _is_loopback_bind(bind: str) -> bool:
     try:
-        return ipaddress.ip_address(bind).is_loopback
+        return ipaddress.ip_address(bind.strip()).is_loopback        # as it is saved
     except ValueError:
         return False
 

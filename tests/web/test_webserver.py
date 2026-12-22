@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 import base64
+import dataclasses
 import ipaddress
 import os
 import pytest
@@ -2533,18 +2534,38 @@ def test_cli_configure_opens_a_console_without_client_authentication_only_with_t
     assert (now.bind, now.access_mode, now.remote_exposed) == ("0.0.0.0", "no-auth", True)
 
 
-@pytest.mark.parametrize("saved, asked", [
-    ({"port": 8443}, ["--access-mode", "no-auth"]),
-    ({"bind": "0.0.0.0"}, ["--access-mode", "no-auth"]),
-    (LOOPBACK, ["--access-mode", "no-auth"]),
-    (OPEN, ["--port", "9443"]),
-    (EXPOSED, ["--port", "9443"]),
-    (OPEN, ["--access-mode", "auth-everywhere"]),
-], ids=["this box only", "not exposed", "exposed, bind loopback", "open already", "with certificates", "closing it"])
-def test_cli_configure_saves_every_other_change_without_a_phrase(monkeypatch, tmp_path, saved, asked):
-    toml = _saved_console(monkeypatch, tmp_path, saved)
-    before = toml.read_bytes()
-    assert main(["webserver", "configure", *asked]) == 0 and toml.read_bytes() != before
+@pytest.mark.parametrize("saved, asked, changed", [
+    ({"port": 8443}, ["--access-mode", "no-auth"], {"access_mode": "no-auth"}),
+    ({"bind": "0.0.0.0"}, ["--access-mode", "no-auth"], {"access_mode": "no-auth"}),
+    (LOOPBACK, ["--access-mode", "no-auth"], {"access_mode": "no-auth"}),
+    (LOOPBACK, ["--bind", " 127.0.0.1 ", "--access-mode", "no-auth"], {"access_mode": "no-auth"}),
+    (OPEN, ["--port", "9443"], {"port": 9443}),
+    (EXPOSED, ["--port", "9443"], {"port": 9443}),
+    (OPEN, ["--access-mode", "auth-everywhere"], {"access_mode": "auth-everywhere"}),
+], ids=["this box only", "not exposed", "exposed, bind loopback", "loopback with blanks", "open already",
+        "with certificates", "closing it"])
+def test_cli_configure_saves_every_other_change_without_a_phrase(monkeypatch, tmp_path, saved, asked, changed):
+    _saved_console(monkeypatch, tmp_path, saved)
+    before = load_config(Paths(runtime_root=tmp_path)).webserver
+    after = dataclasses.replace(before, **changed)
+    assert main(["webserver", "configure", *asked]) == 0 and after != before
+    assert load_config(Paths(runtime_root=tmp_path)).webserver == after
+
+
+def test_configure_judges_the_settings_another_save_left_a_moment_ago(monkeypatch, tmp_path):
+    svc, paths = _svc_webserver_service(tmp_path), Paths(runtime_root=tmp_path)
+    save_webserver_config(paths, **{**EXPOSED, "remote_exposed": False})
+    assert not svc.config().webserver.remote_exposed
+    lock, others = config.config_lock, [lambda: save_webserver_config(paths, remote_exposed=True)]
+
+    def the_other_save_first(*args, **kw):
+        if others:
+            others.pop()()
+        return lock(*args, **kw)
+    monkeypatch.setattr(config, "config_lock", the_other_save_first)
+    assert not svc.webserver_configure(access_mode="no-auth").ok and not others
+    now = load_config(paths).webserver
+    assert (now.remote_exposed, now.access_mode) == (True, "auth-everywhere")
 
 
 def test_what_only_saves_or_renews_names_the_apply_and_runs_no_nginx(tmp_path, monkeypatch):

@@ -93,7 +93,8 @@ class _AutoBox(Lab):
     def svc(self):
         host = _HostFs(self.host)
         host.listeners = list(self.listeners)
-        host.paths |= {fw.REQUEST_SOCKET} if os.path.exists(fw.REQUEST_SOCKET) else set()
+        known = host.exists
+        host.exists = lambda path: os.path.exists(path) if path == fw.REQUEST_SOCKET else known(path)
         return ControllerService(system=host.system, paths=self.paths)
 
     def command(self, cand=None):
@@ -139,7 +140,8 @@ class _AutoBox(Lab):
             srv.shutdown(socket.SHUT_RDWR)
             srv.close()
             thread.join(LONG)
-            os.unlink(fw.REQUEST_SOCKET)
+            with contextlib.suppress(FileNotFoundError):       # the test took it away
+                os.unlink(fw.REQUEST_SOCKET)
 
     def save(self, **firewall):
         """Saved by somebody else: nothing is asked for by the save itself."""
@@ -1068,11 +1070,16 @@ def _receipt(box, **changed):
         box.write(fw.RECEIPT_PATH, {**json.load(f), **changed})
 
 
+def _refused(box):
+    box.save(open_ports=REFUSED)
+    box.go(background=True)
+
+
 HOME_LINK = "/stacks?open=firewall&fw=apply#firewall-apply"
 
 
 @pytest.mark.parametrize("change, command, link", [
-    (lambda box: (box.save(open_ports=REFUSED), box.go(background=True)), True, True),
+    (_refused, True, True),
     (_unverified, True, False),
     (lambda box: _receipt(box, integration_rev="0" * 64), True, False),
     (lambda box: box.write(fw.JOURNAL_DEST, {}), True, False),
@@ -1123,8 +1130,10 @@ def test_home_reloads_when_the_transition_cleanup_is_done(quiet, web):
     (lambda box: None, lambda box: _receipt(box, foreign_tables=["ip docker"])),
     (lambda box: None, lambda box: _receipt(box, integration_rev="0" * 64)),
     (lambda box: None, lambda box: setattr(box, "units", False)),
+    (_refused, lambda box: os.unlink(fw.REQUEST_SOCKET)),
+    (_refused, lambda box: _receipt(box, integration_rev=RELEASED)),
 ], ids=["saved, not asked for yet", "refused", "applied", "live rules gone", "last check too old", "apply at work",
-        "foreign tables", "another helper", "not on at boot"])
+        "foreign tables", "another helper", "not on at boot", "nobody to ask", "a released helper"])
 def test_home_reloads_when_its_firewall_line_changes(quiet, web, before, change):
     with quiet.serving():
         home = _Home(quiet, web)
@@ -1334,6 +1343,7 @@ def test_no_button_where_a_press_could_only_fail(console, quiet, breaks):
         assert not button.offered() and why in button.page().text
         ok, said = button.press()
         assert not ok and why in said and quiet.asked == []
+        assert button.landed == "/stacks"                     # its form is gone: the same section on the Apps page
 
 
 def test_no_button_before_the_command_ran_once(console, quiet):

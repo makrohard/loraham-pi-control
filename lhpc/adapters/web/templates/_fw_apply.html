@@ -33,8 +33,8 @@
           {% endif %}
           {% if firewall_view.webserver_apply_pending %}
             <p class="depnote depnote-warn">A Webserver Apply is still waiting for this firewall step —
-              once the status above is green it completes automatically; the button or command above
-              finishes it now.</p>
+              once the status above is green LHPC tries it again by itself; the button or command above
+              tries it now.</p>
           {% endif %}
           <div class="stackrow-wrap">
           {% include "_fw_other.html" %}
