@@ -208,6 +208,9 @@ details[open] summary { margin-bottom: .4rem; }
 details.monitor > summary { font-size: 1rem; font-weight: 600; color: var(--ink);
                             margin: .6rem 0 .3rem; }
 .monrssi th { white-space: nowrap; }
+/* The Monitor's values: narrower gaps, so that the last packet's RSSI and SNR fit one line; .nb never breaks. */
+.monvals th, .monvals td { padding-left: 6px; padding-right: 6px; }
+.monvals .nb { white-space: nowrap; }
 /* The RX/TX pill in the Monitor's summary; the radio values: a name never wraps away from its value. */
 details.monitor > summary .txpill { float: right; font-weight: 600; }
 .txpill.tx-on { background: var(--badge-bad-bg); color: var(--bad); border-color: var(--badge-bad-border); }

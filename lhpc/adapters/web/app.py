@@ -2435,6 +2435,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                        label=_submenus.daemon_label(view.ready, view.reachable, view.radio_state),
                        status=view.status,
                        stats=view.stats, channel=channel, radio=radio,
+                       last_rx=_rflog.last_rx(service, rid, view.stats),
                        feed=service.daemon_feed(band, 40, rid))
 
     @app.get("/api/daemon/<rid>/feed")

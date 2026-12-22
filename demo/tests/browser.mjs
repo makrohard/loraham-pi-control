@@ -111,7 +111,8 @@ try {
     const val = (id, re) => { const el = doc().getElementById(id);
       return el && re.test((el.textContent || "").trim()); };
     return val("rd-rssiv-r1", /-?\d+/) && val("rd-uptime-r1", /\d/) &&
-           val("rd-rx-r1", /\d/) && val("rd-txok-r1", /\d/);
+           val("rd-rx-r1", /\d/) && val("rd-rxerr-r1", /\d/) && val("rd-lastrssi-r1", /^-\d+ dBm$/) &&
+           val("rd-txok-r1", /\d/);
   }, { timeout: 30000 });
   ok("r1 RX-TX monitor shows live values (RSSI/uptime/RX/TX)");
 

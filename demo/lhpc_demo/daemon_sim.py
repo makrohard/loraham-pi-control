@@ -104,7 +104,7 @@ def stats(band: str) -> dict:
     rx = 128 + n // 2                             # a packet ~ every 2 s, from a small base
     txok = 24 + n // 7                            # a beacon ~ every 7 s
     txerr = n // 130                              # the rare failed transmit
-    return {"RSSI": str(_live_rssi(band)), "SNR": str(snr), "RX": str(rx),
+    return {"RSSI": str(_live_rssi(band)), "SNR": str(snr), "RX": str(rx), "RXDROPS": "0",
             "TXOK": str(txok), "TXERR": str(txerr), "UPTIME": str(n)}
 
 

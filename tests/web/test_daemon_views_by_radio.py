@@ -117,6 +117,22 @@ def test_the_api_carries_each_radios_own_get_radio_and_asks_only_a_1_5_0_daemon(
     assert ("/fake/state/loraham/loraconf-r2.sock", b"GET RADIO\n") in sys.unix.asked
 
 
+def test_the_api_carries_each_radios_own_last_received_packet_without_asking_the_radio(web, tmp_path):
+    radios_fixture.write(tmp_path, TWO_433)
+    for rid, rssi in (("r1", -67), ("r2", -90), ("r3", -50)):
+        f = tmp_path / "logs" / rid / "rf-daemon.log"
+        f.parent.mkdir(parents=True)
+        f.write_text(f'2026-09-12T16:03:44.129Z RX rssi={rssi}.00 snr=13.00 len=1 band=433 hex=2e ascii="."\n')
+    sys = FakeSystem().system
+    sys.unix = _PerCommand({f"/fake/state/loraham/loraconf-{rid}.sock": {
+        b"GET STATUS\n": _status(rid), b"GET STATS\n": f"STATS UPTIME=9 RADIO=READY RX={rx} RXDROPS=0\n".encode()}
+        for rid, rx in (("r1", 3), ("r2", 1))})
+    c = web(system=sys)
+    got = {rid: c.get(f"/api/daemon/{rid}").get_json().get("last_rx", "no field") for rid in ("r1", "r2", "r3")}
+    assert got == {"r1": {"rssi": -67, "snr": 13}, "r2": {"rssi": -90, "snr": 13}, "r3": None}         # r3: no daemon
+    assert {cmd for _path, cmd in sys.unix.asked} <= {b"GET STATUS\n", b"GET STATS\n", b"GET CHANNEL NOSCAN\n"}
+
+
 class _StalledRadio(_PerCommand):
     """A 1.5.0 daemon whose `GET RADIO` stalls: the request records that it was entered and is held until `release`
     (at most 3 s), as a daemon that answers late or not at all within the read timeout."""

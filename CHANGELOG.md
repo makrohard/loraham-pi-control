@@ -12,6 +12,8 @@
 - Home: a radio's card no longer keeps an old state when an app comes up while the page loads.
 - Time page: shows "synchronising…" for up to a minute while chrony waits for its first sync, and updates itself when a
   source has the clock.
+- Home: the RX-TX Monitor shows the last received packet's RSSI and SNR (from the radio's RF log) and the count of
+  receive errors.
 
 ## 0.17.0
 

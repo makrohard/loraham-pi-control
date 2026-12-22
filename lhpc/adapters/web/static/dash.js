@@ -111,17 +111,19 @@
           var scanned = d.channel.CADSCAN === "1";
           var cad = d.channel.CADSTATE || "?";
           set("rd-cad-" + key, (scanned || cad === "PENDING") ? cad : "—");
-          set("rd-pktrssi-" + key, d.channel.PACKETRSSI || "?");
         }
         if (d.status) {
           if (d.status.TXMODE) { set("rd-txmode-" + key, d.status.TXMODE); }
           if (d.status.RADIO) set("rd-radio-" + key, d.status.RADIO);
           if (d.status.CADRSSI) set("rd-cadrssi-" + key, d.status.CADRSSI);
         }
+        set("rd-lastrssi-" + key, d.last_rx ? d.last_rx.rssi + " dBm" : "—");
+        set("rd-lastsnr-" + key, d.last_rx && d.last_rx.snr !== null ? "SNR " + d.last_rx.snr : "");
         txpill(key, d.status, d.stats);
         params(key, d);
         if (d.stats) {
           set("rd-rx-" + key, d.stats.RX || "?");
+          set("rd-rxerr-" + key, d.stats.RXDROPS || "?");
           set("rd-txok-" + key, d.stats.TXOK || "?");
           set("rd-txerr-" + key, d.stats.TXERR || "?");
           set("rd-uptime-" + key, fmtDuration(d.stats.UPTIME));

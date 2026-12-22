@@ -1,6 +1,6 @@
 """The RX-TX Monitor in a real browser, its poll (/api/daemon/r3)
 answered by the test. Structure: an RX / TX pill in the summary, no TX active / CAD wait cells, rows Radio | TX mode,
-Uptime | Packet RSSI, CAD state | CAD RSSI, RX pkts | TX ok/err, and after Live RSSI the FREQ / PWR / BW / SF line (names
+Uptime | CAD RSSI, Last RX | RX ok/err, CAD state | TX ok/err, and after Live RSSI the FREQ / PWR / BW / SF line (names
 in the field-label look, a name never wraps from its value). Painting: the pill from STATUS TX; an older daemon (no
 RADIOERR= in STATUS) -> STATUS FREQ / POWER / SF, BW "-"; a 1.5.0 daemon -> `radio` (GET RADIO) only while its
 RADIO=READY, else "-" x4 (FAILED, UNPLUGGED, {} or no `radio` key), never STATUS; a missing value -> "-" after a value.
@@ -8,6 +8,8 @@ Home's poll asks for the radio values (?radio=1); a page without the line (Hardw
 days, hours, minutes and seconds."""
 import json
 from urllib.parse import parse_qs, urlsplit
+
+import pytest
 
 _READY = b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"
 _BASE = {"reachable": True, "ready": True, "label": "daemon READY", "channel": {"LIVERSSI": "-115.00"}, "stats": {}, "feed": []}
@@ -46,7 +48,8 @@ def test_the_monitor_structure_and_its_params_line(flask_page):
     page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     s = page.evaluate(_STRUCT, "r3")
     assert s["pill"] and not s["tx"] and not s["cadwait"], s
-    assert s["rows"] == [["Radio", "TX mode"], ["Uptime", "Packet RSSI"], ["CAD state", "CAD RSSI"], ["RX pkts", "TX ok / err"]], s
+    assert s["rows"] == [["Radio", "TX mode"], ["Uptime", "CAD RSSI"], ["Last RX", "RX ok / err"],
+                         ["CAD state", "TX ok / err"]], s
     assert s["order"] == "ok" and s["nowrap"] and s["label"], s
     assert s["names"] == [["FREQ", "rd-freq-r3"], ["PWR", "rd-pwr-r3"], ["BW", "rd-bw-r3"], ["SF", "rd-sf-r3"],
                           ["SYNC", "rd-sync-r3"]], s                              # F33 (his word): SYNC after SF
@@ -114,4 +117,53 @@ def test_the_uptime_reads_as_days_hours_minutes_seconds(flask_page):
                       ("9007199254740993", "?"), ("65", "0h 01m 05s"), ("", "?"), ("0", "0h 00m 00s"), (None, "?")):
         api["/api/daemon/r3"] = dict(_BASE, status=_NEW, stats={} if up is None else {"UPTIME": up})
         page.wait_for_function("want => document.getElementById('rd-uptime-r3').textContent === want", arg=shown)
+    page.context.close()
+
+
+_LAST = """() => { const td = document.getElementById('rd-lastrssi-r3').closest('td'), rx = document.getElementById('rd-rx-r3').closest('td');
+  return [td, rx].map(e => e.innerText.replace(/\\s+/g, ' ').trim()); }"""
+
+
+def _last(page, api, want, **reply):
+    api["/api/daemon/r3"] = dict(_BASE, status=_NEW, **reply)
+    page.wait_for_function(f"want => JSON.stringify(({_LAST})()) === want", arg=json.dumps(want, separators=(",", ":"), ensure_ascii=False))
+
+
+def test_the_last_received_packet_and_the_receive_counts_follow_the_poll(flask_page):
+    api = {"/api/daemon/r3": dict(_BASE, status=_NEW)}
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
+    _last(page, api, ["\u2014", "? / ?"])                                                       # no answer for it
+    _last(page, api, ["-67 dBm SNR 13", "11 / 2"], last_rx={"rssi": -67, "snr": 13}, stats={"RX": "11", "RXDROPS": "2"})
+    _last(page, api, ["-90 dBm", "12 / 2"], last_rx={"rssi": -90, "snr": None}, stats={"RX": "12", "RXDROPS": "2"})   # FSK
+    _last(page, api, ["-101 dBm SNR 0", "13 / 2"], last_rx={"rssi": -101, "snr": 0}, stats={"RX": "13", "RXDROPS": "2"})
+    _last(page, api, ["\u2014", "0 / 0"], last_rx=None, stats={"RX": "0", "RXDROPS": "0"})         # restarted: no old value
+    page.context.close()
+
+
+_LINES = """() => { const of = e => { const r = document.createRange(); r.selectNodeContents(e);
+    return new Set([...r.getClientRects()].filter(b => b.width > 0).map(b => Math.round(b.bottom))).size; };
+  const id = i => document.getElementById(i + '-r3'), m = id('monitor'), t = id('rd-lastrssi').closest('table');
+  const pad = e => ['paddingLeft', 'paddingRight'].map(k => getComputedStyle(e)[k]);
+  return {rssi: of(id('rd-lastrssi')), snr: of(id('rd-lastsnr')), last: of(id('rd-lastrssi').closest('td')),
+          rx: of(id('rd-rx').closest('td')), tx: of(id('rd-txok').closest('td')),
+          fits: m.scrollWidth <= m.clientWidth && t.scrollWidth <= t.clientWidth,
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          pads: [...new Set([...t.querySelectorAll('th, td')].map(e => pad(e).join(' ')))],
+          other: pad(m.querySelector('.monrssi th')).join(' ')}; }"""
+
+
+@pytest.mark.parametrize("width", [1400, 390, 360])
+def test_large_values_stay_with_their_unit_and_inside_the_card(flask_page, width):
+    api = {"/api/daemon/r3": dict(_BASE, status=_NEW)}
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
+    page.set_viewport_size({"width": width, "height": 1200})
+    _last(page, api, ["-67 dBm SNR 13", "11 / 0"], last_rx={"rssi": -67, "snr": 13},
+          stats={"RX": "11", "RXDROPS": "0", "TXOK": "14", "TXERR": "0", "UPTIME": "3334"})
+    s = page.evaluate(_LINES)
+    assert s["last"] == 1 and s["fits"], s                                                    # an ordinary packet: one line
+    assert s["pads"] == ["6px 6px"] and s["other"] != "6px 6px", s                            # in this table only
+    _last(page, api, ["-120 dBm SNR -13", "1234 / 12"], last_rx={"rssi": -120, "snr": -13},
+          stats={"RX": "1234", "RXDROPS": "12", "TXOK": "1234", "TXERR": "12", "UPTIME": "1056845"})
+    s = page.evaluate(_LINES)
+    assert (s["rssi"], s["snr"], s["rx"], s["tx"]) == (1, 1, 1, 1) and s["fits"] and s["page"] <= 1, s
     page.context.close()

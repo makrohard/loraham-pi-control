@@ -116,10 +116,10 @@ try:
     assert not {"FREQ", "SF", "BW", "POWER"} & set(dv.channel), ("CHANNEL has no radio params (1.5.0: RADIO)", dv.channel)
     assert svc.daemon_feed("433", 10) and svc.daemon_view("868").reachable is False
     # every RX-TX Monitor key the console reads must be present (the "?"-cell fix): server-
-    # rendered LIVERSSI/CADRSSI + the dash.js-polled CADSTATE/PACKETRSSI/TX/RX/TXOK/UPTIME.
+    # rendered LIVERSSI/CADRSSI + the dash.js-polled CADSTATE/TX/RX/RXDROPS/TXOK/UPTIME.
     assert (dv.channel.get("LIVERSSI") and dv.channel.get("CADSTATE")
-            and dv.channel.get("PACKETRSSI") and dv.status.get("TX") is not None
-            and dv.status.get("CADRSSI") and dv.stats.get("RX")
+            and dv.status.get("TX") is not None
+            and dv.status.get("CADRSSI") and dv.stats.get("RX") and dv.stats.get("RXDROPS") is not None
             and dv.stats.get("TXOK") is not None and dv.stats.get("UPTIME") is not None), \
         "daemon monitor missing live keys"
     R["daemon_sim"] = (f"433 READY liverssi={dv.channel.get('LIVERSSI')} "
@@ -269,6 +269,7 @@ try:
     assert _u.request("/fake/state/loraham/loraconf433.sock", b"GET STATUS\n", 1.0, 4096) == b""      # the 0.13 band socket: none
     _j = c.get("/api/daemon/r1").get_json()
     assert _j["reachable"] and _j["stats"], _j
+    assert _j["last_rx"] == {"rssi": -82, "snr": 8}, ("Last RX: the newest line of r1's RF log", _j["last_rx"])
     # Daemon 1.5.0's GET RADIO (daemon plan v17 §13): STATUS carries RADIOERR (Guard A), RADIO answers its eleven fields
     # in order, the Monitor's RADIO view gets them, and a radio param SET is confirmed by it in the daemon's print form.
     _rl = _u.request("/fake/state/loraham/loraconf-r1.sock", b"GET RADIO\n", 1.0, 4096).decode()

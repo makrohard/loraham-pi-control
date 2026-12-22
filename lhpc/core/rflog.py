@@ -14,7 +14,9 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import commands, utcstamp
+from . import commands, runtime_fs, utcstamp
+from .config import ConfigError
+from .paths import PathContainmentError
 
 RF_LOG_PARAM = "rf_log"
 RADIO_FILE = "rf-daemon.log"
@@ -310,6 +312,31 @@ def log_runs(svc, e, rid: str) -> bool:
     inst, why = instances.copy_of(svc, e.owner, rid)
     comp = svc.stack(e.owner).component(e.writer) if svc.stack(e.owner) else None
     return not why and comp is not None and instances.instance_runs(svc, comp, inst, inst.band)
+
+
+_LAST_RX_LINES = 10_000             # more lines than the tail's bytes hold: the bytes are the bound
+_NO_SIGNAL = -327.68                # what the daemon writes for an RSSI or SNR it does not have (FSK has no SNR)
+
+
+def last_rx(svc, rid: str, stats) -> dict | None:
+    """The RSSI and SNR of the last frame radio `rid`'s running daemon received, `{"rssi": -67, "snr": 13}` in whole
+    numbers (snr None without one), from its RF log; None when that is not known. `stats` is the daemon's STATS answer.
+    The file also keeps earlier runs, so nothing is read before this run counted a frame, nor while the switch is off
+    or changed since the daemon's start. Only `runtime_fs.tail`'s bytes are searched, and not the previous segment."""
+    e = entry("daemon")
+    if _int(stats.get("RX")) < 1:
+        return None
+    try:
+        on = is_on(svc._resolved_param_value(e.owner, e.kind, e.writer, RF_LOG_PARAM, "", inst=commands.Instance(rid)))
+        if not on or RF_LOG_PARAM in ((svc.restart_required(f"{e.owner}@{rid}") or {}).get("params") or []):
+            return None
+        lines = runtime_fs.tail(svc._paths, svc._rflog_path(e.radio_job(rid)), _LAST_RX_LINES)
+    except (ConfigError, PathContainmentError):          # an unreadable settings file, or logs/<rid> is no real directory
+        return None
+    rx = next((r for ln in reversed(lines) if ln.split(" ", 2)[1:2] == ["RX"] and "rssi" in (r := parse_line(ln))), None)
+    if rx is None or rx["rssi"] in (None, _NO_SIGNAL):
+        return None
+    return {"rssi": round(rx["rssi"]), "snr": None if rx["snr"] in (None, _NO_SIGNAL) else round(rx["snr"])}
 
 
 def meshtastic_decode_args(svc, rid: str = "") -> list:
