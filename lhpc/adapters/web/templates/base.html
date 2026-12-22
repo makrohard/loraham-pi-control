@@ -44,7 +44,10 @@
     {% endif %}
     {# No hardware list, so the pages are empty. Home says it in a card of its own (radio_none). #}
     {% if no_list_notice and not radio_none %}
-      {% call(part) banner('warn', id='no-list-notice') %}{% if part == 'body' %}{{ no_list_notice }}.{% endif %}{% endcall %}
+      {% call(part) banner('warn', id='no-list-notice') %}
+        {%- if part == 'body' %}{% set before, name, after = no_list_notice.partition('Add Hardware') %}
+        {{- before }}{% if name %}<a href="{{ url_for('hardware_add_page') }}">{{ name }}</a>{% endif %}{{ after }}.{% endif %}
+      {%- endcall %}
     {% endif %}
     {# No hardware list, and an old [radio] configuration or one that cannot be read. #}
     {% if old_radio_notice %}

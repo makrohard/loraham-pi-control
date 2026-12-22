@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The "No hardware list" banner links to Add Hardware
+
 ## 0.17.1
 
 - MeshCom-Firmware: 9890d4c05 -> 9d3736e34 (v4.41a.12.20.P-8-g9d3736e3), used by meshcom-firmware
