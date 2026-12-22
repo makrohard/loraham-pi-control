@@ -137,14 +137,14 @@ def test_a_repeater_only_node_shows_why_there_is_no_cli_command(tmp_path, web):
         for doc, box in ((page, "runc-meshcore-cli"), (home, f"runi-meshcore-cli-{rid}")):
             shown, copy = doc.by_id(box), doc.find("button", **{"data-copy": box})
             assert (shown.tag, len(copy)) == (("p", 0) if want is None else ("pre", 1)), box      # a reason is plain text
-            assert want is None or shown.text == want, box
-    row = home.by_id("runi-meshcore-cli-r2")
-    assert not [d for d in home.find("div", class_="muted") if d.index == row.index - 1], "a label above the reason"
+            assert shown.text == want if want else shown.text.strip(), box
+            above = shown.index - (1 if want is None else 3)         # right above the reason, or above the box's button
+            assert bool([d for d in doc.find("div", class_="muted") if d.index == above]) is (want is not None), box     # its label
 
 
 @pytest.mark.parametrize("live, saved, launched, none", [
     (True, "chat", "repeater", True), (True, "repeater", "chat+repeater", False),       # it runs: as launched
-    (True, "chat", None, True), (True, "repeater", None, True),                         # ... in a mode nobody can read
+    (True, "chat", None, True), (True, "repeater", None, True), (True, "chat", "bogus", True),   # ... in no known mode
     (False, "chat", "repeater", False), (False, "repeater", "chat", True)])             # stopped: as saved
 def test_the_cli_command_follows_the_running_mode_else_the_saved_one(tmp_path, live, saved, launched, none):
     svc = _repeater_on_r2(tmp_path, live, saved, launched)
@@ -153,8 +153,9 @@ def test_the_cli_command_follows_the_running_mode_else_the_saved_one(tmp_path, l
     assert svc.manual_start_command(other, instances.copy_of(svc, "meshtastic", "r2")[0]) == "lhpc meshtastic --help"
 
 
-def test_a_cli_set_to_another_host_keeps_its_command(tmp_path):
+@pytest.mark.parametrize("host, own", [("192.0.2.7", False), ("localhost", True), ("::1", True)])
+def test_a_cli_set_to_another_host_keeps_its_command(tmp_path, host, own):
     # the CLI can connect to another box's Companion: this radio's repeater-only node says nothing about that one
     svc = _repeater_on_r2(tmp_path, live=True)
-    assert svc.save_config("meshcore", {"host": "192.0.2.7"}, inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
-    assert _cli_command(svc) == _expected(tmp_path, "r2/", 5133).replace("127.0.0.1", "192.0.2.7")
+    assert svc.save_config("meshcore", {"host": host}, inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
+    assert _cli_command(svc) == (None if own else _expected(tmp_path, "r2/", 5133).replace("127.0.0.1", host))

@@ -128,7 +128,7 @@ class MeshcoreModeMixin:
 
     def _meshcore_running_role(self, inst=None):
         """The node's running mode: the `[repeater] role` of its generated config, not the saved setting, which may be
-        newer; None when the role cannot be read."""
+        newer; None when no known role can be read."""
         import tomllib
         hit = self._component_index().get(_meshcore_mode.NODE_ID)
         fc = getattr(hit[1], "config_file", None) if hit else None
@@ -140,8 +140,8 @@ class MeshcoreModeMixin:
                     raw = runtime_fs.read_bytes(self._paths, dest.path)
                     role = (tomllib.loads(raw.decode("utf-8", "replace"))
                             .get("repeater", {}) or {}).get("role")
-                    if role:
-                        return _meshcore_mode.normalize(role)
+                    if role in _meshcore_mode.MODES:
+                        return role
             except (OSError, PathContainmentError, ValueError, UnicodeError):
                 pass                       # unreadable/absent generated file: unknown
         return None

@@ -87,7 +87,6 @@ try:
     # "Restarted meshcore" that runs the stack while the part asked for stays stopped.
     assert svc.restart("meshcore-webui", apply=True).ok is False
     assert not svc.stack_running("meshcore"), "restarting an optional part must not start its stack"
-    assert svc._meshcore_running_role() == "chat"      # known here too: else a running node's CLI command gives way to a reason
     # FULL STACK: starting graywolf auto-starts its KISS TNC dependency (a partner it reaches
     # RF through, NOT a band rival to stop), and the optional/mutually-exclusive kiss-serial
     # stays stopped — a running stack runs its REQUIRED parts, not spuriously its optional ones.
@@ -646,6 +645,8 @@ try:
         ("demo-logs: a demo-written log does not hold the demo's lines", len(_written))
     _kj = c.get("/api/logs/loraham-kiss-tnc").get_json()      # a no-radio window MAY now show the newer demo log
     assert _kj["path"].split("/logs/")[-1].startswith("start-loraham-kiss-tnc-"), _kj["path"]
+    assert svc.start("meshcore", apply=True, band="868", stop_owners=True).ok      # a running node's CLI has its command
+    assert "meshcli-run.sh" in c.get("/stacks?open=meshcore").get_data(as_text=True)
     R["demo_logs"] = f"{len(_prog)} program/build + {len(_prev)} preview windows, {len(_written)} demo logs own"
 except Exception:
     R["FATAL"] = traceback.format_exc()[-2500:]
