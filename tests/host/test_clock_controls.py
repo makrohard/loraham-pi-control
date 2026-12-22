@@ -41,6 +41,7 @@ class Box:
         self.clock, self.on, self.calls, self.order, self.saves, self.save_answers = clock, on, [], [], [], [OK]
         self.asks = []
         self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, "current"
+        self.chrony_starts_after, self._starts = 0.0, 0.0
         self.ntp_answers, self.time_answers = [OK], [OK]
         self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
         self.set_lands_late, self._late, self.crl_end = False, None, None
@@ -67,7 +68,7 @@ class Box:
         self._files()
 
     def _files(self):
-        runs = self._ended is None or self.clock.now < self._ended
+        runs = self.clock.now >= self._starts if self._ended is None else self.clock.now < self._ended
         self.fake.dirs["/proc"] = ["412"] if runs else []
         (self.fake.paths.add if self.on else self.fake.paths.discard)(CHRONY_ON)
 
@@ -94,6 +95,7 @@ class Box:
             if answer is OK:
                 self.on = argv[9] == "true"
                 self._ended = None if self.on else self.clock.now + self.chrony_ends_after
+                self._starts = self.clock.now + self.chrony_starts_after if self.on else 0.0
         elif answer is TIMEOUT and self.timed_out_set_works and self.set_lands_late:
             self._late = int(argv[9]) / 1e6
         elif answer is OK or (answer is TIMEOUT and self.timed_out_set_works):
@@ -491,6 +493,26 @@ def test_the_switch_is_one_call_and_sets_no_time(box, on):
     assert res.ok and f"is {'on' if on else 'off'}." in res.summary
     assert b.sent == [("SetNTP", "true" if on else "false")]
     assert (b.svc._time_state(b.svc._system.fs)["label"] == "manual") is (not on)
+
+
+@pytest.mark.parametrize("starts_after, waited", [(0.0, 0), (2.5, 3), (4.5, 5), (60.0, 5)])
+def test_a_switch_on_waits_for_the_time_daemon_five_seconds_at_most(box, starts_after, waited):
+    b = box(on=False)
+    b.chrony_starts_after = starts_after
+    start = b.clock.now
+    res = b.svc.clock_sync(True)
+    assert res.ok and "is on." in res.summary
+    assert b.clock.now - start == waited
+    assert b.svc.clock_view()["time"]["daemons"] == (["chrony"] if starts_after < 5 else [])
+
+
+def test_a_refused_switch_on_waits_for_nothing(box):
+    b = box(on=False)
+    b.ntp_answers = [ASKED]
+    start = b.clock.now
+    res = b.svc.clock_sync(True)
+    assert not res.ok and "Interactive authentication required" in res.summary
+    assert b.clock.now == start
 
 
 def test_the_switch_drops_the_source_chrony_had_before(box, monkeypatch):

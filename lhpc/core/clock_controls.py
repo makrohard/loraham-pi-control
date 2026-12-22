@@ -20,7 +20,7 @@ ROWS = ("gnss", "rtc", "saved", "browser", "hand")       # the rows `use` sets t
 SWITCH = '"Use NTP/GPS if available"'
 SHELL_SET = "sudo timedatectl set-ntp false && sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS'"
 _REPROBE_S = 60.0
-_STOP_WAIT_S = 5                 # a switched-off chrony needs a moment to end (4 s measured on a Zero 2W)
+_DAEMON_WAIT_S = 5               # a switched-off chrony needs a moment to end (4 s measured on a Zero 2W)
 _NOTABLE_S = 60.0                # a smaller step is no reason to restart a stack
 _UNREADABLE = {"gnss": "GNSS has no time with a date now", "rtc": "the hardware clock does not read",
                "saved": "there is no saved time", "browser": "the browser sent no time",
@@ -46,10 +46,13 @@ def supported(svc) -> bool:
 
 
 def sync(svc, on: bool) -> ActionResult:
-    """Turn the switch on or off."""
+    """Turn the switch on or off. After a switch-on the next page has to find the time daemon: timedate1 answers when
+    its start is queued, not when it runs."""
     try:
         with _lock(svc, "switch NTP/GPS"):
             why = _flip(svc, on)
+            if on and why not in _REFUSED:
+                _await_daemon(svc, True)
             state = _switch(svc)
     except reslock.ResourceBusy as busy:
         return _busy(busy)
@@ -194,15 +197,20 @@ def _save(svc) -> str:
 
 def _flip(svc, on: bool, wait: int = 15) -> str:
     """`SetNTP`, waiting up to `wait` s for its answer; after a switch-off that was not refused, wait up to
-    `_STOP_WAIT_S` s for the time daemon to end. "" or why the call failed."""
+    `_DAEMON_WAIT_S` s for the time daemon to end. "" or why the call failed."""
     why = _call(svc, wait, "SetNTP", "bb", "true" if on else "false", "false")
     if not on and why not in _REFUSED:
-        for _ in range(_STOP_WAIT_S):
-            _forget(svc)
-            if not svc._time_daemons(svc._system.fs):
-                break
-            time.sleep(1)
+        _await_daemon(svc, False)
     return why
+
+
+def _await_daemon(svc, runs: bool) -> None:
+    """Wait until a time daemon runs, or until none does, up to `_DAEMON_WAIT_S` s."""
+    for _ in range(_DAEMON_WAIT_S):
+        _forget(svc)
+        if bool(svc._time_daemons(svc._system.fs)) == runs:
+            break
+        time.sleep(1)
 
 
 # timedated's answer when polkit wants a password, which `_call` never allows; it asks polkit before it acts, so

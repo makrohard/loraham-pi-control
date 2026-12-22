@@ -206,9 +206,10 @@ Response.prototype.json = function () {
 @pytest.fixture
 def waiting(flask_page, monkeypatch):
     """`waiting(path)` -> (page, box): a box with a hardware clock and an unsynced chrony. `box`: `synced` and `files`
-    (the box's; /proc/uptime gives chronyd's age), which a test changes; `loads` and `asks`: the page's
-    loads and /api/system requests since it opened. The pill and the answer both come from the app. The box's reads are stubbed, not injected: `flask_page`
-    takes no processes and no command answers, and the test changes them while the page is open."""
+    (the box's; /proc/uptime gives chronyd's age), which a test changes; `loads` and `asks`: the page's loads and
+    /api/system requests since it opened. The pill and the answer both come from the app. The kernel's clock state, the
+    list of time daemons, chrony's answer and the switch are stubbed: `flask_page` takes no /proc listing and no command
+    answers."""
     from lhpc.core.service_base import ActionResult
     from lhpc.core.services import ControllerService
     ticks = int(1000 * os.sysconf("SC_CLK_TCK"))
