@@ -3,19 +3,24 @@ the Webserver panel, a page's own panel and `lhpc webserver status`; and the lev
 
 from __future__ import annotations
 
+import dataclasses
+import io
 import itertools
 
 import pytest
+import radios_fixture
 from htmlq import parse
 from lhpc.adapters.cli.main import main
 from lhpc.core import config as cfgmod
 from lhpc.core import exposure_hints, webserver
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem, Listener
+from lhpc.core.probes import backends
+from lhpc.core.probes.backends import FakeSystem, Listener, RealProcFs
 from lhpc.core.services import ControllerService
 
 HOME, EVERY = ["192.168.0.0/24"], ["0.0.0.0/0"]
 REAL_STATUS = ControllerService.firewall_status
+REAL_LISTENERS = RealProcFs.tcp_listeners              # at import: the suite blanks it for each test
 KISS = ["./loraham-kiss-tnc", "--kiss-port", "8001", "--kiss-host", "0.0.0.0"]
 MESHTASTIC = ["/opt/meshtasticd", "-c", "meshtasticd.yaml"]
 
@@ -145,7 +150,7 @@ def test_the_panel_still_warns_about_a_saved_setting_that_is_not_live(tmp_path, 
             if "without client authentication" in w["text"]] == ["danger"]
 
 
-FW_PORTS = "/stacks?open=firewall#firewall-row--configure"
+FW_PORTS = "/stacks#firewall-row--configure"
 PORTS = {
     "open": (_open(8001), KISS, _fw((8001, [])), {}, "bad", ("LoRaHAM KISS TNC", "port 8001", "no login and open to everyone"),
              "allowed addresses", "#stack-settings-kiss"),
@@ -213,8 +218,11 @@ def test_a_page_nobody_serves_does_not_colour_the_box_but_only_when_that_is_know
     svc._invalidate_config()
     pill, lines = _home(web, svc)
     assert (pill.text, lines) == ("secure", [])
-    text = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True)).text
-    assert text.count("proxy not active") == 2                              # both rows say so
+    doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    box = doc.within(doc.by_id("wsbox"))
+    for name, tag in (("LHPC", "span"), ("Meshtastic", "a")):               # each of the two rows says so itself
+        [_row] = [r for r in box.find("div", class_="wsline") if r.text.startswith(name) and any(
+            p.text.startswith("proxy not active") for p in box.within(r).find(tag, class_="pill"))]
     # nginx answered this very request: the console is served, whatever the list says
     assert svc.security_pill(svc.dashboard_webservers(served_via_nginx=True))["level"] == "bad"
     # no listener list: nothing is proven absent
@@ -278,7 +286,74 @@ def test_what_cannot_be_read_has_one_line_in_its_worst_colour(tmp_path, monkeypa
     monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: [*unsafe, *unsafe])
     pill, lines = _home(web, svc)
     assert "pill-bad" in pill.classes
-    assert lines == [("bad", "Can't be read right now reload the page", ["/"])]
+    assert [(lvl, hrefs) for lvl, _t, hrefs in lines] == [("bad", ["/"])]
+    assert [h["kind"] for h in svc.security_pill([*unsafe, *unsafe])["hints"]] == ["unread"]
+
+
+def _proc_tables(monkeypatch, tables):
+    """The two real socket tables: {path: [listening port on every address] or the error its read raises}."""
+    def _open_table(path, *a, **k):
+        if path not in tables:
+            return open(path, *a, **k)
+        if isinstance(tables[path], OSError):
+            raise tables[path]
+        zero = "0" * (32 if path.endswith("6") else 8)
+        rows = [f" {n}: {zero}:{p:04X} {zero}:0000 0A 0:0 0:0 0 1000 0 {n + 1} 1" for n, p in enumerate(tables[path])]
+        return io.StringIO("\n".join(["  sl local_address", *rows]))
+    monkeypatch.setattr(backends, "open", _open_table, raising=False)
+    monkeypatch.setattr(FakeSystem, "tcp_listeners", REAL_LISTENERS)
+
+
+@pytest.mark.parametrize("v4,v6,kind", [
+    ([8444], [22], "page-noauth"), ([8444], FileNotFoundError(), "page-noauth"),
+    (PermissionError(), [22], "unread"), ([8444], PermissionError(), "unread")],
+    ids=["both read", "IPv6 off", "IPv4 not read", "IPv6 not read"])
+def test_half_a_listener_list_never_makes_the_box_green(tmp_path, monkeypatch, v4, v6, kind):
+    _proc_tables(monkeypatch, {"/proc/net/tcp": v4, "/proc/net/tcp6": v6})
+    svc = _svc(tmp_path, monkeypatch, [], _fw())
+    _applied(svc, page=_policy("no-auth", EVERY))
+    pill = svc.security_pill()
+    assert (pill["level"], [h["kind"] for h in pill["hints"]]) == ("bad", [kind])
+
+
+def test_unread_listeners_never_say_that_remote_access_is_closed(tmp_path, monkeypatch, capsys):
+    svc = _svc(tmp_path, monkeypatch, [], _fw())
+    _applied(svc, console=_policy("no-auth", EVERY), page=_policy("no-auth", EVERY))
+    assert svc.webserver_disable_remote().ok                                 # saved, not applied: nginx still listens
+    cfgmod.save_stackweb_config(svc._paths, "meshcom@r1", mode="local", port=8444, **_policy("no-auth", HOME))
+    svc._invalidate_config()
+    mon, page = svc.webserver_monitor().data, svc.stack_web_view("meshcom@r1")
+    assert mon["effective"]["remote_listener"] == mon["effective"]["listener_scope"] == "unknown"
+    for view, port in ((mon, "8443"), (page, "8444")):
+        assert view["posture"]["sec_level"] == "warn"
+        assert not [w for w in view["warnings"] if "loopback only" in w["text"]]
+        assert [w["level"] for w in view["warnings"] if port in w["text"] and "can't be read" in w["text"]] == ["warn"]
+    monkeypatch.setattr("lhpc.adapters.cli.main.ControllerService", lambda *a, **k: svc)
+    capsys.readouterr()
+    assert main(["webserver", "status"]) == 0
+    said = capsys.readouterr().out
+    assert "remote_listener=unknown" in said and "loopback only" not in said
+
+
+@pytest.mark.parametrize("listeners,level", [([], "bad"), ([Listener("ipv4", "127.0.0.1", 8770, 1)], "ok")],
+                         ids=["not read", "read"])
+def test_a_stopped_apps_saved_page_counts_while_the_listeners_are_not_read(tmp_path, monkeypatch, listeners, level):
+    svc = _svc(tmp_path, monkeypatch, listeners, _fw())                      # nginx serves a page without its app
+    cfgmod.save_stackweb_config(svc._paths, "meshcom@r1", mode="lan", port=8444, **_policy("no-auth", EVERY))
+    svc._invalidate_config()
+    assert svc.security_pill()["level"] == level
+
+
+def test_a_live_page_of_a_radio_not_in_use_links_to_the_consoles_apply(tmp_path, monkeypatch, web):
+    svc = _svc(tmp_path, monkeypatch, _open(8444), _fw())
+    _applied(svc, page=_policy("no-auth", EVERY))
+    radios_fixture.write(tmp_path, (dataclasses.replace(radios_fixture.R1, enabled=False),))
+    svc._invalidate_config()
+    _pill, [(level, text, [href])] = _home(web, svc)
+    assert level == "bad" and "MeshCom" in text and "radio" in text and text.endswith("Apply")
+    page = parse(web(service_factory=lambda: svc).get(href.split("#")[0]).get_data(as_text=True))
+    panel = page.within(page.by_id(href.split("#")[1]))
+    assert "Apply" in [b.text for b in panel.find("button")]
 
 
 def test_what_cannot_be_read_is_never_green_and_a_red_row_stays_red(tmp_path, monkeypatch, web):
@@ -370,7 +445,7 @@ def test_only_a_page_of_this_box_alone_and_a_page_nobody_serves_got_greener(tmp_
             now = svc.security_pill([{**row, "in_summary": True}])["level"]
             assert now == before or (case[0] and case[3] == "http" and (before, now) == ("warn", "ok")), case
     assert seen == len(SAVED) * len(APPLIED) * 8
-    assert changed == {("loopback", "warn", "ok"), ("absent", "warn", "ok"), ("absent", "bad", "ok")}
+    assert changed == {("loopback", "warn", "ok"), ("absent", "warn", "ok"), ("absent", "bad", "ok"), (None, "ok", "warn")}
 
 
 def test_every_combination_has_a_line_in_its_colour_or_none_when_green(tmp_path, monkeypatch):

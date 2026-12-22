@@ -218,14 +218,14 @@ def raw_link(stack, comp, inst, pages) -> dict:
             "cfg": "" if page else stack.id, "anchor": page.anchor if page else f"#stack-settings-{stack.id}"}
 
 
-def home_rows(rows: list, insts, started: bool = True) -> list:
+def home_rows(rows: list, insts, started: bool = True, unread: bool = False) -> list:
     """One stack's rows of the home page's webserver box: its pages (`kind="stack"`), then its raw ports
     (`kind="port"`).
 
     - `insts` are the running instances, None = unknown; a stack that is not `started` runs none. A row without a radio
       counts as running while the stack is started.
     - A page stays while its instance runs or that is unknown. Else it stays, marked `stopped`, while its proxy is
-      `live` or its direct upstream is not absent.
+      `live` or its direct upstream is not absent, or its proxy is enabled and `unread`: no listener is proven absent.
     - A raw port stays while its instance runs. Else it stays while its listener is not absent, marked `stopped` unless
       the running set is unknown: an open socket must still count in the security pill.
     - Raw ports of equal listeners (component, bind address, port, scope, verdict) are one row: one that is not
@@ -241,7 +241,7 @@ def home_rows(rows: list, insts, started: bool = True) -> list:
     for r in (r for r in rows if r["kind"] == "stack"):
         if running is None or r["rid"] in running:
             pages.append(r)
-        elif r["live"] or r["direct_scope"] not in ("absent", None, ""):
+        elif r["live"] or r["direct_scope"] not in ("absent", None, "") or (unread and r["posture"]):
             pages.append({**r, "stopped": True})
     others = {(r["component"], r["port"], r["rid"]) for r in rows if r["kind"] == "port" and r.get("foreign")}
     for p in pages:
@@ -328,7 +328,7 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
       * `exposed`: the applied policy. Without one nothing is known: no authentication, no ranges, so red. An
         Apply records one.
       * `loopback`: local, whatever a policy says; access mode and scheme are the applied ones, else the saved ones.
-      * else (`absent`, unknown): the saved settings. Unknown is not proven local: saved local http stays yellow.
+      * else (`absent`, unknown): the saved settings. Unknown is not proven local: a saved local page is yellow.
 
     `applied`: one listener's fields from `applied_snapshot_of`. A verified firewall may soften the applied verdict: it
     is evidence about the running socket."""
@@ -342,8 +342,9 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
         saved = posture(local=desired["local"], public=desired["public"],
                         access_mode=desired["access_mode"], has_cidrs=desired["has_cidrs"],
                         scheme=desired["scheme"], firewall_contained=firewall_contained)
-        if live_scope != "absent" and desired["local"] and desired["scheme"] != "https":
-            saved.update(scheme_level="warn", sec_level="warn", warn_reason="review")
+        if live_scope != "absent" and desired["local"]:
+            saved.update({"iface_level" if desired["scheme"] == "https" else "scheme_level": "warn"},
+                         sec_level="warn", warn_reason="review")
         return saved
     if not applied:
         # Nothing is known about this listener: "unknown" is not authenticated, no CIDRs reads "unset". The firewall is
@@ -462,6 +463,9 @@ def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: st
         # Saved but not applied: the listener is still open to others, so "loopback only" would be wrong.
         w.append({"level": "warn", "text": f"Remote exposure is disabled, but the listener on port {port} "
                                            "is still exposed — run Apply to close it."})
+    elif live_scope is None:
+        w.append({"level": "warn", "text": f"Remote exposure is disabled, but whether port {port} is still exposed "
+                                           "can't be read right now."})
     else:
         w.append({"level": "info", "text": "Remote exposure is disabled — listening on loopback only."})
     return w
@@ -1172,7 +1176,8 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
     scope = live_listener_scope if live_listener_scope is not None else effective.get("listener_scope")
     proven = (scope == "exposed") if scope is not None else bool(effective.get("remote_listener"))
     if live_listener_scope is not None:
-        effective = {**effective, "remote_listener": proven, "listener_scope": scope}
+        effective = {**effective, "remote_listener": "unknown" if unread else proven,
+                     "listener_scope": "unknown" if unread else scope}
     applied_console = applied_console or {}
     port = int(live_port) if live_port else int(cfg.port)
     # With a live listener the applied bind is named: after a saved change the new one is not open yet.
@@ -1186,7 +1191,8 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
                            applied_console, None if unread else scope, firewall_contained=firewall_contained)
     warnings = exposure_warnings(remote=cfg.remote_exposed, access_mode=cfg.access_mode,
                                  allowed_cidrs=cfg.allowed_cidrs, bind=bind, port=port,
-                                 live_scope=scope, posture=security, name=exposure_hints.page_name({"kind": "console"}))
+                                 live_scope=None if unread else scope, posture=security,
+                                 name=exposure_hints.page_name({"kind": "console"}))
     # nginx present or absent as the last verify found it, not checked here.
     checks = ev.get("checks", {})
     _st = {"ok": "present", "failed": "absent"}

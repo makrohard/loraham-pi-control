@@ -1013,7 +1013,8 @@ def test_dashboard_not_proxied_web_ui_shows_direct_address_and_name_link(tmp_pat
 
 def test_stack_info_carries_the_same_exposure_warnings_as_the_console(tmp_path):
     from lhpc.core import webserver as _ws
-    svc = _svc(tmp_path); assert svc.stack_web_configure("meshcom@r1", mode="local", port=8444).ok
+    svc = _svc(tmp_path, [{"family": "ipv4", "ip": "127.0.0.1", "port": 8770, "inode": 1}])     # the listeners were read
+    assert svc.stack_web_configure("meshcom@r1", mode="local", port=8444).ok
     v = svc.stack_web_view("meshcom@r1")
     # Identical wording/values to the console Monitor — driven by the SINGLE shared source.
     assert v["warnings"] == _ws.exposure_warnings(
@@ -1794,7 +1795,7 @@ def test_a_live_proxy_is_coloured_by_its_applied_range_not_by_its_modes_name(tmp
     ("local", _EVERY, "Local", "ok"),                                   # control: loopback, whatever the range
 ], ids=["public-home", "lan-every", "local-every"])
 def test_a_proxy_that_does_not_listen_is_coloured_by_its_saved_range(tmp_path, mode, cidrs, iface, level):
-    svc = _svc(tmp_path)
+    svc = _svc(tmp_path, [{"family": "ipv4", "ip": "127.0.0.1", "port": 8770, "inode": 1}])     # the listeners were read
     assert svc.stack_web_configure("meshcom@r1", mode=mode, port=8444, cidrs=cidrs, confirm=True,
                                    confirm_public=True).ok
     view = svc.stack_web_view("meshcom@r1")

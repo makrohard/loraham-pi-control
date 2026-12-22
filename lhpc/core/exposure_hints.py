@@ -10,6 +10,7 @@ KINDS = {
     "page-noauth": ("no login, and the firewall doesn't limit who gets in", "login setting", "page"),
     "page-http": ("not encrypted and reachable from the network", "https setting", "page"),
     "page-unapplied": ("reachable, but its settings aren't applied yet", "Apply", "page"),
+    "page-off": ("still reachable, but its radio isn't in use any more", "Apply", "console"),
     "port-open": ("no login and open to everyone", "allowed addresses", "allowed"),
     "port-unverified": ("no login, and the firewall isn't verified", "Firewall", "firewall"),
     "page-noauth-lan": ("no login; only your allowed addresses get in", "login setting", "page"),
@@ -63,6 +64,8 @@ def row_reason(row: dict) -> tuple:
     if not found:
         return "ok", "", ""
     level, kind = found[0]
+    if row.get("radio_off") and row["live"]:            # it has no panel of its own any more; every Apply closes it
+        return level, row["posture"].get("warn_reason") or "review", "page-off"
     if kind == "unread":                    # nothing unsafe is saved, it is only not known what runs
         return level, "unread", kind
     # Counted although no listener was found: that is not proven, so only the saved settings speak.

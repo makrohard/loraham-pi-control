@@ -2,13 +2,13 @@
    (exposure_hints.lines). A line for many names every one of them, linked to its own setting when they differ. #}
 {% macro hint_url(target, i) -%}
   {%- set radio = i.rid or none -%}
-  {%- if target == 'page' and i.kind == 'console' -%}{{ url_for('stacks_overview') ~ '#webserver-row--lhpc-webgui' }}
+  {%- if target == 'console' or target == 'page' and i.kind == 'console' -%}{{ url_for('stacks_overview') ~ '#webserver-row--lhpc-webgui' }}
   {%- elif target == 'page' -%}{{ url_for('stacks_overview', open=i.sid, radio=radio) ~ '#stack-webserver-' ~ i.pid ~ '--settings' }}
   {%- elif target == 'allowed' and i.allow_list -%}{{ url_for('stacks_overview', open=i.sid, cfg=i.sid, radio=radio) ~ '#stack-settings-' ~ i.sid }}
   {%- elif target == 'app' -%}{{ url_for('stacks_overview', open=i.sid, radio=radio) ~ '#stackrow-' ~ i.sid }}
   {%- elif target == 'reload' -%}{{ url_for('dashboard') }}
   {%- elif target == 'firewall' -%}{{ url_for('stacks_overview', open='firewall') ~ '#firewall-row' }}
-  {%- else -%}{# every port, with its direct access tick #}{{ url_for('stacks_overview', open='firewall') ~ '#firewall-row--configure' }}
+  {%- else -%}{# every port, with its direct access tick; open=firewall would open the Firewall row only #}{{ url_for('stacks_overview') ~ '#firewall-row--configure' }}
   {%- endif -%}
 {%- endmacro %}
 {% macro ws_hints(hints) %}

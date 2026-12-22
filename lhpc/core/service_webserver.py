@@ -861,7 +861,8 @@ class WebserverOpsMixin:
                 remote=eff.remote, access_mode=eff.access_mode, allowed_cidrs=eff.allowed_cidrs,
                 bind=(ap.get("bind") if (ap and listen_scope in ("exposed", "loopback"))
                       else ("0.0.0.0" if eff.remote else "127.0.0.1")),
-                port=live_port, live_scope=listen_scope, posture=security, name=page.label) if shown else [],
+                port=live_port, live_scope=listen_scope if listeners else None, posture=security,
+                name=page.label) if shown else [],
         }
 
     def dashboard_webservers(self, served_via_nginx: bool | None = None,
@@ -922,7 +923,7 @@ class WebserverOpsMixin:
                           for page in pages for cs in [comps.get(page.component_id)]]
             stack_rows += instances.off_list_page_rows(self, stk, configured, stack_rows, snap, fw_status)
             stack_rows += instances.listener_rows(self, stk, comps, snap, fw_status, _argvs, pages, configured, evidence, stack_rows)
-            rows.extend(_ws.home_rows(stack_rows, insts, started=started))
+            rows.extend(_ws.home_rows(stack_rows, insts, started=started, unread=unknown))
         if unknown:                                            # then no page is proven absent
             rows = [r if r["kind"] == "port" else {**r, "in_summary": True} for r in rows]
         return rows

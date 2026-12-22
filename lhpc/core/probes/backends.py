@@ -568,13 +568,17 @@ class RealProcFs:
         return result
 
     def tcp_listeners(self) -> list[Listener]:
+        """The listening TCP sockets of both tables. [] means not read: half a list would show the other half's
+        listeners as absent. Only a missing IPv6 table is normal, IPv6 is off then."""
         out: list[Listener] = []
         for path, fam in (("/proc/net/tcp", "ipv4"), ("/proc/net/tcp6", "ipv6")):
             try:
                 with open(path, encoding="ascii", errors="replace") as fh:
                     out.extend(parse_proc_net_tcp(fh.read(), fam))
-            except OSError:
-                continue
+            except OSError as exc:
+                if fam == "ipv6" and isinstance(exc, FileNotFoundError):
+                    continue
+                return []
         return out
 
     def owner_pid(self, inode: int, budget_s: float) -> tuple[int | None, bool]:

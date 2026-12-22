@@ -351,8 +351,9 @@ names the settings of every enabled saved page, its radio on or off: those the o
 **Home's Webserver box** has the worst colour of what it lists. Under its word is one line for each page or port
 that is not green, the worst first, with a link to the setting that helps; three or more of a kind share a line.
 The panels (the console's Monitor, a stack page's Info) and, for the console, `lhpc webserver status` use the same
-words. A page that only this box can reach is green, also with plain http. A page that nothing serves does not
-count, and its row says *proxy not active*. While the listeners or the firewall can't be read, or the console is
+words, and never say that remote access is closed while the listeners can't be read. A page that only this box can
+reach is green, also with plain http. A page that nothing serves does not count, and its row says *proxy not active*. A
+page that nginx still serves for a radio that is no longer in use links to the console's Apply, which closes it. While the listeners or the firewall can't be read, or the console is
 opened through nginx and the record of the last Apply is lost, the box is never green, and a line says so (for a lost
 record press Apply). The ports' own colours: [firewall](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
 
