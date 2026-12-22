@@ -45,6 +45,7 @@ GRAYWOLF_UI = 8080
 MESHCORE_COMPANION = 5000
 MESHCORE_WEBUI = 8788
 MESHCHAT_UI = 8790
+RNS_CLIENT_ACCESS = 4242                     # the Reticulum node's port for another node or client
 REPEATER_DASHBOARD = 8000
 MESHCOM_UI = 18083
 MESHTASTIC_API = 4403
@@ -840,21 +841,47 @@ def path_request_through_node(python, config_dir, client_dir, timeout: float = 6
     running at the kill fails the block (its own failure, or the client's exit status)."""
     argv = [str(python), "-I", str(data_path("rns-path-request.py")), str(config_dir),
             str(asset_path("scripts/rns-node-rpc.py")), str(client_dir), os.urandom(16).hex()]
+    with _held_process(argv, lambda line: line == PATH_REQUEST_SENT,
+                       "the path request did not go through the node", timeout):
+        yield
+
+
+SECOND_NODE_ANNOUNCES = "announcing "                         # rns-second-node.py's line, then its destination hash
+
+
+@contextlib.contextmanager
+def second_node_announcing(python, client_dir, port: int, host: str = "127.0.0.1", timeout: float = 300.0):
+    """A second Reticulum node (data/rns-second-node.py under the node's venv `python` with -I), connected to the
+    running node's client access at `host:port`: yields the destination hash it announces and stays connected for the
+    body, which waits for the path (the announce leaves after a proof of work of some seconds). Its config shares no
+    instance and has no radio. Not connected, or an exit status other than 0 after a
+    completed body -> AssertionError. `timeout` bounds it as in `path_request_through_node`."""
+    argv = [str(python), "-I", str(data_path("rns-second-node.py")), str(client_dir), host, str(port)]
+    with _held_process(argv, lambda line: line.startswith(SECOND_NODE_ANNOUNCES),
+                       "the second node did not connect to the node", timeout) as line:
+        yield line.removeprefix(SECOND_NODE_ANNOUNCES)
+
+
+@contextlib.contextmanager
+def _held_process(argv, said, failed: str, timeout: float):
+    """One Reticulum helper process: enters with its first stdout line that satisfies `said` (RNS's own log lines are
+    skipped), holds it for the body and releases it on exit by closing its stdin. The two callers above state the
+    contract; `failed` opens the failure's message."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     timer = threading.Timer(timeout, proc.kill)
     timer.start()
-    attached = completed = False
+    line, completed = None, False
     try:
-        attached = any(line.rstrip("\n") == PATH_REQUEST_SENT for line in proc.stdout)   # RNS's own log lines skipped
-        if attached:
-            yield
+        line = next((ln for ln in (raw.rstrip("\n") for raw in proc.stdout) if said(ln)), None)
+        if line is not None:
+            yield line
             completed = True
     finally:
-        _, err = proc.communicate()                                  # closes stdin: the client detaches and exits
+        _, err = proc.communicate()                                  # closes stdin: the process detaches and exits
         timer.cancel()
-    if not attached or (completed and proc.returncode != 0):
-        raise AssertionError(f"{stack_regression('reticulum', 'readiness')}\nthe path request did not go through the "
-                             f"node (rc {proc.returncode}): {(err or '').strip()[-800:]}")
+    if line is None or (completed and proc.returncode != 0):
+        raise AssertionError(f"{stack_regression('reticulum', 'readiness')}\n{failed} "
+                             f"(rc {proc.returncode}): {(err or '').strip()[-800:]}")
 
 
 def reticulum_peers_snapshot(env: dict, drain: float = 3.0) -> str:
@@ -1272,6 +1299,16 @@ def openhop_set_up(doc: dict) -> bool:
 def meshchat_attached(doc: dict) -> bool:
     """MeshChat's `/api/v1/app/info`: it runs on the stack's shared Reticulum instance."""
     return doc.get("app_info", {}).get("is_connected_to_shared_instance") is True
+
+
+def meshchat_lists_an_interface(doc: dict) -> bool:
+    """MeshChat's `/api/v1/interface-stats`: the node's interface list, not empty."""
+    return len(doc["interface_stats"]["interfaces"]) > 0
+
+
+def meshchat_lists_a_path_to(destination: str):
+    """A predicate for MeshChat's `/api/v1/path-table`: a path to `destination` (hex) is in it."""
+    return lambda doc: destination in [path["hash"] for path in doc["path_table"]]
 
 
 def version_is(want: str):

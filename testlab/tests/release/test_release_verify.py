@@ -28,6 +28,7 @@ from lhpc_testlab.release import (
     MESHTASTIC_WEB,
     REPEATER_DASHBOARD,
     REPEATER_DASHBOARD_TITLE,
+    RNS_CLIENT_ACCESS,
     alive,
     assert_graywolf_web_ui,
     assert_meshcom_web_ui,
@@ -43,6 +44,8 @@ from lhpc_testlab.release import (
     install_build,
     lists_interface,
     meshchat_attached,
+    meshchat_lists_a_path_to,
+    meshchat_lists_an_interface,
     meshcore_webui_healthy,
     openhop_set_up,
     path_request_through_node,
@@ -55,6 +58,7 @@ from lhpc_testlab.release import (
     require_prerequisite,
     required_release_cases,
     reticulum_peers_snapshot,
+    second_node_announcing,
     set_lab_flags,
     stack_regression,
     start_component,
@@ -473,6 +477,14 @@ def test_release_reticulum(env, svc):
     # The settings are an error when MeshChat's LXMF does not fit it, while the two answers above are right.
     assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=30,
                   api=("/api/v1/config", lambda doc: "lxmf_address_hash" in doc["config"]))
+    # A second node on the client-access port, so that both lists hold what a real neighbour puts there: Reticulum fills
+    # the connected interface's tunnel id and the path's interface hash with bytes, which MeshChat must turn into text.
+    with second_node_announcing(python, root / "state" / "testlab" / "rns-second-node", RNS_CLIENT_ACCESS) as peer:
+        # the path first: it comes with the announce, after its proof of work
+        assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=180,
+                      api=("/api/v1/path-table", meshchat_lists_a_path_to(peer)))
+        assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=30,
+                      api=("/api/v1/interface-stats", meshchat_lists_an_interface))
     assert alive(env, "meshchat"), readiness_failed(
         env, "reticulum", "meshchat", "LHPC does not report meshchat running")
     # Sideband is a release deliverable of this stack, and the lane runs against a real X

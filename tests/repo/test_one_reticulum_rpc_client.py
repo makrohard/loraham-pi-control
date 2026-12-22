@@ -2,8 +2,9 @@
 and never constructs a Reticulum. RNS's own command-line clients (rnstatus, rnpath, ...) construct one: when the node's
 port is taken but refuses connections they start an instance of their own from the node's config and bring its radio
 up behind the node. So no file of the `lhpc` package invokes one of them, nor constructs `RNS.Reticulum(` itself.
-The lab's lanes keep the same rule: their one client of the node, testlab/lhpc_testlab/data/rns-path-request.py, is
-the only file there that constructs a Reticulum (one with no interface of its own).
+The lab's lanes keep the same rule: their one client of the node, testlab/lhpc_testlab/data/rns-path-request.py,
+constructs a Reticulum with no interface of its own. The only other construction there is the lab's second node,
+testlab/lhpc_testlab/data/rns-second-node.py: its own config, no shared instance, one TCP link to the running node.
 
 An invocation is an argv element naming the tool (`"rnstatus"` with its closing quote, also inside a `"bin" / "<tool>"`
 path join) or a `bin/<tool>` path; a name in prose or backticks is none. The canaries below prove each form is caught."""
@@ -48,6 +49,9 @@ LAB_ALLOWED = {
     # the one lab client of the node: a Reticulum with an empty [interfaces], attached or exit 2
     ("testlab/lhpc_testlab/data/rns-path-request.py",
      "reticulum = RNS.Reticulum(configdir=client_dir, loglevel=RNS.LOG_ERROR, require_shared_instance=True)"),
+    # the lab's second node, no client of the first: its own config, no shared instance, one TCPClientInterface
+    ("testlab/lhpc_testlab/data/rns-second-node.py",
+     "reticulum = RNS.Reticulum(configdir=config_dir, loglevel=RNS.LOG_ERROR)     # held: the node lives with it"),
     # an install check: the node's venv has RNS's tools (a file test, nothing runs)
     ("testlab/tests/release/test_release_verify.py",
      'rnstatus = svc.paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"'),
