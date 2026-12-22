@@ -76,14 +76,15 @@ def refusal(svc, st=None) -> str:
         return ""
 
 
-def run_pass(svc, background=False) -> None:
+def run_pass(svc, background=False) -> str:
     """Bring the applied firewall to the saved settings where that is owed and LHPC can ask for it. One pass at
     a time on this box (console, start jobs, commands): the settings are read in its turn, so what it asks for is
     never older than what the pass before it asked for. A `background` pass does not ask again for what the
     helper refused, and it writes the apply script also where no request socket is: the command is the way there.
-    It never raises over its own files: the caller's gate decides on the receipt."""
+    It never raises over its own files: the caller's gate decides on the receipt. The answer is why it stopped, "" where
+    the status says all (`advice`)."""
     if not background and not svc._system.fs.exists(_fw.REQUEST_SOCKET):
-        return
+        return ""
     end = time.monotonic() + _ANSWER_WAIT_S
     try:
         with runtime_fs.open_lock(svc._paths, svc._paths.under("state", "locks", "firewall-auto.lock")) as lock:
@@ -93,46 +94,48 @@ def run_pass(svc, background=False) -> None:
                     break
                 except BlockingIOError:
                     if time.monotonic() >= end - 2 * _WORK_S:      # too little left for a request of its own
-                        return
+                        return "another pass of LHPC is still at work"
                     time.sleep(0.1)
-            _locked(svc, background, end)
-    except (OSError, PathContainmentError):
-        return
+            return _locked(svc, background, end)
+    except (OSError, PathContainmentError) as exc:
+        return f"LHPC cannot use its own files: {exc}"
 
 
-def _locked(svc, background, end) -> None:
+def _locked(svc, background, end) -> str:
     st = svc.firewall_status()
     if st["candidate"] is None:
-        return
+        return ""
     # First, whatever comes of this pass: a radio or a port can be saved without writing the apply script, and the
     # status and the page name that command.
     rendered = svc.firewall_render()
     if not ready(svc):            # in its turn: an apply at work has its journal on the disk
-        return
+        return ""
     if not st["config_ok"]:
         key, request = st["intent_hash"], {"candidate": st["candidate"]}
     elif st["live_ok"] and st["transitional"]:
         record = svc._fw_transition()
         if _kept_ports_in_use(svc, record):
-            return
+            return "a program still uses an old port, or LHPC cannot tell"
         key = _fw.record_hash(record)
         request = {"cleanup": key}
     else:
-        return
+        return ""
     if "candidate" in request and not rendered.ok:      # the disk does not take the script: ask for nothing
-        return
+        return rendered.summary
     why = refusal(svc, st) if background else ""
     if why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those rules are verified again
-        return
+        return why
     answer = " ".join(ask(request, wait_s=end - time.monotonic()).split())[:500]
     after = svc.firewall_status()
-    if after["config_ok"] and after["live_ok"] and not ("cleanup" in request and after["transitional"]):
+    done = after["config_ok"] and after["live_ok"] and not ("cleanup" in request and after["transitional"])
+    if done:
         runtime_fs.unlink(svc._paths, svc._paths.under(*_REFUSED))
     elif answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
         runtime_fs.atomic_write(svc._paths, svc._paths.under(*_REFUSED),
                                 json.dumps({"for": key, "why": answer}), 0o600)
     if "candidate" in request and after["config_ok"] and after["live_ok"] and after["transitional"]:
-        _locked(svc, background, end)      # the same pass removes the old openings and blocks if no old port is in use
+        return _locked(svc, background, end)     # the same pass removes the old openings and blocks if no port is in use
+    return "" if done else answer or "the firewall helper gave no answer"
 
 
 def _kept_ports_in_use(svc, record) -> bool:
@@ -195,23 +198,29 @@ def advice(svc, st) -> tuple[str, str]:
 
 
 def can_apply(svc, st) -> bool:
-    """Whether the Firewall page offers its Apply button: a pass can ask for what the status `st` still needs. It asks
-    for nothing while the live rules of the saved settings are not verified; `advice` says why there is no button."""
+    """Whether the Firewall page offers its Apply button: LHPC can ask the helper, and the rules can be built; also when
+    nothing is owed. Not while the live rules of the saved settings are not verified: a pass asks for nothing then, and
+    `advice` says why there is no button."""
     return ready(svc) and st.get("candidate") is not None and bool(st.get("live_ok") or not st.get("config_ok"))
 
 
 def apply_now(svc) -> ActionResult:
-    """The Apply button: one pass, then what the status says after it. It asks again for what the helper refused."""
+    """The Apply button: one pass, then what the status says after it, and first why this pass stopped where the status
+    does not say it. It asks again for what the helper refused."""
     def applied(st):
         return bool(st.get("config_ok") and st.get("live_ok"))
-    before = applied(svc.firewall_status())
-    svc.firewall_auto_pass()
+    before = svc.firewall_status()
+    why = svc.firewall_auto_pass()
     st = svc.firewall_status()
+    said = advice(svc, st)[0]
+    details = [said] if not why or why in said else [f"{why[0].upper()}{why[1:]}.", said]
     if not applied(st):
-        return ActionResult(False, "LHPC did not apply the saved firewall settings.", details=[advice(svc, st)[0]])
-    were = "were already" if before else "are"
-    return ActionResult(True, f"The saved firewall settings {were} applied and verified.",
-                        details=[advice(svc, st)[0]] if st.get("transitional") else [])
+        return ActionResult(False, "LHPC did not apply the saved firewall settings.", details=details)
+    were = "were already" if applied(before) else "are"
+    cleaned = before.get("transitional") and not st.get("transitional")
+    return ActionResult(True, f"The saved firewall settings {were} applied and verified."
+                        + (" The old openings and blocks are removed." if cleaned else ""),
+                        details=details if st.get("transitional") else [])
 
 
 def refusal_note(svc, st) -> str:

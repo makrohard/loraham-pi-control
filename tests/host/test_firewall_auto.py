@@ -1164,15 +1164,69 @@ def test_the_button_asks_again_for_what_the_helper_refused_and_says_why(console,
         assert ok and WHY not in said and _applied(quiet)
 
 
-def test_the_button_says_that_an_old_port_stays_open_while_it_is_in_use(console, quiet):
+def test_the_button_says_that_an_old_port_stays_open_while_it_is_in_use_and_removes_it_after(console, quiet):
     with quiet.serving():
         quiet.console(9443)
         quiet.listen(8443)
         button = console()
+        for n, answer in enumerate(("are applied", "were already applied")):          # the second press: nothing to ask
+            assert button.offered()
+            ok, said = button.press()
+            assert ok and answer in said and "still uses an old port" in said and quiet.record(), n
+            assert auto.advice(quiet.svc(), quiet.status())[0] in said and len(quiet.asked) == 1
+        quiet.listen()
+        button = console()                                                      # it reads the sockets of now
         assert button.offered()
         ok, said = button.press()
-        assert ok and _applied(quiet) and quiet.record()
-        assert auto.advice(quiet.svc(), quiet.status())[0] in said and "old openings" in said
+        assert ok and "are removed" in said and "still uses" not in said
+        assert "cleanup" in quiet.asked[1] and len(quiet.asked) == 2 and not quiet.record()
+
+
+@contextlib.contextmanager
+def _full_disk(box, patch, clock):
+    def full(*args, **kwargs):
+        raise OSError("no space left")
+    os.unlink(box.root / "config/files/firewall/firewall-apply.sh")
+    patch.setattr(sf, "_atomic_write_script", full)
+    with box.serving():
+        yield
+
+
+@contextlib.contextmanager
+def _pass_at_work(box, patch, clock):
+    patch.setattr(auto, "time", types.SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep))
+    with box.serving(), open(box.root / "state" / "locks" / "firewall-auto.lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+
+
+def _busy(box, patch, clock):
+    def answer(conn):
+        conn.makefile("rb").read()
+        conn.sendall(f"{fh.NOT_NOW[0]}another firewall operation is running\n{fh.ANSWER_END}\n".encode())
+    return box.serving(answer)
+
+
+def _silent(box, patch, clock):
+    return box.serving(lambda conn: conn.makefile("rb").read())
+
+
+@pytest.mark.parametrize("stopped, reason", [
+    (_full_disk, "no space left"), (_pass_at_work, "another pass"), (_busy, "another firewall operation"),
+    (_silent, "no answer")], ids=["full disk", "pass at work", "helper busy", "no answer"])
+def test_a_press_that_stops_early_says_why_this_time(console, quiet, monkeypatch, fake_clock, stopped, reason):
+    """Not only what the helper refused before; the next press applies."""
+    with quiet.serving():
+        _asked_and_refused(quiet)
+    quiet.nft.refused = None
+    with monkeypatch.context() as patch, stopped(quiet, patch, fake_clock):
+        button = console()
+        assert button.offered() and quiet.refusal() == WHY
+        ok, said = button.press()
+        assert not ok and reason in said.lower() and not _applied(quiet)
+    with quiet.serving():
+        ok, said = button.press()
+        assert ok and reason not in said.lower() and _applied(quiet)
 
 
 @pytest.mark.parametrize("breaks", [

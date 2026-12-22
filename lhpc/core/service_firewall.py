@@ -365,8 +365,8 @@ class FirewallOpsMixin:
         return firewall_auto.refusal(self, st)
 
     @invalidates_snapshot
-    def firewall_auto_pass(self, background=False) -> None:
-        firewall_auto.run_pass(self, background)
+    def firewall_auto_pass(self, background=False) -> str:
+        return firewall_auto.run_pass(self, background)
 
     def _fw_start_would_apply(self, st, listeners) -> bool:
         """For the dry run of a start: the start itself would ask for the saved settings, the helper has not refused

@@ -70,8 +70,9 @@ firewall settings, before a start or a Webserver Apply goes on, after a change i
 console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
 `lhpc firewall` say whether LHPC applies changes itself or why it did not. While the live rules are not verified or a
 cleanup is pending, the Home page says the same; Home and `lhpc firewall` show the command only when it is needed.
-**Apply & commands** on that panel has an **Apply** button, which asks the helper at once, also for what it refused
-before; the page then shows the result. Where the button is missing, the page says why. You need the command again:
+**Apply & commands** on that panel has an **Apply** button: it asks the helper at once for what is not applied yet, also
+for what it refused before, and shows the result or why not. Where the button is missing, the page says why. You need the
+command again:
 
 - after an LHPC update that changed the firewall helper;
 - when the live rules are not the ones applied last.
