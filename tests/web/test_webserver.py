@@ -2507,11 +2507,15 @@ def test_what_only_saves_or_renews_names_the_apply_and_runs_no_nginx(tmp_path, m
     svc = _svc_webserver_service(tmp_path)
     monkeypatch.setattr(svc, "webserver_apply", lambda: pytest.fail("the command line applies nothing by itself"))
     apply, verify = "lhpc webserver apply", "lhpc webserver verify"
-    assert svc.webserver_init().next_commands[:2] == [verify, apply]
-    assert svc.webserver_configure(port=8444).next_commands == [apply, verify]
-    off = svc.webserver_disable_remote()
+
+    def done(result):
+        assert result.ok, result.summary
+        return result
+    assert done(svc.webserver_init()).next_commands[:2] == [verify, apply]
+    assert done(svc.webserver_configure(port=8444)).next_commands == [apply, verify]
+    off = done(svc.webserver_disable_remote())
     assert off.next_commands == [apply, verify] and "until you apply" in off.summary
-    assert svc.webserver_tls_renew().next_commands == [apply]
+    assert done(svc.webserver_tls_renew()).next_commands == [apply]
 
 
 def _capture_certs(monkeypatch):
