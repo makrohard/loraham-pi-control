@@ -216,7 +216,8 @@ def _render_gps_monitor(m: dict, sats: bool) -> int:
     return 0 if ok else 1
 
 
-def _render_daemon(view, channel: dict[str, str] | None = None, *, start: str) -> int:   # start: `daemon@<rid>`
+def _render_daemon(view, channel: dict[str, str] | None = None, *, start: str, last_rx: dict | None = None) -> int:
+    """`start`: `daemon@<rid>`; `last_rx`: `rflog.last_rx`'s answer, as on the console's RX-TX Monitor."""
     if not view.reachable:
         print(f"ERR   daemon {view.band}: not reachable ({view.error or 'no CONF socket'})")
         print(f"\nNext:\n  lhpc stack start {start}")
@@ -239,12 +240,15 @@ def _render_daemon(view, channel: dict[str, str] | None = None, *, start: str) -
         print("WARN  SX127x +20 dBm permission is enabled on this band. At +20 dBm obey the 1 % "
               "duty-cycle and 3:1 VSWR limits and provide suitable supply and cooling; nothing "
               "measures or enforces this. Warranty void if disregarded.")
-    print(f"RSSI:  live {ch.get('LIVERSSI','?')} dBm   packet {ch.get('PACKETRSSI','?')} dBm   "
+    last = "-" if last_rx is None else f"{last_rx['rssi']} dBm"
+    if last_rx is not None and last_rx["snr"] is not None:
+        last += f" SNR {last_rx['snr']}"
+    print(f"RSSI:  live {ch.get('LIVERSSI','?')} dBm   Last RX {last}   "
           f"CAD threshold {s.get('CADRSSI','?')} dBm")
     print(f"CAD:   state {ch.get('CADSTATE','?')}   CADWAIT {s.get('CADWAIT','?')}ms   "
           f"CADIDLE {s.get('CADIDLE','?')}ms")
-    print(f"Stats: RX {st.get('RX','?')}  TXOK {st.get('TXOK','?')}  TXERR {st.get('TXERR','?')}  "
-          f"uptime {st.get('UPTIME','?')}s")
+    print(f"Stats: RX ok / err {st.get('RX','?')} / {st.get('RXDROPS','?')}  "
+          f"TXOK {st.get('TXOK','?')}  TXERR {st.get('TXERR','?')}  uptime {st.get('UPTIME','?')}s")
     rid = start.partition("@")[2]                              # the radio's daemon, never a band
     print(f"\nNext:\n  lhpc daemon {rid} --feed\n  lhpc daemon {rid} --set TXMODE=DIRECT")
     return 0
@@ -1930,7 +1934,7 @@ def _run(argv: list[str] | None = None) -> int:
     if args.command == "rflog":
         return _cmd_rflog(svc, args)
     if args.command == "daemon":
-        from lhpc.core import radio_start
+        from lhpc.core import radio_start, rflog
         rid = args.rid                          # a radio's daemon, never a band
         _inst, band, why = radio_start.daemon_radio(svc, rid)
         if why:
@@ -1947,7 +1951,8 @@ def _run(argv: list[str] | None = None) -> int:
         # An operator ran `lhpc daemon <rid>` by hand, ONCE: a deliberate request to measure the channel, so this
         # runs a real CAD scan when the daemon answers (the CLI's only one).
         _dview = svc.daemon_view(band, rid=rid)
-        return _render_daemon(_dview, svc.daemon_channel_scan(band, rid=rid) if _dview.reachable else {}, start=f"daemon@{rid}")
+        return _render_daemon(_dview, svc.daemon_channel_scan(band, rid=rid) if _dview.reachable else {},
+                              start=f"daemon@{rid}", last_rx=rflog.last_rx(svc, rid, _dview.stats))
     if args.command == "update":
         if getattr(args, "upstream", False):
             return _apply_flow(lambda a: svc.graywolf_upstream_update(args.target, apply=a),

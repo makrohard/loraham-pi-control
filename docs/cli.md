@@ -434,8 +434,9 @@ stacks stay.
 
 ### daemon
 `lhpc daemon <rid> [--set KEY=VALUE] [--feed] [--yes]` — monitor radio rN's daemon (a band is refused), apply a
-live CONF setting (`--set TXMODE=DIRECT`), or show recent RX/TX activity (`--feed`). Persisted
-daemon params: [`config`](#config).
+live CONF setting (`--set TXMODE=DIRECT`), or show recent RX/TX activity (`--feed`). **Last RX** and
+**RX ok / err** mean what they do in [Home's monitor](operations.md#operating-the-console), with `-` for its dash.
+Persisted daemon params: [`config`](#config).
 
 ### logs
 `lhpc logs <target> [--lines N]` — bounded tail of a component's log (default 200 lines). The
