@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.17.1
+
+- MeshCom-Firmware: 9890d4c05 -> 9d3736e34 (v4.41a.12.20.P-8-g9d3736e3), used by meshcom-firmware
+- openhop-core: 9475888ee -> 5956f5248 (v1.1.4-74-g5956f52), used by meshcore-node
+- openhop-repeater: 8f99be8f6 -> c618d1f8e (1.1.5-208-gc618d1f), used by openhop-repeater-src
+- extra.meshtastic-web: 2.8.2 -> 2.8.3 (2.8.3)
 
 Breaking release!
 
