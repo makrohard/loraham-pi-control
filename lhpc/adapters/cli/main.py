@@ -1123,7 +1123,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws_cfg.add_argument("--dns", action="append", help="DNS SAN for the server cert (repeatable)")
     p_ws_cfg.add_argument("--ip", action="append", help="IP SAN for the server cert (repeatable)")
     p_ws_cfg.add_argument("--confirm-phrase", default="",
-                          help="Type 'enable-remote-danger' to save no-auth on an exposed console")
+                          help="Type 'enable-remote-danger' for a change that opens the console to the network with "
+                               "no-auth")
     p_ws_exp = ws_sub.add_parser("expose", help="Enable remote exposure (opt-in)")
     _add_clock_override(p_ws_exp)
     p_ws_exp.add_argument("--cidr", action="append", default=[], help="Allowed source CIDR (repeatable)")

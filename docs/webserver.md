@@ -68,8 +68,9 @@ values.
 Remote exposure needs a bind of `0.0.0.0`, at least one allowed source CIDR and a confirm
 phrase: `enable-remote` for a private range with a cert-requiring mode, `enable-remote-danger`
 for a public range (`0.0.0.0/0`) or `no-auth` (the Monitor then shows a red warning
-for `no-auth`, a yellow one for a public range). `lhpc webserver configure` asks for the second phrase when it opens an
-exposed console with `no-auth`. IPv6 CIDRs are rejected; `::1` counts for local access only.
+for `no-auth`, a yellow one for a public range). `lhpc webserver configure` asks for the second phrase when its change,
+of the access mode or of the bind, newly opens the console to the network with `no-auth`. IPv6 CIDRs are rejected; `::1`
+counts for local access only.
 
 With the managed firewall in use, exposure (`apply` and the boot-time bind) is gated on its live
 receipt ([the three status dimensions](firewall.md#the-three-status-dimensions-and-why-green-is-strict)).
