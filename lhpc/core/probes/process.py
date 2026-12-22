@@ -42,16 +42,14 @@ def has_instance_token(argv: list[str], option: str, value: str) -> bool:
 
 
 # The process specs that carry NO `instance_arg`, by component id, each with its reason: the daemon is named
-# by its own `--id` / `--radio` parse (radio_daemon.parse_daemon_proc); Reticulum is one node; the three
+# by its own `--id` / `--radio` parse (radio_daemon.parse_daemon_proc); Reticulum is one node; the two
 # argv-less daemon clients are named by their verified ownership record.
 NO_INSTANCE_ARG = {
     "loraham-daemon": "its own --id / --radio parse",
     "loraham-voice": "argv names no instance: the verified ownership record",
-    "loraham-voice-cli": "argv names no instance: the verified ownership record",
     "loraham-kiss-serial": "argv names no instance: the verified ownership record",
-    "rns": "Reticulum is one node", "nomadnet": "Reticulum is one node",
-    "lxmd": "Reticulum is one node", "sideband": "Reticulum is one node",
-    "meshchat": "Reticulum is one node",
+    "rns": "Reticulum is one node", "lxmd": "Reticulum is one node",
+    "sideband": "Reticulum is one node", "meshchat": "Reticulum is one node",
 }
 
 _PY_INTERP = re.compile(r"^python[0-9.]*$")

@@ -3,6 +3,8 @@ the instance's own endpoints and its own `<page>@<rid>` policy; "booting" is a b
 (his Q-B2-5 rule). Through radio_start.running_instances, the band entries Home renders from, and the rendered Home
 page for the band card (Home renders an instance row's state only; its links are the web bundle's)."""
 import dataclasses
+import posixpath
+import shlex
 import types
 
 import pytest
@@ -44,6 +46,32 @@ def _rows(svc):
     live = {c: cs for ss in svc.build_snapshot().stacks for c, cs in ss.components.items()}
     return {e["rid"]: next(r for r in e["components"] if r["id"] == "meshcom-qemu")
             for e in radio_start.running_instances(svc, "433", live) if e["sid"] == "meshcom"}
+
+
+def _shown_argv(svc, comp, rid):
+    """The argv of `comp`'s own process, from the command LHPC shows for radio `rid`: `cd ... && [wrapper] program args; stty ...`."""
+    words = shlex.split(radio_start.commands_by_radio(svc, comp, [rid])[rid].split(" && ")[1].split(";")[0])
+    return words[next(i for i, w in enumerate(words) if posixpath.basename(w) == comp.process.exec_name):]
+
+
+def test_an_interactive_program_open_by_its_shown_command_runs_on_its_own_radio_only(tmp_path):
+    # LHPC only shows an interactive program's command, so nothing but its argv tells Home its radio. Red before: NomadNet
+    # was on no radio (its row beside a running node read "stopped"), Voice's terminal program on every 433 one.
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    paths = Paths(runtime_root=tmp_path)
+    plain, seen = ControllerService(system=FakeSystem().system, paths=paths), set()
+    for stk, comp in ((s, c) for s in plain.stacks() for c in s.components if c.interactive and c.process is not None):
+        for inst in commands.stack_instances(stk, paths):
+            svc = ControllerService(system=FakeSystem(cmdlines_data={700: _shown_argv(plain, comp, inst.rid)}).system, paths=paths)
+            live = {c: cs for ss in svc.build_snapshot().stacks for c, cs in ss.components.items()}
+            up = [(e["id"], r["id"]) for band in ("433", "868") for e in radio_start.running_instances(svc, band, live)
+                  for r in e["components"] if r["state"] == "running"]
+            assert up == [(f"{stk.id}@{inst.rid}", comp.id)], (comp.id, inst.rid, up)
+            users = {r.id: radio_start._radio_users(svc, r) for r in radios_fixture.BOX_H}
+            assert {rid: u for rid, u in users.items() if u} == {inst.rid: [f"{stk.id}@{inst.rid}"]}, (comp.id, users)
+            seen.add(comp.id)
+    every = {c.id for s in plain.stacks() for c in s.components if c.interactive}
+    assert every - seen == {"meshtastic-cli"}             # a help command that ends at once: no process entry
 
 
 def _web(row):

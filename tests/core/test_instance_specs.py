@@ -35,6 +35,8 @@ def _argv(comp):
         # meshcli-run.sh :12 shifts the lock path off and :25 runs `"$@"`: meshcli's own argv is
         # the wrapper's after its script and lock path.
         return argv[2:]
+    if comp.id == "nomadnet":
+        return argv[argv.index("--") + 1:]     # loraham-rns-client execs what follows its `--`
     if comp.id == "meshcom-qemu":
         # meshcom-qemu-raspi scripts/run.sh :127 at the pin 647c2b59: `-drive
         # "file=$NODE_IMAGE,if=mtd,format=raw"`, NODE_IMAGE = the `--node-image` LHPC passes (:44).
@@ -50,6 +52,8 @@ def test_every_spec_carries_an_instance_arg_or_is_named_exempt():
     missing = [c.id for c in SPECS if not c.process.instance_arg and c.id not in NO_INSTANCE_ARG]
     assert missing == []
     assert not [c.id for c in SPECS if c.process.instance_arg and c.id in NO_INSTANCE_ARG]
+    # LHPC never starts an interactive program, so no record names its radio: its argv must
+    assert not [c.id for c in SPECS if c.interactive and c.id in NO_INSTANCE_ARG]
 
 
 @pytest.mark.parametrize("comp", [c for c in SPECS if c.process.instance_arg], ids=lambda c: c.id)
@@ -105,8 +109,9 @@ def test_a_fixed_ports_stack_runs_one_instance_at_a_time(tmp_path):
 # together with MeshCom's run.sh and QEMU serial (L8-MC, the coordinator's decision).
 SLOT_FOLLOWING = {"graywolf", "meshtastic-gps", "meshtastic", "meshtastic-bridge", "meshcom-bridge", "meshcom-gps",
                   "meshcom-qemu", "meshcore-gps", "meshcore-node", "meshcore-webui", "meshcore-cli"}
-RID_AT_L5 = {"loraham-chat", "loraham-kiss-tnc"}
+RID_AT_L5 = {"loraham-chat", "loraham-kiss-tnc", "loraham-voice-cli"}
 L8_MC = {"meshcom-gps-relay"}
+ONE_NODE = {"nomadnet"}            # Reticulum is one node: the same value on every radio
 # One stack has at most one instance per radio (I1), so its instances are on distinct radios (ports end at r64,
 # DEC-W348) whose ids prefix each other (r1/r12, r2/r21, r6/r64); r1's paths sit under r1/ too (K4b).
 INSTANCES = [commands.Instance(rid) for rid in ("r12", "r2", "r21", "r6", "r64", "r3", "r7")] \
@@ -124,13 +129,13 @@ def _slot_argv(comp, inst):
 
 def test_every_instance_named_spec_is_classified_for_l4():
     named = {c.id for c in SPECS if c.process.instance_arg}
-    assert named == SLOT_FOLLOWING | RID_AT_L5 | L8_MC
+    assert named == SLOT_FOLLOWING | RID_AT_L5 | L8_MC | ONE_NODE
 
 
 @pytest.mark.parametrize("comp", [c for c in SPECS if c.id in SLOT_FOLLOWING | RID_AT_L5], ids=lambda c: c.id)
 def test_each_slot_k_token_matches_its_own_instance_only(comp):
     # every instance's token is in its own argv and in no other instance's: other slots, and r1 vs r12; the
-    # rid-named specs (chat, KISS TNC) by their radio's daemon socket since stage L5 (W3)
+    # rid-named specs (chat, KISS TNC, Voice terminal) by their radio's daemon socket since stage L5 (W3)
     opt, tpl = comp.process.instance_arg
     argvs = {i.rid: _slot_argv(comp, i) for i in INSTANCES}
     for i in INSTANCES:

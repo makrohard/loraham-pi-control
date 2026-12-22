@@ -44,6 +44,7 @@ Main features
 - Home: the firewall line no longer keeps an old state, such as "Transition cleanup pending", until you reload.
 - Console: Firewall › Apply & commands also has an Apply web server button, below its command. Home's firewall apply
   instructions link there when its Apply button is available.
+- Home: NomadNet and Voice (terminal), opened with the command LHPC shows, now read running, on their own radio only.
 
 ## 0.17.0
 

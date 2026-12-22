@@ -708,6 +708,7 @@ main = "loraham-voice"
     local_dir = "LoRaHAM_Voice"
 
     [stack.component.process]
+    instance_arg = ["--data-socket", "{param:data_socket}"]   # this instance's exact argv token pair
     exec_name = "loraham_voice_cli"
 
     [[stack.component.resource]]
@@ -4004,6 +4005,7 @@ branch = "master"
 pin_commit = "098f6c76d1fa8d02074a2c8bbe556c0adbd6d348"
 pin_tag = "1.5.2"
 [stack.component.process]
+instance_arg = ["--rnsconfig", "{runtime}/state/reticulum"]   # the one node's own config, the same on every radio
 exec_name = "nomadnet"
 [[stack.component.pre_steps]]
 kind = "mkdir"

@@ -18,7 +18,7 @@ from .snapshot_memo import invalidates_snapshot
 GRACE_S = 5.0          # SIGTERM, then SIGKILL after 5 s to whatever is left
 # The NO_INSTANCE_ARG specs whose argv names no instance: only their verified ownership record says which band
 # they serve.
-BAND_BY_RECORD = {"loraham-voice", "loraham-voice-cli", "loraham-kiss-serial"}
+BAND_BY_RECORD = {"loraham-voice", "loraham-kiss-serial"}
 sleep = time.sleep     # the injected clock; tests replace it
 monotonic = time.monotonic     # its reading, for the admission deadline; tests replace it with the same clock
 _TERM_BUDGET_S = GRACE_S + 2.5  # one admission holder's termination: the SIGTERM grace, then the SIGKILL wait
@@ -70,7 +70,7 @@ def _targets(svc, stk, copy, comps) -> tuple[list[dict], list[str]]:
             pids = [p for p, a in table.items() if a and posixpath.basename(a[0]) == "loraham_daemon"
                     and (copy is None or _arg(a, "--id") == copy.rid)]
         else:
-            # A spec in NO_INSTANCE_ARG (voice, voice_cli, kiss-serial) matches by its stack identity, i.e. any
+            # A spec in NO_INSTANCE_ARG (voice, kiss-serial) matches by its stack identity, i.e. any
             # instance; for one radio only a verified ownership record names its band (BAND_BY_RECORD below).
             # Any other spec: an instance's value names its radio, as its start renders it (instances._token).
             # A bare kill keeps its promise that no process of the stack is left, so it matches the spec without
