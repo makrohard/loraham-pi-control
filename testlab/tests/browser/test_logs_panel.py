@@ -77,9 +77,11 @@ def test_a_late_reply_to_the_previous_source_is_dropped(page):
             held.append(route)                                              # the first source's reply comes late
         else:
             _json(route, {"source": "controller-boot-restore", "lines": ["BOOT-RESTORE"]})
-    # counts the JSON bodies read, so the test knows when the late reply has reached the panel's handler
+    # counts the log panel's JSON bodies read (the task banner reads its own), so the test knows when the late reply has
+    # reached the panel's handler
     page.add_init_script("""(() => { const j = Response.prototype.json; window.lpJson = 0;
-        Response.prototype.json = function () { return j.call(this).then(v => { window.lpJson += 1; return v; }); };
+        Response.prototype.json = function () { const own = this.url.includes("/api/logpreview/");
+            return j.call(this).then(v => { if (own) window.lpJson += 1; return v; }); };
     })()""")
     _seen, settled = _serve(page, answer)
     page.goto(page.lab_base + "/stacks/controller/menu/controller-row", wait_until="load")
