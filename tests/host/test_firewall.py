@@ -1543,7 +1543,7 @@ def test_gate_pending_completion_never_applies_a_changed_policy(tmp_path, monkey
     fw = {"config_ok": True, "live_ok": False}
     svc = _svc_gate_pending(tmp_path, monkeypatch, fw)
     assert not svc.webserver_apply().ok and svc.webserver_apply_pending()
-    assert svc.webserver_configure(access_mode="no-auth").ok          # save-only path
+    assert svc.webserver_configure(access_mode="no-auth", confirm_public=True).ok          # save-only path
     svc._invalidate_config()
     fw["live_ok"] = True
     calls = []

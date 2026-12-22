@@ -35,6 +35,7 @@ Main features
 - Home: the firewall line no longer keeps an old state, such as "Transition cleanup pending", until you reload.
 - Console: Firewall › Apply & commands also has an Apply web server button, below its command. When LHPC could not
   apply a firewall change itself, Home links to that page.
+- `lhpc webserver configure`: `no-auth` on an exposed console is saved only with `--confirm-phrase enable-remote-danger`.
 
 ## 0.17.0
 

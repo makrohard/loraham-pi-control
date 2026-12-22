@@ -1122,6 +1122,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="Client-certificate policy: " + " | ".join(_WS_MODES))
     p_ws_cfg.add_argument("--dns", action="append", help="DNS SAN for the server cert (repeatable)")
     p_ws_cfg.add_argument("--ip", action="append", help="IP SAN for the server cert (repeatable)")
+    p_ws_cfg.add_argument("--confirm-phrase", default="",
+                          help="Type 'enable-remote-danger' to save no-auth on an exposed console")
     p_ws_exp = ws_sub.add_parser("expose", help="Enable remote exposure (opt-in)")
     _add_clock_override(p_ws_exp)
     p_ws_exp.add_argument("--cidr", action="append", default=[], help="Allowed source CIDR (repeatable)")
@@ -2075,7 +2077,8 @@ def _run(argv: list[str] | None = None) -> int:
             fields = {k: v for k, v in (
                 ("bind", args.bind), ("port", args.port), ("access_mode", args.access_mode),
                 ("dns_sans", args.dns), ("ip_sans", args.ip)) if v is not None}
-            return _render(svc.webserver_configure(**fields))
+            confirmed = args.confirm_phrase.strip() == "enable-remote-danger"
+            return _render(svc.webserver_configure(confirm_public=confirmed, **fields))
         if cmd == "expose":
             phrase = (args.confirm_phrase or "").strip()
             kw = {"access_mode": args.access_mode,

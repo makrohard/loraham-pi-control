@@ -455,7 +455,15 @@ class WebserverOpsMixin:
                                     "certificate)", accept_unverified)
 
     @invalidates_snapshot
-    def webserver_configure(self, **fields) -> ActionResult:
+    def webserver_configure(self, *, confirm_public=False, **fields) -> ActionResult:
+        """Save the given settings (`lhpc webserver configure`). A save that opens the console beyond this box without
+        client authentication needs `confirm_public`; without it nothing is saved."""
+        saved = self.config().webserver
+        wanted = _dc.replace(saved, **{k: v for k, v in fields.items() if v is not None})
+        if _ws.open_without_auth(wanted) and not _ws.open_without_auth(saved) and not confirm_public:
+            missing = self._exposure_missing(_ws.plan_exposure(wanted), confirm=True, confirm_public=False, cidr_flag="")
+            return ActionResult(False, "cannot open the console without client authentication — unmet requirement(s):",
+                                details=[f"  - {m}" for m in missing])
         try:
             _config.save_webserver_config(self._paths, **fields)
         except (ValidationError, _config.ConfigError) as exc:

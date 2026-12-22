@@ -103,6 +103,12 @@ def plan_exposure(cfg: WebserverConfig) -> dict:
             "no_auth": no_auth, "cleartext": cleartext}
 
 
+def open_without_auth(cfg: WebserverConfig) -> bool:
+    """Whether this console config admits remote clients without a client certificate."""
+    plan = plan_exposure(cfg)
+    return plan["remote"] and plan["no_auth"] and not plan["problems"]
+
+
 def plan_stack_exposure(swc, console_port: int, other_ports=(), owners=None) -> dict:
     """Judge one stack page's wanted proxy, as `plan_exposure` does for the console. With `owners`
     (`listeners.owner_map`) a stack listener on the port is a problem too, named with the lowest free port at or above

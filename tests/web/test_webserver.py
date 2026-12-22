@@ -2503,6 +2503,50 @@ def test_configure_validates(tmp_path):
     assert ok.ok and svc.config().webserver.dns_sans == ("pi.local",)
 
 
+DANGER = ["--confirm-phrase", "enable-remote-danger"]
+EXPOSED = {"bind": "0.0.0.0", "remote_exposed": True, "access_mode": "auth-everywhere", "allowed_cidrs": ["192.168.0.0/24"]}
+LOOPBACK, OPEN = {**EXPOSED, "bind": "127.0.0.1"}, {**EXPOSED, "access_mode": "no-auth"}
+
+
+def _saved_console(monkeypatch, tmp_path, saved):
+    """The settings file with `saved` in it."""
+    _env(monkeypatch, tmp_path)
+    save_webserver_config(Paths(runtime_root=tmp_path), **saved)
+    return tmp_path / "config" / "local.toml"
+
+
+@pytest.mark.parametrize("saved, asked", [
+    (EXPOSED, ["--access-mode", "no-auth"]),
+    ({**EXPOSED, "allowed_cidrs": ["0.0.0.0/0"]}, ["--access-mode", "no-auth"]),
+    ({**OPEN, "bind": "127.0.0.1"}, ["--bind", "0.0.0.0"]),
+    (LOOPBACK, ["--bind", "0.0.0.0", "--access-mode", "no-auth"]),
+], ids=["no-auth", "no-auth, public range", "bind", "both"])
+def test_cli_configure_opens_a_console_without_client_authentication_only_with_the_strong_phrase(
+        monkeypatch, tmp_path, capsys, saved, asked):
+    toml = _saved_console(monkeypatch, tmp_path, saved)
+    before = toml.read_bytes()
+    for phrase in ([], ["--confirm-phrase", "enable-remote"]):
+        assert main(["webserver", "configure", *asked, *phrase]) == 1 and toml.read_bytes() == before
+        assert " ".join(DANGER) in capsys.readouterr().out
+    assert main(["webserver", "configure", *asked, *DANGER]) == 0
+    now = load_config(Paths(runtime_root=tmp_path)).webserver
+    assert (now.bind, now.access_mode, now.remote_exposed) == ("0.0.0.0", "no-auth", True)
+
+
+@pytest.mark.parametrize("saved, asked", [
+    ({"port": 8443}, ["--access-mode", "no-auth"]),
+    ({"bind": "0.0.0.0"}, ["--access-mode", "no-auth"]),
+    (LOOPBACK, ["--access-mode", "no-auth"]),
+    (OPEN, ["--port", "9443"]),
+    (EXPOSED, ["--port", "9443"]),
+    (OPEN, ["--access-mode", "auth-everywhere"]),
+], ids=["this box only", "not exposed", "exposed, bind loopback", "open already", "with certificates", "closing it"])
+def test_cli_configure_saves_every_other_change_without_a_phrase(monkeypatch, tmp_path, saved, asked):
+    toml = _saved_console(monkeypatch, tmp_path, saved)
+    before = toml.read_bytes()
+    assert main(["webserver", "configure", *asked]) == 0 and toml.read_bytes() != before
+
+
 def test_what_only_saves_or_renews_names_the_apply_and_runs_no_nginx(tmp_path, monkeypatch):
     svc = _svc_webserver_service(tmp_path)
     monkeypatch.setattr(svc, "webserver_apply", lambda: pytest.fail("the command line applies nothing by itself"))

@@ -484,7 +484,7 @@ lhpc webserver verify                  # check webserver settings and status and
 lhpc webserver apply                   # validate + activate (reload) the current config
 lhpc webserver start-service           # generate the config + enable/start nginx (from a shell)
 lhpc webserver init [--dns D ...] [--ip I ...] [--confirm-recreate]   # bootstrap PKI (CAs + server cert + CRL)
-lhpc webserver configure [--bind B] [--port P] [--access-mode M] [--dns D ...] [--ip I ...]
+lhpc webserver configure [--bind B] [--port P] [--access-mode M] [--dns D ...] [--ip I ...] [--confirm-phrase P]
 lhpc webserver expose [--cidr C ...] [--access-mode M] [--confirm-phrase P] [--replace-certificate]   # remote exposure (opt-in)
 lhpc webserver proxy <page> [--mode local|lan|public] [--port P] [--scheme https|http] [--access-mode M] [--cidr C ...] [--confirm-phrase P]
 #   <page> = <stack>@<rid> (the stack's first web UI on that radio), or <stack>-<component>@<rid> for its further web UIs
@@ -504,7 +504,8 @@ lhpc webserver cert discard-export <label>
 - `configure`/`expose`/`proxy` write intent only; `apply` activates it
   ([applying changes](webserver.md#applying-changes-and-recovery)).
 - `expose`, and `proxy` in `lan`/`public` mode, need `--confirm-phrase` ([access modes](webserver.md#access-modes),
-  [proxies](webserver.md#stack-web-ui-proxies)); `proxy --port 0` = not proxied (omitted: the saved port is kept).
+  [proxies](webserver.md#stack-web-ui-proxies)), as does `configure` when it opens an exposed console with `no-auth`;
+  `proxy --port 0` = not proxied (omitted: the saved port is kept).
 - `expose --replace-certificate` — consent, without a prompt, to replacing the server certificate
   when it does not name this host's LAN address; off a terminal `expose` otherwise writes nothing.
 - `--accept-unverified-clock` (`tls-renew`, `expose`, `cert issue|reissue|revoke`) — proceed on an
