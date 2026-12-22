@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import textwrap
@@ -228,6 +229,8 @@ def test_it_stays_attached_until_its_stdin_closes(fake_rns, tmp_path):
 class _Proc:
     """A stand-in for the client process: its stdout lines, its exit status and stderr, what was done to it."""
 
+    pid = 4242
+
     def __init__(self, argv, lines, rc, stderr, log):
         self.argv, self.stdout, self._rc, self._stderr, self.log = argv, io.StringIO("".join(lines)), rc, stderr, log
         self.returncode = None
@@ -237,14 +240,14 @@ class _Proc:
         self.returncode = self._rc
         return "", self._stderr
 
-    def kill(self):
-        self.log.append("kill")
+
+_KILLS_THE_GROUP = ("timer", 60.0, os.killpg, (_Proc.pid, signal.SIGKILL))
 
 
 class _Timer:
-    def __init__(self, log, interval, function):
-        self.interval, self.function, self.log = interval, function, log
-        log.append(("timer", interval, function))
+    def __init__(self, log, interval, function, args):
+        self.log = log
+        log.append(("timer", interval, function, args))
 
     def start(self):
         self.log.append("start")
@@ -259,11 +262,11 @@ def lane(monkeypatch):
     log, procs, run = [], [], {}
 
     def popen(argv, **kwargs):
-        log.append(("popen", kwargs["stdin"], kwargs["stdout"], kwargs["stderr"]))
+        log.append(("popen", kwargs["stdin"], kwargs["stdout"], kwargs["stderr"], kwargs["start_new_session"]))
         procs.append(_Proc(argv, run["lines"], run["rc"], run.get("stderr", ""), log))
         return procs[-1]
     monkeypatch.setattr(release, "subprocess", types.SimpleNamespace(Popen=popen, PIPE=subprocess.PIPE))
-    monkeypatch.setattr(release, "threading", types.SimpleNamespace(Timer=lambda i, f: _Timer(log, i, f)))
+    monkeypatch.setattr(release, "threading", types.SimpleNamespace(Timer=lambda *a: _Timer(log, *a)))
     return run.update, log, procs
 
 
@@ -279,11 +282,11 @@ def test_the_client_runs_under_the_nodes_python_isolated(lane, tmp_path):
 
 
 def test_attached_the_body_runs_then_the_client_is_released(lane, tmp_path):
-    setrun, log, procs = lane
+    setrun, log, _procs = lane
     setrun(lines=["[Error] a line of RNS's own log\n", _SENT + "\n"], rc=0)
     with release.path_request_through_node(tmp_path / "py", tmp_path / "node", tmp_path / "client"):
         log.append("body")
-    assert log == [("popen", subprocess.PIPE, subprocess.PIPE, subprocess.PIPE), ("timer", 60.0, procs[0].kill),
+    assert log == [("popen", subprocess.PIPE, subprocess.PIPE, subprocess.PIPE, True), _KILLS_THE_GROUP,
                    "start", "body", "communicate", "cancel"]
 
 
@@ -292,13 +295,13 @@ def _through_node(tmp_path):
 
 
 def test_not_attached_the_body_never_runs_and_the_failure_names_the_client(lane, tmp_path):
-    setrun, log, procs = lane
+    setrun, log, _procs = lane
     setrun(lines=["[Error] Local shared instance appears to be running, but it could not be connected\n"], rc=2,
            stderr="not attached: ConnectionError: the node's shared instance port refuses connections\n")
     with pytest.raises(AssertionError) as caught, _through_node(tmp_path):
         log.append("body")
     assert "the path request did not go through the node (rc 2): not attached: ConnectionError" in str(caught.value)
-    assert log[1:] == [("timer", 60.0, procs[0].kill), "start", "communicate", "cancel"]
+    assert log[1:] == [_KILLS_THE_GROUP, "start", "communicate", "cancel"]
 
 
 def test_a_client_failing_after_a_completed_body_fails_the_case(lane, tmp_path):

@@ -66,6 +66,14 @@ import sys
 print("not connected: ConnectionError: 127.0.0.1:4242 did not accept a connection", file=sys.stderr)
 sys.exit(2)
 '''
+# Busy with its proof of work: a worker holds its output open, and closing its stdin does not end it.
+_WORKS = f'''
+import subprocess, sys
+worker = subprocess.Popen([sys.executable, "-c", "import pathlib, sys, time; time.sleep(10); "
+                           "pathlib.Path(sys.argv[1], 'work-ended').touch()", sys.argv[1]])
+print("announcing {_HASH}", flush=True)
+worker.wait()
+'''
 
 
 def _run_helper(tmp_path, **env):
@@ -90,11 +98,11 @@ def test_a_node_that_does_not_start_announces_nothing_and_exits_2(tmp_path):
     assert (res.returncode, res.stdout, res.stderr) == (2, "", "not connected: OSError: no such host\n")
 
 
-def _lane_helper(monkeypatch, tmp_path, text):
+def _lane_helper(monkeypatch, tmp_path, text, **bound):
     script = tmp_path / "helper.py"
     script.write_text(text)
     monkeypatch.setattr(release, "data_path", lambda name: script)
-    return release.second_node_announcing(sys.executable, tmp_path, 4242)
+    return release.second_node_announcing(sys.executable, tmp_path, 4242, **bound)
 
 
 def test_the_lane_gets_the_hash_and_the_node_stays_for_the_body(monkeypatch, tmp_path):
@@ -110,6 +118,12 @@ def test_a_second_node_that_cannot_connect_fails_the_case_and_the_body_never_run
         ran.append(True)
     assert "the second node did not connect to the node (rc 2): not connected:" in str(caught.value)
     assert ran == []
+
+
+def test_the_timeout_ends_a_second_node_at_work_together_with_its_workers(monkeypatch, tmp_path):
+    with pytest.raises(AssertionError), _lane_helper(monkeypatch, tmp_path, _WORKS, timeout=2):
+        raise AssertionError("the body fails during the work")
+    assert not (tmp_path / "work-ended").exists()     # the block did not wait for the worker
 
 
 def test_the_lane_dials_the_client_access_port_lhpc_renders():

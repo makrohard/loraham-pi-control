@@ -865,10 +865,12 @@ def second_node_announcing(python, client_dir, port: int, host: str = "127.0.0.1
 @contextlib.contextmanager
 def _held_process(argv, said, failed: str, timeout: float):
     """One Reticulum helper process: enters with its first stdout line that satisfies `said` (RNS's own log lines are
-    skipped), holds it for the body and releases it on exit by closing its stdin. The two callers above state the
+    skipped), holds it for the body and releases it on exit by closing its stdin. At `timeout` its whole process
+    group is killed: RNS's workers for a proof of work hold its output open. The two callers above state the
     contract; `failed` opens the failure's message."""
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    timer = threading.Timer(timeout, proc.kill)
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    timer = threading.Timer(timeout, os.killpg, (proc.pid, signal.SIGKILL))
     timer.start()
     line, completed = None, False
     try:

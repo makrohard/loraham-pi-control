@@ -18,7 +18,7 @@ final line is expendable: it gets its own REPORT_S, a full pipe drops it, and th
 exit-time flush — so the run ends by `--timeout` + REPORT_S whatever its stdout and stderr. The post-start
 runner's own kill of an exec step after 120 s is the backstop.
 The call waits SETTLE_S first, inside that deadline. MeshChat's port opens only after it has registered its
-destinations (meshchat.py:126, :151, before web.run_app at :2063), and this step runs only once the port answers. RNS
+destinations (meshchat.py:126, :151, before web.run_app at :2079), and this step runs only once the port answers. RNS
 (the node's pin 1.6.2) announces each newly registered client destination itself 0.25 s after its registration, as a
 path response (Transport.py:3402-3406), which the node does not rebroadcast (:2722).
 Emission time has 1 s resolution (Destination.py:349). A same-second ordinary

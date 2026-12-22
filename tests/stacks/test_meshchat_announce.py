@@ -1,7 +1,7 @@
 """MeshChat announces itself once at every start (the maintainer's 0.14.0 word "A").
 
 LHPC writes nothing into MeshChat: MeshChat's own post-start step makes its Announce button's call,
-`GET /api/v1/announce` (meshchat.py:1189-1192, answer {"message": "announcing"}), bounded as a whole by
+`GET /api/v1/announce` (meshchat.py:1197-1200, answer {"message": "announcing"}), bounded as a whole by
 ONE wall-clock deadline (a real-time interval timer in the script). The script tests run the script as
 the post-start runner does, as its own process (the timer needs its main thread), each under a
 subprocess timeout against a hang. The start-path tests run
