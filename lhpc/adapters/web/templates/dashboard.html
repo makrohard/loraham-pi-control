@@ -477,6 +477,9 @@
           {% if firewall.apply_cmd %}
           {{ cmdbox('fw-apply', firewall.apply_cmd) }}
           {{ cmdbox('ws-apply', 'lhpc webserver apply') }}
+          {% if firewall.can_apply %}
+          <div class="wsline"><a href="{{ url_for('stacks_overview', open='firewall', fw='apply') }}#firewall-apply">Apply here: Open Firewall → Apply &amp; commands</a></div>
+          {% endif %}
           {% endif %}
         {% else %}
           <div class="wsline"><span class="muted">Not set up yet — configure it in the

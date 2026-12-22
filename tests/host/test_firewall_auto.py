@@ -1068,6 +1068,31 @@ def _receipt(box, **changed):
         box.write(fw.RECEIPT_PATH, {**json.load(f), **changed})
 
 
+HOME_LINK = "/stacks?open=firewall&fw=apply#firewall-apply"
+
+
+@pytest.mark.parametrize("change, command, link", [
+    (lambda box: (box.save(open_ports=REFUSED), box.go(background=True)), True, True),
+    (_unverified, True, False),
+    (lambda box: _receipt(box, integration_rev="0" * 64), True, False),
+    (lambda box: box.write(fw.JOURNAL_DEST, {}), True, False),
+    (lambda box: (box.save(open_ports=EXTRA), box.svc().firewall_render()), False, False),
+], ids=["refused", "live rules gone", "the command is needed first", "apply at work", "LHPC applies it later"])
+def test_home_links_to_the_apply_button_below_its_commands_where_a_press_can_help(quiet, web, change, command, link):
+    with quiet.serving():
+        client = _Home(quiet, web).client
+        change(quiet)
+        doc = parse(client.get("/").get_data(as_text=True))
+        commands = [doc.by_id(c) for c in ("fw-apply", "ws-apply") if doc.present(c)]
+        links = [a for a in doc.find("a") if a["href"] == HOME_LINK]
+        assert len(commands) == 2 * command and len(links) == link
+        if link:
+            assert links[0].index > commands[-1].index and links[0].text.startswith("Apply here:")
+            page = parse(client.get(HOME_LINK).get_data(as_text=True))
+            there = page.by_id("firewall-apply")
+            assert there.has_attr("open") and page.within(there).find("form", action="/firewall/apply")
+
+
 def test_home_reloads_when_the_transition_cleanup_is_done(quiet, web):
     """Seen on a box: Home kept "Transition cleanup pending" after a port change, for its poll knew no firewall."""
     with quiet.serving():
