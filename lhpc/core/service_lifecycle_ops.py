@@ -642,7 +642,7 @@ class LifecycleOpsMixin:
         _rid = commands.own_rid(inst)             # on the owner's own radio its live members are the same node
         _mine = {instances.key(_sid, commands.Instance(m)) for m in _rm.owner_members(self, _rid)} if _sid == _ri.STACK_ID else set()
         if (not self._is_daemon_target(_sid) and instances.fixed_ports_only(self.stack(_sid))
-                and (_run := [k for k in instances.running_keys(self, _sid) if k != instances.key(_sid, inst) and k not in _mine])
+                and (_run := [k for k in sorted(f"{_sid}@{r}" for r in instances.recorded(self, _sid)) if k != instances.key(_sid, inst) and k not in _mine])
                 and not _rm.joining(self, inst)):                       # a member joins the running node
             if _sid == _ri.STACK_ID and (_own := _rm.owner_record(self)) is not None and _rid:
                 return ActionResult(False, f"Reticulum runs on {_own['rid']}. Connect {_rid} to that node? (live, no restart) Restart "

@@ -668,12 +668,31 @@ def test_starting_the_other_band_while_running_is_refused(tmp_path, monkeypatch)
     svc = ControllerService(paths=Paths(runtime_root=tmp_path))
     _cfg.save_hardware_setup(svc._paths, "loraham")   # else the refusal fires for the wrong reason
     svc._invalidate_config()
-    monkeypatch.setattr(instances, "running_keys", lambda svc_, sid: ["reticulum@r1"] if sid == "reticulum" else [])
+    monkeypatch.setattr(instances, "recorded", lambda svc_, sid: {"r1"} if sid == "reticulum" else set())
 
     res = svc.run_action("start", "reticulum", band="868", apply=False)
     assert res.ok is False, res.summary
     assert res.summary == "'reticulum' runs one instance at a time (one node, fixed ports): reticulum@r1 runs"
     assert res.next_commands == ["lhpc stack stop reticulum@r1 --yes"]
+
+
+def test_a_nomadnet_left_open_does_not_count_as_the_running_node(tmp_path):
+    # Stop leaves an operator's NomadNet open. With the node stopped, reticulum@r4 starts (red before: "'reticulum' runs
+    # one instance at a time (...): reticulum@r2 runs", though nothing of the node runs there).
+    import radios_fixture
+    from seams import seed_framing_driver
+
+    from lhpc.core import instances
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    seed_framing_driver(tmp_path)
+    table = {700: ["nomadnet", "--rnsconfig", f"{tmp_path}/state/reticulum"]}
+    svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
+    assert svc.set_operator_identity(callsign="XX0XXA").ok
+    res = svc.start("reticulum", inst=instances.copy_of(svc, "reticulum", "r4")[0])
+    assert res.ok and res.summary.startswith("Run plan for 'reticulum@r4'"), res.summary
 
 
 def test_only_a_band_carrying_component_defines_the_band():

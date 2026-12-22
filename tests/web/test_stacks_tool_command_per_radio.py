@@ -132,3 +132,5 @@ def test_the_cli_command_follows_the_running_mode_else_the_saved_one(tmp_path, l
     cli = svc.stack("meshcore").component("meshcore-cli")
     got = svc.manual_start_command(cli, instances.copy_of(svc, "meshcore", "r2")[0])
     assert got == (NO_CLI if none else _expected(tmp_path, "r2/", 5133))
+    other = svc.stack("meshtastic").component("meshtastic-cli")        # another stack's command on that radio stays
+    assert svc.manual_start_command(other, instances.copy_of(svc, "meshtastic", "r2")[0]) == "lhpc meshtastic --help"
