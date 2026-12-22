@@ -1044,6 +1044,60 @@ def test_the_page_says_who_applies_a_change(quiet):
         assert _line(quiet) == "Not applied yet: LHPC asks for it in its next maintenance pass."
 
 
+class _Home:
+    """Home of a console started now, and its poll."""
+
+    def __init__(self, box, web):
+        self.client = web(service_factory=box.svc)
+
+    def look(self):
+        """(what the page shows of the firewall, the signature it carries)"""
+        doc = parse(self.client.get("/").get_data(as_text=True))
+        pill, = (p for p in doc.find("span") if (p["title"] or "").startswith("Managed firewall"))
+        advice = [m.text for m in doc.find("span", class_="muted") if "apply" in m.text or "old openings" in m.text]
+        grid, = (d for d in doc.find("div") if d.has_attr("data-dash-sig"))
+        return (pill.text.strip(), advice), grid["data-dash-sig"]
+
+    def poll(self):
+        return self.client.get("/api/dash-signature").get_json()["sig"]
+
+
+def test_home_reloads_when_the_transition_cleanup_is_done(quiet, web):
+    """Seen on a box: Home kept "Transition cleanup pending" after a port change, for its poll knew no firewall."""
+    with quiet.serving():
+        home = _Home(quiet, web)
+        quiet.console(9443)
+        quiet.listen(8443)
+        quiet.go()
+        (pill, _advice), sig = home.look()
+        assert "Transition cleanup pending" in pill and home.poll() == sig           # as rendered: no reload
+        quiet.check()                                                               # the timer's: a new receipt
+        quiet.go(background=True)
+        assert home.poll() == sig
+        quiet.listen()
+        quiet.go(background=True)
+        assert home.poll() != sig
+        (pill, _advice), sig = home.look()
+        assert pill.startswith("Active") and home.poll() == sig
+
+
+@pytest.mark.parametrize("before, change", [
+    (lambda box: None, lambda box: (box.save(open_ports=REFUSED), box.svc().firewall_render())),
+    (lambda box: (box.save(open_ports=REFUSED), box.svc().firewall_render()), lambda box: box.go(background=True)),
+    (lambda box: None, _unverified),
+    (lambda box: None, lambda box: (setattr(box.nft, "late", -2.0 * fw.FRESH_WINDOW_S), box.check())),
+    (lambda box: None, lambda box: box.write(fw.JOURNAL_DEST, {})),
+], ids=["saved, not asked for yet", "refused", "live rules gone", "last check too old", "apply at work"])
+def test_home_reloads_when_its_firewall_line_changes(quiet, web, before, change):
+    with quiet.serving():
+        home = _Home(quiet, web)
+        before(quiet)
+        shown, sig = home.look()
+        assert home.poll() == sig
+        change(quiet)
+        assert home.poll() != sig and home.look()[0] != shown
+
+
 # --- the helper of a released LHPC, and any other ---------------------------------------------------------------
 
 def test_a_box_that_did_not_run_the_command_since_the_update_works_as_before(quiet, monkeypatch):

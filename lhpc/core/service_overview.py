@@ -1,7 +1,7 @@
 """ControllerService mixin: dashboard and status views, the radio overview, stray daemons, the daemon read-outs."""
 from __future__ import annotations
 
-from . import daemon_control, instances, known_bands, radio_start, radios
+from . import daemon_control, fw_card, instances, known_bands, radio_start, radios
 from . import reticulum_members as _rm
 from .model import UP_STATES
 from .status import component_note
@@ -79,7 +79,8 @@ class OverviewOpsMixin:
                 + ";B:" + ",".join(booting) + ";N:" + ",".join(insts) + ";U:" + radio_start.usb_signature(self)  # U: a stick plugged, pulled or moved
                 + ";M:" + "+".join(self.radio_bands())   # a band added or removed reflows the columns -> force a reload
                 + ";RM:" + _rm.members_signature(self)   # a member connected, disconnected or removed
-                + ";S:" + radio_start.shown_signature(self, snap))  # a Home row's shown state flipped
+                + ";S:" + radio_start.shown_signature(self, snap)  # a Home row's shown state flipped
+                + ";F:" + fw_card.signature(self))   # the firewall line's
 
     def _client_interfaces(self, status, stack_id: str = "", rid: str = "") -> list[dict]:
         """The present endpoints a client connects to (KISS TCP, web UIs, serial PTYs), without the internal transport
@@ -92,7 +93,6 @@ class OverviewOpsMixin:
         first page of the stack."""
         if status is None:
             return []
-        from . import fw_card
         from . import webserver as _ws
         # The status is one component's, so its own page's saved policy decides, not a sibling page's.
         pages = self.stack_web_pages(stack_id) if stack_id else ()
