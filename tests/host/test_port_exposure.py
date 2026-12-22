@@ -399,7 +399,8 @@ def test_an_absent_listener_does_not_make_the_dashboard_claim_exposure(tmp_path)
     # The service is running but its TCP listener is DOWN, while the SAVED allow-list is
     # LAN-shaped. The row rightly shows that saved policy, but nothing is reachable — so the box
     # must not read "Exposure present".
-    svc = _kiss_svc(tmp_path, _argv("8001", "0.0.0.0"), [])       # no listeners at all
+    # Another listener is there: an empty list means the listeners were not read.
+    svc = _kiss_svc(tmp_path, _argv("8001", "0.0.0.0"), [{"family": "ipv4", "ip": "127.0.0.1", "port": 8770, "inode": 9}])
     assert svc.save_stack_config("kiss", {"kiss_bind": "192.168.0.0/24"}).ok
     rows = svc.dashboard_webservers()
     row = _kiss_row(svc)

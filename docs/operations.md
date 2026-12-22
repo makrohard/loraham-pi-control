@@ -308,9 +308,9 @@ exposure: [webserver.md](webserver.md).
   received since its daemon started, read from the radio's RF log; a dash means none yet, that the daemon does not
   answer, that the RF log is off, was or may have been switched since the daemon's start or was just cleared or rolled
   over, or that the packet is far back behind sent ones. **RX ok / err** counts received packets and receive errors.
-  Also on Home: the banners (*Needs attention* among them), the Webserver box
-  and the System box (host metrics, Autostart, Restart console, Reboot / Shut down); the radios' list is under *Apps › Daemon ›
-  Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
+  Also on Home: the banners (*Needs attention* among them), the Webserver box (what is not green and
+  [why](webserver.md#verifying-effective-state)) and the System box (host metrics, Autostart, Restart console,
+  Reboot / Shut down); the radios' list is under *Apps › Daemon › Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
   keyboard: the card's **Move** button, then the arrow keys); this browser keeps the layout (a new radio's card then
   comes first in the first row), and **Reset layout** below the cards restores the default.
 - **Apps** (`/stacks`) — the controller row, then every installed stack (its source or binary is on the box, or it

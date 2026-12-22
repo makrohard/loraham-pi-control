@@ -227,9 +227,11 @@ def summary_words(worst: str, reasons: set) -> tuple[str, str]:
         elif reasons == {"foreign"}:
             label = "review"
             title = "A stack's port is held by another process and is reachable from outside this box."
+        elif reasons == {"unread"}:
+            label, title = "unknown", "The state can't be read right now."
         else:
             label = "review"
-            title = "Exposure present — verify the firewall / access mode."
+            title = "Not everything is proven safe: each line below says what and why."
     else:
         label = "exposed"
         title = ("An unauthenticated port is reachable beyond your LAN, or its only "

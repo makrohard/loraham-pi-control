@@ -67,8 +67,9 @@ values.
 
 Remote exposure needs a bind of `0.0.0.0`, at least one allowed source CIDR and a confirm
 phrase: `enable-remote` for a private range with a cert-requiring mode, `enable-remote-danger`
-for a public range (`0.0.0.0/0`) or `no-auth` (the Monitor then shows a red warning
-for `no-auth`, a yellow one for a public range). `lhpc webserver configure` asks for the second phrase when its change,
+for a public range (`0.0.0.0/0`) or `no-auth` (the Monitor then warns in red for `no-auth`, in yellow when it
+is https and the verified firewall limits it to the allowed range, and in yellow for a public range). `lhpc webserver configure`
+asks for the second phrase when its change,
 of the access mode or of the bind, newly opens the console to the network with `no-auth`. IPv6 CIDRs are rejected; `::1`
 counts for local access only.
 
@@ -346,6 +347,13 @@ and every enabled proxy's bind/port/scheme/access mode/CIDRs as nginx last loade
 successfully. The security pills colour a live listener from that snapshot, never from a saved
 policy; a live exposed listener with no snapshot reads red (auth `unknown`) until one `apply`. It also
 names the settings of every enabled saved page, its radio on or off: those the operator has applied.
+
+**Home's Webserver box** has the worst colour of what it lists. Under its word is one line for each page or port
+that is not green, the worst first, with a link to the setting that helps; three or more of a kind share a line.
+The panels (the console's Monitor, a stack page's Info) and, for the console, `lhpc webserver status` use the same
+words. A page that only this box can reach is green, also with plain http. A page that nothing serves does not
+count, and its row says *proxy not active*. While the listeners or the firewall can't be read the box is never
+green, and a line says so. The ports' own colours: [firewall](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
 
 ## Applying changes and recovery
 

@@ -854,8 +854,8 @@ def test_posture_scheme_indicator_and_worst_wins():
     from lhpc.core import webserver
     # scheme is echoed for the leading indicator; https default keeps the existing colours.
     assert webserver.posture(local=True, public=False, access_mode="auth-everywhere")["scheme"] == "https"
-    # http on loopback -> YELLOW; http off loopback (remote cleartext) -> RED; https -> stays green.
-    assert webserver.posture(local=True, public=False, access_mode="auth-everywhere", scheme="http")["sec_level"] == "warn"
+    # http on loopback -> GREEN (only this box reaches it); http off loopback (remote cleartext) -> RED; https -> stays green.
+    assert webserver.posture(local=True, public=False, access_mode="auth-everywhere", scheme="http")["sec_level"] == "ok"
     assert webserver.posture(local=False, public=False, access_mode="auth-everywhere", scheme="http")["sec_level"] == "bad"
     assert webserver.posture(local=True, public=False, access_mode="auth-everywhere", scheme="https")["sec_level"] == "ok"
     # worst-wins: an already-RED auth posture (remote no-auth) is NOT downgraded by an https scheme.
@@ -869,9 +869,9 @@ def test_posture_per_item_levels_for_individual_pills():
     # Remote, unauthenticated, cleartext, public bind: auth RED, iface YELLOW, scheme RED.
     p = webserver.posture(local=False, public=True, access_mode="no-auth", scheme="http")
     assert p["auth_level"] == "bad" and p["iface_level"] == "warn" and p["scheme_level"] == "bad"
-    # Loopback open http: auth GREEN (local open is safe), iface GREEN (Local), scheme YELLOW (http local).
+    # Loopback open http: auth GREEN (local open is safe), iface GREEN (Local), scheme GREEN (http local).
     p = webserver.posture(local=True, public=False, access_mode="no-auth", scheme="http")
-    assert p["auth_level"] == "ok" and p["iface_level"] == "ok" and p["scheme_level"] == "warn"
+    assert p["auth_level"] == "ok" and p["iface_level"] == "ok" and p["scheme_level"] == "ok"
     # Remote auth, restricted CIDRs, https: every dimension GREEN.
     p = webserver.posture(local=False, public=False, access_mode="local-open-remote-auth",
                           has_cidrs=True, scheme="https")
@@ -1648,7 +1648,8 @@ def _exposed_cfg():
 
 def test_monitor_live_scope_exposed_shows_active_and_no_false_warning(tmp_path):
     # The reported bug: a working, exposed console must NOT warn "not active" / "unproven".
-    view = webserver.monitor_view(_paths(tmp_path), _exposed_cfg(), live_listener_scope="exposed")
+    view = webserver.monitor_view(_paths(tmp_path), _exposed_cfg(), live_listener_scope="exposed",
+                                  applied_console=webserver.applied_snapshot_of(_exposed_cfg())["console"])
     texts = [w["text"] for w in view["warnings"]]
     assert any(w["level"] == "ok" and "Remote listener active on 0.0.0.0:8443" in w["text"]
                for w in view["warnings"])
@@ -1697,7 +1698,8 @@ def test_monitor_falls_back_to_cached_scope_without_a_live_arg(tmp_path):
     webserver.write_evidence(paths, {"checked_at": "T",
                                      "effective": {"remote_listener": True,
                                                    "listener_scope": "exposed"}})
-    view = webserver.monitor_view(paths, _exposed_cfg())     # no live arg -> use cached scope
+    view = webserver.monitor_view(paths, _exposed_cfg(),     # no live arg -> use cached scope
+                                  applied_console=webserver.applied_snapshot_of(_exposed_cfg())["console"])
     assert any(w["level"] == "ok" and "Remote listener active" in w["text"] for w in view["warnings"])
 
 

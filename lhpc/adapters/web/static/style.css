@@ -708,6 +708,13 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 /* The firewall line's logs link stands at the right edge; the summary keeps room for the links that lie over it. */
 .wsbox .fwline .hdrlogs { margin-left: auto; }
 .wsbox > details > summary { padding-right: 4rem; }
+/* Why the box is not green: under the word, open or folded (one of the two copies shows). */
+.wshints { list-style: none; margin: 0; padding: 0 1rem .7rem; font-size: .88rem; }
+.wsbox > details[open] ~ .wshints { display: none; }
+.wsbox > details[open] > .wshints { padding-top: .7rem; padding-bottom: 0; }
+.wshint { border-left: 3px solid var(--line); padding: .1rem .5rem; margin: .25rem 0; overflow-wrap: anywhere; }
+.wshint-bad { border-left-color: var(--bad); }
+.wshint-warn { border-left-color: var(--warn); }
 /* A radio card folds the same way; the daemon pill stands at the right. */
 .radio-col > details.radiobox > summary { cursor: pointer; padding: .8rem 1rem; color: var(--ink); list-style: none;
                                           display: flex; align-items: baseline; gap: .5rem; }

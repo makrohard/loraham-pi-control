@@ -14,6 +14,7 @@ import json
 import os
 import stat
 
+from . import exposure_hints as _hints
 from . import firewall as _fw
 from . import firewall_auto
 from . import listeners as _listener_inv
@@ -590,8 +591,9 @@ class FirewallOpsMixin:
             return "open"
         return "restricted"
 
-    def security_pill(self, webservers=None) -> dict:
-        """ONE pill for the collapsed Webserver box: the WORST of the rows' ALREADY-FINAL levels.
+    def security_pill(self, webservers=None, unread: bool = False) -> dict:
+        """The word of the collapsed Webserver box, the WORST of the rows' ALREADY-FINAL levels, and `hints`: a line
+        for each page or port that is not fine (`exposure_hints.lines`).
 
         It only aggregates. Every row's colour — including any firewall improvement — is decided
         once, where the row is built (`_dashboard_port_row` / `posture`), against the LIVE listener
@@ -600,47 +602,20 @@ class FirewallOpsMixin:
         compatibility-mode semantics, and give the dashboard two sources of security truth.
 
         GREEN: nothing unauthenticated is reachable beyond what the verified firewall provably
-        contains. YELLOW: something no-auth is reachable but restricted, or another program's
-        port is reachable. RED: unauthenticated exposure whose containment is absent or unproven."""
+        contains. YELLOW: something no-auth is reachable but restricted, another program's port is
+        reachable, or something could not be read (`unread`, a row that says so, no rows at all: the
+        console always has one). RED: unauthenticated exposure whose containment is absent or unproven."""
         rows = webservers if webservers is not None else self.dashboard_webservers()
-        worst = "ok"
-
-        def bump(level):
-            nonlocal worst
-            order = {"ok": 0, "warn": 1, "bad": 2}
-            if order[level] > order[worst]:
-                worst = level
-
-        reasons: set = set()
-        for w in rows:
-            if w.get("kind") == "port":
-                if not w.get("in_summary", True):
-                    # Its colour is desired-config information for the row, not reachability (nothing listens, or
-                    # another process does, on loopback or denied), so it must not bump the box: a stopped helper with a
-                    # LAN-shaped saved allow-list does not make the dashboard claim "Exposure present".
-                    # UNVERIFIED is deliberately NOT absent: there a listener does exist and its
-                    # identity is what is in doubt.
-                    continue
-                lvl = w.get("exposure", {}).get("level", "bad")
-                if lvl == "ok":
-                    continue                          # loopback, or provably firewalled — safe
-                # The row's level is FINAL: a same-NUMBERED listener on another address/family is
-                # proven filtered only by the directional `scope_covers` where the row is built,
-                # so nothing is re-checked here.
-                bump(lvl)
-                if lvl == "warn":
-                    # Use the reason the ROW resolved. A port row is also yellow for a LAN-shaped
-                    # allow-list or a live wildcard with no verdict — asserting a restriction for
-                    # those is the very over-claim this aggregation exists to prevent.
-                    reasons.add(w.get("warn_reason") or "review")
-            elif w.get("posture"):
-                sec = w["posture"].get("sec_level", w["posture"].get("auth_level", "ok"))
-                if sec in ("warn", "bad"):
-                    bump(sec)
-                if sec == "warn":
-                    reasons.add(w["posture"].get("warn_reason") or "review")
-        label, title = _listener_inv.summary_words(worst, reasons)
-        return {"level": worst, "label": label, "title": title}
+        found = [(level, kind, reason, w) for w in rows
+                 for level, reason, kind in [_hints.row_reason(w)] if level != "ok"]
+        if unread or not rows or any(w.get("unread") for w in rows):
+            found.append(("warn", "unread", "unread", {}))
+        worst = max((f[0] for f in found), key=_hints.RANK.__getitem__, default="ok")
+        # Use the reason the ROW resolved. A port row is also yellow for a LAN-shaped allow-list or a live
+        # wildcard with no verdict: asserting a restriction for those is the very over-claim this exists to prevent.
+        label, title = _listener_inv.summary_words(worst, {reason for level, _k, reason, _w in found if level == "warn"})
+        return {"level": worst, "label": label, "title": title,
+                "hints": _hints.lines([(level, kind, w) for level, kind, _r, w in found])}
 
     # ---- exposure gating -------------------------------------------------------------------
 

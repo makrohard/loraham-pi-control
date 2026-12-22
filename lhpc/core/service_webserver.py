@@ -816,6 +816,11 @@ class WebserverOpsMixin:
         ap, listen_scope, live_port, live, eff = lp["ap"], lp["listen_scope"], lp["live_port"], lp["live"], lp["eff"]
         contained = (self._listener_restricted(live_port, listeners, fw_status)
                      if listen_scope == "exposed" else None)
+        # Security: the live listener's applied policy, not a saved one.
+        security = _ws.posture_for({"local": swc.mode == "local", "public": _ws.cidr_set_is_public(swc.allowed_cidrs),
+                                    "access_mode": swc.access_mode,
+                                    "has_cidrs": bool(swc.allowed_cidrs), "scheme": swc.scheme},
+                                   ap, listen_scope, firewall_contained=contained)
         shown = eff.enabled
         plan = _ws.plan_stack_exposure(swc, ws.port, used)
         return {
@@ -840,14 +845,11 @@ class WebserverOpsMixin:
             "pending": lp["pending"],
             # Saved Disable, listener still up: the truthful state until Apply removes it.
             "pending_disable": lp["pending_disable"],
-            # The two summary pills. Security (`posture_for`): the live listener's applied policy, not a saved one.
+            # The two summary pills: the security, and what runs.
             # Running: "offline" (the upstream does not listen), "local-only" (it does, nginx does not proxy it) or
             # "proxied".
             "posture": {
-                **_ws.posture_for({"local": swc.mode == "local", "public": _ws.cidr_set_is_public(swc.allowed_cidrs),
-                                   "access_mode": swc.access_mode,
-                                   "has_cidrs": bool(swc.allowed_cidrs), "scheme": swc.scheme},
-                                  ap, listen_scope, firewall_contained=contained),
+                **security,
                 "run": "offline" if scope == "absent" else (
                     "local-only" if listen_scope == "absent" else "proxied"),
                 "run_level": "off" if scope == "absent" else (
@@ -859,7 +861,7 @@ class WebserverOpsMixin:
                 remote=eff.remote, access_mode=eff.access_mode, allowed_cidrs=eff.allowed_cidrs,
                 bind=(ap.get("bind") if (ap and listen_scope in ("exposed", "loopback"))
                       else ("0.0.0.0" if eff.remote else "127.0.0.1")),
-                port=live_port, live_scope=listen_scope) if shown else [],
+                port=live_port, live_scope=listen_scope, posture=security, name=page.label) if shown else [],
         }
 
     def dashboard_webservers(self, served_via_nginx: bool | None = None,
@@ -894,7 +896,13 @@ class WebserverOpsMixin:
             return argv_cache
         mon = self.webserver_monitor(served_via_nginx=served_via_nginx,
                                      listeners=snap, fw_status=fw_status).data or {}
+        # A console that nothing serves does not count, but only when that is proven: the listeners were read, and this
+        # request did not come through nginx.
+        scope = mon.get("live_scope")
         rows: list[dict] = [{"kind": "console", "name": "LHPC", "posture": mon.get("posture"),
+                             "listen_scope": scope,
+                             "in_summary": scope != "absent" or not snap or bool(served_via_nginx),
+                             "unread": not snap,
                              # After a saved port move the old port, where the listener still is.
                              "port": mon.get("live_port") or mon.get("desired", {}).get("port"),
                              "logs_component": None}]
@@ -959,6 +967,8 @@ class WebserverOpsMixin:
                 # proxy socket only where it actually listens, so an enabled-but-local-only or inactive
                 # proxy never renders a dead request-host link.
                 "listen_scope": listen_scope,
+                # A page that nothing serves does not colour the box; without a listener list that is not proven.
+                "in_summary": listen_scope != "absent" or not listeners,
                 "direct_port": direct_port, "direct_scheme": page.scheme,
                 "direct_scope": direct_scope}
 
@@ -1057,15 +1067,15 @@ class WebserverOpsMixin:
             # Configured non-loopback (or unparseable/`::`): never presented as local, even while it is down.
             own_bind = "LAN" if level == "ok" else label
 
-        def row(port_shown, live_scope, level, label, warn_reason):
+        def row(port_shown, live_scope, level, label, warn_reason, hint=""):
             in_summary = live_scope != "absent"
             if holder == "other":
-                warn_reason, (level, label, in_summary) = "foreign", _listener_inv.held_by_other(level, own_bind)
+                hint, warn_reason, (level, label, in_summary) = "port-foreign", "foreign", _listener_inv.held_by_other(level, own_bind)
             return {"kind": "port", **_ws.raw_link(stk, comp, inst, pages), "sid": stk.id, "port": str(port_shown),
                     **_ws.bind_fields(self.listener_scopes(port, listeners), live_scope in ("loopback", "exposed")),
                     "scheme": ep.scheme or "tcp", "live_scope": live_scope,
                     "exposure": {"level": level, "label": label},
-                    "warn_reason": warn_reason, "in_summary": in_summary,
+                    "warn_reason": warn_reason, "in_summary": in_summary, "hint": hint,
                     "foreign": holder == "other", "owner_unknown": holder == "unknown",
                     "restart_required": bool(self.restart_required(stk.id)) if has_bind else False,
                     "logs_component": comp.id if has_bind else None}
@@ -1073,7 +1083,7 @@ class WebserverOpsMixin:
         if not verified:
             # A RUNNING component whose live port cannot be pinned down. This is NOT "absent" —
             # something IS listening somewhere — and it is not safe either. Say so.
-            return row(static, "unverified", "warn", "unverified", "review")
+            return row(static, "unverified", "warn", "unverified", "review", "port-unpinned")
 
         scopes = self.listener_scopes(port, listeners) if port else []
         if not scopes:
@@ -1089,8 +1099,10 @@ class WebserverOpsMixin:
         if verdict == "denied":
             return row(port, "exposed", "ok", "blocked by firewall", "")
         if verdict == "restricted":
-            return row(port, "exposed", "warn", "LAN", "restricted_noauth")
-        return row(port, "exposed", "bad", "public" if firewall.firewall_verified(fw_status) else "public · firewall not verified", "review")
+            return row(port, "exposed", "warn", "LAN", "restricted_noauth", "port-lan")
+        if firewall.firewall_verified(fw_status):
+            return row(port, "exposed", "bad", "public", "review", "port-open")
+        return row(port, "exposed", "bad", "public · firewall not verified", "review", "port-unverified")
 
     def _owner_map(self) -> dict:
         """listeners.owner_map, once per request (a config write clears it, `_request_memo`)."""

@@ -6,6 +6,9 @@
 - A confirmed action's button reads just "Stopping…" (or "Updating…", "Building…") while it works
 - A Webserver Apply that restarts nginx or moves the console shows the "Restarting" page instead of a connection error;
   its button shows the result
+- Home's Webserver box names each page or port that is not fine, with a link to the setting that helps; the Webserver
+  and page panels use the same colours and words
+- A web page that only this box can reach is green, also with plain http; one that isn't running no longer colours the box
 
 ## 0.17.1
 

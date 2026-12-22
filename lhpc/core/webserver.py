@@ -13,7 +13,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import commands, pki
+from . import commands, exposure_hints, pki
 from .config import WebserverConfig
 from .paths import Paths
 
@@ -233,6 +233,8 @@ def home_rows(rows: list, insts, started: bool = True) -> list:
     - A page without a proxy and the raw port of the same listener (component, port, radio) show as one line: the raw
       row is marked `merged`, the page names it in `raw_key`. The raw row stays in the list, so the security pill counts
       it.
+    - `direct_level` colours the link to a page's own port: the worst level of that port's raw rows. Without one it is
+      green only for a listener on loopback.
     - Only a raw row with a `bind` is folded or merged: "" is absent, unverified or on several addresses."""
     running = set() if not started else None if insts is None else {i.rid for i in insts} | {""}
     pages = []
@@ -242,7 +244,12 @@ def home_rows(rows: list, insts, started: bool = True) -> list:
         elif r["live"] or r["direct_scope"] not in ("absent", None, ""):
             pages.append({**r, "stopped": True})
     others = {(r["component"], r["port"], r["rid"]) for r in rows if r["kind"] == "port" and r.get("foreign")}
-    for p in pages:                                    # another program listens where a not-proxied page would
+    for p in pages:
+        own = [r["exposure"]["level"] for r in rows if r["kind"] == "port"
+               and (r["component"], r["port"]) == (p["component"], p["direct_port"])]
+        p["direct_level"] = max(own, key=exposure_hints.RANK.__getitem__) if own else \
+            "ok" if p["direct_scope"] == "loopback" else "warn"
+        # another program listens where a not-proxied page would
         p["foreign"] = not p["posture"] and (p["component"], p["direct_port"], p["rid"]) in others
     kept = {""} if running is None else running        # raw rows kept whatever their listener
     ports = [r if r["rid"] in kept or running is None else {**r, "stopped": True}
@@ -300,9 +307,8 @@ def posture(*, local: bool, public: bool, access_mode: str, has_cidrs: bool = Tr
     # `sec_level` above holds the verdict on missing authentication too, and the worst wins: soften both or neither.
     auth_level = "ok" if (authed or local) else ("warn" if contained else "bad")
     iface_level = "warn" if iface in ("All interfaces", "unset") else "ok"
-    scheme_level = "ok" if scheme == "https" else ("warn" if local else "bad")
-    _rank = {"ok": 0, "warn": 1, "bad": 2}
-    sec_level = max(sec_level, auth_level, iface_level, scheme_level, key=_rank.__getitem__)
+    scheme_level = "ok" if scheme == "https" or local else "bad"      # plain http that only this box can reach is fine
+    sec_level = max(sec_level, auth_level, iface_level, scheme_level, key=exposure_hints.RANK.__getitem__)
     # Why it is yellow: `restricted_noauth` is only a listener without authentication that a verified firewall limits,
     # any other yellow is a `review`.
     warn_reason = "restricted_noauth" if (contained and sec_level == "warn") else (
@@ -322,7 +328,7 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
       * `exposed`: the applied policy. Without one nothing is known: no authentication, no ranges, so red. An
         Apply records one.
       * `loopback`: local, whatever a policy says; access mode and scheme are the applied ones, else the saved ones.
-      * else (`absent`, unknown): the saved settings.
+      * else (`absent`, unknown): the saved settings. Unknown is not proven local: saved local http stays yellow.
 
     `applied`: one listener's fields from `applied_snapshot_of`. A verified firewall may soften the applied verdict: it
     is evidence about the running socket."""
@@ -333,9 +339,12 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
                        has_cidrs=bool(pol.get("allowed_cidrs", ())) if pol else desired["has_cidrs"],
                        scheme=pol.get("scheme", desired["scheme"]))
     if live_scope != "exposed":
-        return posture(local=desired["local"], public=desired["public"],
-                       access_mode=desired["access_mode"], has_cidrs=desired["has_cidrs"],
-                       scheme=desired["scheme"], firewall_contained=firewall_contained)
+        saved = posture(local=desired["local"], public=desired["public"],
+                        access_mode=desired["access_mode"], has_cidrs=desired["has_cidrs"],
+                        scheme=desired["scheme"], firewall_contained=firewall_contained)
+        if live_scope != "absent" and desired["local"] and desired["scheme"] != "https":
+            saved.update(scheme_level="warn", sec_level="warn", warn_reason="review")
+        return saved
     if not applied:
         # Nothing is known about this listener: "unknown" is not authenticated, no CIDRs reads "unset". The firewall is
         # left out on purpose: it softens "no authentication", and whether there is any is not known here.
@@ -428,17 +437,21 @@ def forget_pages(paths: Paths, rid: str, moved: dict) -> None:
 
 
 def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: str, port: int,
-                      live_scope) -> list:
+                      live_scope, posture: dict | None = None, name: str = "") -> list:
     """The remote-access warnings of one listener, worded the same for the console and a stack proxy. `remote`: what is
-    wanted. `live_scope`: what listens ("exposed", "loopback", "absent", None = not known). A caller may add its own."""
-    w = []
-    if remote and access_mode == "no-auth":
+    wanted. `live_scope`: what listens ("exposed", "loopback", "absent", None = not known). `posture`, `name`: the
+    listener's; a live exposed one is warned about in the colour and the words of Home's Webserver box. A saved setting
+    that this does not cover keeps its own warning. A caller may add its own."""
+    seen = posture if posture and live_scope == "exposed" else {}
+    w = exposure_hints.warnings(seen, name) if seen else []
+    judged = bool(w)
+    if remote and access_mode == "no-auth" and seen.get("auth") != "no-auth":
         w.append({"level": "danger", "text": "Remote access is enabled without client authentication."})
-    if remote and not allowed_cidrs:
+    if remote and not allowed_cidrs and not (seen.get("iface") == "unset" and seen.get("auth_level") == "ok"):
         w.append({"level": "warn", "text": "Remote exposure desired but no allowed source CIDR is set."})
     if remote:
         if live_scope == "exposed":
-            w.append({"level": "ok", "text": f"Remote listener active on {bind}:{port}."})
+            w.append({"level": "info" if judged else "ok", "text": f"Remote listener active on {bind}:{port}."})
         elif live_scope == "loopback":
             w.append({"level": "warn", "text": "Remote exposure is enabled but the listener is still "
                                                "loopback-only — run Apply to rebind nginx to 0.0.0.0."})
@@ -1165,9 +1178,14 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
     bind = cfg.bind
     if scope in ("exposed", "loopback") and applied_console.get("bind"):
         bind = applied_console["bind"]
+    security = posture_for({"local": _is_loopback_bind(cfg.bind),
+                            "public": cidr_set_is_public(cfg.allowed_cidrs),
+                            "access_mode": cfg.access_mode,
+                            "has_cidrs": bool(cfg.allowed_cidrs), "scheme": cfg.scheme},
+                           applied_console, scope, firewall_contained=firewall_contained)
     warnings = exposure_warnings(remote=cfg.remote_exposed, access_mode=cfg.access_mode,
                                  allowed_cidrs=cfg.allowed_cidrs, bind=bind, port=port,
-                                 live_scope=scope)
+                                 live_scope=scope, posture=security, name=exposure_hints.page_name({"kind": "console"}))
     # nginx present or absent as the last verify found it, not checked here.
     checks = ev.get("checks", {})
     _st = {"ok": "present", "failed": "absent"}
@@ -1197,11 +1215,7 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
         # The two summary pills: the security (`posture_for`) and what serves this request (nginx green, lhpc-web
         # yellow).
         "posture": {
-            **posture_for({"local": _is_loopback_bind(cfg.bind),
-                           "public": cidr_set_is_public(cfg.allowed_cidrs),
-                           "access_mode": cfg.access_mode,
-                           "has_cidrs": bool(cfg.allowed_cidrs), "scheme": cfg.scheme},
-                          applied_console, scope, firewall_contained=firewall_contained),
+            **security,
             "run": "nginx" if via_nginx else "lhpc-web",
             "run_level": "ok" if via_nginx else "warn",
         },

@@ -3429,8 +3429,8 @@ def _posture_row(**kw):
 
 def test_security_pill_only_claims_restricted_source_when_that_is_the_reason(tmp_path):
     # Every yellow used to read "lan-exposed / a no-auth port is reachable but restricted to
-    # allowed sources". That is false for the other legitimate yellows — local cleartext http, or
-    # an authenticated listener open to all source addresses. The reason is resolved where the row
+    # allowed sources". That is false for the other legitimate yellow, an authenticated listener
+    # open to all source addresses. The reason is resolved where the row
     # is built and carried; security_pill stays a pure aggregator and never re-reads firewall state.
     svc = _svc(tmp_path)
     noauth_restricted = _posture_row(local=False, public=False, access_mode="no-auth",
@@ -3448,11 +3448,12 @@ def test_security_pill_only_claims_restricted_source_when_that_is_the_reason(tmp
     assert p2["level"] == "warn" and p2["label"] == "review"
     assert "restricted to allowed sources" not in p2["title"]
 
-    # local cleartext http -> yellow, also not a restricted-source claim
+    # cleartext http that only this box can reach -> green, no line
     local_http = _posture_row(local=True, public=False, access_mode="no-auth",
                               has_cidrs=False, scheme="http")
-    assert local_http["posture"]["sec_level"] == "warn"
-    assert svc.security_pill([local_http])["label"] == "review"
+    assert local_http["posture"]["sec_level"] == "ok"
+    p3 = svc.security_pill([local_http])
+    assert p3["label"] == "secure" and not p3["hints"]
 
     # MIXED yellow causes -> generic review, never the specific claim
     mixed = svc.security_pill([noauth_restricted, authed_public])

@@ -1356,6 +1356,7 @@ def test_monitor_live_refreshes_the_console_listener_scope(tmp_path):
     cfgmod.save_webserver_config(Paths(runtime_root=tmp_path), bind="0.0.0.0", remote_exposed=True,
                                  allowed_cidrs=["192.168.0.0/24"])
     svc = _svc_stackweb_verify(tmp_path, [{"family": "ipv4", "ip": "0.0.0.0", "port": 8443, "inode": 9}])
+    webserver.write_evidence(svc._paths, {"applied_snapshot": webserver.applied_snapshot_of(svc.config().webserver)})
     warns = svc.webserver_monitor().data["warnings"]
     texts = [w["text"] for w in warns]
     assert any(w["level"] == "ok" and "Remote listener active on 0.0.0.0:8443" in w["text"]
@@ -2366,7 +2367,7 @@ def test_a_saved_disable_keeps_the_live_proxy_visible_until_apply(tmp_path, web)
     assert v["live_port"] == 8445 and v["listen_scope"] == "exposed"
     assert v["pending"] is True and v["pending_disable"] is True
     assert v["posture"] is not None and v["urls"]              # still reachable — say so
-    assert any(w["level"] == "danger" and "without client authentication" in w["text"]
+    assert any(w["level"] == "danger" and "no login" in w["text"]
                for w in v["warnings"]), v["warnings"]           # the APPLIED policy is judged
 
     row = next(r for r in svc.dashboard_webservers()

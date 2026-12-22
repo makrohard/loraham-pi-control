@@ -843,7 +843,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 if w.get("raw_key"):
                     w["raw"] = merged[w["raw_key"]]
         except Exception:
-            webservers = []            # fail-safe: never break the dashboard over the webserver box
+            webservers = []            # fail-safe: never break the dashboard over the box; it reads "unknown"
         try:
             if firewall is None:
                 raise RuntimeError("firewall status unavailable")
@@ -852,9 +852,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     not firewall["live_ok"] or firewall["transitional"]):
                 firewall["advice"], firewall["apply_cmd"] = _firewall_auto.advice(service, firewall)
                 firewall["can_apply"] = _firewall_auto.can_apply(service, firewall)
-            security_pill = service.security_pill(webservers)
         except Exception:
-            firewall, security_pill = None, {"level": "warn", "label": "unknown", "title": ""}
+            firewall = None
+        # The rows were coloured without a firewall that did not read, so a red one stays red.
+        try:
+            security_pill = service.security_pill(webservers, unread=firewall is None)
+        except Exception:
+            security_pill = service.security_pill([])          # "unknown"
         try:
             fw_reapply = service.firewall_reapply_notice(firewall) if firewall else None
         except Exception:
