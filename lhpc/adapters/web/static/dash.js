@@ -98,7 +98,13 @@
         cache[key] = { up: !!d.reachable, data: d, at: Date.now() };
         document.dispatchEvent(new CustomEvent("lhpc:daemonstate", { detail: { rid: key, up: !!d.reachable, data: d } }));
         paintAll(key, d);
-        if (!d.reachable) return;
+        set("rd-lastrssi-" + key, d.last_rx ? d.last_rx.rssi + " dBm" : "—");
+        set("rd-lastsnr-" + key, d.last_rx && d.last_rx.snr !== null ? "SNR " + d.last_rx.snr : "");
+        if (!d.reachable) {                          // the counts belong to the daemon's run, as the packet above does
+          set("rd-rx-" + key, "?");
+          set("rd-rxerr-" + key, "?");
+          return;
+        }
         var rssi = (d.channel && d.channel.LIVERSSI) || "";
         var meter = document.getElementById("rd-rssi-" + key);
         if (meter && rssi !== "") meter.value = rssi;
@@ -117,8 +123,6 @@
           if (d.status.RADIO) set("rd-radio-" + key, d.status.RADIO);
           if (d.status.CADRSSI) set("rd-cadrssi-" + key, d.status.CADRSSI);
         }
-        set("rd-lastrssi-" + key, d.last_rx ? d.last_rx.rssi + " dBm" : "—");
-        set("rd-lastsnr-" + key, d.last_rx && d.last_rx.snr !== null ? "SNR " + d.last_rx.snr : "");
         txpill(key, d.status, d.stats);
         params(key, d);
         if (d.stats) {

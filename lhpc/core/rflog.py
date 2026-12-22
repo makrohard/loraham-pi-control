@@ -322,13 +322,15 @@ def last_rx(svc, rid: str, stats) -> dict | None:
     """The RSSI and SNR of the last frame radio `rid`'s running daemon received, `{"rssi": -67, "snr": 13}` in whole
     numbers (snr None without one), from its RF log; None when that is not known. `stats` is the daemon's STATS answer.
     The file also keeps earlier runs, so nothing is read before this run counted a frame, nor while the switch is off
-    or changed since the daemon's start. Only `runtime_fs.tail`'s bytes are searched, and not the previous segment."""
+    or changed since the daemon's start, nor when the marker that says so does not read. Only `runtime_fs.tail`'s bytes
+    are searched, and not the previous segment."""
     e = entry("daemon")
     if _int(stats.get("RX")) < 1:
         return None
     try:
         on = is_on(svc._resolved_param_value(e.owner, e.kind, e.writer, RF_LOG_PARAM, "", inst=commands.Instance(rid)))
-        if not on or RF_LOG_PARAM in ((svc.restart_required(f"{e.owner}@{rid}") or {}).get("params") or []):
+        marker = svc.restart_required(f"{e.owner}@{rid}") or {}
+        if not on or marker.get("unsafe") or RF_LOG_PARAM in (marker.get("params") or []):
             return None
         lines = runtime_fs.tail(svc._paths, svc._rflog_path(e.radio_job(rid)), _LAST_RX_LINES)
     except (ConfigError, PathContainmentError):          # an unreadable settings file, or logs/<rid> is no real directory

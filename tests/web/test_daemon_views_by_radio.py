@@ -3,6 +3,7 @@
 CONF socket; a band is no radio (404), and a rid that is no enabled radio of the hardware list is a 404 naming why,
 never a 500, and nothing is read for it."""
 import threading
+from collections import Counter
 
 import pytest
 import radios_fixture
@@ -130,7 +131,9 @@ def test_the_api_carries_each_radios_own_last_received_packet_without_asking_the
     c = web(system=sys)
     got = {rid: c.get(f"/api/daemon/{rid}").get_json().get("last_rx", "no field") for rid in ("r1", "r2", "r3")}
     assert got == {"r1": {"rssi": -67, "snr": 13}, "r2": {"rssi": -90, "snr": 13}, "r3": None}         # r3: no daemon
-    assert {cmd for _path, cmd in sys.unix.asked} <= {b"GET STATUS\n", b"GET STATS\n", b"GET CHANNEL NOSCAN\n"}
+    assert Counter(sys.unix.asked) == Counter({(f"/fake/state/loraham/loraconf-{rid}.sock", cmd): 1 for rid in ("r1", "r2")
+                                               for cmd in (b"GET STATUS\n", b"GET STATS\n", b"GET CHANNEL NOSCAN\n")}
+                                              | {("/fake/state/loraham/loraconf-r3.sock", b"GET STATUS\n"): 1})
 
 
 class _StalledRadio(_PerCommand):

@@ -305,9 +305,9 @@ exposure: [webserver.md](webserver.md).
   running stack's heading linking its RF log and each component with a working web UI linking to it, a start
   control for the installed stacks ("No stacks installed" when there is none); a daemon running without a listed
   radio gets its own card with Stop. In the monitor, **Last RX** is the RSSI and SNR of the last packet the radio
-  received since its daemon started, read from the radio's RF log; a dash means none yet, that the RF log is off, was
-  switched since the daemon's start or was just cleared or rolled over, or that the packet is far back behind sent
-  ones. **RX ok / err** counts received packets and receive errors.
+  received since its daemon started, read from the radio's RF log; a dash means none yet, that the daemon does not
+  answer, that the RF log is off, was or may have been switched since the daemon's start or was just cleared or rolled
+  over, or that the packet is far back behind sent ones. **RX ok / err** counts received packets and receive errors.
   Also on Home: the banners (*Needs attention* among them), the Webserver box
   and the System box (host metrics, Autostart, Restart console, Reboot / Shut down); the radios' list is under *Apps › Daemon ›
   Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by

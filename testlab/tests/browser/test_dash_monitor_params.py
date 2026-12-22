@@ -125,7 +125,7 @@ _LAST = """() => { const td = document.getElementById('rd-lastrssi-r3').closest(
 
 
 def _last(page, api, want, **reply):
-    api["/api/daemon/r3"] = dict(_BASE, status=_NEW, **reply)
+    api["/api/daemon/r3"] = {**_BASE, "status": _NEW, **reply}
     page.wait_for_function(f"want => JSON.stringify(({_LAST})()) === want", arg=json.dumps(want, separators=(",", ":"), ensure_ascii=False))
 
 
@@ -137,6 +137,9 @@ def test_the_last_received_packet_and_the_receive_counts_follow_the_poll(flask_p
     _last(page, api, ["-90 dBm", "12 / 2"], last_rx={"rssi": -90, "snr": None}, stats={"RX": "12", "RXDROPS": "2"})   # FSK
     _last(page, api, ["-101 dBm SNR 0", "13 / 2"], last_rx={"rssi": -101, "snr": 0}, stats={"RX": "13", "RXDROPS": "2"})
     _last(page, api, ["\u2014", "0 / 0"], last_rx=None, stats={"RX": "0", "RXDROPS": "0"})         # restarted: no old value
+    _last(page, api, ["-67 dBm SNR 13", "11 / 2"], last_rx={"rssi": -67, "snr": 13}, stats={"RX": "11", "RXDROPS": "2"})
+    _last(page, api, ["\u2014", "? / ?"], reachable=False, ready=False, status={}, last_rx=None)   # the daemon is gone
+    _last(page, api, ["-67 dBm SNR 13", "11 / 2"], last_rx={"rssi": -67, "snr": 13}, stats={"RX": "11", "RXDROPS": "2"})
     page.context.close()
 
 
