@@ -14,6 +14,7 @@ import time
 from . import firewall as _fw
 from . import open_ports, runtime_fs
 from .paths import PathContainmentError
+from .service_base import ActionResult
 
 _ANSWER_WAIT_S = 15.0      # the helper waits up to 10 s for its lock; nginx gives a web request 60 s
 OFF_NOTE = ("Off: LHPC no longer filters incoming connections. Other firewalls and network restrictions may still "
@@ -191,6 +192,26 @@ def advice(svc, st) -> tuple[str, str]:
         return ("LHPC removes the old openings and blocks itself when it can establish that none of their ports is "
                 "still in use, normally within 5 minutes."), ""
     return "LHPC applies changes itself.", ""
+
+
+def can_apply(svc, st) -> bool:
+    """Whether the Firewall page offers its Apply button: a pass can ask for what the status `st` still needs. It asks
+    for nothing while the live rules of the saved settings are not verified; `advice` says why there is no button."""
+    return ready(svc) and st.get("candidate") is not None and bool(st.get("live_ok") or not st.get("config_ok"))
+
+
+def apply_now(svc) -> ActionResult:
+    """The Apply button: one pass, then what the status says after it. It asks again for what the helper refused."""
+    def applied(st):
+        return bool(st.get("config_ok") and st.get("live_ok"))
+    before = applied(svc.firewall_status())
+    svc.firewall_auto_pass()
+    st = svc.firewall_status()
+    if not applied(st):
+        return ActionResult(False, "LHPC did not apply the saved firewall settings.", details=[advice(svc, st)[0]])
+    were = "were already" if before else "are"
+    return ActionResult(True, f"The saved firewall settings {were} applied and verified.",
+                        details=[advice(svc, st)[0]] if st.get("transitional") else [])
 
 
 def refusal_note(svc, st) -> str:

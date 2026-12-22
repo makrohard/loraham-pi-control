@@ -30,6 +30,7 @@ Main features
 - Webserver: after a start with an unverified firewall the console opens to the network again by itself once the
   firewall is verified, when no other webserver settings await an Apply.
 - Webserver: renewing the server certificate in the console asks nginx to reload.
+- Console: Firewall › Apply & commands has an Apply button where LHPC can apply firewall changes itself.
 
 ## 0.17.0
 

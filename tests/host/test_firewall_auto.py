@@ -17,6 +17,7 @@ import types
 
 import pytest
 
+from htmlq import parse
 from firewall_fixture import (
     _REAL_OWNER, R1, R2, R3, Lab, _boot, _gate, _HostFs, _kiss, _nginx_stubs, _Nft, _remote_console, nft_table,
 )
@@ -1092,6 +1093,118 @@ def test_an_incomplete_install_or_one_without_a_receipt_is_not_asked(box, gone):
     box.radios((R1, R2, R3))
     box.go()
     assert box.asked == [] and not box.svc().firewall_auto_ready()
+
+
+# --- the Apply button of the Firewall page --------------------------------------------------------------------
+
+BUTTON_PAGE = "/stacks/controller/menu/firewall-apply"
+COMMANDS = {"fw-apply-cmd", "ws-apply-cmd"}
+
+
+class _Button:
+    """The page Firewall › Apply & commands of a console started now."""
+
+    def __init__(self, box, web, csrf):
+        self.client = web(service_factory=box.svc)
+        self.sent = {"_csrf": csrf(self.client), "_slot": "slot-fw-apply"}     # then the form of the last look with one
+
+    def page(self):
+        r = self.client.get(BUTTON_PAGE)
+        assert r.status_code == 200
+        doc = parse(r.get_data(as_text=True))
+        return doc.within(doc.by_id("firewall-apply"))
+
+    def offered(self):
+        page = self.page()
+        assert all(page.by_id(c) for c in COMMANDS)                # the commands stay, with a button or without
+        for found in page.find("form", action="/firewall/apply"):
+            form = page.within(found)
+            self.sent = {c["name"]: c["value"] for c in form.find("input") + form.find("button")}
+            return True
+        return False
+
+    def press(self):
+        """The result the next page shows: (it is a success, its text)."""
+        r = self.client.post("/firewall/apply", data=self.sent)
+        assert r.status_code == 302
+        self.landed = r.headers["Location"].split("#")[0]
+        doc = parse(self.client.get(r.headers["Location"]).get_data(as_text=True))
+        shown, = doc.find("div", class_="panel-result")
+        return "depnote-ok" in shown["class"].split(), shown.text
+
+
+@pytest.fixture
+def console(quiet, web, csrf):
+    """`console()`: a console started now, on a box whose socket nobody serves yet."""
+    return lambda: _Button(quiet, web, csrf)
+
+
+def test_the_button_applies_what_was_saved_elsewhere_and_says_when_nothing_was_owed(console, quiet):
+    quiet.radios((R1, R2, R3))
+    with quiet.serving():
+        button = console()
+        assert button.offered() and not _applied(quiet) and quiet.asked == []           # a look asks for nothing
+        ok, said = button.press()
+        assert ok and "are applied and verified" in said and _applied(quiet) and len(quiet.asked) == 1
+        assert button.landed == BUTTON_PAGE
+        ok, said = button.press()
+        assert ok and "were already applied and verified" in said and len(quiet.asked) == 1 and button.offered()
+
+
+def test_the_button_asks_again_for_what_the_helper_refused_and_says_why(console, quiet):
+    with quiet.serving():
+        button = console()
+        quiet.save(open_ports=REFUSED)
+        quiet.go(background=True)
+        assert button.offered()
+        ok, said = button.press()
+        assert not ok and WHY in said and len(quiet.asked) == 2 and not _applied(quiet)
+        quiet.nft.refused = None
+        ok, said = button.press()
+        assert ok and WHY not in said and _applied(quiet)
+
+
+def test_the_button_says_that_an_old_port_stays_open_while_it_is_in_use(console, quiet):
+    with quiet.serving():
+        quiet.console(9443)
+        quiet.listen(8443)
+        button = console()
+        assert button.offered()
+        ok, said = button.press()
+        assert ok and _applied(quiet) and quiet.record()
+        assert auto.advice(quiet.svc(), quiet.status())[0] in said and "old openings" in said
+
+
+@pytest.mark.parametrize("breaks", [
+    _unverified, lambda box: box.write(fw.JOURNAL_DEST, {}), lambda box: os.unlink(fw.RECEIPT_PATH),
+    lambda box: _unreadable(box),
+], ids=["live rules not verified", "apply interrupted", "no receipt", "settings that do not read"])
+def test_no_button_where_a_press_could_only_fail(console, quiet, breaks):
+    """The page says why, and a press on a page opened before asks for nothing and says the same."""
+    with quiet.serving():
+        button = console()
+        assert button.offered()
+        breaks(quiet)
+        why = auto.advice(quiet.svc(), quiet.status())[0]
+        assert not button.offered() and why in button.page().text
+        ok, said = button.press()
+        assert not ok and why in said and quiet.asked == []
+
+
+def test_no_button_before_the_command_ran_once(console, quiet):
+    quiet.radios((R1, R2, R3))
+    button = console()
+    assert not button.offered() and "Run the apply command once" in button.page().text           # no request socket
+    ok, said = button.press()
+    assert not ok and "Run the apply command once" in said and not _applied(quiet)
+
+
+def test_the_button_needs_the_forms_token(console, quiet):
+    quiet.radios((R1, R2, R3))
+    with quiet.serving():
+        button = console()
+        assert button.client.post("/firewall/apply", data={}).status_code == 400
+        assert quiet.asked == [] and not _applied(quiet)
 
 
 # --- off ----------------------------------------------------------------------------------------------------

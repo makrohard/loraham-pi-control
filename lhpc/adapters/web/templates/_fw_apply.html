@@ -1,8 +1,18 @@
 {% from "_menu.html" import page_actions -%}
-{% from "_macros.html" import cmdbox -%}
+{% from "_macros.html" import cmdbox, result_slot -%}
 <details class="advcfg" id="firewall-apply"{% if request.args.get('fw') == 'apply' %} open data-force-open="1"{% endif %}>
         <summary>Apply &amp; commands</summary>
         <section class="cfgsec">
+          {% if firewall_view.can_apply %}
+            <form method="post" action="{{ url_for('firewall_apply') }}" class="cfgreset" data-busy-form>
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+              <button type="submit" name="_slot" value="slot-fw-apply" data-busy-label="Applying…">Apply</button>
+              <span class="muted">Applies the saved firewall settings now, without a command.</span>
+            </form>
+          {% else %}
+            <p class="muted">{{ firewall_view.auto_line }}</p>
+          {% endif %}
+          {{ result_slot('slot-fw-apply') }}
           <p class="muted">Run this command once: it installs the firewall and checks it. Run it
             again after an LHPC update that asks for it, or when LHPC could not apply a change itself:</p>
           {{ cmdbox('fw-apply-cmd', firewall_view.apply_cmd) }}

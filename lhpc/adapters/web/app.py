@@ -3799,6 +3799,17 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(d, "warn")
         return _fw_back()
 
+    @app.post("/firewall/apply")
+    def firewall_apply():
+        """Firewall › Apply & commands: ask the root helper for the saved settings now (`firewall_auto.apply_now`)."""
+        if not _csrf_ok():
+            abort(400)
+        r = _firewall_auto.apply_now(service)
+        flash(r.summary, "ok" if r.ok else "err")
+        for d in r.details:
+            flash(d, "warn")
+        return _fw_back()
+
     @app.route("/firewall/refresh", methods=["POST"])
     def firewall_refresh():
         # READ-ONLY: re-render the cached status from the root-written receipt. It cannot

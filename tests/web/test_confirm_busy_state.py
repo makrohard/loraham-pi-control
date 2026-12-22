@@ -64,7 +64,8 @@ def test_control_cancel_stays_a_link_outside_the_busy_form(web, csrf):
 # --- every form whose POST can take a while -------------------------------------------------------------------------
 # Routes that wait without a call this test can follow: the radio switch and Remove, the clock and the network Retry (a
 # reload of the CRL), a new server certificate, the firewall's helper.
-WAITS = {"hardware_enabled", "hardware_remove", "clock_action", "network_action", "webserver_tls_renew", "firewall_configure"}
+WAITS = {"hardware_enabled", "hardware_remove", "clock_action", "network_action", "webserver_tls_renew", "firewall_configure",
+         "firewall_apply"}
 # Buttons that only open a confirm page.
 ASKS = {("_ws_cert_client.html", "Renew"), ("_doctor_result.html", "Reissue {{ fx.action[1] }}")}
 
