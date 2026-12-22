@@ -643,7 +643,36 @@ def test_a_token_hit_recorded_for_another_instance_is_not_this_ones(tmp_path, pr
 
 def test_the_band_by_record_set_is_the_exemptions_owned_by_their_record():
     from lhpc.core.probes.process import NO_INSTANCE_ARG
-    assert {k for k, why in NO_INSTANCE_ARG.items() if "ownership record" in why} == kill.BAND_BY_RECORD
+    assert {k for k, why in NO_INSTANCE_ARG.items() if "ownership record" in why} | {"loraham-voice-cli"} == kill.BAND_BY_RECORD
+
+
+def test_a_kill_for_one_radio_takes_no_nomadnet_of_the_node_on_another(tmp_path, procs):
+    # NomadNet's argv names the one node, on every radio the same (red before: a kill of reticulum@r2 took the NomadNet
+    # of r4's node)
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    node, client = procs(), procs()
+    table = {node.pid: ["node"], client.pid: ["nomadnet", "--rnsconfig", f"{tmp_path}/state/reticulum"]}
+    svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
+    stk = svc.stack("reticulum")
+    assert svc._lifecycle().record_launch(stk, stk.component("rns"), node.pid, band="868",
+                                          extra={"rid": "r4", instances.NODE_OWNER: True})
+    res = kill.kill(svc, "reticulum@r2", apply=True)
+    assert not res.ok and client.poll() is None and node.poll() is None, res.summary
+    assert set(kill.kill(svc, "reticulum@r4").data["pids"]) == {node.pid, client.pid}         # its own radio's takes both
+
+
+def test_a_kill_for_one_radio_names_a_voice_terminal_and_never_ends_it(tmp_path, procs):
+    # its argv names a socket setting, which r1 and r3 share here: neither radio's kill can tell whose it is
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    p, sock = procs(), f"{tmp_path}/state/loraham/shared.sock"
+    table = {p.pid: [f"{tmp_path}/config/files/r1/loraham_voice_cli", "--data-socket", sock]}
+    svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
+    for rid in ("r1", "r3"):
+        saved = svc.save_config("voice", {"loraham-voice-cli.data_socket": sock}, inst=instances.copy_of(svc, "voice", rid)[0])
+        assert saved.ok, saved.summary
+    for rid in ("r1", "r3"):
+        res = kill.kill(svc, f"voice@{rid}")
+        assert (res.ok, res.data["pids"], len(res.data["unresolved"])) == (False, [], 1), (rid, res.summary)
 
 
 # A group leader (its own pgid and sid) that dies on SIGTERM and a child of its group that ignores SIGTERM; "up" only once the

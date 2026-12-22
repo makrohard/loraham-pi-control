@@ -254,7 +254,10 @@ def test_each_cards_rows_and_links_are_its_own_instances(tmp_path, web):
 
 
 def test_an_interactive_part_keeps_its_banner_and_this_radios_command(tmp_path, web):
-    block = _mc_block(web, _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]]), "r4")
+    svc, gen = _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]]), tmp_path / "config/files/r4/meshcore.toml"
+    gen.parent.mkdir(parents=True, exist_ok=True)
+    gen.write_text('[repeater]\nrole = "chat"\n')                                       # the node runs as chat
+    block = _mc_block(web, svc, "r4")
     assert "MeshCore CLI" in block.text, block.text                                     # its row is listed
     (row,) = [block.within(li) for li in block.find("li") if "MeshCore CLI" in li.text]
     assert "Interactive — run local:" in row.text and _forms(row) == []                 # never a Run for it

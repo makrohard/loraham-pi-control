@@ -87,6 +87,7 @@ try:
     # "Restarted meshcore" that runs the stack while the part asked for stays stopped.
     assert svc.restart("meshcore-webui", apply=True).ok is False
     assert not svc.stack_running("meshcore"), "restarting an optional part must not start its stack"
+    assert svc._meshcore_running_role() == "chat"      # known here too: else a running node's CLI command gives way to a reason
     # FULL STACK: starting graywolf auto-starts its KISS TNC dependency (a partner it reaches
     # RF through, NOT a band rival to stop), and the optional/mutually-exclusive kiss-serial
     # stays stopped — a running stack runs its REQUIRED parts, not spuriously its optional ones.

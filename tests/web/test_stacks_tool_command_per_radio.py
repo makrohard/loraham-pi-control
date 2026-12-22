@@ -9,7 +9,7 @@ import radios_fixture
 from htmlq import parse
 
 import lhpc
-from lhpc.core import instances
+from lhpc.core import instances, meshcore_mode
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
@@ -17,9 +17,19 @@ from lhpc.core.services import ControllerService
 SCRIPT = pathlib.Path(lhpc.__file__).parent / "data" / "scripts" / "meshcli-run.sh"
 
 
+def _launched(tmp_path, rid, mode):
+    """The generated config that `rid`'s MeshCore node was launched with, in `mode`; None: it is missing."""
+    gen = tmp_path / f"config/files/{rid}/meshcore.toml"
+    gen.parent.mkdir(parents=True, exist_ok=True)
+    if mode is not None:
+        gen.write_text(f'[repeater]\nrole = "{mode}"\n')
+
+
 def _page(tmp_path, web, query, running=("r2",)):
-    """meshcore runs on each radio of `running` (its node process); the Stacks page `query` rendered and parsed."""
+    """meshcore runs as chat on each radio of `running` (its node process); the Stacks page `query` rendered and parsed."""
     radios_fixture.write(tmp_path, (radios_fixture.R3, radios_fixture.R2_868))
+    for rid in running:
+        _launched(tmp_path, rid, "chat")
     nodes = {500 + n: ["python", "-m", "meshcore_host", f"{tmp_path}/config/files/{rid}/meshcore.toml"]
              for n, rid in enumerate(running)}
     fake = FakeSystem(cmdlines_data=nodes, listeners=[Listener("ipv4", "127.0.0.1", 5133, 1)])
@@ -103,13 +113,17 @@ def _repeater_on_r2(tmp_path, live, saved="repeater", launched="repeater"):
     svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
     assert svc.save_config("meshcore", {"file_mode": saved, "file_repeater_name": "Relay 1"},
                            inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
-    gen = tmp_path / "config/files/r2/meshcore.toml"
-    gen.parent.mkdir(parents=True, exist_ok=True)
-    gen.write_text(f'[repeater]\nrole = "{launched}"\n')
+    _launched(tmp_path, "r2", launched)
+    _launched(tmp_path, "r3", "chat")
     return svc
 
 
-NO_CLI = "(no run command: MeshCore is repeater only on this radio; its Web UI and CLI need mode chat or chat+repeater)"
+def _cli_command(svc, rid="r2"):
+    """The command LHPC gives for `rid`'s MeshCore CLI, None when it gives a reason instead."""
+    cli, inst = svc.stack("meshcore").component("meshcore-cli"), instances.copy_of(svc, "meshcore", rid)[0]
+    got = svc.manual_start_command(cli, inst)
+    assert ("meshcli" in got) is not bool(meshcore_mode.no_client_command(svc, cli.id, inst)), got
+    return got if "meshcli" in got else None
 
 
 def test_a_repeater_only_node_shows_why_there_is_no_cli_command(tmp_path, web):
@@ -118,19 +132,29 @@ def test_a_repeater_only_node_shows_why_there_is_no_cli_command(tmp_path, web):
     svc = _repeater_on_r2(tmp_path, live=True)
     client = web(service_factory=lambda: svc)
     home = parse(client.get("/").get_data(as_text=True))
-    for rid, want in (("r2", NO_CLI), ("r3", _expected(tmp_path, "r3/", 5266))):
+    for rid, want in (("r2", None), ("r3", _expected(tmp_path, "r3/", 5266))):
         page = parse(client.get(f"/stacks?radio={rid}&open=meshcore").get_data(as_text=True))
-        assert page.by_id("runc-meshcore-cli").text == want, rid
-        assert home.by_id(f"runi-meshcore-cli-{rid}").text == want, rid
+        for doc, box in ((page, "runc-meshcore-cli"), (home, f"runi-meshcore-cli-{rid}")):
+            shown, copy = doc.by_id(box), doc.find("button", **{"data-copy": box})
+            assert (shown.tag, len(copy)) == (("p", 0) if want is None else ("pre", 1)), box      # a reason is plain text
+            assert want is None or shown.text == want, box
+    row = home.by_id("runi-meshcore-cli-r2")
+    assert not [d for d in home.find("div", class_="muted") if d.index == row.index - 1], "a label above the reason"
 
 
 @pytest.mark.parametrize("live, saved, launched, none", [
     (True, "chat", "repeater", True), (True, "repeater", "chat+repeater", False),       # it runs: as launched
+    (True, "chat", None, True), (True, "repeater", None, True),                         # ... in a mode nobody can read
     (False, "chat", "repeater", False), (False, "repeater", "chat", True)])             # stopped: as saved
 def test_the_cli_command_follows_the_running_mode_else_the_saved_one(tmp_path, live, saved, launched, none):
     svc = _repeater_on_r2(tmp_path, live, saved, launched)
-    cli = svc.stack("meshcore").component("meshcore-cli")
-    got = svc.manual_start_command(cli, instances.copy_of(svc, "meshcore", "r2")[0])
-    assert got == (NO_CLI if none else _expected(tmp_path, "r2/", 5133))
+    assert _cli_command(svc) == (None if none else _expected(tmp_path, "r2/", 5133))
     other = svc.stack("meshtastic").component("meshtastic-cli")        # another stack's command on that radio stays
     assert svc.manual_start_command(other, instances.copy_of(svc, "meshtastic", "r2")[0]) == "lhpc meshtastic --help"
+
+
+def test_a_cli_set_to_another_host_keeps_its_command(tmp_path):
+    # the CLI can connect to another box's Companion: this radio's repeater-only node says nothing about that one
+    svc = _repeater_on_r2(tmp_path, live=True)
+    assert svc.save_config("meshcore", {"host": "192.0.2.7"}, inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
+    assert _cli_command(svc) == _expected(tmp_path, "r2/", 5133).replace("127.0.0.1", "192.0.2.7")

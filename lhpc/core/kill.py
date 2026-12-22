@@ -10,15 +10,15 @@ import signal
 import time
 from pathlib import Path
 
-from . import instances, known_bands, procident
+from . import instances, known_bands, procident, reticulum_members
 from .outcomes import CompResult, Outcome
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
 GRACE_S = 5.0          # SIGTERM, then SIGKILL after 5 s to whatever is left
-# The NO_INSTANCE_ARG specs whose argv names no instance: only their verified ownership record says which band
-# they serve.
-BAND_BY_RECORD = {"loraham-voice", "loraham-kiss-serial"}
+# The specs a kill for one radio ends by their verified ownership record only: the NO_INSTANCE_ARG ones whose argv names
+# no instance, and Voice (terminal), whose argv names a socket setting that two radios may share.
+BAND_BY_RECORD = {"loraham-voice", "loraham-voice-cli", "loraham-kiss-serial"}
 sleep = time.sleep     # the injected clock; tests replace it
 monotonic = time.monotonic     # its reading, for the admission deadline; tests replace it with the same clock
 _TERM_BUDGET_S = GRACE_S + 2.5  # one admission holder's termination: the SIGTERM grace, then the SIGKILL wait
@@ -293,6 +293,11 @@ def kill(svc, target: str, component: str = "", apply: bool = False) -> ActionRe
         # a node member runs in its owner's process: killing "it" would kill the node
         return ActionResult(False, f"Cannot kill {target}: it is a member of the node on {owner}; "
                                    f"`lhpc stack stop {target}` disconnects it, `lhpc kill {stk.id}@{owner}` ends the node.")
+    if copy is not None and stk.id == reticulum_members.STACK_ID and (
+            own := reticulum_members.owner_record(svc)) is not None and own["rid"] != copy.rid:
+        # an open NomadNet's argv names the one node, never a radio: it is that node's
+        return ActionResult(False, f"Cannot kill {target}: the node runs on {own['rid']}; "
+                                   f"`lhpc kill {stk.id}@{own['rid']}` ends it.")
     key = instances.key(stk.id, copy)   # the copy whose in-flight start may end
     if not apply:
         targets, unresolved = _targets(svc, stk, copy, comps)

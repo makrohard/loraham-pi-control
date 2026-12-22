@@ -573,6 +573,9 @@ class DemoService(ControllerService):
         got = {self._d(st.id)["installed"] for st in self.stacks() if st.id != "loraham-pi-control"}
         return "update" if got == {True} else "install" if got <= {False} else "mixed"
 
+    def _meshcore_running_role(self, inst=None):     # the core reads the generated config, which the demo never writes
+        return self.meshcore_mode(inst)
+
     def _installed_version(self, sid, comp) -> tuple:
         """(source state, version) of an installed component, as a box's install leaves it: covered by its stack's
         prebuilt binary (binary_covers, the product's one primitive), BINARY "binary@<9 hex>"; else its

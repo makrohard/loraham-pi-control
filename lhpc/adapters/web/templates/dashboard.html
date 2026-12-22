@@ -57,8 +57,7 @@
 {% macro interactive_cmd(c, s, rid, box, cmd) %}{% set sid = s.sid if rid else s.id %}{% if c.blocker %}
                           {% call(part) banner('warn') %}{% if part == 'body' %}{{ c.blocker }}{% else %}<a href="{{ url_for('stacks_overview', open=sid, radio=rid or None) ~ '#stackrow-' ~ sid }}">View &rarr;</a>{% endif %}{% endcall %}
                         {% endif %}
-                        <div class="muted">Interactive — run local:</div>
-                        {{ cmdbox(box, cmd) }}{% endmacro %}
+                        {{ cmdbox(box, cmd, 'Interactive — run local:') }}{% endmacro %}
 {# A stack's licence mark (the manifest's `license`), first in its title, with its meaning on hover #}
 {% macro licence_mark(lic) %}{% if lic == 'ham' %}<span class="lic" role="img" aria-label="Ham stack: amateur licence required" title="Ham stack: amateur licence required">📜</span> {% elif lic == 'free' %}<span class="lic" role="img" aria-label="Free stack, uses encryption: respect local frequency and duty-cycle regulations" title="Free stack, uses encryption: respect local frequency and duty-cycle regulations">✅</span> {% endif %}{% endmacro %}
 {# Home's one nav line "All menus · Home · Apps", the first thing after the header: Apps is a static link to the Apps

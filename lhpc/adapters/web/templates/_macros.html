@@ -207,12 +207,15 @@
 </div>
 {% endmacro %}
 
-{# A copyable command box (needs copy.js, loaded globally). #}
-{% macro cmdbox(id, text) %}
+{# A copyable command box (needs copy.js, loaded globally), under its `label` if any. The reason that stands in for a
+   command (manual_start_command) is plain text: no label, nothing to copy. #}
+{% macro cmdbox(id, text, label='') %}
+{% if (text or '').startswith('(no run command') %}<p class="muted" id="{{ id }}">{{ text }}</p>{% else %}
+{% if label %}<div class="muted">{{ label }}</div>{% endif %}
 <div class="cmdbox">
   <button type="button" class="copybtn" data-copy="{{ id }}" title="Copy command">⧉ copy</button>
   <pre class="next" id="{{ id }}">{{ text }}</pre>
-</div>
+</div>{% endif %}
 {% endmacro %}
 
 {# One dependency row (service_maintenance._dependency_row) for Install › Dependencies and a stack's System

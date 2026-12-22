@@ -692,7 +692,7 @@ def test_a_nomadnet_left_open_does_not_count_as_the_running_node(tmp_path):
     svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
     assert svc.set_operator_identity(callsign="XX0XXA").ok
     res = svc.start("reticulum", inst=instances.copy_of(svc, "reticulum", "r4")[0])
-    assert res.ok and res.summary.startswith("Run plan for 'reticulum@r4'"), res.summary
+    assert res.ok and res.next_commands == ["lhpc stack start reticulum@r4 --yes"], (res.summary, res.next_commands)
 
 
 def test_only_a_band_carrying_component_defines_the_band():

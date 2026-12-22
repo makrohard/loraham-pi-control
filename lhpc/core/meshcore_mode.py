@@ -107,10 +107,12 @@ def _node_live(svc, inst) -> bool:
 
 def no_client_command(svc, cid: str, inst) -> str:
     """Why a Companion client of `inst` has no command to show, "" when it has one: by the running mode while the node
-    runs (its generated config outlives a stop), else by the saved one."""
-    if cid not in CLIENT_IDS:
+    runs (its generated config outlives a stop), else by the saved one. A CLI set to another host is not this node's."""
+    if cid not in CLIENT_IDS or svc._resolved_param_value(STACK_ID, "run", cid, "host", inst=inst) not in ("", "127.0.0.1"):
         return ""
-    mode = svc.meshcore_running_mode(inst) if _node_live(svc, inst) else svc.meshcore_mode_display(inst)
+    mode = svc._meshcore_running_role(inst) if _node_live(svc, inst) else svc.meshcore_mode_display(inst)
+    if mode is None:                                      # never assumed to serve TCP 5000 (start_refusal)
+        return "the running MeshCore mode on this radio cannot be read; restart MeshCore"
     return "" if clients_available(mode) else \
         "MeshCore is repeater only on this radio; its Web UI and CLI need mode chat or chat+repeater"
 
