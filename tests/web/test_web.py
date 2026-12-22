@@ -164,7 +164,7 @@ def test_stranded_get_on_action_url_redirects_home(web):
     """A browser reload of a POST-only action URL (the redirect got lost when an apply
     restarted nginx mid-response) must land on the overview, not an 'Error 405' dead end."""
     c = web(guard=ReadOnlyGuard)
-    for url in ("/webserver/configure", "/webserver/verify", "/webserver/init",
+    for url in ("/webserver/configure", "/webserver/verify", "/webserver/init", "/webserver/apply",
                 "/stacks/meshcom/webserver"):
         resp = c.get(url)
         assert resp.status_code == 302, url

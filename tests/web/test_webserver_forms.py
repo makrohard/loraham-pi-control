@@ -1,5 +1,6 @@
 """The console's own webserver form (LHPC Webserver) and each stack page's proxy form (Settings) open on the saved
-settings, so Apply as opened keeps them. The common form (Web Proxies All Stacks) is in test_stackweb.py."""
+settings, so Apply as opened keeps them; the web server button of Firewall › Apply & commands applies them. The common
+form (Web Proxies All Stacks) is in test_stackweb.py."""
 from __future__ import annotations
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 import radios_fixture
 from htmlq import parse
 from lhpc.core import config as cfgmod
-from lhpc.core import radios, webserver
+from lhpc.core import firewall_auto, radios, webserver
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.service_base import ActionResult
@@ -108,3 +109,58 @@ def test_the_consoles_own_form_opens_on_the_saved_settings_and_apply_keeps_them(
     assert {k: opened[k] for k in want} == want
     svc._invalidate_config()
     assert svc.config().webserver == before
+
+
+# --- Firewall › Apply & commands: a button under each command ----------------------------------------------------
+
+COMMANDS_PAGE = "/stacks/controller/menu/firewall-apply"
+
+
+def _commands_page(client, url=COMMANDS_PAGE):
+    doc = parse(client.get(url).get_data(as_text=True))
+    return doc.within(doc.by_id("firewall-apply"))
+
+
+def _web_server_button(client, url=COMMANDS_PAGE):
+    """The fields of the web server form's press."""
+    page = _commands_page(client, url)
+    form = page.within(page.find("form", action="/webserver/apply")[0])
+    return {c["name"]: c["value"] for c in form.find("input") + form.find("button")}
+
+
+@pytest.mark.parametrize("lhpc_applies", [True, False], ids=["LHPC applies the firewall", "the command is needed"])
+def test_each_apply_button_sits_below_its_command(box, monkeypatch, lhpc_applies):
+    client, _svc, _applies = box
+    monkeypatch.setattr(firewall_auto, "can_apply", lambda svc, st: lhpc_applies)
+    page = _commands_page(client)
+    fw_cmd, ws_cmd = page.by_id("fw-apply-cmd").index, page.by_id("ws-apply-cmd").index
+    firewall = [f.index for f in page.find("form", action="/firewall/apply")]
+    web_server, = [f.index for f in page.find("form", action="/webserver/apply")]
+    assert len(firewall) == lhpc_applies and all(fw_cmd < i < ws_cmd for i in firewall) and ws_cmd < web_server
+
+
+@pytest.mark.parametrize("result, shown", [
+    (ActionResult(True, "applied and reloaded"), "applied and reloaded"),
+    (ActionResult(False, "the firewall is not ready", details=["it completes by itself"]), "it completes by itself"),
+], ids=["applied", "refused"])
+@pytest.mark.parametrize("url", [COMMANDS_PAGE, "/stacks"], ids=["its page", "Apps page"])
+def test_the_web_server_button_applies_the_saved_settings_once_and_shows_the_result_below_itself(
+        box, monkeypatch, url, result, shown):
+    client, svc, _applies = box
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=9443, remote_exposed=True,
+                                 allowed_cidrs=["192.168.7.0/24"])
+    before, runs = svc._paths.under("config", "local.toml").read_text(), []
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: runs.append(1) or result)
+    r = client.post("/webserver/apply", data=_web_server_button(client, url))
+    assert r.status_code == 302 and r.headers["Location"].split("#")[0].split("?")[0] == url and runs == [1]
+    page = _commands_page(client, r.headers["Location"])
+    banners = page.find("div", class_="panel-result")
+    assert banners and shown in " ".join(b.text for b in banners) and result.summary in banners[0].text
+    assert ("depnote-ok" in banners[0]["class"].split()) == result.ok
+    assert all(b.index > page.find("form", action="/webserver/apply")[0].index for b in banners)
+    assert svc._paths.under("config", "local.toml").read_text() == before
+
+
+def test_the_web_server_button_needs_the_forms_token(box):
+    client, _svc, applies = box
+    assert client.post("/webserver/apply", data={}).status_code == 400 and applies == []

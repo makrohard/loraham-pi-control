@@ -96,7 +96,8 @@ def test_every_form_that_can_apply_or_reload_shows_that_it_works():
     source (tests/README.md rule 1, exception). Its behavioural twin:
     test_a_switched_radio_shows_that_it_works_and_takes_no_second_click (testlab/tests/browser/test_hardware_page.py)."""
     routes = _applying_routes()
-    assert {"webserver_configure", "webserver_reset", "stack_web_configure", "stack_webs_configure", "webserver_cert"} <= routes
+    assert {"webserver_apply", "webserver_configure", "webserver_reset", "stack_web_configure", "stack_webs_configure",
+            "webserver_cert"} <= routes
     seen, plain = set(), []
     for path in sorted((Path(web_app.__file__).parent / "templates").glob("*.html")):
         doc = parse(path.read_text(encoding="utf-8"))
@@ -109,5 +110,5 @@ def test_every_form_that_can_apply_or_reload_shows_that_it_works():
                 if (path.name, button.text) not in ASKS and not (form.has_attr("data-busy-form")
                                                                  and button.has_attr("data-busy-label")):
                     plain.append((path.name, route[1], button.text))
-    assert seen >= WAITS | {"webserver_configure", "webserver_cert"}
+    assert seen >= WAITS | {"webserver_apply", "webserver_configure", "webserver_cert"}
     assert not plain, f"buttons that look frozen while they work: {plain}"

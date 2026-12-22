@@ -3562,6 +3562,17 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(d, "warn")
         return _ws_back()
 
+    @app.post("/webserver/apply")
+    def webserver_apply():
+        """Firewall › Apply & commands: activate the saved console and proxy settings, as `lhpc webserver apply` does."""
+        if not _csrf_ok():
+            abort(400)
+        r = service.webserver_apply()
+        flash(r.summary, "ok" if r.ok else "err")
+        for d in r.details:
+            flash(d, "warn")
+        return _fw_back()
+
     @app.post("/stacks/<stack_id>/webserver")
     def stack_web_configure(stack_id: str):
         """Web-UI proxy policy for ONE proxied page of the stack (`page`, `<page>@<rid>`). A bare page (none given, or

@@ -33,6 +33,7 @@ Main features
 - Console: Firewall › Apply & commands has an Apply button where LHPC can apply firewall changes itself. A web proxy
   switched off with port 0 stays off when you press Apply in its Settings without a change.
 - Home: the firewall line no longer keeps an old state, such as "Transition cleanup pending", until you reload.
+- Console: Firewall › Apply & commands also has an Apply web server button, below its command.
 
 ## 0.17.0
 

@@ -3,6 +3,9 @@
 <details class="advcfg" id="firewall-apply"{% if request.args.get('fw') == 'apply' %} open data-force-open="1"{% endif %}>
         <summary>Apply &amp; commands</summary>
         <section class="cfgsec">
+          <p class="muted">Run this command once: it installs the firewall and checks it. Run it
+            again after an LHPC update that asks for it, or when LHPC could not apply a change itself:</p>
+          {{ cmdbox('fw-apply-cmd', firewall_view.apply_cmd) }}
           {% if firewall_view.can_apply %}
             <form method="post" action="{{ url_for('firewall_apply') }}" class="cfgreset" data-busy-form>
               <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
@@ -13,12 +16,15 @@
             <p class="muted">{{ firewall_view.auto_line }}</p>
           {% endif %}
           {{ result_slot('slot-fw-apply') }}
-          <p class="muted">Run this command once: it installs the firewall and checks it. Run it
-            again after an LHPC update that asks for it, or when LHPC could not apply a change itself:</p>
-          {{ cmdbox('fw-apply-cmd', firewall_view.apply_cmd) }}
           <p class="muted">Then apply the webserver (a deferred Apply also completes on its own;
             running it again is harmless):</p>
           {{ cmdbox('ws-apply-cmd', firewall_view.webserver_apply_cmd) }}
+          <form method="post" action="{{ url_for('webserver_apply') }}" class="cfgreset" data-busy-form>
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+            <button type="submit" name="_slot" value="slot-fw-ws-apply" data-busy-label="Applying…">Apply web server</button>
+            <span class="muted">Applies the saved web server settings now, without a command.</span>
+          </form>
+          {{ result_slot('slot-fw-ws-apply') }}
           {% if firewall_view.cleanup_cmd %}
             <p class="depnote depnote-warn">A listener change is in progress: old openings and blocks
               can stay until the move is complete. Where LHPC applies changes itself, it then normally removes
@@ -27,8 +33,8 @@
           {% endif %}
           {% if firewall_view.webserver_apply_pending %}
             <p class="depnote depnote-warn">A Webserver Apply is still waiting for this firewall step —
-              once the status above is green it completes automatically; the command above finishes
-              it now.</p>
+              once the status above is green it completes automatically; the button or command above
+              finishes it now.</p>
           {% endif %}
           <div class="stackrow-wrap">
           {% include "_fw_other.html" %}
