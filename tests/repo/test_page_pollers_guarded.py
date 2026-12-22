@@ -24,7 +24,7 @@ GUARDED = {                                   # file -> each poller's guard chec
     "rflog.js": ("if (outGen === gen) return;",),
     "system.js": ("if (inflightCtl) return;",),
     "taskbanner.js": ("if (polling || document.hidden) return;",),
-    "time.js": ("if (inFlight || --wait > 0) return;",),
+    "time.js": ("if (inFlight || --wait > 0) return;", "if (asking || --nextAsk > 0) return;"),
 }
 PAUSES = {                                    # file -> each poller's hidden-tab check, as it stands in the file
     "auto_install.js": ("if (inFlight || document.hidden || (level && !window.lhpcShown(level)))",
@@ -39,7 +39,7 @@ PAUSES = {                                    # file -> each poller's hidden-tab
     "system.js": ("if (document.hidden) stop(); else start();", "if (box.open && !document.hidden) start();",
                   "box.open && !document.hidden ? start() : stop();"),
     "taskbanner.js": ("if (reloading || document.hidden) return;", "if (polling || document.hidden) return;"),
-    "time.js": ("if (!window.lhpcShown(row)) { wait = 0; return; }",),
+    "time.js": ("if (!window.lhpcShown(row)) { wait = nextAsk = 0; return; }",),
 }
 TIMER = re.compile(r"\bset(Interval|Timeout)\(")
 

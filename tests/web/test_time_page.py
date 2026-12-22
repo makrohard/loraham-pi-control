@@ -118,6 +118,50 @@ def test_a_source_that_is_not_known_is_not_called_unreachable(page):
     assert _row(page(True, **CHRONYD), "ntp") == ("", "not known")        # chronyc does not answer
 
 
+def _chrony(age_s, after_boot_s=25):
+    """A chronyd that has run `age_s` seconds and took no reference yet; the box started `after_boot_s` before it."""
+    ticks = int(after_boot_s * os.sysconf("SC_CLK_TCK"))
+    unsynced = "00000000,,0,0.0,0.0,0.0,0.000000000,-27.9,0.0,0.0,1.0,1.0,0.0,Not synchronised\n"
+    return {"dirs": {"/proc": ["412"]}, "paths": {CHRONY, CHRONY_ON},
+            "files": {"/proc/412/comm": "chronyd\n", "/proc/uptime": f"{after_boot_s + age_s}.00 2000.00\n",
+                      "/proc/412/stat": f"412 (chronyd) S {' '.join(['0'] * 18)} {ticks} 0\n"},
+            "commands": {("chronyc", "-n", "-c", "tracking"): CommandResult(0, unsynced, "")}}
+
+
+def _waits(doc):
+    """What the panel says it waits for, "" for nothing."""
+    panel = doc.by_id("time-row")
+    return panel["data-waits"] if panel.has_attr("data-waits") else ""
+
+
+@pytest.mark.parametrize("clock", [{**RTC, "/sys/class/rtc/rtc0/hctosys": "1\n"}, {}], ids=["hardware clock", "none"])
+def test_in_chronys_first_minute_the_internet_row_is_synchronising(page, clock):
+    doc = page(more=clock, **_chrony(4))
+    assert _row(doc, "ntp") == ("", "synchronising…") and _waits(doc) == "syncing"
+    (pill,) = doc.within(_cells(doc, "ntp")[1]).find("span")
+    assert "pill-warn" not in pill["class"]
+    later = page(more={**clock, **SAVED}, **_chrony(61))
+    assert _row(later, "ntp") == ("", "no usable time") and _waits(later) == "source"
+
+
+def test_a_chronyd_started_long_after_the_boot_is_synchronising_without_a_hardware_clock_too(page):
+    assert _row(page(**_chrony(4, after_boot_s=1000)), "ntp") == ("", "synchronising…")
+    assert _row(page(**_chrony(61, after_boot_s=1000)), "ntp") == ("", "not known")
+
+
+def test_the_panel_waits_for_a_source_of_another_time_daemon_too(page):
+    doc = page(more=SAVED, dirs={"/proc": ["7"]}, files={"/proc/7/comm": "systemd-timesyn\n"})
+    assert _row(doc, "ntp") == ("", "no usable time") and _waits(doc) == "source"
+
+
+@pytest.mark.parametrize("synced, fake", [
+    (True, {**CHRONYD, "commands": NTP}), (True, {**CHRONYD, "commands": GNSS}), (False, {"paths": {CHRONY}}), (False, {})],
+    ids=["ntp", "gnss", "switched off", "not installed"])
+def test_the_panel_waits_for_nothing_when_a_source_holds_the_clock_or_none_can(page, synced, fake):
+    doc = page(synced, **fake)
+    assert _row(doc, "ntp")[1] and _waits(doc) == ""
+
+
 def test_home_links_to_the_page_and_the_panels_script_is_loaded(page):
     home = page(url="/")
     assert home.within(home.by_id("sys-time-row")).find("a")[0]["href"] == "/stacks?open=time#time-row"

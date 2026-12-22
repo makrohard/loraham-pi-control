@@ -176,8 +176,8 @@ def flask_page(browser, tmp_path, monkeypatch):
         (the test then pauses and moves it; "paused": already paused before the load, so the load's timers start on a
         known grid); `installed`: stack ids seeded installed (seed_installed); `init_script`: a
         script run in each document before the page's own (a hidden tab, a request count); `files`: {path: text} of the
-        fake box. Returns (page, posts): `posts` collects each POST the page sends;
-        `run_posts` hands each POST to the app too (its answer or redirect is served), else it is captured, not run."""
+        fake box, which the test may change while the page is open. Returns (page, posts): `posts` collects each POST the
+        page sends; `run_posts` hands each POST to the app too (its answer or redirect is served), else it is captured, not run."""
         import json
         from urllib.parse import urlsplit
 
@@ -199,7 +199,7 @@ def flask_page(browser, tmp_path, monkeypatch):
             monkeypatch.setattr(radio_start, "radio_detail", lambda svc, rid: {**real(svc, rid), "activity": ["daemon"],
                                                                                "stop_first": "stop its daemon"})
         system = FakeSystem(unix_replies=unix_replies or {}, cmdlines_data=cmdlines or {},
-                            listeners=list(listeners), files=dict(files or {}), paths=seed_installed(tmp_path, *installed)).system
+                            listeners=list(listeners), files={} if files is None else files, paths=seed_installed(tmp_path, *installed)).system
         client = create_app(service_factory=lambda: ControllerService(system=system,
                                                                       paths=Paths(runtime_root=tmp_path))).test_client()
         posts = []

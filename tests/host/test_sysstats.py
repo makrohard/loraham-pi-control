@@ -564,12 +564,127 @@ def test_unreadable_chrony_tracking_is_unknown_never_fake(tmp_path, result):
     assert (d["state"], d["label"]) == ("unknown", "…"), d
 
 
+_UPTIME_S = 38514.0                                                   # `_chrony_box`'s
+_NO_CHRONYC = {_CHRONYC: _CR(1, "", "506 Cannot talk to daemon")}
+
+
+@pytest.mark.parametrize("why, kw", [
+    ("chronyd just started", _chrony_box(started_s=_UPTIME_S - 4)),
+    ("the last moment of its first minute", _chrony_box(started_s=_UPTIME_S - 60)),
+    ("chronyd does not answer yet", {**_chrony_box(started_s=_UPTIME_S - 4), "commands": _NO_CHRONYC}),
+])
+def test_chrony_is_syncing_in_its_first_minute(tmp_path, why, kw):
+    assert _time_state(tmp_path, _time_fake(tmp_path, **kw), _UNSYNCED).get("syncing") is True, why
+
+
+@pytest.mark.parametrize("why, kernel, kw", [
+    ("the minute is over", None, _chrony_box(started_s=_UPTIME_S - 61)),
+    ("it took a reference before", None, _chrony_box(started_s=_UPTIME_S - 4, rms="0.000183544")),
+    ("a source holds the clock", {"synced": True, "maxerror_us": 1000}, _chrony_box(started_s=_UPTIME_S - 4)),
+    ("two time daemons", None, {**_chrony_box(started_s=_UPTIME_S - 4, files={"/proc/7/comm": "systemd-timesyn\n"}),
+                                "dirs": {"/proc": ["412", "7"]}}),
+    ("its start time does not read", None, _chrony_box(files={"/proc/412/stat": ""})),
+])
+def test_chrony_is_not_called_syncing(tmp_path, why, kernel, kw):
+    d = _time_state(tmp_path, _time_fake(tmp_path, **kw), kernel or _UNSYNCED)
+    assert d["label"] and "syncing" not in d, why
+
+
+@pytest.fixture
+def memo_clock(monkeypatch, fake_clock):
+    """The age of a kept answer comes from a clock that stands still."""
+    from lhpc.core import service_system
+    monkeypatch.setattr(service_system.time, "monotonic", fake_clock.monotonic)
+
+
+@pytest.mark.usefixtures("memo_clock")
+@pytest.mark.parametrize("age", [7, 90])
+def test_the_first_read_after_a_sync_names_the_source(tmp_path, monkeypatch, age):
+    import time as _time
+
+    from lhpc.core.services import ControllerService as _CS
+    fake = _time_fake(tmp_path, **_chrony_box(started_s=_UPTIME_S - age))
+    svc, kernel, asked = _svc(tmp_path, fake), dict(_UNSYNCED), []
+    real = svc._system.runner.run
+    monkeypatch.setattr(svc._system.runner, "run", lambda argv, *a, **k: (asked.append(argv[0]), real(argv, *a, **k))[1])
+    monkeypatch.setattr(_CS, "_kernel_time_state", lambda self: kernel)
+    monkeypatch.setattr(_time, "time", lambda: _NOW)
+
+    def read():
+        d = svc.system_stats()["time"]
+        return d["state"], d["label"]
+    before = read()
+    assert read() == before and before[1] != "NTP" and asked.count("chronyc") == 1      # kept between two reads
+    kernel.update(synced=True, maxerror_us=1000)
+    fake.commands.update(_TRACK_NTP)
+    assert read() == read() == ("green", "NTP")
+    assert asked.count("chronyc") == 2
+
+
+@pytest.mark.usefixtures("memo_clock")
+def test_a_restarted_chronyd_is_asked_anew_while_the_clock_stays_unsynced(tmp_path, monkeypatch):
+    """The answer of the chronyd before it (it had a reference once) says nothing about the new one."""
+    from lhpc.core.services import ControllerService as _CS
+    fake = _time_fake(tmp_path, **_chrony_box(started_s=_UPTIME_S - 600, rms="0.000183544"))
+    svc = _svc(tmp_path, fake)
+    monkeypatch.setattr(_CS, "_kernel_time_state", lambda self: _UNSYNCED)
+    assert "syncing" not in svc.system_stats()["time"]
+    fake.files["/proc/412/stat"] = _chronyd_stat(_UPTIME_S - 3)                    # the same pid, started again
+    fake.commands.update(_unsynced_chronyc("0.000000000"))
+    assert svc.system_stats()["time"].get("syncing") is True
+
+
+@pytest.mark.usefixtures("memo_clock")
+def test_an_answer_asked_before_the_sync_is_not_kept_after_it(tmp_path, monkeypatch):
+    from lhpc.core.services import ControllerService as _CS
+    fake = _time_fake(tmp_path, **_chrony_box(started_s=_UPTIME_S - 9))
+    svc, kernel = _svc(tmp_path, fake), dict(_UNSYNCED)
+    real, inner = svc._system.runner.run, []
+
+    def run(argv, *args, **kwargs):
+        answer = real(argv, *args, **kwargs)
+        if argv[0] == "chronyc" and not inner:                         # the clock syncs, and another request reads it
+            kernel.update(synced=True, maxerror_us=1000)
+            fake.commands.update(_TRACK_NTP)
+            inner.append(None)
+            inner[0] = svc.system_stats()["time"]["label"]
+        return answer
+    monkeypatch.setattr(svc._system.runner, "run", run)
+    monkeypatch.setattr(_CS, "_kernel_time_state", lambda self: dict(kernel))
+    svc.system_stats()
+    assert inner == ["NTP"] and svc.system_stats()["time"]["label"] == "NTP"
+
+
+@pytest.mark.usefixtures("memo_clock")
+def test_an_older_request_does_not_give_its_clock_state_to_a_newer_one(tmp_path, monkeypatch):
+    """The older one read "not synced" and goes on while the newer one, which read "synced", looks for the time daemon."""
+    from lhpc.core.services import ControllerService as _CS
+    fake = _time_fake(tmp_path, **_chrony_box(started_s=_UPTIME_S - 9))
+    svc, seen, older = _svc(tmp_path, fake), [_UNSYNCED], []
+    monkeypatch.setattr(_CS, "_kernel_time_state", lambda self: seen[-1])
+    svc.system_stats()                                                # its answer (no source yet) is kept
+    fake.commands.update(_TRACK_NTP)
+    seen.append({"synced": True, "maxerror_us": 1000})
+    real = _CS._time_daemons
+
+    def daemons(self, fs):
+        found = real(self, fs)
+        if not older:
+            older.append(None)
+            seen.append(_UNSYNCED)
+            older[0] = svc._time_state(svc._system.fs)["label"]
+            seen.pop()
+        return found
+    monkeypatch.setattr(_CS, "_time_daemons", daemons)
+    assert svc._time_state(svc._system.fs)["label"] == "NTP" and older[0] != "NTP"
+
+
 def test_a_raising_chronyc_is_no_evidence(tmp_path, monkeypatch):
     svc = _svc(tmp_path, _time_fake(tmp_path, **_CHRONY))
     def boom(*a, **k):
         raise OSError("no such file")
     monkeypatch.setattr(svc._system.runner, "run", boom)
-    assert svc._chrony_tracking() == ("", 0.0, False)
+    assert svc._chrony_tracking(False) == ("", 0.0, False)
 
 
 def test_the_timesyncd_marker_path_is_unchanged(tmp_path):
@@ -768,12 +883,12 @@ def test_the_chrony_source_read_is_cached_for_a_minute(tmp_path, monkeypatch):
     svc = _svc(tmp_path, fake)
     clock = [1000.0]
     monkeypatch.setattr(_time, "monotonic", lambda: clock[0])
-    assert svc._sync_source_name(["chrony"], "chrony") == "GNSS"
+    assert svc._sync_source_name(["chrony"], "chrony", True) == "GNSS"
     clock[0] += 30
-    assert svc._sync_source_name(["chrony"], "chrony") == "GNSS"
+    assert svc._sync_source_name(["chrony"], "chrony", True) == "GNSS"
     assert fake.calls == [list(_CHRONYC)], "one read within the minute"
     clock[0] += 31
-    svc._sync_source_name(["chrony"], "chrony")
+    svc._sync_source_name(["chrony"], "chrony", True)
     assert len(fake.calls) == 2, "re-read after 60 s"
 
 

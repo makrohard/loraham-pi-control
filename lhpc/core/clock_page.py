@@ -21,7 +21,8 @@ def view(svc) -> dict:
 
     Files only, beside two cached reads: the `chronyc` one of `_time_state` and `clock_supported`. The browser
     fills what only it can know: its own time, and GNSS from /api/gps, so that a page load never waits for a
-    receiver. `use` = the row has a "Use this"; time.js shows those of the two rows it fills."""
+    receiver. `use` = the row has a "Use this"; time.js shows those of the two rows it fills. `waits`: the switch is on
+    and no source holds the clock, "syncing" in chronyd's first minute, else "source"; time.js then asks for one."""
     fs = svc._system.fs
     now = svc._time_state(fs)
     sync = clock_sources.sync_state(fs, now.get("daemons") or [])
@@ -35,8 +36,9 @@ def view(svc) -> dict:
         usable = sync == "off" if row["id"] == "ntp" else row["id"] in ("gnss", "browser") or row.get("epoch") is not None
         row["use"] = supported and usable and not row["in_use"]
         row["text"] = clock_text(row["epoch"]) if row.get("epoch") is not None else ""
+    waits = "" if sync != "on" or now["label"] in ("NTP", "GNSS") else "syncing" if now.get("syncing") else "source"
     lt = time.localtime(now["epoch"])
-    return {"time": now, "sync": sync, "rows": rows, "text": clock_text(now["epoch"]),
+    return {"time": now, "sync": sync, "waits": waits, "rows": rows, "text": clock_text(now["epoch"]),
             "utc": time.strftime("%H:%M:%S", time.gmtime(now["epoch"])),
             "zone": time.strftime("%Z", lt), "offset_s": lt.tm_gmtoff,
             "date": time.strftime("%Y-%m-%d", lt), "minute": time.strftime("%H:%M", lt),
@@ -51,6 +53,8 @@ def _ntp_row(now: dict, sync: str) -> dict:
         return {**row, "epoch": now["epoch"]}
     if sync != "on":
         return {**row, "state": "switched off" if sync else "not installed"}
+    if now.get("syncing"):
+        return {**row, "state": "synchronising…"}
     if now["label"] in ("…", "dup"):               # the source is not known, or two daemons steer
         return {**row, "state": "not known"}
     if now["label"] == "GNSS":                     # chrony took GPS; a server may answer again by now

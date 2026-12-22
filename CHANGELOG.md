@@ -10,6 +10,8 @@
 - An accepted Start, Restart or Connect shows in the task banner instead of a message of its own, now also on an app's
   own pages. A finished start can be closed.
 - Home: a radio's card no longer keeps an old state when an app comes up while the page loads.
+- Time page: shows "synchronising…" for up to a minute while chrony waits for its first sync, and updates itself when a
+  source has the clock.
 
 ## 0.17.0
 

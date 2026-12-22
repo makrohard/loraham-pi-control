@@ -1,6 +1,9 @@
 // The Time panel, while it is shown (shown.js): its clock and every time with an epoch tick once a second, the
 // browser's own time is filled in, and the GNSS row comes from /api/gps every 10 s, one request at a time. An answer
 // without a 2D or 3D fix or without a full date, or a failed request, clears that row's time and hides its "Use this".
+// While no source holds the clock (data-waits) it also asks /api/system, every 3 s in chrony's first minute, else every
+// 10 s, and loads the page again when the answer differs from what the page shows. A date or time being entered, or a
+// form on its way, stops that reload.
 // A form with data-now (here and on the confirm page) takes this browser's time along when it is sent.
 (function () {
   "use strict";
@@ -12,6 +15,8 @@
   var GPS_EVERY_S = 10;
   var ahead = {browser: 0};              // row -> how far its time is ahead of this browser's clock, in ms
   var wait = 0, inFlight = false;
+  var waits = row.dataset.waits, shown = row.querySelector("summary .pill").textContent;
+  var nextAsk = 0, asking = false, leaving = false;
 
   // The server read its times when it wrote the page, so they count from the page's first byte.
   var nav = performance.getEntriesByType("navigation")[0];
@@ -61,9 +66,32 @@
       .then(function (d) { inFlight = false; wait = GPS_EVERY_S; gnss(d); });
   }
 
+  function entering(el) { return el === document.activeElement || el.value !== el.defaultValue; }
+
+  function follow(time) {
+    if (!time || (time.label === shown && Boolean(time.syncing) === (waits === "syncing"))) return;
+    if (leaving || !window.lhpcShown(row)) return;
+    if (Array.from(row.querySelectorAll('input[type="date"], input[type="time"]')).some(entering)) return;
+    leaving = true;
+    history.replaceState(history.state, "", "#time-row");       // opens the panel again, also one opened by hand
+    location.reload();
+  }
+
+  function askSource() {
+    if (asking || --nextAsk > 0) return;
+    asking = true;
+    nextAsk = waits === "syncing" ? 3 : 10;
+    fetch("/api/system", {cache: "no-store"})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (d) { asking = false; follow(d && d.time); });
+  }
+  row.addEventListener("submit", function () { leaving = true; });        // a reload would lose the button's answer
+
   function tick() {
-    if (!window.lhpcShown(row)) { wait = 0; return; }           // opened again: it asks at once
+    if (!window.lhpcShown(row)) { wait = nextAsk = 0; return; }           // opened again: it asks at once
     draw();
+    if (waits) askSource();
     if (inFlight || --wait > 0) return;
     ask();
   }

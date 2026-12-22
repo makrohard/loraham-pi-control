@@ -1,5 +1,6 @@
 """The Time panel in a real browser (time.js): what ticks, what stands still, and the GNSS row from /api/gps. The page's
 clock is paused: only the test moves it."""
+import os
 import time
 
 import pytest
@@ -21,7 +22,7 @@ def panel(flask_page, monkeypatch):
 
     def _open(gps, **page_options):
         api = {"/api/gps": gps}
-        page, _posts = flask_page(path=PAGE, api=api, files=SAVED, clock="paused",
+        page, _posts = flask_page(path=PAGE, api=api, files=dict(SAVED), clock="paused",
                                   context_options={"timezone_id": "America/New_York"}, **page_options)
         return page, api
     yield _open
@@ -158,7 +159,7 @@ def test_the_gnss_button_comes_and_goes_with_the_receivers_time(allowed, panel):
 
 def test_the_browsers_time_is_taken_at_each_click(allowed, flask_page):
     from urllib.parse import parse_qs
-    page, posts = flask_page(path=PAGE, api={"/api/gps": _gps()}, files=SAVED, clock="paused", run_posts=True)
+    page, posts = flask_page(path=PAGE, api={"/api/gps": _gps()}, files=dict(SAVED), clock="paused", run_posts=True)
 
     def click(name):
         now = page.evaluate("() => Date.now()") / 1000
@@ -172,3 +173,225 @@ def test_the_browsers_time_is_taken_at_each_click(allowed, flask_page):
     page.wait_for_url("**/stacks/controller/menu/time-row*")
     sent = [float(parse_qs(body)["shown_value"][0]) for _path, body in posts]
     assert sent == pytest.approx([first, second], abs=1) and second - first >= 20
+
+
+# --- the panel waits for a source --------------------------------------------------------------------------------------
+
+STACKS = "/stacks?open=time#time-row"
+RTC = {"/sys/class/rtc/rtc0/name": "rtc-ds3231\n", "/sys/class/rtc/rtc0/since_epoch": "1797000000\n",
+       "/sys/class/rtc/rtc0/hctosys": "1\n"}
+
+
+# `asksOut`: the page's /api/system requests it has not acted on yet. The page also tells by a request when it acted on one:
+# Playwright's own calls into the page wait for a form's answer.
+ACTED = """window.asksOut = 0;
+const ask = window.fetch, json = Response.prototype.json;
+const acted = () => {
+  const next = new MessageChannel();
+  next.port1.onmessage = () => { window.asksOut -= 1; ask("/__acted__"); };
+  next.port2.postMessage(0);
+};
+window.fetch = function (url) {
+  const answer = ask.apply(window, arguments);
+  if (url === "/api/system") { window.asksOut += 1; answer.catch(acted); }
+  return answer;
+};
+Response.prototype.json = function () {
+  const read = json.call(this);
+  if (this.url.endsWith("/api/system")) read.then(acted, acted);
+  return read;
+};"""
+
+
+@pytest.fixture
+def waiting(flask_page, monkeypatch):
+    """`waiting(path)` -> (page, box): a box with a hardware clock and an unsynced chrony. `box`: `synced` and `files`
+    (the box's; /proc/uptime gives chronyd's age), which a test changes; `loads` and `asks`: the page's
+    loads and /api/system requests since it opened. The pill and the answer both come from the app. The box's reads are stubbed, not injected: `flask_page`
+    takes no processes and no command answers, and the test changes them while the page is open."""
+    from lhpc.core.service_base import ActionResult
+    from lhpc.core.services import ControllerService
+    ticks = int(1000 * os.sysconf("SC_CLK_TCK"))
+    files = {**SAVED, **RTC, "/proc/412/comm": "chronyd\n", "/proc/uptime": "1005.00 0.00\n",
+             "/proc/412/stat": f"412 (chronyd) S {' '.join(['0'] * 18)} {ticks} 0\n"}
+    box = {"synced": False, "files": files}
+
+    def daemons(self, fs):
+        self._chronyd_pid = "412"
+        return ["chrony"]
+    fakes = {
+        "_kernel_time_state": lambda self: {"synced": box["synced"], "maxerror_us": 1000 if box["synced"] else 9_000_000},
+        "_time_daemons": daemons,
+        "_chrony_tracking": lambda self, *_: ("NTP", 0.001, True) if box["synced"] else ("", 0.0, True),
+        "clock_supported": lambda self: True,
+        "clock_sync": lambda self, on: ActionResult(True, "The switch was pressed")}
+    for name, fake in fakes.items():
+        monkeypatch.setattr(ControllerService, name, fake)
+
+    def _open(path=STACKS, **options):
+        page, _posts = flask_page(path=path, api={"/api/gps": _gps("no-fix", "no fix"), "/__acted__": {}}, files=files,
+                                  clock="paused", init_script=ACTED, **options)
+        # a route that stays: when a page's last one ends, Playwright hands a request a test holds back out twice
+        page.route("**/__acted__", lambda route: route.fallback())
+        _settle(page)                                  # the load's own requests are answered: not counted below
+        box.update(loads=0, asks=0)
+
+        def count(request):
+            box["loads"] += request.is_navigation_request()
+            box["asks"] += request.url.endswith("/api/system")
+        page.on("request", count)
+        return page, box
+    return _open
+
+
+def _settle(page):
+    """The page has acted on each /api/system answer, and its requests so far are counted (a round trip of its own)."""
+    page.wait_for_function("() => window.asksOut === 0")
+    assert page.evaluate("() => fetch('/__acted__').then(r => r.status)") == 200
+
+
+def _run(page, seconds, step=1):
+    """The page's clock goes on by `seconds`; each step's answers are awaited. A load of the page fails it."""
+    for _ in range(0, seconds, step):
+        page.clock.run_for(step * 1000)
+        _settle(page)
+
+
+def _run_to_load(page, seconds):
+    """The page's clock goes on by `seconds`, its next request, whose answer loads the page again."""
+    with page.expect_event("load"):
+        page.clock.run_for(seconds * 1000)
+    _settle(page)
+
+
+def _panel(page):
+    """(open, what it waits for, the pill, the Internet row's state)"""
+    return tuple(page.evaluate("""() => { const r = document.getElementById("time-row");
+        return [r.open, r.dataset.waits || "", r.querySelector("summary .pill").textContent,
+                r.querySelector('[data-src="ntp"] td:nth-of-type(2)').textContent.trim()]; }"""))
+
+
+@pytest.mark.parametrize("path", [STACKS, PAGE])
+def test_the_page_loads_once_when_a_source_takes_the_clock(waiting, path):
+    page, box = waiting(path)
+    assert _panel(page) == (True, "syncing", "RTC", "synchronising…")
+    _run(page, 9)
+    assert (box["loads"], box["asks"]) == (0, 3)
+    box["synced"] = True
+    _run_to_load(page, 3)
+    assert box["loads"] == 1 and _panel(page) == (True, "", "NTP", "in use")
+    asked = box["asks"]
+    _run(page, 30, step=10)
+    assert (box["loads"], box["asks"]) == (1, asked)
+
+
+def test_a_panel_opened_by_hand_is_open_again_after_the_load(waiting):
+    page, box = waiting("/stacks")
+    page.evaluate("""() => { for (let d = document.getElementById("time-row"); d; d = d.parentElement.closest("details"))
+        d.open = true; }""")
+    box["synced"] = True
+    _run_to_load(page, 3)
+    assert _panel(page) == (True, "", "NTP", "in use")
+
+
+@pytest.mark.parametrize("path", [STACKS, PAGE])
+def test_the_page_loads_once_when_the_first_minute_ends_without_a_source(waiting, path):
+    page, box = waiting(path)
+    box["files"]["/proc/uptime"] = "1061.00 0.00\n"
+    _run_to_load(page, 3)
+    assert box["loads"] == 1 and _panel(page) == (True, "source", "RTC", "no usable time")
+    _run(page, 40, step=10)
+    assert box["loads"] == 1
+
+
+def test_a_source_that_comes_after_minutes_loads_the_page_too(waiting):
+    page, box = waiting()
+    box["files"]["/proc/uptime"] = "1061.00 0.00\n"
+    _run_to_load(page, 3)
+    box.update(loads=0, asks=0)
+    _run(page, 180, step=10)
+    assert (box["loads"], box["asks"]) == (0, 18)
+    box["synced"] = True
+    _run_to_load(page, 10)
+    assert box["loads"] == 1 and _panel(page)[2:] == ("NTP", "in use")
+
+
+def test_a_closed_panel_or_a_hidden_tab_asks_for_no_source(waiting):
+    page, box = waiting()
+    summary = page.locator("#time-row > summary")
+    summary.click()
+    _run(page, 20, step=10)
+    assert box["asks"] == 0
+    page.evaluate("() => Object.defineProperty(document, 'hidden', {value: true, configurable: true})")
+    summary.click()
+    _run(page, 20, step=10)
+    assert box["asks"] == 0
+    page.evaluate("() => Object.defineProperty(document, 'hidden', {value: false, configurable: true})")
+    _run(page, 1)
+    assert box["asks"] == 1
+
+
+def test_a_failed_request_changes_nothing_and_is_asked_again(waiting):
+    page, box = waiting(allowed_errors=(("Failed to load resource", r"/api/system"),))
+    page.route("**/api/system", lambda route: route.abort(), times=1)
+    box["synced"] = True
+    _run(page, 3)
+    assert (box["loads"], box["asks"]) == (0, 1) and _panel(page)[3] == "synchronising…"
+    _run_to_load(page, 3)
+    assert box["loads"] == 1
+
+
+def test_a_date_being_entered_is_not_lost_to_a_reload(waiting):
+    page, box = waiting()
+    date = page.locator('#time-row input[type="date"]')
+    before = date.input_value()
+    date.fill("2026-01-02")
+    date.blur()
+    box["synced"] = True
+    _run(page, 6)
+    assert box["loads"] == 0 and date.input_value() == "2026-01-02"          # edited, without the focus
+    date.fill(before)
+    _run(page, 6)
+    assert box["loads"] == 0                                                 # as before, with the focus
+    date.blur()
+    _run_to_load(page, 3)
+    assert box["loads"] == 1
+
+
+@pytest.mark.parametrize("then", ["focus", "close"])
+def test_a_field_or_a_closed_panel_while_the_request_is_out_stops_the_reload(waiting, then):
+    page, box = waiting()
+    held = {}
+    page.route("**/api/system", lambda route: held.update(ask=route), times=1)
+    box["synced"] = True
+    with page.expect_request("**/api/system"):
+        page.clock.run_for(3000)
+    field, summary = page.locator('#time-row input[type="time"]'), page.locator("#time-row > summary")
+    field.focus() if then == "focus" else summary.click()
+    page.clock.run_for(5000)
+    assert box["asks"] == 1                                                  # one request at a time
+    held["ask"].fallback()
+    _settle(page)
+    assert box["loads"] == 0
+    field.blur() if then == "focus" else summary.click()
+    _run_to_load(page, 3 if then == "focus" else 1)      # opened again: it asks at once
+    assert box["loads"] == 1
+
+
+def test_a_buttons_answer_is_not_lost_to_a_reload(waiting):
+    page, box = waiting(run_posts=True)
+    aborted = []
+    page.on("requestfailed", lambda request: aborted.append(request.method))
+    held = {}
+    page.route("**/api/system", lambda route: held.update(ask=route), times=1)
+    page.route("**/clock/sync/off", lambda route: held.update(button=route), times=1)
+    box["synced"] = True
+    with page.expect_request("**/api/system"):
+        page.clock.run_for(3000)
+    with page.expect_request("**/clock/sync/off"):
+        page.locator("#clk-switch button").click(no_wait_after=True)
+    with page.expect_request("**/__acted__"):
+        held["ask"].fallback()
+    assert aborted == []                                # a reload cancels the click's request
+    held["button"].fallback()
+    page.get_by_text("The switch was pressed").first.wait_for()

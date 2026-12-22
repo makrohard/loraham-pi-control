@@ -1,7 +1,8 @@
 {# Time: what sets the box's clock, and the times it could take (`clock_view`, None = no panel). time.js ticks the
    times that carry an epoch, and fills the browser's own time and the GNSS row (from /api/gps) while the panel is
-   open. The saved time stands still, as it is stored. The "Use this" of the GNSS and the browser row is hidden
-   until time.js has their time; the browser's goes along in `shown_value`. Without the polkit rule no button, but the command for it.
+   open; while no source holds the clock (`data-waits`) it loads the page again once one does. The saved time stands
+   still, as it is stored. The "Use this" of the GNSS and the browser row is hidden until time.js has their time; the
+   browser's goes along in `shown_value`. Without the polkit rule no button, but the command for it.
    A switch (`sync`) works inside its POST, so its button shows that; a "Use this" (`use`) only opens the confirm page. #}
 {% from "_macros.html" import cmdbox, result_slot %}
 {% macro clock_form(op, what, label, slot, id='', hidden=False, now=False) %}
@@ -14,7 +15,7 @@
 {% if clock_view %}
   {% set t = clock_view.time %}
   {% set level = {'green': 'ok', 'yellow': 'warn', 'red': 'bad'}.get(t.state, 'muted') %}
-  <details class="advcfg" id="time-row" data-tz="{{ t.tz }}" data-offset="{{ clock_view.offset_s }}"{% if request.args.get('open') == 'time' %} open data-force-open="1"{% endif %}>
+  <details class="advcfg" id="time-row" data-tz="{{ t.tz }}" data-offset="{{ clock_view.offset_s }}"{% if clock_view.waits %} data-waits="{{ clock_view.waits }}"{% endif %}{% if request.args.get('open') == 'time' %} open data-force-open="1"{% endif %}>
     <summary>Time <span class="pill pill-{{ level }}">{{ t.label }}</span></summary>
     <div class="body">
       <div><span class="clk-t" data-clk="now" data-epoch="{{ t.epoch }}">{{ clock_view.text }}</span> <span class="pill pill-{{ level }}">{{ t.label }}</span></div>

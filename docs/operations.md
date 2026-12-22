@@ -465,7 +465,9 @@ guarantee. To make one authoritative, add `prefer` to it or re-run `bootstrap-de
 GNSS, the hardware clock, the saved time (fake-hwclock) and the phone or computer you look with. A
 source without a usable time says why; all times are in the box's zone. *Time* in Home's System
 panel links there and has the same pill. Yellow **manual**: the sync services are switched off and
-the clock runs on by itself.
+the clock runs on by itself. For up to a minute after chrony starts, until a source has the clock,
+the Internet row says *synchronising…*; while the switch is on, the open page updates itself when a
+source has the clock.
 
 - **Use NTP/GPS if available** switches the sync services on or off; off stays off over a reboot.
 - **Use this** sets the clock once from that row, after a question, and switches NTP/GPS off so the

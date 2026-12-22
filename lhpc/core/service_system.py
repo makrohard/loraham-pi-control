@@ -199,6 +199,8 @@ _HINT_WAITING = "a time daemon is running and has not synced since it started �
 # boot it starts ~25 s in (measured on a Zero 2W). Known corner, accepted by the maintainer: a
 # restart within these 300 s, then no time source, reads "fake" until the next sync.
 _CHRONY_BOOT_START_MAX_S = 300.0
+# A chronyd that has run no longer than this, without a reference yet, is still looking for a source.
+_CHRONY_FIRST_SYNC_S = 60.0
 # With a daemon ALREADY running, "enable/install one" is wrong advice whatever else is off: the
 # useful direction is that daemon's own upstream.
 _HINT_CHECK_SOURCE = "{} is running but the clock is not yet within tolerance — wait, or check that daemon's time source"
@@ -457,9 +459,11 @@ class SystemStatsMixin:
         # late-started chronyd with 0 is "…" below, never "fake".
         chrony_synced_before, chrony_unknown = False, ""
         if not synced and synced_at is None and "chrony" in daemons:
-            _name, rms, readable = self._chrony_tracking()
+            _name, rms, readable = self._chrony_tracking(synced)
             chrony_synced_before = readable and rms > 0
-            started = self._chronyd_started_after_boot(fs)
+            started, age = self._chronyd_started_after_boot(fs)
+            if daemons == ["chrony"] and not chrony_synced_before and age is not None and age <= _CHRONY_FIRST_SYNC_S:
+                out["syncing"] = True
             if not chrony_synced_before and (not readable or started is None
                                              or started > _CHRONY_BOOT_START_MAX_S):
                 # Whether chrony synced earlier this boot cannot be known: never "fake".
@@ -519,7 +523,7 @@ class SystemStatsMixin:
             return out
 
         if synced:
-            name = self._sync_source_name(daemons, source)
+            name = self._sync_source_name(daemons, source, synced)
             if maxerror <= GREEN_MAXERROR_US:
                 out.update(state="green", label=name or "…",
                            detail=("synchronised to " + ("GPS" if name == "GNSS" else "an NTP server")
@@ -600,40 +604,44 @@ class SystemStatsMixin:
 
     _SYNC_SOURCE_TTL_S = 60.0
 
-    def _sync_source_name(self, daemons: list, source: str) -> str:
+    def _sync_source_name(self, daemons: list, source: str, synced: bool) -> str:
         """"NTP" or "GNSS" for a synchronised clock, "" when it cannot be told. timesyncd, ntpd
         and ntpsec here only ever sync to NTP servers. chrony may be steered by the GPS refclock,
         so its selected source is read with ONE `chronyc -n -c tracking` (the only non-file read
-        of the System box's /api/system, cached for 60 s): the reference is an IP address for an
+        of the System box's /api/system, kept as `_chrony_tracking` says): the reference is an IP address for an
         NTP server; LHPC's GPS refclock (`refid GPS`) is GNSS; any other refclock is unknown."""
         if "chrony" not in daemons:
             return "NTP" if (daemons or source == "NTP") else ""
-        return self._chrony_tracking()[0]
+        return self._chrony_tracking(synced)[0]
 
     def _chronyd_started_after_boot(self, fs):
-        """Seconds after boot at which the running chronyd started, from /proc/<pid>/stat field 22
-        and /proc/uptime (file reads only; the pid from the time-daemon scan). None if unknown."""
+        """(seconds after boot at which the running chronyd started, seconds it has run), from /proc/<pid>/stat
+        field 22 and /proc/uptime (file reads only; the pid from the time-daemon scan). (None, None) if unknown."""
         pid = getattr(self, "_chronyd_pid", "")
         if not pid or fs.read_text("/proc/" + pid + "/comm", _MAX_SMALL).strip() != "chronyd":
-            return None
+            return None, None
         try:
             stat = fs.read_text("/proc/" + pid + "/stat", 4096)
             ticks = int(stat[stat.rindex(")") + 2:].split()[19])      # field 22 (starttime)
             uptime = float(fs.read_text("/proc/uptime", _MAX_SMALL).split()[0])
             started = ticks / os.sysconf("SC_CLK_TCK")
         except (ValueError, IndexError, OSError):
-            return None
-        return started if 0 <= started <= uptime else None
+            return None, None
+        return (started, uptime - started) if 0 <= started <= uptime else (None, None)
 
-    def _chrony_tracking(self) -> tuple:
+    def _chrony_tracking(self, synced: bool) -> tuple:
         """(source name, RMS offset) from ONE `chronyc -n -c tracking`, cached for
-        `_SYNC_SOURCE_TTL_S`: the name as `_sync_source_name` documents it, and the "RMS offset"
-        field (CSV index 6, seconds; 0.0 until chronyd's first reference). Anything unreadable
+        `_SYNC_SOURCE_TTL_S` while the kernel's sync flag and the chronyd process stay the same:
+        the name as `_sync_source_name` documents it, and the "RMS offset" field (CSV index 6,
+        seconds; 0.0 until chronyd's first reference). Anything unreadable
         (chronyc missing or failing, short or non-numeric output) is ("", 0.0, False): no
         evidence, never an exception. The third value says whether the RMS field was read."""
+        # taken before chronyc runs: an answer from before a change is never kept as one from after it
+        asked = (synced, getattr(self, "_chronyd_pid", ""),
+                 self._chronyd_started_after_boot(self._system.fs)[0])
         memo = getattr(self, "_sync_source_memo", None)
-        if memo is not None and (time.monotonic() - memo[0]) < self._SYNC_SOURCE_TTL_S:
-            return memo[1]
+        if memo is not None and memo[1] == asked and (time.monotonic() - memo[0]) < self._SYNC_SOURCE_TTL_S:
+            return memo[2]
         name, rms, readable = "", 0.0, False
         try:
             r = self._system.runner.run(["chronyc", "-n", "-c", "tracking"], 2.0)
@@ -655,7 +663,7 @@ class SystemStatsMixin:
                     pass
         except Exception:
             name, rms, readable = "", 0.0, False
-        self._sync_source_memo = (time.monotonic(), (name, rms, readable))
+        self._sync_source_memo = (time.monotonic(), asked, (name, rms, readable))
         return name, rms, readable
 
     def _time_daemons(self, fs) -> list:

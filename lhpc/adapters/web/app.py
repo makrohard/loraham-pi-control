@@ -906,9 +906,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # Host metrics for the System box: RAW procfs/sysfs counters + a monotonic ts; the
         # BROWSER computes rates between its own polls. File reads only — no network, no
         # server-side history — with ONE exception: on a chrony box the Time row reads one
-        # `chronyc -n -c tracking`, cached 60 s (service_system._chrony_tracking): the source it
-        # is synced to (NTP or GNSS), or whether it synced earlier. Polled only while the box is
-        # expanded.
+        # `chronyc -n -c tracking`, cached 60 s while the kernel's sync state and the chronyd process stay
+        # the same (service_system._chrony_tracking): the source it is synced to (NTP or GNSS), or whether it
+        # synced earlier. Polled only while the box is expanded, and by an open Time panel (time.js)
+        # while no source holds the clock.
         return jsonify(service.system_stats())
 
     @app.get("/api/tasks")
