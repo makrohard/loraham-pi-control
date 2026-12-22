@@ -129,6 +129,18 @@ def test_the_removal_of_one_of_two_saved_entries_opens_reticulums_page_to_nobody
     assert box.served() == {8460: False}
 
 
+def test_a_removal_with_every_radio_off_opens_reticulums_other_entry_to_nobody(box):
+    box.node_on("r2")
+    box.save("reticulum@r2", 8460)
+    box.save("reticulum@r4", 8461, PUBLIC)
+    box.apply()
+    for rid in ("r1", "r2", "r4"):                                        # every radio Reticulum can use
+        box.radio_off(rid)
+    assert "all its data removed" in box.remove("r2")
+    assert box.switch("r4", True) == "r4 enabled"
+    assert box.served() == {8460: False}
+
+
 # ---- a setting that is only saved waits for the operator's Apply ---------------------------------------------------
 
 def test_a_saved_edit_of_another_page_is_not_pushed_live(two):
@@ -311,6 +323,7 @@ def test_an_apply_the_firewall_defers_confirms_what_it_would_have_served(two, mo
     two.save(R1, 8447)
     monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports: (False, "not covered", []))
     assert not two.svc().webserver_apply().ok                             # the operator's Apply waits for the firewall
+    assert "follow once the firewall" in two.remove("r4")                 # no page of its own: the Apply keeps waiting
     assert "follow once the firewall" in two.switch("r3", False)
     monkeypatch.undo()
     assert two.switch("r3", True) == "r3 enabled"
@@ -372,6 +385,35 @@ def test_a_removal_is_applied_on_an_older_record_too(two):
     two.record_of_0170()
     assert "Apply" not in two.remove("r3")
     assert two.served() == {8445: False}
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_reticulums_page_is_shown_while_nginx_serves_it_under_another_radio(box, removed):
+    box.node_on("r4")
+    if not removed:                                                       # as LHPC 0.17.0 applied it
+        box.save("reticulum@r4", 8461, PUBLIC)
+        box.apply()
+        box.save("reticulum@r2", 8460)
+        view = box.svc().stack_web_view("reticulum@r4")
+        assert (view["listen_scope"], view["live_port"]) == ("exposed", 8461)
+    else:
+        box.save("reticulum@r2", 8461, PUBLIC)
+        box.apply()
+        assert radio_start.remove_radio(box.svc(), "r2", "remove-r2").ok
+    assert box.svc().stack_web_configure("reticulum@r4", port=0).ok
+    view = box.svc().stack_web_view("reticulum@r4")
+    assert (view["listen_scope"], view["live_port"], view["pending_disable"]) == ("exposed", 8461, True)
+    assert box.served() == {8461: True}
+
+
+def test_one_radios_page_is_not_shown_as_another_radios(two):
+    two.save(R1, 0)
+    two.save(R3, 0)
+    two.apply()
+    two.save(R1, 8445)
+    two.apply()
+    assert two.svc().stack_web_view(R1)["live_port"] == 8445
+    assert two.svc().stack_web_view(R3)["listen_scope"] == "absent"
 
 
 def test_an_older_record_does_not_confirm_another_entry_of_reticulums_page(box):

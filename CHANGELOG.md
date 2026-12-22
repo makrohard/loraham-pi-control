@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+How to fix
+
+Upgrading from 0.17.0:
+
+- Only if Reticulum's web page was saved on more than one radio: LHPC now uses one entry, an enabled one first, then the
+  lowest radio's. Check the port and access of Reticulum's web proxy before you press Apply.
+
+Main features
+
 - Webserver box: a page's colour follows the addresses it allows, not its mode's name. A stopped web UI or instance
   and a radio that is disabled, removed or on another band read grey.
 - Console: a button that applies web, radio, clock or firewall settings shows at once that it works.

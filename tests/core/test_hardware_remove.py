@@ -16,7 +16,7 @@ import pytest
 import radios_fixture
 import repo_paths
 
-from lhpc.core import boot_restore, commands, instances, radio_daemon, radio_data, radio_start, radios, source_fs, usb_access
+from lhpc.core import boot_restore, commands, config, instances, radio_daemon, radio_data, radio_start, radios, source_fs, usb_access
 from lhpc.core.config import update_stack_config
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
@@ -212,7 +212,12 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
 
 RETICULUM = ('[stackweb]\n"reticulum@r3_port" = 8460\n"reticulum@r3_mode" = "lan"\n"reticulum@r3_allowed_cidrs" = '
              '"192.168.1.0/24"\n"meshcore@r3_port" = 9000\n')
-KEEPS, GOES = "[stays] MeshChat's page keeps its settings", "[goes] the settings of its web pages (config/local.toml)"
+
+
+def _pages_in(dry) -> tuple:
+    """Of the dry run's lines about web pages: (Reticulum's stays, the radio's own go)."""
+    return (any("[stays]" in line and "MeshChat" in line and "page" in line for line in dry.details),
+            any("[goes]" in line and "web pages" in line for line in dry.details))
 
 
 def _stackweb(tmp_path) -> dict:
@@ -222,15 +227,15 @@ def _stackweb(tmp_path) -> dict:
 def test_the_dry_run_names_no_page_that_goes_when_only_reticulums_is_saved(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
     (tmp_path / "config" / "local.toml").write_text('[stackweb]\n"reticulum@r3_port" = 8460\n')
-    dry = _all(radio_start.remove_radio(svc, "r3", ""))
-    assert KEEPS in dry and GOES not in dry
+    dry = radio_start.remove_radio(svc, "r3", "")
+    assert _pages_in(dry) == (True, False)
 
 
 def test_reticulums_page_settings_move_to_the_lowest_radio_left(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
     (tmp_path / "config" / "local.toml").write_text(RETICULUM)
-    dry = _all(radio_start.remove_radio(svc, "r3", ""))
-    assert KEEPS in dry and GOES in dry                                   # the MeshCore page's go
+    dry = radio_start.remove_radio(svc, "r3", "")
+    assert _pages_in(dry) == (True, True)                                   # the MeshCore page's go
     assert radio_start.remove_radio(svc, "r3", "remove-r3").ok
     assert _stackweb(tmp_path) == {"reticulum@r1_port": 8460, "reticulum@r1_mode": "lan",
                                    "reticulum@r1_allowed_cidrs": "192.168.1.0/24"}
@@ -243,18 +248,36 @@ def test_the_settings_reticulums_page_uses_replace_the_other_entry(tmp_path, mon
     (tmp_path / "config" / "local.toml").write_text(
         '[stackweb]\n"reticulum@r1_port" = 8460\n"reticulum@r1_mode" = "local"\n"reticulum@r3_port" = 8461\n'
         '"reticulum@r3_mode" = "public"\n"reticulum@r3_allowed_cidrs" = "0.0.0.0/0"\n')
-    dry = _all(radio_start.remove_radio(svc, "r1", ""))
-    assert KEEPS in dry and GOES not in dry
+    dry = radio_start.remove_radio(svc, "r1", "")
+    assert _pages_in(dry) == (True, False)
     assert radio_start.remove_radio(svc, "r1", "remove-r1").ok
     assert _stackweb(tmp_path) == {"reticulum@r3_port": 8460, "reticulum@r3_mode": "local"}
+
+
+@pytest.mark.parametrize("other, left", [("", "r1"), ("r2", "r2")])
+def test_reticulums_page_settings_stay_when_every_radio_is_disabled(tmp_path, monkeypatch, other, left):
+    # `other`: a second saved entry. It is not the page's, so the removal must not bring it into use
+    svc = _svc(tmp_path, monkeypatch)
+    radios_fixture.write(tmp_path, tuple(dataclasses.replace(r, enabled=False) for r in ROWS))
+    if other:
+        config.save_stackweb_config(svc._paths, "reticulum@r2", port=8461, mode="public", allowed_cidrs=["0.0.0.0/0"])
+        rid = "r1"
+    else:
+        rid = "r3"
+    config.save_stackweb_config(svc._paths, f"reticulum@{rid}", port=8460, mode="lan", allowed_cidrs=["192.168.1.0/24"])
+    assert _pages_in(radio_start.remove_radio(svc, rid, "")) == (True, False)
+    assert radio_start.remove_radio(svc, rid, f"remove-{rid}").ok
+    saved = _stackweb(tmp_path)
+    assert {k: saved[k] for k in saved if k.endswith(("_port", "_mode"))} == {f"reticulum@{left}_port": 8460,
+                                                                              f"reticulum@{left}_mode": "lan"}
 
 
 def test_a_page_of_the_removed_radio_only_goes_with_it(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
     (tmp_path / "config" / "local.toml").write_text('[stackweb]\n"meshtastic@r1_port" = 8448\n')
     assert svc.web_page("meshtastic@r1") is not None
-    dry = _all(radio_start.remove_radio(svc, "r1", ""))
-    assert GOES in dry and "keeps its settings" not in dry
+    dry = radio_start.remove_radio(svc, "r1", "")
+    assert _pages_in(dry) == (False, True)
     assert radio_start.remove_radio(svc, "r1", "remove-r1").ok
     assert _stackweb(tmp_path) == {}
 
@@ -267,8 +290,8 @@ def test_reticulums_page_settings_go_when_the_page_uses_another_entry_or_no_radi
         radios_fixture.write(tmp_path, ROWS[2:])
     (tmp_path / "config" / "local.toml").write_text('[stackweb]\n"reticulum@r3_port" = 8460\n'
                                                     + (f'"reticulum@{other}_port" = 8461\n' if other else ""))
-    dry = _all(radio_start.remove_radio(svc, "r3", ""))
-    assert KEEPS not in dry and GOES in dry
+    dry = radio_start.remove_radio(svc, "r3", "")
+    assert _pages_in(dry) == (False, True)
     assert radio_start.remove_radio(svc, "r3", "remove-r3").ok
     assert _stackweb(tmp_path) == left
 

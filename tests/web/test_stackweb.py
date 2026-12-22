@@ -2154,13 +2154,13 @@ def test_bulk_candidates_are_computed_under_the_config_lock(tmp_path, monkeypatc
     real_walk = type(svc)._stack_webs_candidates
     held = {}
 
-    def probing_walk(self):
+    def probing_walk(self, pages=None):
         try:                                   # the lock must ALREADY be held around us
             with cfgmod.config_lock(p, timeout=0.2):
                 held["locked"] = False
         except cfgmod.ConfigLockBusy:
             held["locked"] = True
-        return real_walk(self)
+        return real_walk(self, pages)
 
     monkeypatch.setattr(type(svc), "_stack_webs_candidates", probing_walk)
     _bulk_spies(svc, monkeypatch)

@@ -5,6 +5,7 @@ valid and the four shipped stacks render byte-identical (test_stackweb.py) — a
 `<stack_id>-<component_id>`, collision-checked at manifest load."""
 from __future__ import annotations
 
+import itertools
 import json
 
 import pytest
@@ -12,7 +13,7 @@ import radios_fixture
 
 from lhpc.adapters.cli.main import main
 from lhpc.core import config as cfgmod
-from lhpc.core import service_webserver, webserver
+from lhpc.core import radio_start, service_webserver, webserver
 from lhpc.core.manifest import ManifestError, load_manifest
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
@@ -644,7 +645,12 @@ def _node_on(tmp_path, rid):
 
 
 def _served(svc):
-    return [(p.page_id, p.swc.stack_id, p.swc.port) for p in svc._stack_web_proxies()]
+    """(id its settings are saved under, port) of each page an Apply serves."""
+    return [(p.swc.stack_id, p.swc.port) for p in svc._stack_web_proxies()]
+
+
+def _served_pages(svc):
+    return [p.page_id for p in svc._stack_web_proxies()]
 
 
 def _saved_ports(tmp_path):
@@ -653,10 +659,10 @@ def _saved_ports(tmp_path):
 
 def test_reticulums_page_keeps_its_settings_on_every_radio(tmp_path):
     svc = _node_box(tmp_path, ("r2", 8460), node="")
-    stopped = _served(svc)
-    assert [row[1:] for row in stopped] == [("reticulum@r2", 8460)]
+    assert _served(svc) == [("reticulum@r2", 8460)]
     _node_on(tmp_path, "r4")
-    assert _served(svc) == [("reticulum@r4", "reticulum@r2", 8460)]
+    assert _served(svc) == [("reticulum@r2", 8460)]
+    assert _served_pages(svc) == ["reticulum@r4"]
     view = svc.stack_web_view("reticulum@r4")
     assert view["cfg"].port == 8460 and view["plan"]["problems"] == []         # its own port is not taken
     assert svc._stack_webs_common()["mode"] == "lan"
@@ -668,7 +674,7 @@ def test_reticulums_page_keeps_its_settings_on_every_radio(tmp_path):
                                          ((("r4", 8461), ("r2", 8460)), "reticulum@r2")])
 def test_of_two_saved_entries_the_enabled_one_and_then_the_lowest_radios_is_the_pages(tmp_path, saved, used):
     svc = _node_box(tmp_path, *saved)
-    assert _served(svc) == [("reticulum@r4", used, dict(saved)[used[-2:]])]
+    assert _served(svc) == [(used, dict(saved)[used[-2:]])]
 
 
 def test_a_disable_closes_the_page_that_has_two_saved_entries(tmp_path):
@@ -689,16 +695,50 @@ def test_the_bulk_save_leaves_one_entry_of_the_page(tmp_path, monkeypatch):
     monkeypatch.setattr(type(svc), "webserver_apply", lambda self: service_webserver.ActionResult(True, "applied"))
     r = svc.stack_webs_configure_apply(mode="local", scheme="https", access_mode="auth-everywhere", cidrs=[])
     assert r.ok, r.details
-    assert {k: v for k, v in _saved_ports(tmp_path).items() if k.startswith("reticulum")} == {"reticulum@r2": 8460}
+    assert {k: v for k, v in _saved_ports(tmp_path).items() if k.partition("@")[0] == "reticulum"} == {"reticulum@r2": 8460}
     assert _stackweb(tmp_path)["reticulum@r2"].mode == "local"
 
 
 def test_a_page_of_one_radio_never_takes_another_radios_settings(tmp_path):
     svc = _node_box(tmp_path)
     cfgmod.save_stackweb_config(svc._paths, "meshtastic@r1", port=8445, allowed_cidrs=_NET, **_LAN)
-    assert _served(svc) == [("meshtastic@r1", "meshtastic@r1", 8445)]
+    assert _served(svc) == [("meshtastic@r1", 8445)]
     assert svc.stack_web_configure("meshtastic@r3", port=8446, confirm=True).ok
     assert _saved_ports(tmp_path) == {"meshtastic@r1": 8445, "meshtastic@r3": 8446}
+
+
+@pytest.mark.parametrize("page, left, ok", [("reticulum@r4", {"reticulum@r1": 0}, True),
+                                            ("meshtastic@r2", {"reticulum@r1": 8460}, False)])
+def test_a_disable_that_waits_for_a_radios_removal_leaves_nothing_of_the_radio(tmp_path, monkeypatch, page, left, ok):
+    svc = _node_box(tmp_path, ("r2", 8460))
+    cfgmod.save_stackweb_config(svc._paths, "meshtastic@r2", port=8446, allowed_cidrs=_NET, **_LAN)
+    assert svc.web_page(page) is not None
+    lock = cfgmod.config_lock
+
+    def after_the_removal(paths, *a, **kw):                # the other request had the lock
+        monkeypatch.setattr(cfgmod, "config_lock", lock)
+        other = ControllerService(system=FakeSystem().system, paths=paths)
+        assert radio_start.remove_radio(other, "r2", "remove-r2").ok
+        return lock(paths, *a, **kw)
+    monkeypatch.setattr(cfgmod, "config_lock", after_the_removal)
+    assert svc.stack_web_configure(page, port=0).ok == ok
+    assert _saved_ports(tmp_path) == left
+
+
+def test_a_node_that_moves_at_every_read_breaks_neither_the_bulk_form_nor_its_save(tmp_path, monkeypatch):
+    svc = _node_box(tmp_path, ("r2", 8460))
+    real, radio = ControllerService.web_pages, itertools.cycle(["r2", "r4"])
+
+    def then_moves(self):
+        pages = real(self)
+        _node_on(tmp_path, next(radio))
+        self._invalidate_config()
+        return pages
+    monkeypatch.setattr(ControllerService, "web_pages", then_moves)
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: service_webserver.ActionResult(True, "applied"))
+    assert "reticulum@r4" in [row["sid"] for row in svc.stack_webs_overview()["stacks"]]
+    assert svc.stack_webs_configure_apply(mode="local", scheme="https", access_mode="auth-everywhere", cidrs=[]).ok
+    assert _stackweb(tmp_path)["reticulum@r2"].mode == "local"
 
 
 def test_the_monitor_warns_of_the_open_upstream_of_the_page_that_is_served(tmp_path):
@@ -706,7 +746,7 @@ def test_the_monitor_warns_of_the_open_upstream_of_the_page_that_is_served(tmp_p
     upstream = int(svc.web_page("reticulum@r4").address.rsplit(":", 1)[1])
     view = svc.webserver_monitor(listeners=[Listener("ipv4", "0.0.0.0", upstream, 9)]).data
     assert [(p["stack_id"], p["bypassable"]) for p in view["stack_proxies"]] == [("reticulum@r4", True)]
-    assert any(w["text"].startswith("reticulum@r4: its own port") for w in view["warnings"])
+    assert any(w["text"].startswith("reticulum@r4: its own port") for w in view["warnings"])     # rule-10: a sentence for people; the row above is the typed field
 
 
 def test_the_card_links_to_the_proxy_wherever_the_node_runs(tmp_path):

@@ -377,10 +377,13 @@ def read_applied(paths: Paths) -> dict:
     return snap
 
 
-def applied_proxy(applied: dict, stack_id: str) -> dict:
-    """One stack's entry from an applied snapshot, or `{}` (unknown => conservative)."""
+def applied_proxy(applied: dict, stack_id: str, any_radio: bool = False) -> dict:
+    """One page's entry from an applied snapshot, or `{}` (unknown => conservative). `any_radio`: the one page of a stack
+    with fixed ports, which nginx may still have under another radio's id than the saved settings."""
+    def known_as(key):
+        return str(key).partition("@")[0] if any_radio else key
     for p in (applied or {}).get("proxies") or []:
-        if isinstance(p, dict) and p.get("stack_id") == stack_id:
+        if isinstance(p, dict) and known_as(p.get("stack_id")) == known_as(stack_id):
             return p
     return {}
 

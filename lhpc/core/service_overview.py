@@ -107,7 +107,7 @@ class OverviewOpsMixin:
             snap = []
         # The page's live proxy, by the Webserver panel's rule: its listener's port and scope, not the saved `swc.port`.
         # A saved Disable whose proxy still listens stays proxied until Apply.
-        lp = (self._page_live_proxy(swc, snap,
+        lp = (self._page_live_proxy(page, swc, snap,
                                     self._request_memo(("stackweb-applied",), lambda: _ws.read_applied(self._paths)))
               if swc is not None else None)
         out = []

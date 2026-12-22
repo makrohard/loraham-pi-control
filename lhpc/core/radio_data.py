@@ -18,6 +18,7 @@ from .config import (
     _write_local_tables,
     update_stack_config,
 )
+from .model import web_pages
 from .paths import PathContainmentError
 
 READ_ERRORS = (OSError, ConfigError, PathContainmentError)
@@ -97,9 +98,10 @@ def pages_kept(svc, rid: str, rows) -> list:
     settings saved under `rid`. They replace the page's next entry, else they move to the lowest other radio in `rows`,
     the hardware list. [] without one."""
     left = sorted((r.id for r in rows if r.id != rid), key=commands.rid_number)
-    ids = [(p, p.page_id.partition("@")[0]) for p in svc.web_pages() if instances.fixed_ports_only(svc.stack(p.stack_id))]
-    return [(old, [*svc._page_keys(p)[1:], f"{base}@{left[0]}"][0], p.name) for p, base in ids
-            if left and (old := f"{base}@{rid}") in svc.config().stackweb and svc._page_keys(p)[0] == old]
+    # from the manifest: with every radio of the stack off, `svc.web_pages` has no page of it
+    pages = [p for s in svc.stacks() if instances.fixed_ports_only(s) for p in web_pages(s, instances=(None,))]
+    return [(old, [*svc._page_keys(p)[1:], f"{p.page_id}@{left[0]}"][0], p.name) for p in pages
+            if left and (old := f"{p.page_id}@{rid}") in svc.config().stackweb and svc._page_keys(p)[0] == old]
 
 
 def delete(svc, rid: str, data: RadioData, kept=()) -> list:
