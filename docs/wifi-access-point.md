@@ -69,12 +69,14 @@ sudo nmcli connection add type wifi ifname wlan0 con-name lhpc-ap autoconnect ye
 sudo nmcli connection modify lhpc-ap \
      802-11-wireless.mode ap 802-11-wireless.band bg \
      ipv4.method shared \
-     wifi-sec.key-mgmt wpa-psk wifi-sec.psk "<passphrase>"
+     wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp \
+     wifi-sec.pmf disable wifi-sec.psk "<passphrase>"
 sudo nmcli connection up lhpc-ap
 ```
 
-`ipv4.method shared` gives the box `10.42.0.1/24`. Use WPA2: the Pi's chip has inconsistent WPA3
-AP support. Remove the AP with `sudo nmcli connection delete lhpc-ap` (the panel disappears).
+`ipv4.method shared` gives the box `10.42.0.1/24`. Keep it WPA2 only: with WPA1 or WPA3
+offered too, a Pi Zero 2 W refuses every device. Remove the AP with
+`sudo nmcli connection delete lhpc-ap` (the panel disappears).
 
 While the managed firewall is on, AP clients need its DHCP and DNS rules on that interface (the Lite image sets them
 at first boot):
