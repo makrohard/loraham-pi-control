@@ -1813,9 +1813,9 @@ class LifecycleOpsMixin:
         if not cmd:
             return f"(no run command: {_why})" if _why else "(no run command)"
         cwd = (commands._paths_subst(comp.run_cwd, runtime, src, "", inst=inst) if comp.run_cwd else src)   # its dir
-        # A full-screen TUI (NomadNet) that Ctrl+C ends leaves the terminal in raw mode, and the shell then echoes
-        # nothing. `stty sane` restores it; its error is hidden, for a run without a terminal.
-        return f"cd {shlex.quote(cwd)} && {cmd}; stty sane 2>/dev/null"
+        # LHPC's own command runs from any folder. A full-screen TUI (NomadNet) that Ctrl+C ends leaves the terminal in raw
+        # mode (the shell echoes nothing): `stty sane` restores it; its error is hidden, for a run without a terminal.
+        return cmd if comp.run_argv[0] == "lhpc" else f"cd {shlex.quote(cwd)} && {cmd}; stty sane 2>/dev/null"
 
     # An outcome value read off disk is interpolated into CLI/web lines — bound its shape.
     _OUTCOME_RE = _re.compile(r"[a-z][a-z-]{0,23}")

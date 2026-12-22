@@ -8,6 +8,7 @@ import radios_fixture
 from htmlq import parse
 
 import lhpc
+from lhpc.core import instances
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
@@ -69,3 +70,24 @@ def test_a_stopped_stack_lists_no_tools(tmp_path, web):
         doc = _page(tmp_path / str(n), web, query, running=())
         assert doc.by_id("stack-settings-meshcore") is not None, query  # anchor: meshcore's own row body is on the page
         assert doc.by_id("runc-meshcore-cli") is None, query
+
+
+def test_a_command_of_lhpc_itself_is_shown_bare_on_every_page_and_in_the_shell(tmp_path, web):
+    # `lhpc` finds its runtime from any folder and is no full-screen program: no `cd`, no `stty`, on both radios' pages,
+    # on both Home cards and in the start plan (red before: "cd <runtime> && ...; stty sane 2>/dev/null" in each)
+    radios_fixture.write(tmp_path, (radios_fixture.R3, radios_fixture.R2_868))
+    paths, table = Paths(runtime_root=tmp_path), {}
+    plain = ControllerService(system=FakeSystem().system, paths=paths)
+    node = plain.stack("meshtastic").component("meshtastic")
+    for n, rid in enumerate(("r2", "r3")):
+        inst = instances.copy_of(plain, "meshtastic", rid)[0]
+        table[500 + n] = [node.process.exec_name, *instances._token(plain, node, inst, "868")]
+    svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=paths)
+    client = web(service_factory=lambda: svc)
+    home = parse(client.get("/").get_data(as_text=True))
+    for rid in ("r2", "r3"):
+        page = parse(client.get(f"/stacks?radio={rid}&open=meshtastic").get_data(as_text=True))
+        assert page.by_id("runc-meshtastic-cli").text == "lhpc meshtastic --help", rid
+        assert home.by_id(f"runi-meshtastic-cli-{rid}").text == "lhpc meshtastic --help", rid
+    plan = plain.start("meshtastic-cli", inst=instances.copy_of(plain, "meshtastic", "r2")[0])      # nothing runs yet
+    assert plan.ok and plan.details[-1].strip() == "lhpc meshtastic --help", (plan.summary, plan.details)
