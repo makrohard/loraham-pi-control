@@ -15,7 +15,15 @@ import time
 
 from cryptography import x509
 
-from . import commands, firewall, instances, reslock, runtime_fs, updater_units
+from . import (
+    commands,
+    firewall,
+    instances,
+    proxy_rerender,
+    reslock,
+    runtime_fs,
+    updater_units,
+)
 from . import config as _config
 from . import listeners as _listener_inv
 from . import meshcore_identity as _mci
@@ -181,11 +189,11 @@ class WebserverOpsMixin:
         return _ws.verify(self._system, self._paths, cfg, proxies, probe_console=probe_console,
                           bypassable=self._upstream_bypassable, console_serving=console_serving)
 
-    def _record_applied(self, cfg, proxies) -> None:
+    def _record_applied(self, policy) -> None:
         """Store the policy as the one nginx runs. Call it only once the config is promoted, nginx reloaded or
         (re)started, and the listeners match. A record that cannot be written does not fail the apply."""
         try:
-            _ws.record_applied(self._paths, cfg, proxies)
+            _ws.record_applied(self._paths, policy)
         except Exception:
             pass
 
@@ -205,16 +213,22 @@ class WebserverOpsMixin:
         except (OSError, PathContainmentError):
             return False
 
-    def _ws_policy_now(self) -> dict:
-        """The saved console and proxy policy, in the form of the applied snapshot."""
-        snap = _ws.applied_snapshot_of(self.config().webserver, self._stack_web_proxies())
-        snap.pop("at", None)
-        return snap
+    def _ws_policy(self, proxies, config) -> dict:
+        """What an Apply of `proxies` and `config` activates, in the form of the applied snapshot, plus `saved`: the
+        settings of every saved page, its radio on or off."""
+        return {**_ws.applied_snapshot_of(config.webserver, proxies),
+                "saved": [_ws.page_policy(c) for c in config.stackweb.values() if c.enabled]}
 
-    def _ws_apply_pending_set(self) -> None:
+    def _ws_confirmed(self, policy) -> bool:
+        """May an Apply of `policy` run by itself (`proxy_rerender.confirmed`)? The evidence is the applied record or an
+        Apply that the firewall gate deferred."""
+        return any(proxy_rerender.confirmed(policy, old)
+                   for old in (_ws.read_applied(self._paths), self._ws_apply_pending_policy()))
+
+    def _ws_apply_pending_set(self, policy) -> None:
         try:
             runtime_fs.atomic_write(self._paths, self._ws_apply_pending_path(),
-                                    json.dumps({"policy": self._ws_policy_now()}), 0o600)
+                                    json.dumps({"policy": policy}), 0o600)
         except (OSError, PathContainmentError):
             pass                                       # fail-soft: the refusal itself still shows
 
@@ -237,16 +251,17 @@ class WebserverOpsMixin:
     @invalidates_snapshot
     def webserver_apply_complete_pending(self):
         """The watchdog's completion of a deferred Apply: once the firewall gate allows it (`_fw_nginx_decision`), run
-        the apply the operator confirmed and return its result. None: nothing waits, the firewall is not ready, or the
-        saved policy changed since; then the marker goes and that policy waits for its own Apply."""
+        the apply the operator confirmed and return its result. None: nothing waits, the firewall is not ready, or a
+        setting was saved since; then the marker goes and that policy waits for its own Apply."""
         if not self.webserver_apply_pending():
             return None
-        if self._ws_apply_pending_policy() != self._ws_policy_now():
+        config, proxies = self.config(), self._stack_web_proxies()
+        if not self._ws_confirmed(self._ws_policy(proxies, config)):
             self._ws_apply_pending_clear()
             return None
         if self._fw_nginx_decision():                  # the firewall does not cover it yet
             return None
-        return self.webserver_apply()
+        return self.webserver_apply(automatic=True)
 
     @invalidates_snapshot
     def webserver_verify(self, *, console_serving: bool = False) -> ActionResult:
@@ -1475,7 +1490,8 @@ class WebserverOpsMixin:
                 _config.save_stackweb_config(self._paths, sid, port=0)
                 disabled.append(sid)
         self._invalidate_config()
-        cfg = self.config().webserver
+        config = self.config()
+        cfg = config.webserver
         proxies = self._stack_web_proxies()      # now empty of enabled entries
         # Stage + validate the loopback-only config; promote only on success (never clobber a
         # proven live config with an invalid one).
@@ -1527,7 +1543,7 @@ class WebserverOpsMixin:
                     detail.append(f"  console listener still exposed on port {cfg.port}")
                 if proven:
                     # An activation like an apply: record the policy, after write_evidence, which would overwrite it.
-                    self._record_applied(cfg, proxies)
+                    self._record_applied(self._ws_policy(proxies, config))
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
                                         "(loopback-only config reloaded and proven)",
                                         details=detail, data=ev)
@@ -1831,7 +1847,7 @@ class WebserverOpsMixin:
             return "waiting"
 
     @invalidates_snapshot
-    def webserver_apply(self) -> ActionResult:
+    def webserver_apply(self, automatic: bool = False) -> ActionResult:
         """Activate the saved config: render and validate it, promote it, reload the running nginx, verify. An invalid
         config is not promoted. Without a running nginx it starts none and says that the service needs a repair.
 
@@ -1842,25 +1858,30 @@ class WebserverOpsMixin:
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
-        cfg = self.config().webserver
+        # One read of the saved settings, the config first: what is checked here is what nginx gets and what the record and
+        # the marker say, whatever is saved meanwhile.
+        config, proxies = self.config(), self._stack_web_proxies()
+        policy = self._ws_policy(proxies, config)
+        if automatic and not self._ws_confirmed(policy):
+            return ActionResult(False, "other web server settings are saved and not applied", data={"reason": "waits"})
         # With the managed firewall installed, a new or wider listener beyond loopback waits until it is protected. The
         # config is saved already: only the activation is gated.
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
-            self._prospective_nginx_ports())
+            self._prospective_nginx_ports(config))
         if not allowed:
-            self._ws_apply_pending_set()              # completed by the watchdog once verified
+            self._ws_apply_pending_set(policy)        # completed by the watchdog once verified
             return ActionResult(False, gate_msg, next_commands=gate_cmds,
                                 data={"firewall_gate": "pending"})
         self._ws_apply_pending_clear()                # gate passed: the deferral is discharged
         # An allowed gate can still carry a warning: added here once, it is on every outcome.
-        return self._with_gate_note(self._webserver_apply_after_gate(cfg), gate_msg, gate_cmds)
+        return self._with_gate_note(self._webserver_apply_after_gate(config.webserver, proxies, policy), gate_msg, gate_cmds)
 
-    def _webserver_apply_after_gate(self, cfg) -> ActionResult:
-        """What `webserver_apply` does once the firewall gate allowed it."""
+    def _webserver_apply_after_gate(self, cfg, proxies, policy) -> ActionResult:
+        """What `webserver_apply` does once the firewall gate allowed it. `policy`: what the record says of the two."""
         # Stage + validate BEFORE touching the live config; promote atomically only on success
         # (a failed nginx -t leaves the previous proven live config byte-for-byte intact).
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg,
-                                                  self._stack_web_proxies())
+                                                  proxies)
         if not ok:
             return ActionResult(False, "nginx config validation failed; previous proven "
                                 f"configuration remains active ({msg})")
@@ -1879,16 +1900,16 @@ class WebserverOpsMixin:
             if (c.get("remote_listener_matches") != "ok" and eff.get("listener_scope") != "absent"
                     and _flipped(applied.get("console") or {}, cfg.port, cfg.remote_exposed)):
                 return True
-            want = {p.swc.stack_id: p.swc.remote for p in self._stack_web_proxies()}
+            want = {p.swc.stack_id: p.swc.remote for p in proxies}
             return any(p["listener_matches"] != "ok" and p["listener_scope"] != "absent"
                        and _flipped(_ws.applied_proxy(applied, p["stack_id"]), p["port"],
                                     want.get(p["stack_id"], False))
                        for p in evd.get("stack_proxies", []))
 
-        ev = self._ws_verify(cfg, self._stack_web_proxies())
+        ev = self._ws_verify(cfg, proxies)
         if not (_ws.nginx_master_active(self._paths) and _held_on_wrong_side(ev)):
             state, rmsg = _ws.reload(self._system, self._paths)
-            ev = self._ws_verify(cfg, self._stack_web_proxies())
+            ev = self._ws_verify(cfg, proxies)
             if state == "repair_required":
                 return ActionResult(False, "config valid but the nginx service is not active — "
                                     "repair it from a shell",
@@ -1904,23 +1925,23 @@ class WebserverOpsMixin:
 
         if _listeners_ok(ev):
             # Promoted, reloaded and the listeners match: record the policy. After a failure the old record stays.
-            self._record_applied(cfg, self._stack_web_proxies())
+            self._record_applied(policy)
             return ActionResult(True, "webserver configuration applied and nginx reloaded", data=ev)
         # The console's unit cannot reach the user bus (`InaccessiblePaths`): a compromised console must not command
         # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
         # whose Conflicts= and OnSuccess= stop and start nginx.
         if os.environ.get("INVOCATION_ID"):
-            return self._apply_via_restart_watcher(cfg, _listeners_ok)
+            return self._apply_via_restart_watcher(cfg, proxies, policy, _listeners_ok)
         rstate, rmsg2 = _ws.restart(self._system, self._paths)
         if rstate != "restarted":
             # Evidence for the failed result, no second chance: a dead nginx has "absent" listeners.
-            ev = self._ws_verify(cfg, self._stack_web_proxies())
+            ev = self._ws_verify(cfg, proxies)
             return ActionResult(False, f"nginx restart failed: {rmsg2}",
                                 next_commands=["systemctl --user restart lhpc-nginx.service",
                                                "lhpc webserver logs"], data=ev)
-        ev = self._ws_verify(cfg, self._stack_web_proxies())
+        ev = self._ws_verify(cfg, proxies)
         if _listeners_ok(ev):
-            self._record_applied(cfg, self._stack_web_proxies())
+            self._record_applied(policy)
             return ActionResult(True, "webserver configuration applied; nginx restarted to move "
                                 "the listener", data=ev)
         scope = ev.get("effective", {}).get("listener_scope", "unknown")
@@ -1934,7 +1955,7 @@ class WebserverOpsMixin:
             next_commands=["systemctl --user restart lhpc-nginx.service",
                            "lhpc webserver logs"], data=ev)
 
-    def _apply_via_restart_watcher(self, cfg, listeners_ok) -> ActionResult:
+    def _apply_via_restart_watcher(self, cfg, proxies, policy, listeners_ok) -> ActionResult:
         """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
         service claimed it and a verify shows that the listeners match. It refuses when the restart units are not the
         expected ones. A timeout with the request still there means that the watcher does not run; with the request
@@ -1968,9 +1989,9 @@ class WebserverOpsMixin:
                 continue                            # not yet claimed by the watcher
             if not _ws.nginx_master_active(self._paths):
                 continue                            # between declarative stop and OnSuccess start
-            ev = self._ws_verify(cfg, self._stack_web_proxies())
+            ev = self._ws_verify(cfg, proxies)
             if listeners_ok(ev):
-                self._record_applied(cfg, self._stack_web_proxies())
+                self._record_applied(policy)
                 return ActionResult(
                     True, "webserver configuration applied; nginx restarted via the restart watcher", data=ev)
         if req.exists():
@@ -2039,23 +2060,24 @@ class WebserverOpsMixin:
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed", details=[_ws.NGINX_INSTALL_CMD],
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
-        cfg = self.config().webserver
-        proxies = self._stack_web_proxies()
+        config, proxies = self.config(), self._stack_web_proxies()
+        cfg = config.webserver
         # Only a config with TLS needs a server certificate: with http on the console and every proxy none is needed.
         if _ws.tls_required(cfg, proxies) and not _pki.pki_status(
                 self._paths)["server_cert"].get("present"):
             return ActionResult(False, "no HTTPS server certificate — run `lhpc webserver init` "
                                 "first", next_commands=["lhpc webserver init"])
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
-            self._prospective_nginx_ports())
+            self._prospective_nginx_ports(config))
         if not allowed:
             return ActionResult(False, gate_msg, next_commands=gate_cmds,
                                 data={"firewall_gate": "pending"})
-        return self._with_gate_note(self._start_service_after_gate(cfg, proxies),
+        return self._with_gate_note(self._start_service_after_gate(config, proxies),
                                     gate_msg, gate_cmds)
 
-    def _start_service_after_gate(self, cfg, proxies) -> ActionResult:
+    def _start_service_after_gate(self, config, proxies) -> ActionResult:
         """What `webserver_start_service` does once the firewall gate allowed it."""
+        cfg = config.webserver
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config invalid — not starting ({msg})")
@@ -2084,7 +2106,7 @@ class WebserverOpsMixin:
             return ActionResult(False, f"nginx started but its listeners do not match the "
                                 f"configuration (console listener '{scope}')",
                                 next_commands=["lhpc webserver logs"], data=ev)
-        self._record_applied(cfg, proxies)
+        self._record_applied(self._ws_policy(proxies, config))
         # From the console's own scheme and exposure: no fixed https, and not the bind address 0.0.0.0.
         urls = _ws.console_urls(cfg)
         return ActionResult(True, f"nginx enabled + started — console at {urls[0]}",

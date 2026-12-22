@@ -2740,7 +2740,7 @@ def test_the_page_of_a_disabled_radio_is_served_only_while_its_port_is_not_anoth
     [r2] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
     [pill] = box.within(r2).find("span", **{"data-state": "radio-off"})
     assert "disabled" in pill.text
-    assert ("still served" in pill.text, "still listens" in pill["title"]) == (not held, not held)
+    assert ("still listens" in pill["title"]) == (not held)
 
 
 def test_a_stopped_instance_with_nothing_listening_stays_off_home(tmp_path, monkeypatch, web):
@@ -3047,7 +3047,8 @@ def test_a_page_of_a_radio_no_longer_listed_keeps_its_line_while_nginx_serves_it
         return
     [line] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
     [pill] = box.within(line).find("span", **{"data-state": "radio-off"})
-    assert pill.text.strip() == f"radio {off} — page still served until Apply" and _is_grey(pill)
+    assert pill.text.strip() == f"radio {off}" and _is_grey(pill)
+    assert off in pill["title"] and "until Apply" in pill["title"]
     assert _box_pill(box) == "exposed"
 
 
@@ -3106,7 +3107,7 @@ def test_a_fixed_port_upstream_stays_the_listed_radios_when_another_radios_page_
     # G2-UIU3-R5 B1 (a regression of the fixed-port case of c39d6bde): reticulum runs on r1, MeshChat's one upstream
     # :8790 listens on every address, r2 (disabled or removed) keeps its settings, its page not proxied. The upstream is
     # r1's: one line names it, under r1, never under r2; the box reads "exposed". red on 0fb3bf96 (r1 proxied): the
-    # :8790 line was r2's, "radio disabled — page still served until Apply". Both radios on 868: Reticulum runs on 868
+    # :8790 line was r2's, "radio disabled". Both radios on 868: Reticulum runs on 868
     # only.
     import dataclasses
     hardware = RETI_868[:1] + ((dataclasses.replace(RETI_868[1], enabled=False),) if r2 == "disabled" else ())

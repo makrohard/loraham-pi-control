@@ -207,7 +207,7 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
     assert [r["rid"] for r in svc._lifecycle().owned_inventory()[0]] == ["r1"]
     assert [instances.member_of(svc, "reticulum", r) for r in ("r1", "r2")] == ["", "r1"]
     assert "nginx may still have a web page of r3." in res.summary and "lhpc firewall --script" in res.summary
-    assert res.next_commands == ["lhpc webserver apply", "lhpc firewall --script"]
+    assert res.next_commands == ["lhpc firewall --script", "lhpc webserver apply"]
 
 
 RETICULUM = ('[stackweb]\n"reticulum@r3_port" = 8460\n"reticulum@r3_mode" = "lan"\n"reticulum@r3_allowed_cidrs" = '

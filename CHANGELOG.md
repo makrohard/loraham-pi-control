@@ -14,7 +14,8 @@
   source has the clock.
 - Home's RX-TX Monitor and `lhpc daemon <rid>` show the last received packet's RSSI and SNR (from the radio's RF log)
   and the count of receive errors.
-- Web pages: Reticulum's page keeps its settings when its node starts on another radio.
+- Web pages: in the console, switching a radio on or off or removing it needs no Apply when no other webserver
+  settings await one. Reticulum's page stays when its node moves to another radio.
 
 ## 0.17.0
 

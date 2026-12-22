@@ -1148,10 +1148,11 @@ class NetworkOpsMixin:
             try:
                 outcome = (view or {}).get("outcome") or {}
                 if outcome.get("console") == "pending" and not self._fw_nginx_decision():
-                    res = self.webserver_apply()
-                    if res.ok:
-                        outcome["console"] = "applied"
-                        outcome["console_detail"] = "completed by the watchdog"
+                    res = self.webserver_apply(automatic=True)
+                    waits = res.data.get("reason") == "waits"       # stays "pending": the pass after that Apply ends it
+                    if res.ok or (waits and "firewall_cmd" in outcome):
+                        outcome["console"] = "applied" if res.ok else "pending"
+                        outcome["console_detail"] = "completed by the watchdog" if res.ok else res.summary
                         outcome.pop("firewall_cmd", None)
                         runtime_fs.atomic_write(self._paths,
                                                 self._net_outcome_path(),

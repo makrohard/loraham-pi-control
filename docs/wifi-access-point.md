@@ -42,7 +42,8 @@ command when it is missing.
   (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
   firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
   for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
-  watchdog then completes it; with the AP rules on it completes at once. A join whose console would be
+  watchdog then completes it, or, when other webserver settings await an Apply, after you press Apply on the
+  Webserver page; with the AP rules on it completes at once. A join whose console would be
   blocked by an unverified firewall is refused *before* the AP drops. With the checkbox off the
   console is not allowed from there; SSH and the other switched-on
   [open ports](firewall.md#open-ports) still are, as far as their From allows.

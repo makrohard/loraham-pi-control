@@ -342,6 +342,19 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
                    firewall_contained=firewall_contained)
 
 
+def page_policy(swc) -> dict:
+    """One page's settings, in the form the applied record keeps them."""
+    return {"stack_id": swc.stack_id, "mode": swc.mode,
+            # the address `_stack_blocks` makes the proxy listen on
+            "bind": "0.0.0.0" if swc.remote else "127.0.0.1",
+            "remote": bool(swc.remote), "port": int(swc.port),
+            "scheme": swc.scheme, "access_mode": swc.access_mode,
+            "allowed_cidrs": list(swc.allowed_cidrs),
+            # The mode's name, not the range (`posture_for` reads the range). It stays: an automatic Apply compares
+            # stored settings as a whole with this form.
+            "public": swc.mode == "public"}
+
+
 def applied_snapshot_of(cfg: WebserverConfig, stack_webs=()) -> dict:
     """The policy of the console and of each enabled proxy, in the form `record_applied` stores."""
     return {
@@ -349,17 +362,7 @@ def applied_snapshot_of(cfg: WebserverConfig, stack_webs=()) -> dict:
                     "access_mode": cfg.access_mode,
                     "allowed_cidrs": list(cfg.allowed_cidrs),
                     "public": cidr_set_is_public(cfg.allowed_cidrs)},
-        "proxies": [{"stack_id": p.swc.stack_id, "mode": p.swc.mode,
-                     # the address `_stack_blocks` makes the proxy listen on
-                     "bind": "0.0.0.0" if p.swc.remote else "127.0.0.1",
-                     "remote": bool(p.swc.remote), "port": int(p.swc.port),
-                     "scheme": p.swc.scheme, "access_mode": p.swc.access_mode,
-                     "allowed_cidrs": list(p.swc.allowed_cidrs),
-                     # The mode's name, not the range (`posture_for` reads the range). It stays: an update and a
-                     # deferred Apply compare a stored policy as a whole with this form.
-                     "public": p.swc.mode == "public"}
-                    for p in stack_webs if p.swc.enabled],
-        "at": _now_iso(),
+        "proxies": [page_policy(p.swc) for p in stack_webs if p.swc.enabled],
     }
 
 
@@ -382,19 +385,32 @@ def applied_proxy(applied: dict, stack_id: str) -> dict:
     return {}
 
 
-def record_applied(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> dict:
-    """Store the policy as the one nginx runs. Call it only once the activation is proven: a config that is merely saved
-    or verified must not be recorded."""
+def record_applied(paths: Paths, policy: dict) -> dict:
+    """Store `policy` (`_ws_policy`) as the one nginx runs. Call it only once the activation is proven: a config that is
+    merely saved or verified must not be recorded."""
     from . import proxy_rerender, runtime_fs
     proxy_rerender.clear(paths)                # nginx loaded this release's config: no re-render is owed
     runtime_fs.unlink(paths, paths.under(*proxy_rerender.REPLACED))
     ev = read_evidence(paths)
     if not ev:
         return {}                              # no evidence to add it to
-    snap = applied_snapshot_of(cfg, stack_webs)
+    snap = {**policy, "at": _now_iso()}
     write_evidence(paths, {**{k: v for k, v in ev.items() if k != "schema"},
                            "applied_snapshot": snap})
     return snap
+
+
+def forget_pages(paths: Paths, rid: str, moved: dict) -> None:
+    """Radio `rid` is removed: its pages go from the record's saved settings, and one whose settings move ({old id: new
+    id}) gets its new id there, so that a later page under a free id is not taken for one of an earlier Apply."""
+    snap = read_applied(paths)
+    if not snap:
+        return
+    pages = {p["stack_id"]: p for p in snap.get("saved", snap["proxies"])}
+    left = {key: p for key, p in pages.items() if key.partition("@")[2] != rid}
+    left |= {new: {**pages[old], "stack_id": new} for old, new in moved.items() if old in pages}
+    ev = {k: v for k, v in read_evidence(paths).items() if k != "schema"}
+    write_evidence(paths, {**ev, "applied_snapshot": {**snap, "saved": list(left.values())}})
 
 
 def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: str, port: int,

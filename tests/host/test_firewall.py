@@ -1505,7 +1505,7 @@ def test_gate_refusal_is_recorded_and_completed_once_firewall_verified(tmp_path,
     fw["live_ok"] = True
     calls = []
     monkeypatch.setattr(svc, "_webserver_apply_after_gate",
-                        lambda cfg: (calls.append(1), ActionResult(True, "applied"))[1])
+                        lambda *_: (calls.append(1), ActionResult(True, "applied"))[1])
     assert svc.webserver_apply_complete_pending().ok
     assert calls == [1] and not svc.webserver_apply_pending()         # cleared on gate pass
     assert not svc.firewall_settings_view()["webserver_apply_pending"]
@@ -1523,7 +1523,7 @@ def test_gate_pending_marker_cleared_once_the_gate_lets_an_apply_run(tmp_path, m
     assert not svc.webserver_apply().ok and svc.webserver_apply_pending()
     fw["live_ok"] = True
     monkeypatch.setattr(svc, "_webserver_apply_after_gate",
-                        lambda cfg: ActionResult(False, "nginx reload failed"))
+                        lambda *_: ActionResult(False, "nginx reload failed"))
     assert not svc.webserver_apply().ok                               # operator's own apply
     assert not svc.webserver_apply_pending()
     assert svc.webserver_apply_complete_pending() is None             # no background retry
@@ -1544,7 +1544,7 @@ def test_gate_pending_completion_never_applies_a_changed_policy(tmp_path, monkey
     fw["live_ok"] = True
     calls = []
     monkeypatch.setattr(svc, "_webserver_apply_after_gate",
-                        lambda cfg: (calls.append(1), ActionResult(True, "applied"))[1])
+                        lambda *_: (calls.append(1), ActionResult(True, "applied"))[1])
     assert svc.webserver_apply_complete_pending() is None
     assert calls == [] and not svc.webserver_apply_pending()
     assert svc.webserver_apply_complete_pending() is None             # stays discharged

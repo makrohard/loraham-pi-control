@@ -317,7 +317,7 @@ def _nginx_stubs(monkeypatch, svc):
     applied = []
     monkeypatch.setattr("lhpc.core.webserver.nginx_installed", lambda system: True)
     monkeypatch.setattr(svc, "_webserver_apply_after_gate",
-                        lambda cfg: (applied.append(1), ActionResult(True, "applied"))[1])
+                        lambda *_: (applied.append(1), ActionResult(True, "applied"))[1])
     return applied
 
 

@@ -393,11 +393,25 @@ def _remove_facts(row) -> dict:
     return {"state": "enabled" if row.enabled else "disabled", "binding": binding}
 
 
-def remove_radio(svc, rid: str, confirm: str, revision: str | None = None):
+def remove_radio(svc, rid: str, confirm: str, revision: str | None = None, *, serve: bool = False):
     """`lhpc hardware remove <rid>` and the card's Remove, under the hardware list's lock. `revision`: that of the list
-    the web page was made from; a different one is refused."""
-    return _with_list_lock(svc._paths, lambda why: ActionResult(False, f"{rid}: {why}", data={"reason": "busy"}),
-                           _remove_radio, svc, rid, confirm, revision)
+    the web page was made from; a different one is refused. `serve` (the web page's): nginx follows at once, after the
+    lock (`proxy_rerender.follow`)."""
+    res = _with_list_lock(svc._paths, lambda why: ActionResult(False, f"{rid}: {why}", data={"reason": "busy"}),
+                          _remove_radio, svc, rid, confirm, revision)
+    if res.data.get("reason", "data-left") != "data-left":          # nothing was removed
+        return res
+    notes, commands_ = [proxy_rerender.follow(svc)] if serve else [], []
+    try:
+        in_nginx = rid in proxy_rerender.radios_in_nginx(svc._paths)
+    except ValueError:                                 # its config cannot be read: an Apply repairs that
+        in_nginx = True
+    if in_nginx:
+        notes.append(f"nginx may still have a web page of {rid}. Press Apply on the Webserver page, then nginx drops it. "
+                     "Until then a new radio may get another id.")
+        commands_.append("lhpc webserver apply")
+    return dataclasses.replace(res, summary=" ".join(filter(None, [res.summary, *notes])),
+                               next_commands=[*res.next_commands, *commands_])
 
 
 def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
@@ -421,14 +435,6 @@ def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
     if listed and (reasons := radios.save(svc._paths, radios.without(plan["state"].radios, rid))):
         return ActionResult(False, f"Not removed: {'; '.join(reasons)}", data={"reason": "save-refused"})
     failed, notes, commands_ = radio_data.delete(svc, rid, data, plan["kept"]), [], []
-    try:
-        in_nginx = rid in proxy_rerender.radios_in_nginx(svc._paths)
-    except ValueError:                                 # its config cannot be read: an Apply repairs that
-        in_nginx = True
-    if in_nginx:
-        notes.append(f"nginx may still have a web page of {rid}. Press Apply on the Webserver page, then nginx drops it. "
-                     "Until then a new radio may get another id.")
-        commands_.append("lhpc webserver apply")
     if (listed and data.ticks and svc.firewall_status()["reason"] == "changes-pending"
             and not svc.firewall_auto_ready()):                        # else LHPC asks for that itself
         notes.append(f"The firewall keeps the rules of {rid} until you apply it again: lhpc firewall --script")

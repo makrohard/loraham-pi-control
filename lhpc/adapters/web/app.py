@@ -3207,8 +3207,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """The list row's one button, Disable or Enable (radio_start.set_enabled: its own checks)."""
         if not _csrf_ok():
             abort(400)
-        from lhpc.core import radio_start
+        from lhpc.core import proxy_rerender, radio_start
         ok, msg = radio_start.set_enabled(service, request.form.get("rid", ""), request.form.get("enabled") == "on")
+        if ok and (note := proxy_rerender.follow(service)):
+            msg = f"{msg}. {note}"
         flash(msg, "ok" if ok else "warn")
         return redirect(_hardware_back(request.form.get("back", "")) or url_for("hardware_view"))
 
@@ -3298,7 +3300,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         from lhpc.core import radio_start
         rid = request.form.get("rid", "")
-        res = radio_start.remove_radio(service, rid, request.form.get("confirm_phrase", ""), request.form.get("revision", ""))
+        res = radio_start.remove_radio(service, rid, request.form.get("confirm_phrase", ""), request.form.get("revision", ""),
+                                       serve=True)
         flash(res.summary, "ok" if res.ok else "warn")
         if res.data.get("reason") == "stale":
             return redirect(url_for("hardware_remove_confirm", rid=rid))

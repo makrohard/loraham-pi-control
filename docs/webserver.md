@@ -338,7 +338,8 @@ verify does not claim them.
 **Verify activates nothing.** The evidence file also keeps the *applied snapshot*: the console's
 and every enabled proxy's bind/port/scheme/access mode/CIDRs as nginx last loaded them
 successfully. The security pills colour a live listener from that snapshot, never from a saved
-policy; a live exposed listener with no snapshot reads red (auth `unknown`) until one `apply`.
+policy; a live exposed listener with no snapshot reads red (auth `unknown`) until one `apply`. It also
+names the settings of every enabled saved page, its radio on or off: those the operator has applied.
 
 ## Applying changes and recovery
 
@@ -351,6 +352,10 @@ success only once the listeners match the desired exposure.
   socket, so `apply` restarts `lhpc-nginx` (it may log `bind() … failed` lines first). If the
   console does not come back:
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
+- **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
+  pages themselves, through the same checks. They do so only when every saved webserver setting was in an earlier Apply;
+  else nginx stays as it is and the message says to press Apply. On the command line `lhpc hardware remove` names
+  `lhpc webserver apply` as the next step.
 - **nginx not running**: `apply` reports **"the nginx service is not active — repair it from a shell"** and starts
   nothing; start it from an operator shell with `lhpc webserver start-service` (or
   `systemctl --user enable --now lhpc-nginx.service`).

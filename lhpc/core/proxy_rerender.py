@@ -1,6 +1,9 @@
-"""The stack proxies re-rendered after a self-update.
+"""When the web pages follow by themselves: after a radio change (`follow`) and after a self-update (`reconcile`).
 
-A release can change what the nginx config renders for the SAME saved settings: a stack's deny
+An automatic Apply runs only when every saved web server setting was in an Apply already (`confirmed`): a setting that
+is only saved waits for the operator's Apply.
+
+After a self-update: a release can change what the nginx config renders for the SAME saved settings: a stack's deny
 list, a notice. So an update re-renders the proxies, as a fresh install would, without waiting
 for someone to press Apply.
 
@@ -11,9 +14,7 @@ for someone to press Apply.
     Equal: the marker is cleared. Different: the Webserver Apply runs (render, `nginx -t`, reload)
     and a successful Apply clears it. The old process cannot do this itself: it imported the
     previous release's renderer.
-  * The Apply runs only when the saved webserver settings ARE the applied ones (Save is not Apply:
-    a saved-but-unapplied policy is never pushed live in the background), so the listener policy
-    stays what it was. Not applied, refused (the firewall gate, `nginx -t`) or failed: the marker
+  * The Apply is an automatic one. Refused (by that rule, the firewall gate or `nginx -t`) or failed: the marker
     stays with its reason, and every console page shows "Apply needed: <reason>" until a Webserver
     Apply succeeds (`webserver_apply` clears it through `_record_applied`).
 """
@@ -181,6 +182,40 @@ def _deployed(paths: Paths) -> str | None:
         return None
 
 
+def confirmed(policy: dict, old: dict | None) -> bool:
+    """Is every saved web server setting the one of an earlier Apply? `old`: that Apply's policy (`_ws_policy`). A radio
+    switched on or off changes none of them; Remove takes a page's settings out of the record too (`forget_pages`)."""
+    try:
+        before = {p["stack_id"]: p for p in old.get("saved", old["proxies"])}     # 0.17.0 recorded the served pages only
+        return (old["console"] == policy["console"] and before == {p["stack_id"]: p for p in policy["saved"]}
+                and all(before.get(p["stack_id"]) == p for p in policy["proxies"]))
+    except (AttributeError, KeyError, TypeError):               # no record, or not one that LHPC wrote
+        return False
+
+
+def follow(svc) -> str:
+    """After a radio was switched or removed: nginx follows, by an automatic Apply. A note for the operator, "" when
+    there is nothing to say. It never raises: the radio change itself is done."""
+    from . import webserver as _ws
+    try:
+        if not _ws.nginx_master_active(svc._paths):
+            return ""
+        fresh = _ws.render_nginx_config(svc._paths, svc.config().webserver, svc._stack_web_proxies())
+        if fresh == _deployed(svc._paths):
+            return ""
+        res = svc.webserver_apply(automatic=True)
+    except Exception as exc:
+        return f"Its web pages were not changed: {type(exc).__name__}: {exc}"
+    if res.ok:
+        return ""
+    if res.data.get("reason") == "waits":
+        return ("Press Apply on the Webserver page: other web server settings are saved and not applied, so nginx was not "
+                "changed.")
+    if res.data.get("firewall_gate"):
+        return "Its web pages follow once the firewall covers them."
+    return f"Its web pages were not changed: {res.summary}"
+
+
 def reconcile(svc) -> tuple[bool, str]:
     """Run in the NEW checkout's interpreter: (marker cleared, what happened)."""
     from . import webserver as _ws
@@ -197,13 +232,12 @@ def reconcile(svc) -> tuple[bool, str]:
     if fresh == deployed:
         clear(paths)
         return True, "the deployed nginx config is this release's render"
-    applied = {k: v for k, v in _ws.read_applied(paths).items() if k != "at"}
-    if applied != svc._ws_policy_now():
-        return _keep(paths, _NOT_APPLIED)
-    res = svc.webserver_apply()
+    res = svc.webserver_apply(automatic=True)
     if res.ok:
         clear(paths)
         return True, "this release's proxy configuration applied"
+    if res.data.get("reason") == "waits":
+        return _keep(paths, _NOT_APPLIED)
     return _keep(paths, f"this release's proxy configuration is not loaded — {res.summary}")
 
 

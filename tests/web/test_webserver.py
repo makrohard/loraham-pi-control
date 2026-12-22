@@ -2699,7 +2699,7 @@ def test_allowed_gate_warning_survives_every_outcome(tmp_path, monkeypatch):
     for inner in (ActionResult(True, "applied and reloaded"),
                   ActionResult(False, "nginx reload failed", next_commands=["lhpc webserver logs"])):
         monkeypatch.setattr(ControllerService, "_webserver_apply_after_gate",
-                            lambda self, cfg, r=inner: r)
+                            lambda self, *_, r=inner: r)
         res = svc.webserver_apply()
         assert res.ok is inner.ok                                  # verdict untouched
         assert warn in res.details                                 # warning carried
@@ -2709,7 +2709,7 @@ def test_allowed_gate_warning_survives_every_outcome(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "firewall_gate_activation",
                         lambda self, ports, hint="x": (True, "", []))
     monkeypatch.setattr(ControllerService, "_webserver_apply_after_gate",
-                        lambda self, cfg: ActionResult(True, "applied and reloaded"))
+                        lambda self, *_: ActionResult(True, "applied and reloaded"))
     res = svc.webserver_apply()
     assert res.ok and res.details == [] and res.next_commands == []   # silent gate stays silent
 

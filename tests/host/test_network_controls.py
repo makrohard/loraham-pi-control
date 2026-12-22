@@ -8,9 +8,13 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+
 import pytest
 
+import nginx_fixture
 from lhpc.core import ap_network
+from lhpc.core import config
 from lhpc.core import deps as deps_mod
 from lhpc.core import firewall_auto
 from lhpc.core import lifecycle as lcmod
@@ -814,15 +818,50 @@ def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monk
                         lambda self: {"config_ok": True, "live_ok": True})
     done = []
 
-    def fake_apply(self):
+    def fake_apply(self, automatic=False):
         from lhpc.core.services import ActionResult
-        done.append(True)
+        done.append(automatic)
         return ActionResult(True, "applied")
     monkeypatch.setattr(ControllerService, "webserver_apply", fake_apply)
     svc._network_watch_tick()
-    assert done == [True]
+    assert done == [True]                                  # an automatic one
     out = json.loads(svc._net_outcome_path().read_text())
     assert out["console"] == "applied" and "firewall_cmd" not in out
+
+
+@pytest.mark.parametrize("other_page_saved", [False, True])
+def test_a_joined_networks_console_opens_after_the_firewall_step_unless_other_settings_wait(
+        web, tmp_path, monkeypatch, other_page_saved):
+    box = nginx_fixture.Box(tmp_path)
+    box.nginx.files.update({NM: "x", "/proc/uptime": "100.0 200.0\n"})
+    box.apply()
+    svc = box.svc()
+    _fake_nmcli(svc, _std_replies())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.178.0/24"])
+    with monkeypatch.context() as step_open:               # the join's own Apply waits for the firewall step
+        step_open.setattr(ControllerService, "firewall_gate_activation", lambda self, ports: (False, "not covered", []))
+        assert not box.svc().webserver_apply().ok
+    svc._net_outcome_path().write_text(json.dumps(
+        {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
+         "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
+
+    def after_a_pass():
+        svc._invalidate_config()
+        with monkeypatch.context() as step_done:
+            step_done.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": True})
+            svc._network_watch_tick()
+        note = re.search(r"<strong>Last join:</strong>.*?</div>", web(service_factory=box.svc).get("/stacks")
+                         .get_data(as_text=True), re.S)[0]
+        return json.loads(svc._net_outcome_path().read_text())["console"], "allow 192.168.178.0/24;" in box.nginx.loaded, note
+    if other_page_saved:
+        box.save("meshcore@r2", 8446, nginx_fixture.PUBLIC)
+        console, open_, note = after_a_pass()
+        assert (console, open_, box.served()) == ("pending", False, {})
+        assert "Press Apply" in note and "firewall-apply" not in note
+        box.apply()                                        # the operator's
+    console, open_, note = after_a_pass()
+    assert (console, open_) == ("applied", True)
+    assert "Console allowed from 192.168.178.0/24" in note
 
 
 def test_service_construction_spawns_no_threads(tmp_path):

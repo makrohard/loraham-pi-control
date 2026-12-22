@@ -105,6 +105,7 @@ def pages_kept(svc, rid: str, rows) -> list:
 def delete(svc, rid: str, data: RadioData, kept=()) -> list:
     """Delete `data` of radio `rid`, under the config lock the caller holds -> what could not be deleted, each with
     its reason. One failure never stops the rest. `kept` (`pages_kept`): the pages whose settings move."""
+    from . import webserver
     failed = []
 
     def attempt(what, fn, *args, **kw):
@@ -116,6 +117,9 @@ def delete(svc, rid: str, data: RadioData, kept=()) -> list:
 
     if data.page_keys or data.ticks:
         attempt("config/local.toml", _forget_local, svc._paths, data, kept)
+    attempt("state/webserver.json", webserver.forget_pages, svc._paths, rid, {old: new for old, new, _name in kept})
+    if any(p["stack_id"].endswith(f"@{rid}") for p in (svc._ws_apply_pending_policy() or {}).get("saved", ())):
+        svc._ws_apply_pending_clear()                   # a deferred Apply names its pages: it needs the button again
     for rec in data.records:
         attempt(f"state/owned/{rec['_path'].rsplit('/', 1)[-1]}", svc._lifecycle()._remove_record, rec)
     for other in data.joined:

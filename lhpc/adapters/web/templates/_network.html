@@ -78,6 +78,10 @@
               (run it over SSH; the console then appears by itself):
               {{ cmdbox('network-fw-apply', nv.outcome.firewall_cmd) }}
             {% endif %}
+            {% if nv.outcome.console == 'pending' and not nv.outcome.firewall_cmd %}
+              Console access from {{ nv.outcome.cidr }} waits: {{ nv.outcome.console_detail }}. Press Apply on the
+              Webserver page.
+            {% endif %}
             {% if nv.outcome.console in ('refused', 'error') %}
               Console NOT extended: {{ nv.outcome.console_detail }}
             {% endif %}
