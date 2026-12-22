@@ -1899,7 +1899,7 @@ main = "meshtastic"
   # fetches it, and meshtastic's binary install installs it in the same run.
   optional = true
   build_steps = [
-    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.2", "16f35b300ea47b95de3dd91c0da3dd92f8067003d35996a866932b749079fdec"], announce = "[fetch] Meshtastic web client v2.8.2 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
+    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.3", "4589d57f6a0542d5d38fe975003c9e897551ded12d05c626351e7c84fdc81d47"], announce = "[fetch] Meshtastic web client v2.8.3 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
   ]
   bin = "build/tools/meshtastic-web/web"
   build_marker = "build/tools/meshtastic-web/.lhpc-built"
@@ -2560,8 +2560,8 @@ main = "meshcom-qemu"
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
-    pin_commit = "9890d4c059146ec0f0c31b32c81af3ecccd25b62"
-    pin_tag = "v4.41a.12.20.P-4-g9890d4c0"
+    pin_commit = "9d3736e347c67b118b182b1bc8ec65501e83e6b7"
+    pin_tag = "v4.41a.12.20.P-8-g9d3736e3"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 
@@ -3026,8 +3026,8 @@ main = "meshcore-node"
     # openhop_core — so what is known-working is the upstream revision itself.
     [stack.component.source]
     path = "src/openhop-core"
-    pin_commit = "9475888ee320771d071a5767d408c1c8db9d49e6"
-    pin_tag = "v1.1.4-67-g9475888"
+    pin_commit = "5956f5248bdd33f8a6a44d2089be6ac22c4eabd0"
+    pin_tag = "v1.1.4-74-g5956f52"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
@@ -3360,8 +3360,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "8f99be8f68399628d3e855ab0222fd943f501042"
-    pin_tag = "1.1.5-200-g8f99be8"
+    pin_commit = "c618d1f8edeb591ae0b03f66be6bdc240d42d43a"
+    pin_tag = "1.1.5-208-gc618d1f"
 
 [[stack]]
 id = "reticulum"
