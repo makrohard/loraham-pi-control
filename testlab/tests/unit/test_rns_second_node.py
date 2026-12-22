@@ -69,7 +69,8 @@ sys.exit(2)
 # Busy with its proof of work: a worker holds its output open, and closing its stdin does not end it.
 _WORKS = f'''
 import subprocess, sys
-worker = subprocess.Popen([sys.executable, "-c", "import pathlib, sys, time; time.sleep(10); "
+worker = subprocess.Popen([sys.executable, "-c", "import pathlib, sys, time; "
+                           "time.sleep(10); "  # wallclock: a worker that outlives the 2 s bound
                            "pathlib.Path(sys.argv[1], 'work-ended').touch()", sys.argv[1]])
 print("announcing {_HASH}", flush=True)
 worker.wait()
@@ -120,21 +121,25 @@ def test_a_second_node_that_cannot_connect_fails_the_case_and_the_body_never_run
     assert ran == []
 
 
+@pytest.mark.slow
+@pytest.mark.wallclock("the bound under test is real time: 2 s on a real helper and its worker")
 def test_the_timeout_ends_a_second_node_at_work_together_with_its_workers(monkeypatch, tmp_path):
-    with pytest.raises(AssertionError), _lane_helper(monkeypatch, tmp_path, _WORKS, timeout=2):
-        raise AssertionError("the body fails during the work")
+    with pytest.raises(RuntimeError, match="the body fails during the work"), \
+            _lane_helper(monkeypatch, tmp_path, _WORKS, timeout=2):
+        raise RuntimeError("the body fails during the work")
     assert not (tmp_path / "work-ended").exists()     # the block did not wait for the worker
 
 
 def test_the_lane_dials_the_client_access_port_lhpc_renders():
     client_access = asset_path("bases/reticulum.conf").read_text().split("[[Client access]]", 1)[1].split("[[", 1)[0]
-    assert f"listen_port = {release.RNS_CLIENT_ACCESS}" in client_access
+    assert f"listen_port = {release.RNS_CLIENT_ACCESS}" in [line.strip() for line in client_access.splitlines()]
 
 
-def test_meshchats_lists_count_only_with_an_interface_and_the_announced_path():
+def test_meshchats_lists_count_only_with_a_tunnel_and_the_announced_path():
     # reticulum-meshchat@3f259bb meshchat.py:1737-1784
-    assert release.meshchat_lists_an_interface({"interface_stats": {"interfaces": [{"name": "Client access"}]}})
-    assert not release.meshchat_lists_an_interface({"interface_stats": {"interfaces": []}})
+    lora, peer = {"name": "LoRa", "tunnel_id": None}, {"name": "Client access", "tunnel_id": "ef" * 32}
+    assert release.meshchat_lists_a_tunnel({"interface_stats": {"interfaces": [lora, peer]}})
+    assert not release.meshchat_lists_a_tunnel({"interface_stats": {"interfaces": [lora]}})
     known = release.meshchat_lists_a_path_to(_HASH)
     assert known({"path_table": [{"hash": "cd" * 16}, {"hash": _HASH}]})
     assert not known({"path_table": [{"hash": "cd" * 16}]})

@@ -1303,9 +1303,10 @@ def meshchat_attached(doc: dict) -> bool:
     return doc.get("app_info", {}).get("is_connected_to_shared_instance") is True
 
 
-def meshchat_lists_an_interface(doc: dict) -> bool:
-    """MeshChat's `/api/v1/interface-stats`: the node's interface list, not empty."""
-    return len(doc["interface_stats"]["interfaces"]) > 0
+def meshchat_lists_a_tunnel(doc: dict) -> bool:
+    """MeshChat's `/api/v1/interface-stats`: an interface with a tunnel id (hex), which a connected node gives it."""
+    return any(re.fullmatch("[0-9a-f]+", interface.get("tunnel_id") or "")
+               for interface in doc["interface_stats"]["interfaces"])
 
 
 def meshchat_lists_a_path_to(destination: str):

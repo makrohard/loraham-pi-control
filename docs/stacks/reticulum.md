@@ -153,7 +153,7 @@ attempt it — the component's `proxy_deny_paths`; re-audit that list at every v
 Reading works: the Interfaces page lists what lhpc configured.
 
 The frontend is **shipped prebuilt** as package data (no npm on the box), built from the pinned commit with
-`npm ci --ignore-scripts && npm run build-frontend`. A pin move that changes `src/frontend`,
+MeshChat's own frontend build. A pin move that changes `src/frontend`, another script or HTML file under `src/`,
 `package.json`, `package-lock.json` or a build configuration replaces `lhpc/data/meshchat-dist` with the
 new `public/`. The backend is installed from `meshchat-constraints.txt`, an exact closure re-checked at
 each bump. Its `rns` is the node's wheel (below); its `lxmf` is MeshChat's own pin in its own venv,

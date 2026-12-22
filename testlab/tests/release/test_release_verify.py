@@ -45,7 +45,7 @@ from lhpc_testlab.release import (
     lists_interface,
     meshchat_attached,
     meshchat_lists_a_path_to,
-    meshchat_lists_an_interface,
+    meshchat_lists_a_tunnel,
     meshcore_webui_healthy,
     openhop_set_up,
     path_request_through_node,
@@ -484,7 +484,7 @@ def test_release_reticulum(env, svc):
         assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=180,
                       api=("/api/v1/path-table", meshchat_lists_a_path_to(peer)))
         assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=30,
-                      api=("/api/v1/interface-stats", meshchat_lists_an_interface))
+                      api=("/api/v1/interface-stats", meshchat_lists_a_tunnel))
     assert alive(env, "meshchat"), readiness_failed(
         env, "reticulum", "meshchat", "LHPC does not report meshchat running")
     # Sideband is a release deliverable of this stack, and the lane runs against a real X
