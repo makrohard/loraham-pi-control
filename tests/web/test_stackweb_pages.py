@@ -675,6 +675,7 @@ def test_reticulums_page_keeps_its_settings_on_every_radio(tmp_path):
 def test_of_two_saved_entries_the_enabled_one_and_then_the_lowest_radios_is_the_pages(tmp_path, saved, used):
     svc = _node_box(tmp_path, *saved)
     assert _served(svc) == [(used, dict(saved)[used[-2:]])]
+    assert _served_pages(svc) == ["reticulum@r4"]
 
 
 def test_a_disable_closes_the_page_that_has_two_saved_entries(tmp_path):
@@ -703,6 +704,7 @@ def test_a_page_of_one_radio_never_takes_another_radios_settings(tmp_path):
     svc = _node_box(tmp_path)
     cfgmod.save_stackweb_config(svc._paths, "meshtastic@r1", port=8445, allowed_cidrs=_NET, **_LAN)
     assert _served(svc) == [("meshtastic@r1", 8445)]
+    assert _served_pages(svc) == ["meshtastic@r1"]
     assert svc.stack_web_configure("meshtastic@r3", port=8446, confirm=True).ok
     assert _saved_ports(tmp_path) == {"meshtastic@r1": 8445, "meshtastic@r3": 8446}
 

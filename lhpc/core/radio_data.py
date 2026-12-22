@@ -122,7 +122,7 @@ def delete(svc, rid: str, data: RadioData, kept=()) -> list:
         attempt("config/local.toml", _forget_local, svc._paths, data, kept)
     attempt("state/webserver.json", webserver.forget_pages, svc._paths, rid, {old: new for old, new, _name in kept})
     waiting = svc._ws_apply_pending_policy()
-    if waiting and webserver.page_removed(svc._paths, waiting):
+    if waiting and any(p["stack_id"].endswith(f"@{rid}") for p in webserver.saved_pages(waiting)):
         svc._ws_apply_pending_clear()                   # a deferred Apply names its pages: it needs the button again
     for rec in data.records:
         attempt(f"state/owned/{rec['_path'].rsplit('/', 1)[-1]}", svc._lifecycle()._remove_record, rec)

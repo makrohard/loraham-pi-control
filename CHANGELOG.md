@@ -16,7 +16,7 @@ Upgrading from 0.17.0:
 - Only if Reticulum's web page was saved on more than one radio: LHPC now uses one entry, an enabled one first, then the
   lowest radio's. Check the port and access of Reticulum's web proxy before you press Apply.
 - Only if a web page is saved for a radio that was disabled at the last Apply: press Apply on the Webserver page once.
-  Until then a change of a radio in the console asks for it.
+  Until then a radio change in the console that affects nginx's configuration asks for it.
 - Only if a script of yours opens the console to the network without client certificates: add
   `--confirm-phrase enable-remote-danger` to its `lhpc webserver configure`.
 

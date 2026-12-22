@@ -232,9 +232,7 @@ class WebserverOpsMixin:
                                     json.dumps({"policy": policy}), 0o600)
         except (OSError, PathContainmentError):
             return False
-        if gone := _ws.page_removed(self._paths, policy):
-            self._ws_apply_pending_clear()
-        return not gone
+        return True
 
     def _ws_reopens(self, config) -> bool:
         """After a loopback-only start: leave a deferred Apply of the saved settings, for the maintenance pass to complete
