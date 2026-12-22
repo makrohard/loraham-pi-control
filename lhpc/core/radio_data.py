@@ -96,12 +96,13 @@ def _ticks(local: dict) -> tuple:
 def pages_kept(svc, rid: str, rows) -> list:
     """(id under `rid`, new id, name) of each page that is not the radio's own (a fixed-port stack's) and uses the
     settings saved under `rid`. They replace the page's next entry, else they move to the lowest other radio in `rows`,
-    the hardware list. [] without one."""
+    the hardware list. A page with neither is left out."""
     left = sorted((r.id for r in rows if r.id != rid), key=commands.rid_number)
     # from the manifest: with every radio of the stack off, `svc.web_pages` has no page of it
     pages = [p for s in svc.stacks() if instances.fixed_ports_only(s) for p in web_pages(s, instances=(None,))]
-    return [(old, [*svc._page_keys(p)[1:], f"{p.page_id}@{left[0]}"][0], p.name) for p in pages
-            if left and (old := f"{p.page_id}@{rid}") in svc.config().stackweb and svc._page_keys(p)[0] == old]
+    return [(old, to[0], p.name) for p in pages
+            if (old := f"{p.page_id}@{rid}") in svc.config().stackweb and svc._page_keys(p)[0] == old
+            and (to := [*svc._page_keys(p)[1:], *(f"{p.page_id}@{r}" for r in left)])]
 
 
 def delete(svc, rid: str, data: RadioData, kept=()) -> list:
@@ -120,7 +121,8 @@ def delete(svc, rid: str, data: RadioData, kept=()) -> list:
     if data.page_keys or data.ticks:
         attempt("config/local.toml", _forget_local, svc._paths, data, kept)
     attempt("state/webserver.json", webserver.forget_pages, svc._paths, rid, {old: new for old, new, _name in kept})
-    if any(p["stack_id"].endswith(f"@{rid}") for p in (svc._ws_apply_pending_policy() or {}).get("saved", ())):
+    waiting = svc._ws_apply_pending_policy()
+    if waiting and webserver.page_removed(svc._paths, waiting):
         svc._ws_apply_pending_clear()                   # a deferred Apply names its pages: it needs the button again
     for rec in data.records:
         attempt(f"state/owned/{rec['_path'].rsplit('/', 1)[-1]}", svc._lifecycle()._remove_record, rec)

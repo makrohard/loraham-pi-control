@@ -856,8 +856,9 @@ class FirewallOpsMixin:
         the current-boot firewall receipt is NOT valid+matching (bounded wait for the loader to
         finish first), regenerate the ACTIVE nginx config LOOPBACK-ONLY so nginx never binds a
         remote port ahead of a verified firewall. The DESIRED intent lives in local.toml and is
-        untouched; state/webserver.json (the applied-evidence) is written only by verify, so the
-        remote config is never falsely marked applied. Returns an ActionResult whose `ok` the CLI
+        untouched. This gate does not write the applied record (state/webserver.json), so the remote
+        config is never falsely marked applied. Settings that an earlier Apply had get a deferred
+        Apply here (`_ws_reopens`). Returns an ActionResult whose `ok` the CLI
         maps to the exit code: True → nginx may start (verified, or safely loopback-only); False
         → FAIL CLOSED (the fallback could not be established, so nginx must NOT start rather than
         bind the promoted remote config)."""
@@ -906,7 +907,7 @@ class FirewallOpsMixin:
                 reopens = self._ws_reopens(cfg)
             except Exception:
                 reopens = False
-            then = ("it opens again by itself once the firewall is verified" if reopens
+            then = ("it opens again by itself once the firewall is verified; the webserver Apply is optional" if reopens
                     else "re-apply the firewall, then the webserver")
             if note:
                 return ActionResult(True, f"firewall not verified this boot ({note['why']}) — nginx "

@@ -402,13 +402,13 @@ def remove_radio(svc, rid: str, confirm: str, revision: str | None = None, *, se
     if res.data.get("reason", "data-left") != "data-left":          # nothing was removed
         return res
     notes, commands_ = [proxy_rerender.follow(svc)] if serve else [], []
+    ask = "" if proxy_rerender.PRESS_APPLY in notes else "Press Apply on the Webserver page, then nginx drops it. "
     try:
         in_nginx = rid in proxy_rerender.radios_in_nginx(svc._paths)
     except ValueError:                                 # its config cannot be read: an Apply repairs that
         in_nginx = True
     if in_nginx:
-        notes.append(f"nginx may still have a web page of {rid}. Press Apply on the Webserver page, then nginx drops it. "
-                     "Until then a new radio may get another id.")
+        notes.append(f"nginx may still have a web page of {rid}. {ask}Until then a new radio may get another id.")
         commands_.append("lhpc webserver apply")
     return dataclasses.replace(res, summary=" ".join(filter(None, [res.summary, *notes])),
                                next_commands=[*res.next_commands, *commands_])

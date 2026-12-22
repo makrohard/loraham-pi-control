@@ -11,7 +11,7 @@ import pytest
 
 import nginx_fixture
 import radios_fixture
-from lhpc.core import proxy_rerender, radio_start, radios, webserver
+from lhpc.core import proxy_rerender, radio_start, radios, runtime_fs, webserver
 from lhpc.core.probes.backends import CommandResult
 from lhpc.core.services import ControllerService
 from nginx_fixture import PUBLIC
@@ -141,6 +141,86 @@ def test_a_removal_with_every_radio_off_opens_reticulums_other_entry_to_nobody(b
     assert box.served() == {8460: False}
 
 
+def test_the_last_radios_removal_opens_the_entry_of_an_unlisted_radio_to_nobody(box):
+    box.node_on("r2")
+    box.save("reticulum@r2", 8460)
+    box.save("reticulum@r4", 8461, PUBLIC)
+    box.apply()
+    assert not radios.save(box.paths, [r for r in radios.load(box.paths).radios if r.id == "r2"])     # r4: by hand
+    assert "all its data removed" in box.remove("r2")
+    new = box.new_radio()
+    box.node_on(new)
+    box.switch(new, False)
+    assert box.switch(new, True) == f"{new} enabled"
+    assert box.served() == {8460: False}
+
+
+@pytest.mark.parametrize("during", ["firewall check", "marker", "reload", "verify"])
+def test_a_radio_removed_while_its_page_is_applied_or_verified_leaves_nothing_to_its_ids_next_radio(
+        box, monkeypatch, during):
+    box.save(R3, 8446)
+    box.apply()
+    box.save(R1, 8445, PUBLIC)
+    box.switch("r1", False)
+    answers = []
+
+    def removed():
+        answers.append(radio_start.remove_radio(box.svc(), "r1", "remove-r1", serve=True))
+
+    def before_the_write_of(name, writer):                                # the settings are read, the file is not written
+        real = getattr(runtime_fs, writer)
+
+        def hooked(paths, path, *a, **kw):
+            if path.name == name:
+                monkeypatch.setattr(runtime_fs, writer, real)
+                removed()
+            return real(paths, path, *a, **kw)
+        monkeypatch.setattr(runtime_fs, writer, hooked)
+
+    if during in ("firewall check", "marker"):
+        if during == "marker":
+            before_the_write_of("webserver-apply-pending.json", "atomic_write")
+
+        def refused(self, ports):
+            if during == "firewall check":
+                removed()
+            return False, "not covered", []
+        with monkeypatch.context() as gate:
+            gate.setattr(ControllerService, "firewall_gate_activation", refused)
+            assert not box.svc().webserver_apply().ok
+    elif during == "reload":
+        box.nginx.on_reload = removed
+        box.apply()
+    else:
+        box.apply()                                                       # r1's page is in the record it keeps
+        before_the_write_of("webserver.json", "write_marker")
+        box.svc().webserver_verify()
+    assert [r.ok for r in answers] == [True] and box.new_radio() == "r1"
+    box.save(R1, 8445, PUBLIC)                                            # the same settings, no Apply
+    assert WAITS in box.switch("r3", False)
+    assert box.served() == {8446: False}
+
+
+def test_a_verify_does_not_bring_back_a_page_whose_radio_was_replaced_during_its_checks(box, monkeypatch):
+    box.save(R3, 8446)
+    box.save(R1, 8445, PUBLIC)
+    box.switch("r1", False)
+    box.apply()                                                           # r1's page is in the record
+    real, new = webserver.listener_scope, []
+
+    def replaced(*a, **kw):
+        monkeypatch.setattr(webserver, "listener_scope", real)
+        assert radio_start.remove_radio(box.svc(), "r1", "remove-r1").ok
+        new.append(box.new_radio())
+        box.save(R1, 8445, PUBLIC)                                        # the same settings, no Apply
+        return real(*a, **kw)
+    monkeypatch.setattr(webserver, "listener_scope", replaced)
+    box.svc().webserver_verify()
+    assert new == ["r1"]
+    assert WAITS in box.switch("r3", False)
+    assert box.served() == {8446: False}
+
+
 # ---- a setting that is only saved waits for the operator's Apply ---------------------------------------------------
 
 def test_a_saved_edit_of_another_page_is_not_pushed_live(two):
@@ -168,7 +248,7 @@ def test_a_changed_console_setting_is_not_pushed_live(two):
 def test_an_edit_of_the_switched_radios_own_page_waits_through_off_and_on(two):
     two.save(R3, 8446, PUBLIC)
     assert WAITS in two.switch("r3", False)
-    two.switch("r3", True)
+    assert WAITS in two.switch("r3", True)
     assert two.served() == {8445: False, 8446: False}
     two.apply()
     assert two.served() == {8445: False, 8446: True}
@@ -220,11 +300,13 @@ def test_an_edit_of_reticulums_page_waits_through_its_radios_removal(box):
     box.save("reticulum@r2", 8460)
     box.apply()
     box.save("reticulum@r2", 8461, PUBLIC)
-    assert WAITS in box.remove("r2")
+    message = box.remove("r2")
+    assert WAITS in message and message.count("Press Apply") == 1
+    assert "nginx may still have a web page of r2" in message
     assert box.served() == {8460: False}
 
 
-@pytest.mark.parametrize("apply", ["ran", "waits for the firewall"])
+@pytest.mark.parametrize("apply", ["ran", "waits for the firewall", "waits for it since LHPC 0.17.0"])
 def test_a_new_radio_with_a_removed_radios_id_does_not_inherit_its_apply(box, monkeypatch, apply):
     box.save(R3, 8446)
     box.apply()
@@ -233,6 +315,11 @@ def test_a_new_radio_with_a_removed_radios_id_does_not_inherit_its_apply(box, mo
         if apply != "ran":
             gate.setattr(ControllerService, "firewall_gate_activation", lambda self, ports: (False, "not covered", []))
         assert box.svc().webserver_apply().ok == (apply == "ran")
+    if "0.17.0" in apply:                                                 # its marker names the pages to serve only
+        marker = box.root / "state" / "webserver-apply-pending.json"
+        policy = json.loads(marker.read_text())["policy"]
+        del policy["saved"]
+        marker.write_text(json.dumps({"policy": policy}))
     box.switch("r1", False)
     assert "all its data removed" in box.remove("r1")
     assert box.new_radio() == "r1"
@@ -255,23 +342,48 @@ def test_a_page_saved_between_the_switch_and_its_apply_waits(two, monkeypatch):
     assert two.served() == {8445: False, 8446: False}
 
 
-def test_a_page_saved_while_the_apply_reads_the_settings_waits(two, monkeypatch):
-    # the Apply reads the settings, then the pages: here a page is saved between the two
-    apply, pages = ControllerService.webserver_apply, ControllerService._stack_web_proxies
+@pytest.mark.parametrize("command", ["switch", "webserver_apply", "webserver_start_service"])
+def test_a_page_saved_while_the_settings_are_read_is_not_served_past_the_firewall_check(two, monkeypatch, command):
+    # the settings are read, then the pages: here a page is saved between the two
+    pages, gate, asked = ControllerService._stack_web_proxies, ControllerService.firewall_gate_activation, []
 
-    def saved_before(self):
-        monkeypatch.setattr(ControllerService, "_stack_web_proxies", pages)
-        two.save("meshtastic@r2", 8447, PUBLIC)
-        self._invalidate_config()
-        return pages(self)
+    def saved_before(self, *a):
+        if "meshtastic@r2" not in two.svc().config().stackweb:
+            two.save("meshtastic@r2", 8447, PUBLIC)
+            self._invalidate_config()
+        return pages(self, *a)
 
-    def armed(self, **kw):
+    def checked(self, ports, *a, **kw):
+        asked.append(set(ports))
+        return gate(self, ports, *a, **kw)
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", checked)
+    if command == "switch":
+        follow = ControllerService.webserver_apply
+
+        def armed(self, **kw):
+            monkeypatch.setattr(ControllerService, "_stack_web_proxies", saved_before)
+            return follow(self, **kw)
+        monkeypatch.setattr(ControllerService, "webserver_apply", armed)
+        two.switch("r3", False)
+    else:
         monkeypatch.setattr(ControllerService, "_stack_web_proxies", saved_before)
-        return apply(self, **kw)
-    monkeypatch.setattr(ControllerService, "webserver_apply", armed)
-    assert WAITS in two.switch("r3", False)
+        assert getattr(two.svc(), command)().ok
     assert "meshtastic@r2" in two.svc().config().stackweb                 # anchor: it was saved
-    assert two.served() == {8445: False, 8446: False}
+    assert two.served() == ({8445: False} if command == "switch" else {8445: False, 8446: False})
+    assert asked and all(set(two.served()) <= ports for ports in asked)
+    monkeypatch.undo()
+    assert WAITS in two.switch("r3", command == "switch")
+
+
+def test_the_pages_for_nginx_come_from_the_settings_the_caller_read(box):
+    box.node_on("r2")
+    box.save("reticulum@r2", 8460)
+    svc = box.svc()
+    config = svc.config()
+    box.save("reticulum@r1", 8461, PUBLIC)                                # the lowest radio's entry: in use from now on
+    svc._invalidate_config()
+    assert [p.swc.port for p in svc._stack_web_proxies(config)] == [8460]
+    assert [p.swc.port for p in svc._stack_web_proxies()] == [8461]       # anchor: it was saved
 
 
 @pytest.mark.parametrize("allowed", [True, False])
@@ -328,6 +440,14 @@ def test_an_apply_the_firewall_defers_confirms_what_it_would_have_served(two, mo
     monkeypatch.undo()
     assert two.switch("r3", True) == "r3 enabled"
     assert two.served() == {8446: False, 8447: False}
+
+
+def test_a_warning_of_the_firewall_check_is_in_the_answer_of_a_switch_that_was_applied(two, monkeypatch):
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation",
+                        lambda self, ports: (True, "the scripts are stale", ["lhpc firewall --script"]))
+    message = two.switch("r3", False)
+    assert "the scripts are stale" in message and "lhpc firewall --script" in message
+    assert two.served() == {8445: False}
 
 
 # ---- nothing to do -------------------------------------------------------------------------------------------------

@@ -185,12 +185,17 @@ def _deployed(paths: Paths) -> str | None:
 def confirmed(policy: dict, old: dict | None) -> bool:
     """Is every saved web server setting the one of an earlier Apply? `old`: that Apply's policy (`_ws_policy`). A radio
     switched on or off changes none of them; Remove takes a page's settings out of the record too (`forget_pages`)."""
+    from .webserver import saved_pages
     try:
-        before = {p["stack_id"]: p for p in old.get("saved", old["proxies"])}     # 0.17.0 recorded the served pages only
+        before = {p["stack_id"]: p for p in saved_pages(old)}
         return (old["console"] == policy["console"] and before == {p["stack_id"]: p for p in policy["saved"]}
                 and all(before.get(p["stack_id"]) == p for p in policy["proxies"]))
     except (AttributeError, KeyError, TypeError):               # no record, or not one that LHPC wrote
         return False
+
+
+PRESS_APPLY = ("Press Apply on the Webserver page: other web server settings are saved and not applied, so nginx was not "
+               "changed.")
 
 
 def follow(svc) -> str:
@@ -206,11 +211,10 @@ def follow(svc) -> str:
         res = svc.webserver_apply(automatic=True)
     except Exception as exc:
         return f"Its web pages were not changed: {type(exc).__name__}: {exc}"
-    if res.ok:
-        return ""
+    if res.ok:                                         # an allowed gate can carry a warning and its command
+        return " ".join([*res.details, *(f"Run: {c}" for c in res.next_commands)])
     if res.data.get("reason") == "waits":
-        return ("Press Apply on the Webserver page: other web server settings are saved and not applied, so nginx was not "
-                "changed.")
+        return PRESS_APPLY
     if res.data.get("firewall_gate"):
         return "Its web pages follow once the firewall covers them."
     return f"Its web pages were not changed: {res.summary}"

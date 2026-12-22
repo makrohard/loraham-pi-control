@@ -388,6 +388,22 @@ def applied_proxy(applied: dict, stack_id: str, any_radio: bool = False) -> dict
     return {}
 
 
+def saved_pages(policy: dict) -> list:
+    """The page settings that an Apply's record or marker confirms. LHPC 0.17.0 wrote the served pages only."""
+    return policy["saved"] if "saved" in policy else policy["proxies"]
+
+
+def page_removed(paths: Paths, policy: dict) -> bool:
+    """Was a page of `policy` removed since its settings were read? Asked after the policy is written: Remove deletes the
+    settings first and looks for a record and a marker then, so one of the two sees the other. An unreadable config: yes."""
+    from .config import ConfigError, load_config
+    try:
+        now = load_config(paths).stackweb
+        return any(p["stack_id"] not in now for p in saved_pages(policy))
+    except (ConfigError, OSError, KeyError, TypeError):     # the last two: no record that LHPC wrote
+        return True
+
+
 def record_applied(paths: Paths, policy: dict) -> dict:
     """Store `policy` (`_ws_policy`) as the one nginx runs. Call it only once the activation is proven: a config that is
     merely saved or verified must not be recorded."""
@@ -409,7 +425,7 @@ def forget_pages(paths: Paths, rid: str, moved: dict) -> None:
     snap = read_applied(paths)
     if not snap:
         return
-    pages = {p["stack_id"]: p for p in snap.get("saved", snap["proxies"])}
+    pages = {p["stack_id"]: p for p in saved_pages(snap)}
     left = {key: p for key, p in pages.items() if key.partition("@")[2] != rid}
     left |= {new: {**pages[old], "stack_id": new} for old, new in moved.items() if old in pages}
     ev = {k: v for k, v in read_evidence(paths).items() if k != "schema"}
@@ -1074,11 +1090,16 @@ def read_evidence(paths: Paths) -> dict:
 
 def write_evidence(paths: Paths, evidence: dict) -> None:
     """Persist effective evidence (0600). Written ONLY by an explicit verify/mutation — never
-    during GET rendering."""
+    during GET rendering. A record with a page removed meanwhile (`page_removed`) confirms nothing any more."""
     from . import runtime_fs
-    payload = {"schema": EVIDENCE_SCHEMA, **evidence}
-    runtime_fs.write_marker(paths, paths.under(*EVIDENCE),
-                            json.dumps(payload, indent=2, sort_keys=True), mode=0o600)
+
+    def write(ev):
+        runtime_fs.write_marker(paths, paths.under(*EVIDENCE),
+                                json.dumps({"schema": EVIDENCE_SCHEMA, **ev}, indent=2, sort_keys=True), mode=0o600)
+    write(evidence)
+    snap = evidence.get("applied_snapshot")
+    if isinstance(snap, dict) and page_removed(paths, snap):
+        write({**evidence, "applied_snapshot": {**snap, "saved": []}})
 
 
 def local_ip() -> str:
@@ -1218,7 +1239,6 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
     `probe_console`, `console_serving`: see the console check below.
     The recorded applied policy is kept as it is: a verify proves that the config is valid, not that nginx loaded it."""
     checks: dict = {}
-    prior = read_evidence(paths)
     plan = plan_exposure(cfg)
     problems = list(plan["problems"])
     # Each stack proxy is part of the desired config; its problems are the config's problems.
@@ -1331,7 +1351,8 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         "effective": effective,
         "stack_proxies": proxies,
     }
-    if prior.get("applied_snapshot") is not None:
-        evidence["applied_snapshot"] = prior["applied_snapshot"]
+    # read here, not before the checks: they take seconds, and a Remove can change the record meanwhile
+    if (applied := read_evidence(paths).get("applied_snapshot")) is not None:
+        evidence["applied_snapshot"] = applied
     write_evidence(paths, evidence)
     return evidence

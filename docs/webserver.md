@@ -354,9 +354,9 @@ success only once the listeners match the desired exposure.
   console does not come back:
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
-  pages themselves, through the same checks. They do so only when every saved webserver setting was in an earlier Apply;
-  else nginx stays as it is and the message says to press Apply. On the command line `lhpc hardware remove` names
-  `lhpc webserver apply` as the next step.
+  pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
+  setting was in an earlier Apply; else nginx stays as it is and the message says to press Apply. On the command line
+  `lhpc hardware remove` names `lhpc webserver apply` as the next step while nginx may still have a page of the radio.
 - **nginx not running**: `apply` reports **"the nginx service is not active — repair it from a shell"** and starts
   nothing; start it from an operator shell with `lhpc webserver start-service` (or
   `systemctl --user enable --now lhpc-nginx.service`).

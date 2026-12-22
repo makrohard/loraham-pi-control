@@ -8,10 +8,10 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 
 import pytest
 
+import htmlq
 import nginx_fixture
 from lhpc.core import ap_network
 from lhpc.core import config
@@ -850,9 +850,11 @@ def test_a_joined_networks_console_opens_after_the_firewall_step_unless_other_se
         with monkeypatch.context() as step_done:
             step_done.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": True})
             svc._network_watch_tick()
-        note = re.search(r"<strong>Last join:</strong>.*?</div>", web(service_factory=box.svc).get("/stacks")
-                         .get_data(as_text=True), re.S)[0]
-        return json.loads(svc._net_outcome_path().read_text())["console"], "allow 192.168.178.0/24;" in box.nginx.loaded, note
+        page = htmlq.parse(web(service_factory=box.svc).get("/stacks").get_data(as_text=True))
+        [note] = [el for el in page.find("div", class_="depnote") if page.within(el).find("strong")[:1]
+                  and page.within(el).find("strong")[0].text == "Last join:"]
+        assert not page.present("network-fw-apply")
+        return json.loads(svc._net_outcome_path().read_text())["console"], "allow 192.168.178.0/24;" in box.nginx.loaded, note.text
     if other_page_saved:
         box.save("meshcore@r2", 8446, nginx_fixture.PUBLIC)
         console, open_, note = after_a_pass()

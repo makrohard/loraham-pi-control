@@ -198,10 +198,10 @@ class WebserverOpsMixin:
             pass
 
     # ---- Apply deferred by the firewall gate ---------------------------------------------------
-    # The gate defers an Apply that the operator already confirmed. The marker records it, so that the watchdog can run
-    # it once the firewall covers what nginx binds. It goes as soon as the gate lets an apply run, whatever comes of
-    # it: a failed one is not retried in the background. It names the policy whose Apply was deferred: a save made
-    # meanwhile needs its own Apply.
+    # The gate defers an Apply that the operator already confirmed, and a loopback-only start of nginx leaves one too
+    # (`_ws_reopens`). The marker records it, so that the watchdog can run it once the firewall covers what nginx binds.
+    # It goes as soon as the gate lets an apply run, whatever comes of it: a failed one is not retried in the background.
+    # It names the policy whose Apply was deferred: a save made meanwhile needs its own Apply.
 
     def _ws_apply_pending_path(self):
         return self._paths.under("state", "webserver-apply-pending.json")
@@ -232,12 +232,14 @@ class WebserverOpsMixin:
                                     json.dumps({"policy": policy}), 0o600)
         except (OSError, PathContainmentError):
             return False
-        return True
+        if gone := _ws.page_removed(self._paths, policy):
+            self._ws_apply_pending_clear()
+        return not gone
 
     def _ws_reopens(self, config) -> bool:
         """After a loopback-only start: leave a deferred Apply of the saved settings, for the maintenance pass to complete
         once the firewall is verified, when an Apply may run by itself. Whether it will."""
-        policy = self._ws_policy(self._stack_web_proxies(), config)
+        policy = self._ws_policy(self._stack_web_proxies(config), config)
         return self._ws_confirmed(policy) and self._ws_apply_pending_set(policy)
 
     def _ws_apply_pending_policy(self) -> dict | None:
@@ -263,7 +265,8 @@ class WebserverOpsMixin:
         setting was saved since; then the marker goes and that policy waits for its own Apply."""
         if not self.webserver_apply_pending():
             return None
-        config, proxies = self.config(), self._stack_web_proxies()
+        config = self.config()
+        proxies = self._stack_web_proxies(config)
         if not self._ws_confirmed(self._ws_policy(proxies, config)):
             self._ws_apply_pending_clear()
             return None
@@ -590,26 +593,27 @@ class WebserverOpsMixin:
         manifest order."""
         return [p.page_id for p in self.web_pages()]
 
-    def _page_keys(self, page) -> list:
+    def _page_keys(self, page, saved=None) -> list:
         """The ids `page` has saved settings under, the one in use first; its own id when nothing is saved. A stack with
         fixed ports has one page for whichever radio it runs on, so the settings saved under any radio are that page's:
-        enabled ones first, then the lowest radio."""
+        enabled ones first, then the lowest radio. `saved`: the settings to look in, else those of `config()`."""
         if not instances.fixed_ports_only(self.stack(page.stack_id)):
             return [page.page_id]
-        saved = [(not c.enabled, commands.rid_number(rid), key) for key, c in self.config().stackweb.items()
+        saved = self.config().stackweb if saved is None else saved
+        found = [(not c.enabled, commands.rid_number(rid), key) for key, c in saved.items()
                  for base, _, rid in [key.partition("@")] if base == page.page_id.partition("@")[0] and commands.is_rid(rid)]
-        return [key for *_, key in sorted(saved)] or [page.page_id]
+        return [key for *_, key in sorted(found)] or [page.page_id]
 
     def _page_settings(self, page):
         """The page's saved settings (`_page_keys`), or None."""
         return self.config().stackweb.get(self._page_keys(page)[0])
 
-    def _stack_web_proxies(self) -> list:
+    def _stack_web_proxies(self, config=None) -> list:
         """The `StackWebProxy` list for nginx rendering — only pages with a port set (enabled),
-        in manifest order."""
-        out = []
+        in manifest order. `config`: the caller's, so that it goes on with the settings it has read."""
+        out, saved = [], (config or self.config()).stackweb
         for p in self.web_pages():
-            swc = self._page_settings(p)
+            swc = saved.get(self._page_keys(p, saved)[0])
             if swc is not None and swc.enabled:
                 out.append(_ws.StackWebProxy(swc, p.address, p.scheme, p.deny_paths, p.deny_notice, p.page_id))
         return out
@@ -1507,7 +1511,7 @@ class WebserverOpsMixin:
         self._invalidate_config()
         config = self.config()
         cfg = config.webserver
-        proxies = self._stack_web_proxies()      # now empty of enabled entries
+        proxies = self._stack_web_proxies(config)      # now empty of enabled entries
         # Stage + validate the loopback-only config; promote only on success (never clobber a
         # proven live config with an invalid one).
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
@@ -1873,9 +1877,10 @@ class WebserverOpsMixin:
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
-        # One read of the saved settings, the config first: what is checked here is what nginx gets and what the record and
-        # the marker say, whatever is saved meanwhile.
-        config, proxies = self.config(), self._stack_web_proxies()
+        # One read of the saved settings: what is checked here is what nginx gets and what the record and the marker say,
+        # whatever is saved meanwhile.
+        config = self.config()
+        proxies = self._stack_web_proxies(config)
         policy = self._ws_policy(proxies, config)
         if automatic and not self._ws_confirmed(policy):
             return ActionResult(False, "other web server settings are saved and not applied", data={"reason": "waits"})
@@ -2075,7 +2080,8 @@ class WebserverOpsMixin:
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed", details=[_ws.NGINX_INSTALL_CMD],
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
-        config, proxies = self.config(), self._stack_web_proxies()
+        config = self.config()
+        proxies = self._stack_web_proxies(config)
         cfg = config.webserver
         # Only a config with TLS needs a server certificate: with http on the console and every proxy none is needed.
         if _ws.tls_required(cfg, proxies) and not _pki.pki_status(
