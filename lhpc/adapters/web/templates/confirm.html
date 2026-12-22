@@ -108,7 +108,7 @@
                                 'update': 'Updating', 'install': 'Installing', 'uninstall': 'Uninstalling',
                                 'build': 'Building', 'test': 'Testing', 'test-tx': 'Testing',
                                 'clean': 'Cleaning'}.get(op, 'Working') %}
-            <button type="submit" data-busy-label="{{ busy_word }}… the page updates when it is done">{% if blockers %}Stop owner(s) &amp; {{ op }}{% elif stop_deps and op != 'stop' %}Stop dependents &amp; {{ op }}{% elif stop_deps %}Stop dependents &amp; {{ target }}{% elif op in ('start', 'restart') %}{{ op | capitalize }}{% else %}Apply {{ op }}{% endif %}</button>
+            <button type="submit" data-busy-label="{{ busy_word }}…">{% if blockers %}Stop owner(s) &amp; {{ op }}{% elif stop_deps and op != 'stop' %}Stop dependents &amp; {{ op }}{% elif stop_deps %}Stop dependents &amp; {{ target }}{% elif op in ('start', 'restart') %}{{ op | capitalize }}{% else %}Apply {{ op }}{% endif %}</button>
           </div>
         </form>
         {% if commands %}

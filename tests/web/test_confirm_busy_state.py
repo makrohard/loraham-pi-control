@@ -17,7 +17,7 @@ from htmlq import parse
 from lhpc.adapters.web import app as web_app
 from lhpc.core import service_webserver
 
-# op -> (target whose plan renders the confirmed form, the label's leading word)
+# op -> (target whose plan renders the confirmed form, the label's word)
 OPS = {"stop": ("kiss@r1", "Stopping"),                  # W2: a stop names its instance "update": ("kiss", "Updating"), "uninstall": ("kiss", "Uninstalling"),
        "clean": ("kiss", "Cleaning"), "build": ("kiss", "Building")}
 
@@ -44,8 +44,7 @@ def test_the_confirmed_form_names_its_busy_label(web, csrf, op):
     assert form.has_attr("data-busy-form")
     buttons = [b for b in doc.within(form).find("button") if b["type"] == "submit"]
     assert len(buttons) == 1
-    assert buttons[0].has_attr("data-busy-label")
-    assert buttons[0]["data-busy-label"].partition("…")[0] == word                    # the op's own leading word
+    assert buttons[0]["data-busy-label"] == f"{word}…"                                # the op's own word, nothing after it
 
 
 @pytest.mark.parametrize("op", sorted(OPS))

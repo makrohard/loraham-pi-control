@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The "No hardware list" banner links to Add Hardware
+- A confirmed action's button reads just "Stopping…" (or "Updating…", "Building…") while it works
 
 ## 0.17.1
 

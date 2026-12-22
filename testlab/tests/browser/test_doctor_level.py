@@ -162,4 +162,4 @@ def test_the_confirm_pages_form_shows_its_busy_label(doctor):
     page.wait_for_selector("form[data-busy-form] input[name=confirmed]", state="attached")
     page.evaluate(f"() => {{ {BUSY} window.lhpcHold = true; }}")
     page.click("form[data-busy-form] button[type=submit]")
-    assert page.evaluate("() => window.lhpcBusy") == ["Stopping… the page updates when it is done", True, "true"]
+    assert page.evaluate("() => window.lhpcBusy") == ["Stopping…", True, "true"]
