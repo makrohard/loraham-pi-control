@@ -9,6 +9,8 @@
 - Home's Webserver box names each page or port that is not fine, with a link to the setting that helps; the Webserver
   and page panels use the same colours and words
 - A web page that only this box can reach is green, also with plain http; one that isn't running no longer colours the box
+- MeshChat follows upstream's latest commit (v2.4.0-8-g3f259bb): its Interfaces page and network view no longer fail
+  once another Reticulum node is connected
 
 ## 0.17.1
 

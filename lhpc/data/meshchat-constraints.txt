@@ -1,7 +1,7 @@
 # MeshChat's Python dependencies — EVERY transitive package but rns (see below), the newest its own
 # requirements allow, frozen from a clean venv of MeshChat 45f89a8 (v2.4.0) on 2026-12-19 (Python 3.11
-# and 3.13, aarch64 and x86_64; typing_extensions is needed below 3.13 only). One stays back: lxmf below
-# 1.3.0. From there on LXMF has no propagation address while the own propagation node is off (the
+# and 3.13, aarch64 and x86_64; typing_extensions is needed below 3.13 only); 3f259bb declares the same
+# requirements. One stays back: lxmf below 1.3.0. From there on LXMF has no propagation address while the own propagation node is off (the
 # default); MeshChat reads it for its settings and then answers with an error instead. Pinning only the
 # five direct requirements left 13 packages — cryptography, pyserial, multidict, yarl, cffi and the
 # rest — free to move, so a rebuild six months from now would not reproduce what was measured.

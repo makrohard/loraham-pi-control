@@ -20,13 +20,14 @@ code is under the MIT licence in [LICENSE](LICENSE).
 
 ## Reticulum MeshChat web UI
 
-`lhpc/data/meshchat-dist/` is the built web UI of Reticulum MeshChat v2.4.0. Its static files are
-byte-identical to that release; the built chunks are identified by the version strings they contain.
+`lhpc/data/meshchat-dist/` is the built web UI of Reticulum MeshChat at
+3f259bb8a9874cbaf1b3b976fe7878d333642055. Its static files are byte-identical to that commit; the built
+chunks are identified by the version strings they contain.
 
 | Component | Version | Shipped as | Licence | Copyright | Source |
 |---|---|---|---|---|---|
-| Reticulum MeshChat | v2.4.0 | `meshchat-dist/**` | MIT | Copyright (c) 2024 Liam Cottle | https://github.com/liamcottle/reticulum-meshchat at 45f89a8fca79f63501659d192577e880380e6cc0 |
-| rnode-flasher | as in MeshChat v2.4.0 | `meshchat-dist/rnode-flasher/` | MIT | Copyright (c) 2024 Liam Cottle | https://github.com/liamcottle/rnode-flasher |
+| Reticulum MeshChat | 3f259bb | `meshchat-dist/**` | MIT | Copyright (c) 2024 Liam Cottle | https://github.com/liamcottle/reticulum-meshchat at 3f259bb8a9874cbaf1b3b976fe7878d333642055 |
+| rnode-flasher | as in MeshChat 3f259bb | `meshchat-dist/rnode-flasher/` | MIT | Copyright (c) 2024 Liam Cottle | https://github.com/liamcottle/rnode-flasher |
 | Vue (global build) | 3.4.26 | `rnode-flasher/js/vue@3.4.26/` | MIT | Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors | https://github.com/vuejs/core |
 | esptool-js | 0.4.5 | `rnode-flasher/js/esptool-js@0.4.5/` | Apache-2.0 | | https://github.com/espressif/esptool-js |
 | pako (inside the esptool-js bundle) | 2.1.0 | same file | MIT AND Zlib | Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn | https://github.com/nodeca/pako |
@@ -61,7 +62,7 @@ Built into the chunks under `meshchat-dist/assets/`:
 | blueimp-canvas-to-blob | 3.29.0 | MIT | Copyright © 2012 Sebastian Tschan, https://blueimp.net |
 | is-blob | 2.1.0 | MIT | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com) |
 | DOMPurify | 3.2.4 | Apache-2.0 | Copyright 2025 Dr.-Ing. Mario Heiderich, Cure53 |
-| micron-parser | 1.0.2 | MIT | |
+| micron-parser | 1.1.0 | MIT | |
 | mitt | 3.0.1 | MIT | Copyright (c) 2021 Jason Miller |
 | uuid | 9.0.1 | MIT | Copyright (c) 2010-2020 Robert Kieffer and other contributors |
 | click-outside-vue3 | 4.0.1 | MIT | Copyright (c) 2017 Nicolas Del Valle |

@@ -1163,7 +1163,7 @@ def test_meshchat_state_survives_a_reinstall():
 
 
 def test_meshchat_gets_an_lxmf_that_its_settings_work_with():
-    """MeshChat 2.4.0 reads the address of its own propagation node for its settings, also while that
+    """MeshChat reads the address of its own propagation node for its settings, also while that
     node is off (the default). From 1.3.0 on LXMF has none then, and MeshChat answers its settings
     with an error. The lxmd pin is free to move on."""
     from lhpc.core.assets import asset_path

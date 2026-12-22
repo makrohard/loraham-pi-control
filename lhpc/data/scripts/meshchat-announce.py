@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Announce a just-started MeshChat once, as its own Announce button does.
 
-MeshChat (pinned 45f89a8f) defaults to auto-announce off. This step requests
+MeshChat (read at 3f259bb8) defaults to auto-announce off. This step requests
 one announcement after every MeshChat start without changing that setting.
-It makes the Announce button's call, `GET /api/v1/announce` on loopback (meshchat.py:1189-1192), which
+It makes the Announce button's call, `GET /api/v1/announce` on loopback (meshchat.py:1197-1200), which
 answers {"message": "announcing"}.
 
 A non-required post-start step: a failure is logged in the post-start log and the start stands.

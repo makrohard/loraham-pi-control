@@ -4354,8 +4354,8 @@ note = "Sideband is provisioned into its own in-root venv by the build. It needs
   path = "src/meshchat"
   remote = "https://github.com/liamcottle/reticulum-meshchat.git"
   branch = "master"
-  pin_commit = "45f89a8fca79f63501659d192577e880380e6cc0"
-  pin_tag = "v2.4.0"
+  pin_commit = "3f259bb8a9874cbaf1b3b976fe7878d333642055"
+  pin_tag = "v2.4.0-8-g3f259bb"
 
   # Without this LHPC computes `running_evidence = systemd_active or proc_matched` and reports
   # the component STOPPED while the UI is serving — a listening socket alone does not count.

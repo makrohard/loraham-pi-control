@@ -152,11 +152,13 @@ The `0400` config refuses a MeshChat edit, and the proxy refuses (404) the seven
 attempt it — the component's `proxy_deny_paths`; re-audit that list at every version bump.
 Reading works: the Interfaces page lists what lhpc configured.
 
-The frontend is **shipped prebuilt** as package data (no npm on the box); the backend is installed
-from `meshchat-constraints.txt`, an exact closure re-checked at each bump. Its `rns` is the node's
-wheel (below); its `lxmf` is MeshChat's own pin in its own venv, re-checked against the node's shared
-instance at each bump. It stays below 1.3.0: with a newer one MeshChat 2.4.0 cannot load its settings
-while its own propagation node is off.
+The frontend is **shipped prebuilt** as package data (no npm on the box), built from the pinned commit with
+`npm ci --ignore-scripts && npm run build-frontend`. A pin move that changes `src/frontend`,
+`package.json`, `package-lock.json` or a build configuration replaces `lhpc/data/meshchat-dist` with the
+new `public/`. The backend is installed from `meshchat-constraints.txt`, an exact closure re-checked at
+each bump. Its `rns` is the node's wheel (below); its `lxmf` is MeshChat's own pin in its own venv,
+re-checked against the node's shared instance at each bump. It stays below 1.3.0: with a newer one
+MeshChat cannot load its settings while its own propagation node is off.
 
 **Versions.** lxmd, nomadnet, Sideband and MeshChat install RNS from the `src/reticulum` checkout, so they run
 the node's Reticulum; a moved pin marks them for a rebuild. They install the wheel the node
