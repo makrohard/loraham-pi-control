@@ -193,7 +193,7 @@ const acted = () => {
 };
 window.fetch = function (url) {
   const answer = ask.apply(window, arguments);
-  if (url === "/api/system") { window.asksOut += 1; answer.catch(acted); }
+  if (url === "/api/system") { window.asksOut += 1; answer.then(r => { if (!r.ok) acted(); }, acted); }
   return answer;
 };
 Response.prototype.json = function () {
@@ -332,9 +332,10 @@ def test_a_closed_panel_or_a_hidden_tab_asks_for_no_source(waiting):
     assert box["asks"] == 1
 
 
-def test_a_failed_request_changes_nothing_and_is_asked_again(waiting):
+@pytest.mark.parametrize("fail", [lambda route: route.abort(), lambda route: route.fulfill(status=503)], ids=["no answer", "503"])
+def test_a_failed_request_changes_nothing_and_is_asked_again(waiting, fail):
     page, box = waiting(allowed_errors=(("Failed to load resource", r"/api/system"),))
-    page.route("**/api/system", lambda route: route.abort(), times=1)
+    page.route("**/api/system", fail, times=1)
     box["synced"] = True
     _run(page, 3)
     assert (box["loads"], box["asks"]) == (0, 1) and _panel(page)[3] == "synchronising…"
