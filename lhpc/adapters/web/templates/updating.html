@@ -3,10 +3,24 @@
 {% block content %}
   {# Static page (no script): the console stops itself to update or restart, so it cannot reliably run JS or
      reconnect on its own. The operator clicks the link below once the console is back. During the
-     brief outage nginx serves the same branded page on 502 (see webserver._UPDATING_PAGE_HTML). #}
+     brief outage nginx serves the same branded page on 502 (see webserver._UPDATING_PAGE_HTML).
+     `nginx_back`: a Webserver Apply restarts nginx (or moved the console to `moved`); the button shows its result. #}
   <div class="card">
     <header><h2>Restarting <span class="pill">LoRaHAM Pi Control</span></h2></header>
     <div class="body">
+      {% if nginx_back %}
+      <p class="depnote depnote-warn"><strong>The web server settings are being applied.</strong>
+        The web server restarts or moves its address for that; it is back shortly, usually well under a minute.</p>
+      {% if moved %}
+      <p>The console's address is now <a href="{{ nginx_back }}">{{ moved }}</a>.{% if '//127.0.0.1:' in moved %} Only
+        the box itself (or an SSH tunnel to it) reaches that address.{% endif %}</p>
+      {% endif %}
+      <p><a class="act" href="{{ nginx_back }}"><button type="button">Return to the console &rarr;</button></a></p>
+      <p class="muted">This page does <strong>not</strong> refresh on its own: click the button when you are ready, and
+        reload once more if the web server is still coming up. The console then shows the result of the Apply.</p>
+      <p class="muted">Still stuck? <code>lhpc webserver logs</code> shows what happened;
+        <code>systemctl --user restart lhpc-nginx</code> restarts the web server manually.</p>
+      {% else %}
       <p class="depnote depnote-warn"><strong>{{ "Restart requested — the console stops and comes back shortly." if restart
         else "The console is stopping to update itself." }}</strong>
         It will be back shortly — usually well under a minute.</p>
@@ -17,6 +31,7 @@
         happened; <code>systemctl --user start lhpc-web</code> starts the console manually.</p>
       <p class="muted">If the console did not stop at all, the reason is at the end of
         <code>~/loraham-pi-control/logs/lhpc-web.log</code>{% if restart %}; then click Restart console again{% endif %}.</p>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

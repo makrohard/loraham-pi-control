@@ -1,5 +1,5 @@
 """A process-local one-shot slot for a secret the console shows exactly once (the p12 passphrase),
-or keeps for one next step (the backup restore's plan and password).
+or keeps for one next step (the backup restore's plan and password, the result of a Webserver Apply that restarts nginx).
 
 The secret never enters the session cookie (Flask's cookie is signed, not encrypted): the POST stores
 it here under a random nonce and redirects with the nonce only; the next GET takes it and renders it.
@@ -42,6 +42,13 @@ class OneShot:
         with self._lock:
             self._prune(self.clock())
             entry = self._entries.pop(nonce, None)
+        return entry[0] if entry else None
+
+    def peek(self, nonce: str) -> object | None:
+        """The value, left in its slot; None for an unknown or expired nonce."""
+        with self._lock:
+            self._prune(self.clock())
+            entry = self._entries.get(nonce)
         return entry[0] if entry else None
 
     def clear(self) -> None:

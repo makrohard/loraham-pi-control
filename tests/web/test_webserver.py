@@ -392,6 +392,149 @@ def test_apply_web_context_timeout_claimed_names_nginx_evidence(tmp_path, monkey
     assert "repair-integration" not in " ".join(r.next_commands or [])   # NOT an integration remedy
 
 
+class _MovingFake(FakeSystem):
+    """nginx keeps `held` ({port: address}) until `.flipped`; then it listens as the saved settings say."""
+    flipped, held, root = False, {}, None
+
+    def tcp_listeners(self):
+        ports = self.held
+        if self.flipped:
+            cfg = load_config(self.root)
+            ports = {cfg.webserver.port: "0.0.0.0" if cfg.webserver.remote_exposed else "127.0.0.1",
+                     **{c.port: "0.0.0.0" if c.remote else "127.0.0.1" for c in cfg.stackweb.values() if c.enabled}}
+        return [Listener(family="ipv4", ip=ip, port=port, inode=port) for port, ip in ports.items()]
+
+
+VIA_NGINX = {"X-LHPC-Peer": "loopback"}
+PUBLIC = {"mode": "public", "scheme": "https", "access_mode": "auth-everywhere", "cidrs": "0.0.0.0/0",
+          "confirm_phrase": "enable-remote-danger"}
+
+
+@pytest.fixture
+def moving(tmp_path, monkeypatch, web):
+    """The managed console behind a running nginx that holds meshcom's proxy on loopback:8444. `post(path, fields)`
+    presses an Apply; `deferred` holds the calls left for after the answer."""
+    from types import SimpleNamespace
+
+    from lhpc.core import service_webserver as SW
+    svc0 = _svc(tmp_path)
+    assert svc0.webserver_init(dns_sans=["pi.local"]).ok
+    paths = svc0._paths
+    config.save_stackweb_config(paths, "meshcom@r1", mode="local", port=8444)
+    _live_master(paths)
+    req = _seed_hatch_units(tmp_path, monkeypatch, paths)
+    _seed_applied(paths, proxies=[("meshcom@r1", "127.0.0.1", 8444)])
+    monkeypatch.setenv("INVOCATION_ID", "abc123")
+    monkeypatch.setattr(SW, "_RESTART_WATCH_WAIT_S", 0.3)
+    monkeypatch.setattr(SW, "_RESTART_WATCH_POLL_S", 0.01)
+    fake = _MovingFake(commands=_apply_cmds(paths))
+    fake.root, fake.held = paths, {8443: "127.0.0.1", 8444: "127.0.0.1"}
+    deferred = []
+    monkeypatch.setattr(webapp, "_defer", lambda delay, fn: deferred.append((delay, fn)))
+    client = web(service_factory=lambda: ControllerService(system=fake.system, paths=paths))
+
+    def post(path, fields=None, headers=VIA_NGINX):
+        form = parse(client.get("/stacks", headers=headers).get_data(as_text=True))
+        token = next(i["value"] for i in form.find("input", name="_csrf"))     # its cookie is this Host's
+        r = client.post(path, data={"_csrf": token, **(fields or {})}, headers=headers)
+        r.get_data()
+        r.close()                                                 # the WSGI close, as waitress does
+        return r
+    return SimpleNamespace(client=client, paths=paths, req=req, fake=fake, deferred=deferred, post=post,
+                           watcher=lambda **kw: _watcher(monkeypatch, req, **kw))
+
+
+def _return_button(page):
+    assert page.status_code == 200, page.headers.get("Location")     # a redirect carries no page
+    [link] = [a["href"] for a in parse(page.get_data(as_text=True)).find("a")
+              if a.text.startswith("Return to the console")]
+    return link
+
+
+@pytest.mark.parametrize("path,fields,back", [
+    ("/webserver/apply", {}, "/stacks#firewall-row"),
+    ("/webserver/configure", {}, "/stacks#webserver-row"),
+    ("/webserver/stacks", PUBLIC, "/stacks?wsg=1#ws-stackwebs"),
+    ("/stacks/meshcom/webserver", {**PUBLIC, "page": "meshcom@r1", "port": "8444"},
+     "/stacks?open=meshcom&radio=r1#stack-webserver-meshcom@r1"),
+], ids=["firewall-panel", "console", "all-stacks", "one-stack"])
+def test_an_apply_that_restarts_nginx_answers_first_and_shows_its_result_afterwards(moving, path, fields, back):
+    """nginx's restart cuts the browser's own connection: a redirect after it met no listener ("Unable to connect")."""
+    if fields is not PUBLIC and "page" not in fields:             # these two forms apply what is saved
+        _seed_meshcom_public(moving.paths)
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    page = moving.post(path, fields)
+    assert page.status_code == 200 and "Restarting" in page.get_data(as_text=True)
+    assert not moving.req.exists() and not moving.fake.flipped     # nothing restarts before the answer
+    assert [delay for delay, _fn in moving.deferred] == [1.0]
+    button = _return_button(page)
+    early = moving.client.get(button, headers=VIA_NGINX)
+    assert early.status_code == 200 and _return_button(early) == button   # not done yet: the same page again
+    moving.deferred[0][1]()                                        # the deferred call
+    assert moving.fake.flipped
+    done = moving.client.get(button, headers=VIA_NGINX)
+    assert done.status_code == 302 and done.headers["Location"] == back
+    shown = moving.client.get(back, headers=VIA_NGINX).get_data(as_text=True)
+    assert "nginx restarted via the restart watcher" in shown
+    again = moving.client.get(button, headers=VIA_NGINX)           # shown once; then the button is a plain way back
+    assert again.status_code == 302 and again.headers["Location"] == "/stacks#webserver-row"
+
+
+def test_a_restart_that_fails_after_the_answer_is_shown_by_the_button(moving):
+    _seed_meshcom_public(moving.paths)
+    moving.watcher()                                               # claimed, but the listener never moves
+    button = _return_button(moving.post("/webserver/apply"))
+    moving.deferred[0][1]()
+    page = moving.client.get(button, headers=VIA_NGINX, follow_redirects=True).get_data(as_text=True)
+    assert "logs/lhpc-nginx-restart.log" in page
+
+
+def test_an_apply_that_moves_the_console_links_its_new_address(moving):
+    """nginx only reloads for a new port, but the page's own address is gone after it."""
+    moving.fake.held = {8443: "127.0.0.1", 9443: "127.0.0.1", 8444: "127.0.0.1"}
+    page = moving.post("/webserver/configure", {"port": "9443"})
+    assert page.status_code == 200 and moving.deferred == []       # applied already, no restart
+    link = _return_button(page)
+    assert link.startswith("https://localhost:9443/webserver/applied/")
+    shown = moving.client.get(link.removeprefix("https://localhost:9443"), headers=VIA_NGINX, follow_redirects=True)
+    assert "webserver configuration applied and nginx reloaded" in shown.get_data(as_text=True)
+
+
+def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_address(moving):
+    config.save_webserver_config(moving.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.0.0/24"],
+                                 access_mode="auth-everywhere")
+    _seed_applied(moving.paths, console_bind="0.0.0.0", proxies=[("meshcom@r1", "127.0.0.1", 8444)])
+    moving.fake.held = {8443: "0.0.0.0", 8444: "127.0.0.1"}
+    page = moving.post("/webserver/configure", {"bind": "127.0.0.1"},
+                       {"X-LHPC-Peer": "remote", "Host": "192.168.0.5"})
+    assert _return_button(page).startswith("https://127.0.0.1:8443/webserver/applied/")
+    assert "SSH tunnel" in page.get_data(as_text=True) and len(moving.deferred) == 1
+
+
+@pytest.mark.parametrize("case", ["only a reload", "refused", "firewall pending", "restart units missing", "not through nginx"])
+def test_an_apply_that_cuts_nothing_off_still_redirects_with_its_result(moving, monkeypatch, case):
+    fields, headers, result = {}, VIA_NGINX, "webserver configuration applied and nginx reloaded"
+    if case == "refused":
+        fields, result = {"port": "x"}, "is not a number"
+    elif case == "firewall pending":
+        monkeypatch.setattr(ControllerService, "firewall_gate_activation",
+                            lambda self, ports: (False, "Firewall changes pending", []))
+        result = "Firewall changes pending"
+    elif case != "only a reload":
+        _seed_meshcom_public(moving.paths)
+        if case == "restart units missing":
+            for unit in (moving.paths.runtime_root / "home/.config/systemd/user").iterdir():
+                unit.unlink()
+            result = "the restart watcher could not be verified"
+        else:                                                      # the console's own port: nginx carries nothing here
+            headers, result = {}, "nginx restarted via the restart watcher"
+            moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    r = moving.post("/webserver/configure", fields, headers)
+    assert r.status_code == 302 and r.headers["Location"] == "/stacks#webserver-row"
+    assert moving.deferred == []
+    assert result in moving.client.get("/stacks").get_data(as_text=True)
+
+
 def test_restart_claim_consumes_request_once_and_refuses_stray(tmp_path):
     # Startup-recovery + claim discipline: a (possibly stale) request is consumed exactly once —
     # the declarative restart then proceeds; a second start with no request is a clean stray no-op.

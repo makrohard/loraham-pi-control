@@ -22,6 +22,7 @@ EXEMPT = {
     "/firewall/configure": "GET redirects to the firewall row on /stacks; the form posts",
     "/self-update/apply": "GET redirects to the controller row on /stacks; the update posts",
     "/console/restart": "GET redirects to Home; the restart posts",
+    "/webserver/applied/<token>": "the result of one Apply, shown once: without its token a redirect",
     "/webserver/ca.crt": "a certificate download, not a page",
     "/webserver/cert/<label>/download": "a key bundle download, not a page",
 }

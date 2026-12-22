@@ -4,6 +4,8 @@
 
 - The "No hardware list" banner links to Add Hardware
 - A confirmed action's button reads just "Stopping…" (or "Updating…", "Building…") while it works
+- A Webserver Apply that restarts nginx or moves the console shows the "Restarting" page instead of a connection error;
+  its button shows the result
 
 ## 0.17.1
 

@@ -79,8 +79,10 @@ from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
 from lhpc.core import secrets_backup as _sb
+from lhpc.core import webserver as _webserver
 from lhpc.core.ap_network import AP_CIDR_CONFIRM as _AP_CIDR_CONFIRM
 from lhpc.core.doctor_findings import GROUPS as _DOCTOR_GROUP_IDS
+from lhpc.core.service_base import ActionResult as _ActionResult
 from lhpc.core.services import ControllerService
 from lhpc.core.status import (
     component_note,
@@ -91,9 +93,9 @@ from lhpc.version import __version__
 
 _RUNNING = ("running", "degraded")
 
-# The one-click update's (and Restart console's) request marker is written this long after the "Restarting" response is
-# closed (time for any remaining output to flush): the marker starts the updater, which stops this console
-# (Conflicts=).
+# The one-click update's (and Restart console's) request marker is written, and nginx restarted for a Webserver Apply,
+# this long after the "Restarting" response is closed (time for any remaining output to flush): the marker starts the
+# updater, which stops this console (Conflicts=); nginx's restart cuts the browser's connection.
 _UPDATE_QUEUE_DELAY_S = 1.0
 
 
@@ -495,6 +497,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                       SESSION_COOKIE_SECURE=False)
     # The p12 passphrase, shown once: never in the session cookie (oneshot.py).
     _passphrases = OneShot()
+    _applies = OneShot()                 # an Apply whose result is shown after nginx's restart (`_apply_answer`)
     # The backup restore's plan, digest and password between its two steps (30 min); the staged
     # upload of an earlier console run is removed at start.
     _restores = OneShot(ttl_s=1800.0)
@@ -3513,6 +3516,74 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def _ws_back():
         return redirect(url_for("stacks_overview") + "#webserver-row")
 
+    def _apply_opts() -> dict:
+        """The options of a Webserver Apply from this browser, read right before it: when nginx carries the request, the
+        restart waits for the answer (`_apply_answer`). Notes the console listener nginx has now."""
+        if not served_via_nginx():
+            return {}
+        _g.console_before = _webserver.read_applied(service.paths).get("console") or {}
+        return {"restart_later": True}
+
+    def _moved_console() -> str:
+        """The console's new address (`scheme://host:port`) when the Apply just done takes it from the one this browser
+        uses, else ""."""
+        was = _g.get("console_before")
+        if not was:
+            return ""
+        now = service.config().webserver
+        if not now.remote_exposed and not peer_is_loopback():          # closed to this browser
+            return _webserver.console_urls(now)[0].rstrip("/")
+        if (was.get("scheme", now.scheme), was.get("port", now.port)) == (now.scheme, now.port):
+            return ""
+        return f"{now.scheme}://{_url_host(request.host or '')}:{now.port}"
+
+    def _apply_answer(r, back: str, dest: str = "", refused: str = "warn"):
+        """The answer to a Webserver Apply: its result on the page `back`. When nginx still has to restart, or the console
+        moved away from this browser's address, a redirect would meet no listener: the "Restarting" page is answered, the
+        restart runs after the response was closed (as in `console_restart`), and the page's button leads to
+        `webserver_applied`, which shows the final result."""
+        def show(res) -> None:
+            flash(res.summary, ("ok" if res.ok else "err") + dest)
+            for d in res.details:
+                flash(d, ("warn" if res.ok else refused) + dest)
+
+        run = r.data.get("restart")
+        moved = _moved_console() if r.ok else ""
+        if not (run or moved):
+            show(r)
+            return redirect(back)
+        entry = {"result": None if run else r, "show": show, "back": back, "moved": moved}
+        token = _applies.put(entry)
+        resp = Response(_apply_wait_page(token, entry))
+
+        def _restart() -> None:
+            try:
+                entry["result"] = run()
+            except Exception as exc:
+                entry["result"] = _ActionResult(False, f"the restart of nginx failed: {exc}")
+
+        if run:
+            resp.call_on_close(lambda: _defer(_UPDATE_QUEUE_DELAY_S, _restart))
+        return resp
+
+    def _apply_wait_page(token: str, entry: dict) -> str:
+        return render_template("updating.html", version=__version__, moved=entry["moved"],
+                               nginx_back=entry["moved"] + url_for("webserver_applied", token=token))
+
+    @app.get("/webserver/applied/<token>")
+    def webserver_applied(token: str):
+        """The button of an Apply's "Restarting" page: the result on the page of the form, or the page once more while the
+        restart still runs. An unknown token (shown already, or the console restarted) opens the Webserver panel."""
+        entry = _applies.peek(token)
+        if entry is None:
+            return _ws_back()
+        if entry["result"] is None:
+            entry["moved"] = ""                      # this browser is at the right address
+            return _apply_wait_page(token, entry)
+        _applies.take(token)
+        entry["show"](entry["result"])
+        return redirect(entry["back"])
+
     @app.post("/boot-restore")
     def boot_restore_set():
         if not _csrf_ok():
@@ -3548,7 +3619,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             **fields, confirm=phrase in ("enable-remote", "enable-remote-danger"),
             confirm_public=(phrase == "enable-remote-danger"),
             accept_unverified=(f.get("accept_unverified_clock") == "1"),
-            replace_digest=(f.get("replacement_digest") or None))
+            replace_digest=(f.get("replacement_digest") or None), **_apply_opts())
         if r.data.get("reason") == "certificate-replacement":
             # The confirm page sends the Apply again with this replacement's digest (the digest covers the
             # installed certificate and its old and new names).
@@ -3558,21 +3629,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return render_template("webserver_replace_confirm.html", version=__version__,
                                    summary=r.summary, details=r.details, echo=echo,
                                    digest=r.data["replacement"]["digest"])
-        flash(r.summary, "ok" if r.ok else "err")
-        for d in r.details:
-            flash(d, "warn")
-        return _ws_back()
+        return _apply_answer(r, url_for("stacks_overview") + "#webserver-row")
 
     @app.post("/webserver/apply")
     def webserver_apply():
         """Firewall › Apply & commands: activate the saved console and proxy settings, as `lhpc webserver apply` does."""
         if not _csrf_ok():
             abort(400)
-        r = service.webserver_apply()
-        flash(r.summary, "ok" if r.ok else "err")
-        for d in r.details:
-            flash(d, "warn")
-        return _fw_back()
+        r = service.webserver_apply(**_apply_opts())
+        return _apply_answer(r, url_for("stacks_overview") + "#firewall-row")
 
     @app.post("/stacks/<stack_id>/webserver")
     def stack_web_configure(stack_id: str):
@@ -3606,16 +3671,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             access_mode=(f.get("access_mode") or None),
             cidrs=cidrs if "cidrs" in f else None,
             confirm=phrase in ("enable-remote", "enable-remote-danger"),
-            confirm_public=(phrase == "enable-remote-danger"))
+            confirm_public=(phrase == "enable-remote-danger"), **_apply_opts())
         # The result belongs to the block that holds this form, the page's proxy Settings
         # (`stack-webserver-<page>--settings`); it shows there, on the Stacks page of that stack and radio (the panel is
         # server-rendered there, so the anchor resolves without JS); NOT ?cfg, which opens the stack's Settings.
         block = "stack-webserver-" + page_id + "--settings"
-        flash(r.summary, ("ok" if r.ok else "err") + " @" + block)
-        for d in r.details:
-            flash(d, ("warn" if r.ok else "err") + " @" + block)
-        return redirect(url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2])
-                        + "#stack-webserver-" + page_id)
+        return _apply_answer(r, url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2])
+                             + "#stack-webserver-" + page_id, " @" + block, refused="err")
 
     @app.post("/webserver/stacks")
     def stack_webs_configure():
@@ -3634,12 +3696,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             access_mode=f.get("access_mode", ""),
             cidrs=[x.strip() for x in f.get("cidrs", "").split(",") if x.strip()],
             confirm=phrase in ("enable-remote", "enable-remote-danger"),
-            confirm_public=(phrase == "enable-remote-danger"))
+            confirm_public=(phrase == "enable-remote-danger"), **_apply_opts())
         # ONE banner at the bulk form: the summary its title, each refused or noted item one line.
-        flash(r.summary, ("ok" if r.ok else "err") + " @ws-stackwebs")
-        for d in r.details:
-            flash(d, ("warn" if r.ok else "err") + " @ws-stackwebs")
-        return redirect(url_for("stacks_overview", wsg=1) + "#ws-stackwebs")
+        return _apply_answer(r, url_for("stacks_overview", wsg=1) + "#ws-stackwebs", " @ws-stackwebs", refused="err")
 
     @app.route("/webserver/reset", methods=["POST"])
     def webserver_reset():

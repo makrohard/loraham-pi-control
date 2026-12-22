@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses as _dc
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ from . import (
     reslock,
     runtime_fs,
     updater_units,
+    webserver_restart,
 )
 from . import config as _config
 from . import listeners as _listener_inv
@@ -478,7 +480,7 @@ class WebserverOpsMixin:
                                   dns_sans=None, ip_sans=None, allowed_cidrs=None,
                                   confirm=False, confirm_public=False,
                                   accept_unverified: bool = False,
-                                  replace_digest: str | None = None) -> ActionResult:
+                                  replace_digest: str | None = None, restart_later: bool = False) -> ActionResult:
         """The console's Settings "Apply": save the fields and activate them. `remote_exposed` follows `bind`. A remote
         bind needs `confirm`, and `confirm_public` too for a public range, no client authentication or http; replacing
         the installed certificate needs that replacement's `replace_digest`. Without them nothing is saved. Else the
@@ -544,9 +546,8 @@ class WebserverOpsMixin:
             san_notes = (self._expose_add_san_and_reissue(lan_ip, accept_unverified,
                                                           submitted=(e_dns, e_ip))[1]
                          if remote else [])
-        ar = self.webserver_apply()
-        return ActionResult(ar.ok, ar.summary, details=[*san_notes, *ar.details],
-                            next_commands=ar.next_commands, data=ar.data)
+        return self._apply_saved(lambda ar: ActionResult(ar.ok, ar.summary, details=[*san_notes, *ar.details],
+                                                         next_commands=ar.next_commands, data=ar.data), restart_later)
 
     # ---- per-stack web-UI reverse proxies -------------------------------------------------
 
@@ -1204,15 +1205,14 @@ class WebserverOpsMixin:
                             details=details, next_commands=["lhpc webserver apply"])
 
     @invalidates_snapshot
-    def stack_web_configure_apply(self, page_id: str, **kwargs) -> ActionResult:
+    def stack_web_configure_apply(self, page_id: str, *, restart_later: bool = False, **kwargs) -> ActionResult:
         """The page panel's "Apply": save this proxy's policy, then run `webserver_apply`. A refused save (e.g. a
         missing confirmation) applies nothing."""
         r = self.stack_web_configure(page_id, **kwargs)
         if not r.ok:
             return r
-        ar = self.webserver_apply()
-        return ActionResult(ar.ok, ar.summary, details=[*r.details, *ar.details],
-                            next_commands=ar.next_commands, data=ar.data)
+        return self._apply_saved(lambda ar: ActionResult(ar.ok, ar.summary, details=[*r.details, *ar.details],
+                                                         next_commands=ar.next_commands, data=ar.data), restart_later)
 
     def _stack_webs_candidates(self, pages=None) -> list:
         """Which port a bulk Apply uses for each page: the saved one (kept), else its default
@@ -1256,7 +1256,7 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def stack_webs_configure_apply(self, *, mode, scheme, access_mode, cidrs,
-                                   confirm=False, confirm_public=False) -> ActionResult:
+                                   confirm=False, confirm_public=False, restart_later: bool = False) -> ActionResult:
         """The bulk form's Apply: one proxy policy for every eligible page. Ports stay per page: a saved one is kept, a
         missing one gets its default (`_stack_webs_candidates`). The set is checked by the rules of a single save, and
         any problem refuses it all. Else it is saved in one locked write, and `webserver_apply` runs once."""
@@ -1335,11 +1335,9 @@ class WebserverOpsMixin:
         # Same post-save presentation as the single-stack path (shared helper).
         for sid, c in candidates.items():
             details += self._stack_web_saved_details(sid, c)
-        ar = self.webserver_apply()
-        return ActionResult(ar.ok, f"common policy saved for {len(candidates)} stack web "
-                            f"UI(s). {ar.summary}",
-                            details=[*details, *ar.details],
-                            next_commands=ar.next_commands, data=ar.data)
+        return self._apply_saved(lambda ar: ActionResult(
+            ar.ok, f"common policy saved for {len(candidates)} stack web UI(s). {ar.summary}",
+            details=[*details, *ar.details], next_commands=ar.next_commands, data=ar.data), restart_later)
 
     @invalidates_snapshot
     def webserver_expose(self, cidrs, *, access_mode=None, confirm=False,
@@ -1882,14 +1880,24 @@ class WebserverOpsMixin:
         except Exception:
             return "waiting"
 
+    def _apply_saved(self, result, restart_later: bool) -> ActionResult:
+        """`webserver_apply` for settings just saved. `result` makes the caller's result of its result, and of the one a
+        later restart ends with."""
+        ar = self.webserver_apply(restart_later=True) if restart_later else self.webserver_apply()
+        return webserver_restart.wrap(ar, result)
+
     @invalidates_snapshot
-    def webserver_apply(self, automatic: bool = False) -> ActionResult:
+    def webserver_apply(self, automatic: bool = False, restart_later: bool = False) -> ActionResult:
         """Activate the saved config: render and validate it, promote it, reload the running nginx, verify. An invalid
         config is not promoted. Without a running nginx it starts none and says that the service needs a repair.
 
         A reload cannot move a listener that nginx holds between loopback and 0.0.0.0, the console's or a stack proxy's.
         When a listener does not match the saved exposure, nginx is restarted and checked again; a move that did not
-        happen is reported as a failure."""
+        happen is reported as a failure.
+
+        `restart_later`: the caller's own connection goes through nginx, so a restart would cut its answer off. When one
+        is needed, the result is ok and `data["restart"]` holds the call that restarts, checks and returns the final
+        result; the caller runs it once it has answered."""
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
@@ -1911,9 +1919,10 @@ class WebserverOpsMixin:
                                 data={"firewall_gate": "pending"})
         self._ws_apply_pending_clear()                # gate passed: the deferral is discharged
         # An allowed gate can still carry a warning: added here once, it is on every outcome.
-        return self._with_gate_note(self._webserver_apply_after_gate(config.webserver, proxies, policy), gate_msg, gate_cmds)
+        return webserver_restart.wrap(self._webserver_apply_after_gate(config.webserver, proxies, policy, restart_later),
+                                      lambda res: self._with_gate_note(res, gate_msg, gate_cmds))
 
-    def _webserver_apply_after_gate(self, cfg, proxies, policy) -> ActionResult:
+    def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False) -> ActionResult:
         """What `webserver_apply` does once the firewall gate allowed it. `policy`: what the record says of the two."""
         # Stage + validate BEFORE touching the live config; promote atomically only on success
         # (a failed nginx -t leaves the previous proven live config byte-for-byte intact).
@@ -1968,48 +1977,17 @@ class WebserverOpsMixin:
         # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
         # whose Conflicts= and OnSuccess= stop and start nginx.
         if os.environ.get("INVOCATION_ID"):
-            return self._apply_via_restart_watcher(cfg, proxies, policy, _listeners_ok)
-        rstate, rmsg2 = _ws.restart(self._system, self._paths)
-        if rstate != "restarted":
-            # Evidence for the failed result, no second chance: a dead nginx has "absent" listeners.
-            ev = self._ws_verify(cfg, proxies)
-            return ActionResult(False, f"nginx restart failed: {rmsg2}",
-                                next_commands=["systemctl --user restart lhpc-nginx.service",
-                                               "lhpc webserver logs"], data=ev)
-        ev = self._ws_verify(cfg, proxies)
-        if _listeners_ok(ev):
-            self._record_applied(policy)
-            return ActionResult(True, "webserver configuration applied; nginx restarted to move "
-                                "the listener", data=ev)
-        scope = ev.get("effective", {}).get("listener_scope", "unknown")
-        stuck = ev["checks"].get("stack_listener_mismatch_stacks", [])
-        what = (f"the console listener is still '{scope}' (desired remote_exposed="
-                f"{cfg.remote_exposed})" if ev["checks"].get("remote_listener_matches") != "ok"
-                else f"stack proxy listener(s) did not rebind: {', '.join(stuck)}")
-        return ActionResult(
-            False, f"configuration applied but {what} — the bind change did not take effect even "
-            "after an automatic restart; inspect the nginx error log", details=[rmsg2],
-            next_commands=["systemctl --user restart lhpc-nginx.service",
-                           "lhpc webserver logs"], data=ev)
+            if (refused := webserver_restart.watcher_refusal(self)) is not None:
+                return refused
+            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, policy, _listeners_ok)
+        else:
+            restart = functools.partial(webserver_restart.by_unit, self, cfg, proxies, policy, _listeners_ok)
+        return webserver_restart.later(self, restart, ev) if restart_later else restart()
 
     def _apply_via_restart_watcher(self, cfg, proxies, policy, listeners_ok) -> ActionResult:
         """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
-        service claimed it and a verify shows that the listeners match. It refuses when the restart units are not the
-        expected ones. A timeout with the request still there means that the watcher does not run; with the request
-        claimed, the problem is in nginx."""
-
-        root = str(self._paths.runtime_root)
-        _, checkout, venv = updater_units.deployment_paths(root)
-        user_dir = self._user_unit_dir()
-        hatch_ok = all(
-            updater_units.verify(user_dir, k, root, checkout, venv) == updater_units.OK
-            for k in (updater_units.RESTART_UNIT, updater_units.RESTART_PATH_UNIT))
-        if not hatch_ok:
-            return ActionResult(
-                False, "configuration applied, but the bind change needs an nginx restart, which the web "
-                "console cannot do, and the restart watcher could not be verified: run "
-                "`lhpc self-update --repair-integration` once, or `lhpc webserver apply` from a shell.",
-                next_commands=["lhpc self-update --repair-integration", "lhpc webserver apply"])
+        service claimed it and a verify shows that the listeners match. A timeout with the request still there means that
+        the watcher does not run; with the request claimed, the problem is in nginx."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         try:
             m = runtime_fs.open_marker_excl(self._paths, req, "restart\n")
