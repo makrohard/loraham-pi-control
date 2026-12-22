@@ -1085,6 +1085,7 @@ def test_home_links_to_the_apply_button_below_its_commands_where_a_press_can_hel
         doc = parse(client.get("/").get_data(as_text=True))
         commands = [doc.by_id(c) for c in ("fw-apply", "ws-apply") if doc.present(c)]
         links = [a for a in doc.find("a") if a["href"] == HOME_LINK]
+        assert auto.advice(quiet.svc(), quiet.status())[0] in doc.text      # the firewall's follow-up lines are there
         assert len(commands) == 2 * command and len(links) == link
         if link:
             assert links[0].index > commands[-1].index and links[0].text.startswith("Apply here:")

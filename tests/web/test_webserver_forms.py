@@ -111,7 +111,7 @@ def test_the_consoles_own_form_opens_on_the_saved_settings_and_apply_keeps_them(
     assert svc.config().webserver == before
 
 
-# --- Firewall › Apply & commands: a button under each command ----------------------------------------------------
+# --- Firewall › Apply & commands: a button under both apply commands ----------------------------------------------------
 
 COMMANDS_PAGE = "/stacks/controller/menu/firewall-apply"
 
