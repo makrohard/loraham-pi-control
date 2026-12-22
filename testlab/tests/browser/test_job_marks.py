@@ -301,11 +301,29 @@ def test_the_script_shows_a_failed_start_red_and_the_dismiss_of_a_finished_one(f
                    "r2": [row + "done", False], "b2": [row + "done", True]}
 
 
+# `asksOut`: the page's /api/tasks requests whose answer it has not handled yet (one task after the answer's JSON is read).
+_ACTED = """window.asksOut = 0;
+const ask = window.fetch, json = Response.prototype.json;
+window.fetch = function (url) {
+  if (url === "/api/tasks") window.asksOut += 1;
+  return ask.apply(window, arguments);
+};
+Response.prototype.json = function () {
+  const read = json.call(this);
+  if (this.url.endsWith("/api/tasks")) read.then(() => {
+    const next = new MessageChannel();
+    next.port1.onmessage = () => { window.asksOut -= 1; };
+    next.port2.postMessage(0);
+  });
+  return read;
+};"""
+
+
 def _reloads(flask_page, path):
     """`path` with an empty feed and a paused clock: (page, feed, the page loads from now on, poll). `poll` moves the
     page to its next poll and returns once the answer was handled."""
     feed = {"tasks": []}
-    page, _posts = flask_page(path=path, installed=("kiss",))
+    page, _posts = flask_page(path=path, installed=("kiss",), init_script=_ACTED)
     now = page.evaluate("() => Date.now()") / 1000
     page.clock.install(time=now - 60)
     page.clock.pause_at(now + 1)
@@ -313,15 +331,16 @@ def _reloads(flask_page, path):
         status=200, content_type="application/json", body=json.dumps({"tasks": feed["tasks"]})))
     with page.expect_response("**/api/tasks"):
         page.reload()
-    page.evaluate("() => 1")
+    handled = "() => window.asksOut === 0"
+    page.wait_for_function(handled)
     loads = []
     page.on("request", lambda r: loads.append(r) if r.is_navigation_request() else None)
 
     def poll():
+        page.wait_for_function(handled)                 # also the first request of a page that was just loaded
         with page.expect_response("**/api/tasks"):
             page.clock.run_for(_POLL)
-        page.evaluate("() => new Promise(done => { const c = new MessageChannel();"      # the answer's handlers ran
-                      " c.port1.onmessage = () => done(1); c.port2.postMessage(0); })")
+        page.wait_for_function(handled)
     return page, feed, loads, poll
 
 
