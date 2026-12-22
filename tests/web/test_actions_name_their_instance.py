@@ -73,7 +73,7 @@ def test_connect_runs_as_the_detached_start_and_never_in_the_page_request(tmp_pa
     monkeypatch.setattr(ControllerService, "start", lambda self, *a, **k: inline.append(a) or ActionResult(True, "x"))
     monkeypatch.setattr(reticulum_members, "save_join", lambda svc, sid, inst: (True, ""))
     c = web()
-    page = _post(c, csrf, op="join", target="reticulum@r2").get_data(as_text=True)
+    page = _post(c, csrf, op="join", target="reticulum@r2")
     assert (spawns, inline) == ([("start", "reticulum", "r2", True)], []), (spawns, inline)
     assert _flashes(page) == []
 
@@ -81,9 +81,12 @@ def test_connect_runs_as_the_detached_start_and_never_in_the_page_request(tmp_pa
 _OWN = "/stacks/kiss/menu/stackrow-kiss"
 
 
-def _flashes(body):
+def _flashes(page):
+    """The flashes of a full page (200, with the task banner's place)."""
     from htmlq import parse
-    return [d.text for d in parse(body).find("p", class_="flash")]
+    doc = parse(page.get_data(as_text=True))
+    assert page.status_code == 200 and doc.present("task-banner"), page.status
+    return [d.text for d in doc.find("p", class_="flash")]
 
 
 def _rows(body):
@@ -142,14 +145,14 @@ def test_a_spawned_start_shows_in_the_task_banner_alone(tmp_path, monkeypatch, w
     verb, sid = job.split()
     log = f"web-{verb}-{sid}-{target[-2:]}.log"
     body = got.get_data(as_text=True)
-    assert (_rows(body), _flashes(body)) == ([(cls, job, hint, f"/logs/{sid}?job={log}")], [])
+    assert (_rows(body), _flashes(got)) == ([(cls, job, hint, f"/logs/{sid}?job={log}")], [])
 
 
 @pytest.mark.needs_session                 # the job marker carries the child's identity
 def test_a_refused_start_still_says_why(tmp_path, monkeypatch, web, csrf, child):
     _box(tmp_path, monkeypatch)
     c = web()
-    first, second = (_flashes(_post(c, csrf, op="start", target="kiss@r1").get_data(as_text=True)) for _ in range(2))
+    first, second = (_flashes(_post(c, csrf, op="start", target="kiss@r1")) for _ in range(2))
     assert first == [] and len(second) == 1 and "already in progress" in second[0], (first, second)
 
 

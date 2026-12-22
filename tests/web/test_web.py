@@ -2738,6 +2738,12 @@ def _spy_spawns(monkeypatch, admission="admitted", reason=""):
     return spawns
 
 
+def _shows_no_flash(response):
+    """A full page (200, with the task banner's place) without a flash."""
+    doc = parse(response.get_data(as_text=True))
+    return response.status_code == 200 and doc.present("task-banner") and not doc.find("p", class_="flash")
+
+
 def _chat_ready(web, tmp_path):
     """chat installed + built, with an operator callsign the plan accepts."""
     from lhpc.core.services import ControllerService as _CS
@@ -2758,7 +2764,7 @@ def test_routine_start_runs_with_no_page_between(tmp_path, monkeypatch, web, csr
     r = c.post("/action", data={"_csrf": tok, "op": "start", "target": "chat@r1", "from": "dash"})
     assert r.status_code == 302 and r.headers["Location"].endswith("/")
     assert spawns == [("start", "chat", "", False, False, "r1")] and calls == []       # W2: chat@r1, no band
-    assert not parse(c.get("/").get_data(as_text=True)).find("p", class_="flash")
+    assert _shows_no_flash(c.get("/"))
 
 
 def test_routine_restart_runs_with_no_page_between(tmp_path, monkeypatch, web, csrf):
@@ -2772,7 +2778,7 @@ def test_routine_restart_runs_with_no_page_between(tmp_path, monkeypatch, web, c
     r = c.post("/action", data={"_csrf": tok, "op": "restart", "target": "chat@r1"})
     assert r.status_code == 302                                # no stage-1 page
     assert spawns == [("restart", "chat", "", False, False, "r1")]
-    assert not parse(c.get("/stacks").get_data(as_text=True)).find("p", class_="flash")
+    assert _shows_no_flash(c.get("/stacks"))
 
 
 def test_a_crafted_post_with_the_old_launch_fields_changes_nothing(tmp_path, monkeypatch, web, csrf):
@@ -2976,7 +2982,7 @@ def test_a_blocked_spawn_flashes_and_a_pending_one_does_not(tmp_path, monkeypatc
     assert "already in progress" in c.get("/").get_data(as_text=True)
     _spy_spawns(monkeypatch, admission="pending")
     c.post("/action", data={"_csrf": tok, "op": "start", "target": "chat@r1", "from": "dash"})
-    assert not parse(c.get("/").get_data(as_text=True)).find("p", class_="flash")      # the task banner says it
+    assert _shows_no_flash(c.get("/"))                         # the task banner says it
 
 
 def test_a_pending_build_flashes_admission_not_yet_confirmed(monkeypatch, web, csrf):
