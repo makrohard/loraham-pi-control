@@ -29,7 +29,7 @@ Main features
   settings await one. Reticulum's page stays when its node moves to another radio.
 - Webserver: after a start with an unverified firewall the console opens to the network again by itself once the
   firewall is verified, when no other webserver settings await an Apply.
-- Webserver: a server certificate renewed in the console is served at once.
+- Webserver: renewing the server certificate in the console asks nginx to reload.
 
 ## 0.17.0
 

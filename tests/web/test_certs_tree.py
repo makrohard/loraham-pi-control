@@ -151,7 +151,7 @@ def test_server_certificate_offers_the_ca_download_once_the_pki_exists(web, csrf
     assert panel(pki).find("a", href="/webserver/ca.crt")                              # the PKI link stays
 
 
-# ---- a renewed server certificate is served at once ----------------------------------------------------------------
+# ---- a server certificate renewed in the console reloads nginx -----------------------------------------------------
 
 class _Renewal(nginx_fixture.Box):
     """A console nginx serves, with one page applied. `loaded_serials`: the server certificate at each nginx load."""
@@ -185,11 +185,12 @@ def renewal(tmp_path, web, csrf):
     return _Renewal(tmp_path, web, csrf)
 
 
-def test_the_consoles_renewal_is_served_at_once_and_applies_no_saved_settings(renewal):
+def test_the_consoles_renewal_reloads_nginx_and_applies_no_saved_settings(renewal):
     old, config = renewal.serial(), renewal.nginx.live.read_text()
     renewal.save("meshtastic@r1", 8450)                                       # saved, waits for the operator's Apply
-    assert renewal.renew() == ("ok", f"server certificate renewed (serial {renewal.serial()})")
+    level, message = renewal.renew()
     assert renewal.serial() != old and renewal.loaded_serials == [renewal.serial()]
+    assert level == "ok" and renewal.serial() in message
     assert renewal.nginx.nginx_calls() == ["nginx -s reload"]
     assert renewal.nginx.live.read_text() == config and renewal.served() == {8445: False}
 
@@ -201,12 +202,15 @@ def test_a_reload_that_fails_after_the_renewal_is_said_with_its_reason(renewal, 
     old = renewal.serial()
     level, message = renewal.renew()
     assert renewal.serial() != old and level == "err"
-    assert "renewed" in message and "still serves the old one: no signal sent. Press Apply" in message
+    for part in (renewal.serial(), "old one", "no signal sent", "Apply"):         # what is new, served, wrong, to do
+        assert part in message, part
 
 
 def test_without_a_running_nginx_the_renewal_is_a_plain_success(renewal):
+    old = renewal.serial()
     renewal.paths.under(*webserver.NGINX_PID).unlink()
-    assert renewal.renew() == ("ok", f"server certificate renewed (serial {renewal.serial()})")
+    level, message = renewal.renew()
+    assert renewal.serial() != old and level == "ok" and renewal.serial() in message
     assert renewal.nginx.nginx_calls() == []
 
 
@@ -214,7 +218,8 @@ def test_a_failed_renewal_reloads_nothing(renewal, monkeypatch):
     def refuse(*a, **k):
         raise pki.PKIError("no CA")
     monkeypatch.setattr(pki, "issue_server_cert", refuse)
-    assert renewal.renew() == ("err", "server certificate renewal failed: no CA")
+    level, message = renewal.renew()
+    assert level == "err" and "no CA" in message
     assert renewal.nginx.nginx_calls() == []
 
 

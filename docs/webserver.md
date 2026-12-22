@@ -93,7 +93,7 @@ Flags: [CLI](cli.md#webserver).
    certificate (the console's Apply does only to add the box's own LAN address), so a SAN without
    `tls-renew` is saved but not served (the browser reports a name mismatch while status reports
    the config as applied). The command only writes the new certificate and the next `apply` serves
-   it; the console's **Renew server certificate** also serves it. Installed client credentials keep
+   it; the console's **Renew server certificate** also requests an nginx reload. Installed client credentials keep
    working; only `init` recreates the CAs. **Never re-run `init` on a box with a PKI**: it voids
    every client certificate.
 2. **Turn on remote access.** `--cidr` is repeatable and REPLACES the allowed list; the default
@@ -359,8 +359,9 @@ success only once the listeners match the desired exposure.
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
   setting was in an earlier Apply; else nginx stays as it is and the message says to press Apply. On the command line
   `lhpc hardware remove` names `lhpc webserver apply` as the next step while nginx may still have a page of the radio.
-- **Renew server certificate in the console**: a running nginx reloads and serves the new certificate at once. Saved
-  settings that wait for an Apply keep waiting. If the reload fails, the message says so; press Apply then.
+- **Renew server certificate in the console**: it also requests an immediate reload of a running nginx, for the new
+  certificate. Saved settings that wait for an Apply keep waiting. If the reload command fails, the message says so;
+  press Apply then.
 - **nginx not running**: `apply` reports **"the nginx service is not active — repair it from a shell"** and starts
   nothing; start it from an operator shell with `lhpc webserver start-service` (or
   `systemctl --user enable --now lhpc-nginx.service`).

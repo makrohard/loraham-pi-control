@@ -1605,7 +1605,7 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_tls_renew(self, accept_unverified: bool = False, *, serve: bool = False) -> ActionResult:
-        """`serve` (the console): a running nginx reads the new certificate at once. A reload, not `webserver_apply`,
+        """`serve` (the console): a running nginx is told to reload at once. A reload, not `webserver_apply`,
         which would also serve saved settings that wait for the operator's Apply."""
         refused = self._clock_gate("renew the server certificate", accept_unverified)
         if refused is not None:
