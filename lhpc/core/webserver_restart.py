@@ -45,8 +45,8 @@ def watcher_refusal(svc) -> ActionResult | None:
     return None
 
 
-def by_unit(svc, cfg, proxies, policy, listeners_ok) -> ActionResult:
-    """Move a listener by restarting nginx's unit, then check the listeners again."""
+def by_unit(svc, cfg, proxies, record, listeners_ok) -> ActionResult:
+    """Move a listener by restarting nginx's unit, then check the listeners again. `record` stores the policy."""
     rstate, rmsg2 = _ws.restart(svc._system, svc._paths)
     if rstate != "restarted":
         # Evidence for the failed result, no second chance: a dead nginx has "absent" listeners.
@@ -56,7 +56,7 @@ def by_unit(svc, cfg, proxies, policy, listeners_ok) -> ActionResult:
                                            "lhpc webserver logs"], data=ev)
     ev = svc._ws_verify(cfg, proxies)
     if listeners_ok(ev):
-        svc._record_applied(policy)
+        record()
         return ActionResult(True, "webserver configuration applied; nginx restarted to move "
                             "the listener", data=ev)
     scope = ev.get("effective", {}).get("listener_scope", "unknown")

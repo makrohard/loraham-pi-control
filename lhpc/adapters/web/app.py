@@ -1885,6 +1885,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         with _flashes_untouched():
             return mid if _submenus.chain(_owner_menus(owner)[1], mid) else ""
 
+    def _result_place() -> str:
+        """The clicked row of a POST (`_slot`), more precise than its level, else the acted level; a bad `_slot` is
+        ignored."""
+        slot = request.form.get("_slot", "")
+        try:
+            return slot if _SLOT_ID.fullmatch(slot) else _acted_level()
+        except Exception:                                                  # never break the POST's answer
+            return ""
+
     @app.after_request
     def _address_results(response):
         """Every result a POST flashed WITHOUT an address (`@<panel>`) is addressed to the clicked row (`_slot`),
@@ -1896,13 +1905,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         new = flashes[request.environ["lhpc.flash_n"]:]
         if not any("@" not in str(cat) for cat, _msg in new):
             return response
-        # The clicked button names its row (`_slot`): the result goes right under that row, more precise than the
-        # level; a bad value is ignored (then the level)
-        slot = request.form.get("_slot", "")
-        try:
-            level = slot if _SLOT_ID.fullmatch(slot) else _acted_level()
-        except Exception:                                                  # never break the POST's answer
-            level = ""
+        level = _result_place()
         if level:
             n = request.environ["lhpc.flash_n"]
             session["_flashes"] = flashes[:n] + [(cat if "@" in str(cat) else f"{cat} @{level}", msg)
@@ -3552,6 +3555,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not (run or moved):
             show(r)
             return redirect(back)
+        # The result is shown by a later GET: settle here where this POST's form is (`_address_results`, `_menu_return`).
+        dest = dest or (f" @{place}" if (place := _result_place()) else "")
+        back = _menu_return(redirect(back)).headers["Location"]
         entry = {"result": None if run else r, "show": show, "back": back, "moved": moved}
         token = _applies.put(entry)
         resp = Response(_apply_wait_page(token, entry))
@@ -3561,14 +3567,19 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 entry["result"] = run()
             except Exception as exc:
                 entry["result"] = _ActionResult(False, f"the restart of nginx failed: {exc}")
+            if not entry["result"].ok:                # the browser may never come back to read it
+                print(f"WARN web server settings not in force after the Restarting page: {entry['result'].summary}",
+                      file=sys.stderr, flush=True)
 
         if run:
             resp.call_on_close(lambda: _defer(_UPDATE_QUEUE_DELAY_S, _restart))
         return resp
 
     def _apply_wait_page(token: str, entry: dict) -> str:
+        # While the restart is still to run, this address is the one that can tell that it failed.
+        here = url_for("webserver_applied", token=token)
         return render_template("updating.html", version=__version__, moved=entry["moved"],
-                               nginx_back=entry["moved"] + url_for("webserver_applied", token=token))
+                               pending=entry["result"] is None, here=here, nginx_back=entry["moved"] + here)
 
     @app.get("/webserver/applied/<token>")
     def webserver_applied(token: str):
@@ -3578,7 +3589,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if entry is None:
             return _ws_back()
         if entry["result"] is None:
-            entry["moved"] = ""                      # this browser is at the right address
             return _apply_wait_page(token, entry)
         _applies.take(token)
         entry["show"](entry["result"])

@@ -199,6 +199,18 @@ class WebserverOpsMixin:
         except Exception:
             pass
 
+    def _record_if_still_saved(self, policy) -> None:
+        """`_record_applied` for a restart that ran after the answer: when other settings were saved meanwhile, nginx may
+        run those, and their own Apply records them."""
+        try:
+            self._invalidate_config()
+            config = self.config()
+            if self._ws_policy(self._stack_web_proxies(config), config) != policy:
+                return
+        except Exception:
+            return
+        self._record_applied(policy)
+
     # ---- Apply deferred by the firewall gate ---------------------------------------------------
     # The gate defers an Apply that the operator already confirmed, and a loopback-only start of nginx leaves one too
     # (`_ws_reopens`). The marker records it, so that the watchdog can run it once the firewall covers what nginx binds.
@@ -1976,15 +1988,16 @@ class WebserverOpsMixin:
         # The console's unit cannot reach the user bus (`InaccessiblePaths`): a compromised console must not command
         # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
         # whose Conflicts= and OnSuccess= stop and start nginx.
+        record = functools.partial(self._record_if_still_saved if restart_later else self._record_applied, policy)
         if os.environ.get("INVOCATION_ID"):
             if (refused := webserver_restart.watcher_refusal(self)) is not None:
                 return refused
-            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, policy, _listeners_ok)
+            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, record, _listeners_ok)
         else:
-            restart = functools.partial(webserver_restart.by_unit, self, cfg, proxies, policy, _listeners_ok)
+            restart = functools.partial(webserver_restart.by_unit, self, cfg, proxies, record, _listeners_ok)
         return webserver_restart.later(self, restart, ev) if restart_later else restart()
 
-    def _apply_via_restart_watcher(self, cfg, proxies, policy, listeners_ok) -> ActionResult:
+    def _apply_via_restart_watcher(self, cfg, proxies, record, listeners_ok) -> ActionResult:
         """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
         service claimed it and a verify shows that the listeners match. A timeout with the request still there means that
         the watcher does not run; with the request claimed, the problem is in nginx."""
@@ -2006,7 +2019,7 @@ class WebserverOpsMixin:
                 continue                            # between declarative stop and OnSuccess start
             ev = self._ws_verify(cfg, proxies)
             if listeners_ok(ev):
-                self._record_applied(policy)
+                record()
                 return ActionResult(
                     True, "webserver configuration applied; nginx restarted via the restart watcher", data=ev)
         if req.exists():

@@ -360,8 +360,9 @@ success only once the listeners match the desired exposure.
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
 - **Apply in the console** (LHPC Webserver, Web Proxies All Stacks, a stack's own proxy, Firewall): when nginx must
   restart, the console answers with the "Restarting" page first and restarts nginx about 1 s later. The page does not
-  reload itself; its button opens the console with the result of the Apply. When the console's scheme or port changed,
-  or it now listens on loopback only, the page links the new address.
+  reload itself; its button opens the console with the result of the Apply. When the console's scheme or port changes,
+  or it closes to loopback while the browser is not on the box, the page links the new address. Until the restart is
+  done, the button stays on the old address: if the console still opens there, it shows why the change is not in force.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
   setting was in an earlier Apply; else nginx stays as it is and the message says to press Apply. On the command line

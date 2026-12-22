@@ -398,7 +398,7 @@ class _MovingFake(FakeSystem):
 
     def tcp_listeners(self):
         ports = self.held
-        if self.flipped:
+        if self.flipped or ["systemctl", "--user", "restart", "lhpc-nginx.service"] in self.calls:
             cfg = load_config(self.root)
             ports = {cfg.webserver.port: "0.0.0.0" if cfg.webserver.remote_exposed else "127.0.0.1",
                      **{c.port: "0.0.0.0" if c.remote else "127.0.0.1" for c in cfg.stackweb.values() if c.enabled}}
@@ -489,6 +489,79 @@ def test_a_restart_that_fails_after_the_answer_is_shown_by_the_button(moving):
     assert "logs/lhpc-nginx-restart.log" in page
 
 
+@pytest.mark.parametrize("place", ["row", "level"])
+def test_the_result_after_a_restart_returns_to_the_page_and_place_of_the_form(moving, place):
+    _seed_meshcom_public(moving.paths)
+    level = "/stacks/controller/menu/webserver-row--lhpc-webgui"
+    doc = parse(moving.client.get(level, headers=VIA_NGINX).get_data(as_text=True))
+    form = doc.within(next(f for f in doc.find("form") if f["action"] == "/webserver/configure"))
+    fields = {c["name"]: form.field_default(c["name"]) or "" for tag in ("input", "select") for c in form.find(tag)
+              if c["name"] and c["type"] != "checkbox" and c["name"] != "_csrf"}
+    assert fields["return"] == level
+    if place == "row":
+        fields["_slot"] = next(b["value"] for b in form.find("button", name="_slot"))
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    button = _return_button(moving.post("/webserver/configure", fields))
+    moving.deferred[0][1]()
+    done = moving.client.get(button, headers=VIA_NGINX)
+    assert done.headers["Location"].partition("#")[0] == level
+    with moving.client.session_transaction() as kept:
+        [(category, text)] = kept["_flashes"]
+    assert "nginx restarted via the restart watcher" in text
+    assert category == "ok @" + fields.get("_slot", "webserver-row--lhpc-webgui")
+
+
+def test_a_console_outside_the_managed_unit_restarts_nginx_after_its_answer(moving, monkeypatch):
+    monkeypatch.delenv("INVOCATION_ID")
+    _seed_meshcom_public(moving.paths)
+    restart = ["systemctl", "--user", "restart", "lhpc-nginx.service"]
+    button = _return_button(moving.post("/webserver/apply"))
+    assert restart not in moving.fake.calls
+    moving.deferred[0][1]()
+    assert restart in moving.fake.calls
+    page = moving.client.get(button, headers=VIA_NGINX, follow_redirects=True).get_data(as_text=True)
+    assert "nginx restarted to move the listener" in page
+
+
+def test_a_restart_that_breaks_off_is_shown_and_logged(moving, monkeypatch, capsys):
+    _seed_meshcom_public(moving.paths)
+    button = _return_button(moving.post("/webserver/apply"))
+
+    def broken(paths):
+        raise RuntimeError("no pid file today")
+    moving.watcher()
+    monkeypatch.setattr(webserver, "nginx_master_active", broken)
+    moving.deferred[0][1]()
+    assert "WARN" in (err := capsys.readouterr().err) and "no pid file today" in err
+    page = moving.client.get(button, headers=VIA_NGINX, follow_redirects=True).get_data(as_text=True)
+    assert "no pid file today" in page
+
+
+def test_the_firewalls_note_is_on_the_result_after_the_restart(moving, monkeypatch):
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation",
+                        lambda self, ports: (True, "the firewall scripts are out of date", []))
+    _seed_meshcom_public(moving.paths)
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    button = _return_button(moving.post("/webserver/apply"))
+    moving.deferred[0][1]()
+    page = moving.client.get(button, headers=VIA_NGINX, follow_redirects=True).get_data(as_text=True)
+    assert "nginx restarted via the restart watcher" in page and "the firewall scripts are out of date" in page
+
+
+@pytest.mark.parametrize("saved_meanwhile", [False, True])
+def test_a_later_restart_records_its_policy_only_while_it_is_the_saved_one(moving, saved_meanwhile):
+    """A second Apply between the first one's answer and its restart: nginx then runs the second one's settings."""
+    _seed_meshcom_public(moving.paths)
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    moving.post("/webserver/apply")
+    if saved_meanwhile:
+        config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")   # the same listeners
+    moving.deferred[0][1]()
+    assert moving.fake.flipped
+    [page] = webserver.read_applied(moving.paths)["proxies"]
+    assert page["bind"] == ("127.0.0.1" if saved_meanwhile else "0.0.0.0")               # the old record, or this Apply's
+
+
 def test_an_apply_that_moves_the_console_links_its_new_address(moving):
     """nginx only reloads for a new port, but the page's own address is gone after it."""
     moving.fake.held = {8443: "127.0.0.1", 9443: "127.0.0.1", 8444: "127.0.0.1"}
@@ -500,15 +573,25 @@ def test_an_apply_that_moves_the_console_links_its_new_address(moving):
     assert "webserver configuration applied and nginx reloaded" in shown.get_data(as_text=True)
 
 
-def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_address(moving):
+def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_address(moving, capsys):
+    """Until the restart is done the console is still open to the LAN: the page must not say that it is closed."""
+    lan = {"X-LHPC-Peer": "remote", "Host": "192.168.0.5"}
     config.save_webserver_config(moving.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.0.0/24"],
-                                 access_mode="auth-everywhere")
+                                 access_mode="auth-everywhere", ip_sans=["192.168.0.5"])
     _seed_applied(moving.paths, console_bind="0.0.0.0", proxies=[("meshcom@r1", "127.0.0.1", 8444)])
     moving.fake.held = {8443: "0.0.0.0", 8444: "127.0.0.1"}
     page = moving.post("/webserver/configure", {"bind": "127.0.0.1"},
-                       {"X-LHPC-Peer": "remote", "Host": "192.168.0.5"})
-    assert _return_button(page).startswith("https://127.0.0.1:8443/webserver/applied/")
-    assert "SSH tunnel" in page.get_data(as_text=True) and len(moving.deferred) == 1
+                       lan)
+    text = page.get_data(as_text=True)
+    [new] = [a["href"] for a in parse(text).find("a") if a.text == "https://127.0.0.1:8443"]
+    assert new.startswith("https://127.0.0.1:8443/webserver/applied/") and "SSH tunnel" in text
+    assert "address after the restart is" in " ".join(text.split()) and "address is now" not in text   # not done yet
+    here = _return_button(page)
+    assert here.startswith("/webserver/applied/")                  # this address tells whether it worked
+    moving.deferred[0][1]()                                        # nobody claims the request: still open to the LAN
+    assert "never picked up the request" in capsys.readouterr().err
+    shown = moving.client.get(here, headers=lan, follow_redirects=True)
+    assert shown.status_code == 200 and "never picked up the request" in shown.get_data(as_text=True)
 
 
 @pytest.mark.parametrize("case", ["only a reload", "refused", "firewall pending", "restart units missing", "not through nginx"])

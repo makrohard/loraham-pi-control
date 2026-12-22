@@ -4,7 +4,8 @@
   {# Static page (no script): the console stops itself to update or restart, so it cannot reliably run JS or
      reconnect on its own. The operator clicks the link below once the console is back. During the
      brief outage nginx serves the same branded page on 502 (see webserver._UPDATING_PAGE_HTML).
-     `nginx_back`: a Webserver Apply restarts nginx (or moved the console to `moved`); the button shows its result. #}
+     `nginx_back`: a Webserver Apply restarts nginx (or moved the console to `moved`); the button shows its result, at
+     this address (`here`) while the restart is `pending`. #}
   <div class="card">
     <header><h2>Restarting <span class="pill">LoRaHAM Pi Control</span></h2></header>
     <div class="body">
@@ -12,10 +13,15 @@
       <p class="depnote depnote-warn"><strong>The web server settings are being applied.</strong>
         The web server restarts or moves its address for that; it is back shortly, usually well under a minute.</p>
       {% if moved %}
-      <p>The console's address is now <a href="{{ nginx_back }}">{{ moved }}</a>.{% if '//127.0.0.1:' in moved %} Only
-        the box itself (or an SSH tunnel to it) reaches that address.{% endif %}</p>
+      <p>The console's address {{ "after the restart is" if pending else "is now" }}
+        <a href="{{ nginx_back }}">{{ moved }}</a>.{% if '//127.0.0.1:' in moved %} Only the box itself (or an SSH tunnel
+        to it) reaches that address.{% endif %}</p>
+      {% if pending %}
+      <p>The change is in force only once this address no longer answers: check it with the button. If the console still
+        opens, it shows why.</p>
       {% endif %}
-      <p><a class="act" href="{{ nginx_back }}"><button type="button">Return to the console &rarr;</button></a></p>
+      {% endif %}
+      <p><a class="act" href="{{ here if pending else nginx_back }}"><button type="button">Return to the console &rarr;</button></a></p>
       <p class="muted">This page does <strong>not</strong> refresh on its own: click the button when you are ready, and
         reload once more if the web server is still coming up. The console then shows the result of the Apply.</p>
       <p class="muted">Still stuck? <code>lhpc webserver logs</code> shows what happened;
