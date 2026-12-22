@@ -74,5 +74,9 @@ class Box:
         return {int(m[1]): "allow 0.0.0.0/0;" in b for b in blocks
                 if (m := re.search(r"listen [\d.]+:(\d+)", b)) and int(m[1]) != self.record()["console"]["port"]}
 
+    def start(self):
+        """nginx starts with the config on disk."""
+        self.nginx.loaded = self.nginx.live.read_text()
+
     def record(self):
         return webserver.read_applied(self.paths)

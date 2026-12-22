@@ -15,8 +15,12 @@ import re
 
 import pytest
 
+import nginx_fixture
+import radios_fixture
 from lhpc.core import firewall as fw
+from lhpc.core import runtime_fs
 from lhpc.core.service_base import ActionResult
+from lhpc.core.services import ControllerService
 
 import repo_paths
 from firewall_fixture import _candidate, _ep, _expected_live_json, _FakeSys, _seed_meta
@@ -2103,6 +2107,75 @@ def test_boot_gate_falls_back_to_loopback_when_unverified(tmp_path, monkeypatch)
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary
     assert promoted["bind"] == "127.0.0.1" and promoted["promoted"] is True
+
+
+def _fw_says(monkeypatch, *, verified, stale=False):
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": verified,
+                                                                            "reason": "" if verified else "no-receipt",
+                                                                            "helper_stale": stale})
+
+
+@pytest.fixture
+def started_loopback_only(tmp_path, monkeypatch):
+    """`f(before, stale)` -> (box, the gate's result): an applied remote console and page; `before(box)`; then a boot on
+    which the firewall is not verified in time (`stale`: its helper is an older build)."""
+    from lhpc.core import config as cfgmod
+    from lhpc.core import firewall as fwm
+
+    def start(before=lambda box: None, stale=False):
+        radios_fixture.write(tmp_path)
+        box = nginx_fixture.Box(tmp_path)
+        cfgmod.save_webserver_config(box.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24"])
+        box.save("meshcore@r2", 8446)
+        box.apply()
+        before(box)
+        monkeypatch.setattr(ControllerService, "_fw_integration_state", lambda self: "present")
+        monkeypatch.setattr(fwm, "BOOT_GATE_WAIT_S", 0)
+        _fw_says(monkeypatch, verified=False, stale=stale)
+        gate = box.svc().firewall_boot_gate()
+        assert gate.ok and "LOOPBACK-ONLY" in gate.summary
+        box.start()
+        assert _open_ports(box) == []
+        return box, gate
+    return start
+
+
+def _open_ports(box):
+    return sorted(ln.port for ln in box.nginx.tcp_listeners() if ln.ip != "127.0.0.1")
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_console_that_started_loopback_only_opens_again_once_the_firewall_is_verified(started_loopback_only, monkeypatch, stale):
+    box, gate = started_loopback_only(stale=stale)
+    assert ("helper changed" in gate.summary) is stale
+    assert "opens again by itself" in gate.summary
+    assert box.svc().webserver_apply_complete_pending() is None and _open_ports(box) == []      # not verified yet
+    _fw_says(monkeypatch, verified=True)
+    assert box.svc().webserver_apply_complete_pending().ok
+    assert _open_ports(box) == [8443, 8446]
+    assert not box.svc().webserver_apply_pending()
+
+
+@pytest.mark.parametrize("why", ["other settings wait", "the check fails", "the marker cannot be written"])
+def test_a_console_that_will_not_open_by_itself_asks_for_the_apply(started_loopback_only, monkeypatch, why):
+    real = runtime_fs.atomic_write
+
+    def before(box):
+        if why == "other settings wait":
+            box.save("meshcore@r2", 8447)
+        elif why == "the check fails":
+            monkeypatch.setattr(ControllerService, "_ws_policy", lambda self, *a: 1 / 0)
+        else:
+            def disk_full(paths, path, *a, **k):
+                if path == box.svc()._ws_apply_pending_path():
+                    raise OSError("no space left")
+                return real(paths, path, *a, **k)
+            monkeypatch.setattr(runtime_fs, "atomic_write", disk_full)
+    box, gate = started_loopback_only(before)
+    assert "by itself" not in gate.summary and "then the webserver" in gate.summary
+    assert not box.svc().webserver_apply_pending()
+    _fw_says(monkeypatch, verified=True)
+    assert box.svc().webserver_apply_complete_pending() is None and _open_ports(box) == []
 
 
 def test_boot_gate_refusal_names_the_failing_dimension(tmp_path, monkeypatch):

@@ -902,10 +902,15 @@ class FirewallOpsMixin:
                 note = self.firewall_reapply_notice(st) if state == "present" else None
             except Exception:
                 note = None
+            try:                                   # nor this: nginx starts all the same
+                reopens = self._ws_reopens(cfg)
+            except Exception:
+                reopens = False
+            then = ("it opens again by itself once the firewall is verified" if reopens
+                    else "re-apply the firewall, then the webserver")
             if note:
                 return ActionResult(True, f"firewall not verified this boot ({note['why']}) — nginx "
-                                    "started LOOPBACK-ONLY; re-apply the firewall, then the webserver",
-                                    next_commands=note["commands"])
+                                    f"started LOOPBACK-ONLY; {then}", next_commands=note["commands"])
             why = (f"integration {state}" if state != "present"
                    else "; ".join(w for w in (
                        ("" if st.get("config_ok") else "saved firewall settings differ from the "
@@ -913,7 +918,7 @@ class FirewallOpsMixin:
                        ("" if st.get("live_ok") else
                         f"live rules unverified ({st.get('reason') or 'no fresh receipt'})")) if w))
             return ActionResult(True, f"firewall not verified this boot ({why}) — nginx started "
-                                "LOOPBACK-ONLY; re-apply the firewall, then the webserver")
+                                f"LOOPBACK-ONLY; {then}")
         # FAIL CLOSED: could not establish the loopback-only fallback, so refuse to start nginx
         # (starting now would bind the promoted REMOTE config ahead of a verified firewall).
         return ActionResult(False, f"firewall boot gate: could not stage loopback fallback "

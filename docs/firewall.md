@@ -210,8 +210,9 @@ it.
 expose something the firewall has not applied, and LHPC could not apply itself, is refused with *Firewall changes
 pending* and the command to run; that refused Apply completes automatically once Config and Live are verified (a
 later edit needs its own Apply). At boot, nginx binds a remote port only once the firewall is
-verified; otherwise it starts **loopback-only** — recover over an [SSH tunnel](ssh-tunnel.md)
-(the SSH open port must be on) and re-apply.
+verified; otherwise it starts **loopback-only**, and opens again by itself once Config and Live are verified, when no
+other webserver settings await an Apply. To verify it, or to press Apply, use an [SSH tunnel](ssh-tunnel.md)
+(the SSH open port must be on).
 
 **Port colours.** On the Home page's webserver card, a live port that answers without
 authentication reads *local* (loopback only), *LAN* (warn: the firewall limits it to listed
@@ -324,7 +325,8 @@ A non-loopback TCP listener with no firewall metadata is treated as exposed and 
 
 **Across updates.** After an update replaces the firewall helper, LHPC applies no changes itself until you run
 the command. When the Home page, `lhpc doctor` or `lhpc firewall` says to re-apply the firewall, do it **before you
-reboot**, with the commands shown there: until then a reboot starts an exposed console loopback-only.
+reboot**, with the commands shown there: until then a reboot starts an exposed console loopback-only,
+and it opens again once the firewall is verified, as above.
 A self-update that would let remote web come up ungated (a foreign nginx unit while remote access is configured)
 stops first and directs you to `lhpc self-update --repair-integration`.
 

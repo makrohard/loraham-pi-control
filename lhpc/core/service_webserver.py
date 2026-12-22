@@ -225,12 +225,20 @@ class WebserverOpsMixin:
         return any(proxy_rerender.confirmed(policy, old)
                    for old in (_ws.read_applied(self._paths), self._ws_apply_pending_policy()))
 
-    def _ws_apply_pending_set(self, policy) -> None:
+    def _ws_apply_pending_set(self, policy) -> bool:
+        """Leave the deferred Apply of `policy`. False: it could not be written, so nothing completes it."""
         try:
             runtime_fs.atomic_write(self._paths, self._ws_apply_pending_path(),
                                     json.dumps({"policy": policy}), 0o600)
         except (OSError, PathContainmentError):
-            pass                                       # fail-soft: the refusal itself still shows
+            return False
+        return True
+
+    def _ws_reopens(self, config) -> bool:
+        """After a loopback-only start: leave a deferred Apply of the saved settings, for the maintenance pass to complete
+        once the firewall is verified, when an Apply may run by itself. Whether it will."""
+        policy = self._ws_policy(self._stack_web_proxies(), config)
+        return self._ws_confirmed(policy) and self._ws_apply_pending_set(policy)
 
     def _ws_apply_pending_policy(self) -> dict | None:
         """The deferred policy, or None when the marker is missing or unreadable."""

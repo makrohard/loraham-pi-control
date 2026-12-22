@@ -16,6 +16,8 @@
   and the count of receive errors.
 - Web pages: in the console, switching a radio on or off or removing it needs no Apply when no other webserver
   settings await one. Reticulum's page stays when its node moves to another radio.
+- Webserver: after a start with an unverified firewall the console opens to the network again by itself once the
+  firewall is verified, when no other webserver settings await an Apply.
 
 ## 0.17.0
 
