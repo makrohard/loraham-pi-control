@@ -6,7 +6,14 @@ from __future__ import annotations
 import re
 
 import pytest
+from cryptography import x509
 from htmlq import parse
+
+import nginx_fixture
+import radios_fixture
+from lhpc.adapters.cli import main as cli
+from lhpc.core import pki, webserver
+from lhpc.core.probes.backends import CommandResult
 
 _KIDS = [("pki", "PKI", {"/webserver/init"}, {"ws-init-confirm"}),
          ("server", "Server certificate", {"/webserver/tls-renew"}, {"ws-tls-clock"}),
@@ -142,3 +149,77 @@ def test_server_certificate_offers_the_ca_download_once_the_pki_exists(web, csrf
     [button] = panel(server).find("a", href="/webserver/ca.crt")
     assert button.has_class("button") and button.has_attr("download")
     assert panel(pki).find("a", href="/webserver/ca.crt")                              # the PKI link stays
+
+
+# ---- a renewed server certificate is served at once ----------------------------------------------------------------
+
+class _Renewal(nginx_fixture.Box):
+    """A console nginx serves, with one page applied. `loaded_serials`: the server certificate at each nginx load."""
+
+    def __init__(self, root, web, csrf):
+        radios_fixture.write(root, radios_fixture.BOX_H)
+        super().__init__(root)
+        self.save("meshtastic@r1", 8445)
+        self.apply()
+        self.nginx.calls.clear()
+        self.loaded_serials = []
+        self.nginx.on_reload = lambda: self.loaded_serials.append(self.serial())
+        self.client = web(service_factory=self.svc)
+        self.token = csrf(self.client)
+
+    def serial(self):
+        """The certificate on disk, its serial as the messages write it."""
+        cert = x509.load_pem_x509_certificate(self.paths.under("config", "tls", "server", "server.crt").read_bytes())
+        return format(cert.serial_number, "x")
+
+    def renew(self):
+        """The console's button -> (level, message)."""
+        assert self.client.post("/webserver/tls-renew", data={"_csrf": self.token}).status_code == 302
+        with self.client.session_transaction() as cookie:
+            [flashed] = cookie.pop("_flashes")
+        return flashed
+
+
+@pytest.fixture
+def renewal(tmp_path, web, csrf):
+    return _Renewal(tmp_path, web, csrf)
+
+
+def test_the_consoles_renewal_is_served_at_once_and_applies_no_saved_settings(renewal):
+    old, config = renewal.serial(), renewal.nginx.live.read_text()
+    renewal.save("meshtastic@r1", 8450)                                       # saved, waits for the operator's Apply
+    assert renewal.renew() == ("ok", f"server certificate renewed (serial {renewal.serial()})")
+    assert renewal.serial() != old and renewal.loaded_serials == [renewal.serial()]
+    assert renewal.nginx.nginx_calls() == ["nginx -s reload"]
+    assert renewal.nginx.live.read_text() == config and renewal.served() == {8445: False}
+
+
+def test_a_reload_that_fails_after_the_renewal_is_said_with_its_reason(renewal, monkeypatch):
+    real = renewal.nginx.run
+    monkeypatch.setattr(renewal.nginx, "run", lambda argv, *a, **k: CommandResult(1, "", "no signal sent")
+                        if argv[:3] == ["nginx", "-s", "reload"] else real(argv, *a, **k))
+    old = renewal.serial()
+    level, message = renewal.renew()
+    assert renewal.serial() != old and level == "err"
+    assert "renewed" in message and "still serves the old one: no signal sent. Press Apply" in message
+
+
+def test_without_a_running_nginx_the_renewal_is_a_plain_success(renewal):
+    renewal.paths.under(*webserver.NGINX_PID).unlink()
+    assert renewal.renew() == ("ok", f"server certificate renewed (serial {renewal.serial()})")
+    assert renewal.nginx.nginx_calls() == []
+
+
+def test_a_failed_renewal_reloads_nothing(renewal, monkeypatch):
+    def refuse(*a, **k):
+        raise pki.PKIError("no CA")
+    monkeypatch.setattr(pki, "issue_server_cert", refuse)
+    assert renewal.renew() == ("err", "server certificate renewal failed: no CA")
+    assert renewal.nginx.nginx_calls() == []
+
+
+def test_the_command_line_renewal_leaves_nginx_to_the_apply(renewal, monkeypatch, capsys):
+    old = renewal.serial()
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: renewal.svc())
+    assert cli.main(["webserver", "tls-renew"]) == 0
+    assert renewal.serial() != old and renewal.nginx.nginx_calls() == []

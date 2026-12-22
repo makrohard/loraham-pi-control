@@ -1604,7 +1604,9 @@ class WebserverOpsMixin:
         return ActionResult(False, clock_refusal(reason, what))
 
     @invalidates_snapshot
-    def webserver_tls_renew(self, accept_unverified: bool = False) -> ActionResult:
+    def webserver_tls_renew(self, accept_unverified: bool = False, *, serve: bool = False) -> ActionResult:
+        """`serve` (the console): a running nginx reads the new certificate at once. A reload, not `webserver_apply`,
+        which would also serve saved settings that wait for the operator's Apply."""
         refused = self._clock_gate("renew the server certificate", accept_unverified)
         if refused is not None:
             return refused
@@ -1617,8 +1619,14 @@ class WebserverOpsMixin:
             return self._pki_busy(exc)
         except _pki.PKIError as exc:
             return ActionResult(False, f"server certificate renewal failed: {exc}")
-        return ActionResult(True, f"server certificate renewed (serial {summ['serial']})",
-                            next_commands=["lhpc webserver apply"], data=summ)
+        done = f"server certificate renewed (serial {summ['serial']})"
+        if serve:
+            status, why = _ws.reload(self._system, self._paths)
+            if status == "failed":
+                return ActionResult(False, f"{done}, but nginx still serves the old one: {why.rstrip('.')}. Press Apply on "
+                                    "the Webserver page.", data=summ)
+        # the command line runs no nginx command: there the new certificate waits for the Apply
+        return ActionResult(True, done, next_commands=[] if serve else ["lhpc webserver apply"], data=summ)
 
     @invalidates_snapshot
     def webserver_cert_issue(self, label, passphrase, accept_unverified: bool = False) -> ActionResult:

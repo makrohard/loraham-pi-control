@@ -3836,7 +3836,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def webserver_tls_renew():
         if not _csrf_ok():
             abort(400)
-        r = service.webserver_tls_renew(_accept_unverified_clock())
+        r = service.webserver_tls_renew(_accept_unverified_clock(), serve=True)
         flash(r.summary, "ok" if r.ok else "err")
         return _ws_back()
 
