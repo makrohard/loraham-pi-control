@@ -148,14 +148,20 @@ def test_a_switched_radio_shows_that_it_works_and_takes_no_second_click(flask_pa
 
 
 def test_back_to_a_busy_page_loads_it_again(flask_page):
-    # Playwright cannot follow a page restored by Back, so its event is sent by hand; a page with no busy form stays.
+    # Playwright cannot follow a page restored by Back, so its event is sent by hand; a page with no busy form
+    # stays, and a busy one stays on the pageshow of an ordinary load.
     page, _posts = flask_page(path="/hardware")
-    restored = "() => { window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); }"
+    pageshow = "p => { window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: p})); }"
     page.evaluate(HOLD)
-    page.evaluate(restored)
+    page.evaluate(pageshow, True)
     _click_disable(page)                                                      # the same page: the hold still works
     assert page.evaluate("() => window.sent") == 1
-    page.evaluate(restored)
+    loads = []
+    page.on("request", lambda r: loads.append(r.url) if r.is_navigation_request() else None)
+    page.evaluate(pageshow, False)
+    page.evaluate("() => fetch('/api/tasks').then(r => r.status)")            # a reload would have been requested before it
+    assert loads == [] and page.inner_text(SWITCH) == "Disabling…"
+    page.evaluate(pageshow, True)
     page.wait_for_function("s => window.sent === undefined && document.querySelector(s)?.textContent === 'Disable'",
                            arg=SWITCH)
     assert page.is_enabled(SWITCH)
