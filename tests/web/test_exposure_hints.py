@@ -335,6 +335,23 @@ def test_unread_listeners_never_say_that_remote_access_is_closed(tmp_path, monke
     assert "remote_listener=unknown" in said and "loopback only" not in said
 
 
+@pytest.mark.parametrize("listeners,level", [([], "warn"), ([Listener("ipv4", "127.0.0.1", 8770, 1)], "ok")],
+                         ids=["not read", "read"])
+def test_safe_saved_settings_of_open_pages_are_green_only_when_the_listeners_were_read(tmp_path, monkeypatch, web, listeners,
+                                                                                       level):
+    svc = _svc(tmp_path, monkeypatch, listeners, _fw())
+    _applied(svc, console=_policy("no-auth", EVERY), page=_policy("no-auth", EVERY))
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=8443, remote_exposed=True, **_policy("auth-everywhere", HOME))
+    cfgmod.save_stackweb_config(svc._paths, "meshcom@r1", mode="lan", port=8444, **_policy("auth-everywhere", HOME))
+    svc._invalidate_config()                                                 # saved, not applied: no login runs
+    for posture in (svc.webserver_monitor().data["posture"], svc.stack_web_view("meshcom@r1")["posture"]):
+        assert (posture["sec_level"], posture["iface_level"]) == (level, level)
+    monkeypatch.setattr(ControllerService, "firewall_status", REAL_STATUS)  # the panel needs the whole status
+    page = parse(web(service_factory=lambda: svc).get("/stacks?open=meshcom&radio=r1").get_data(as_text=True))
+    [says] = [s.text for s in page.within(page.by_id("stack-webserver-meshcom@r1--info")).find("strong") if "8444" in s.text]
+    assert ("not listening" in says, "can't be read" in says) == ((True, False) if level == "ok" else (False, True))
+
+
 @pytest.mark.parametrize("listeners,level", [([], "bad"), ([Listener("ipv4", "127.0.0.1", 8770, 1)], "ok")],
                          ids=["not read", "read"])
 def test_a_stopped_apps_saved_page_counts_while_the_listeners_are_not_read(tmp_path, monkeypatch, listeners, level):

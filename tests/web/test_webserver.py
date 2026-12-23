@@ -933,7 +933,8 @@ def test_reset_proven_with_running_master(tmp_path):
     conf = _conf(paths)
     fake = FakeSystem(commands={("nginx", "-v"): CR(0, "", ""),
                                 ("nginx", "-t", "-c", _staged_webserver_blockers(paths)): CR(0, "", "ok"),
-                                ("nginx", "-s", "reload", "-c", conf): CR(0, "", "")})
+                                ("nginx", "-s", "reload", "-c", conf): CR(0, "", "")},
+                      listeners=[Listener("ipv4", "127.0.0.1", 8443, 1)])
     svc = ControllerService(system=fake.system, paths=paths)
     r = svc.webserver_reset_defaults()
     assert r.ok and "ceased" in r.summary

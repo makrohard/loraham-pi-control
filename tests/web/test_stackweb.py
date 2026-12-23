@@ -1382,7 +1382,7 @@ def test_monitor_not_exposed_console_says_disabled(tmp_path):
                    for w in warns)
 
 
-def _reset_svc(tmp_path, listeners=()):
+def _reset_svc(tmp_path, listeners=(), read=True):
     # A reachable, reloadable nginx master so reset can actually PROVE cessation.
     import os
     staged = str(Paths(runtime_root=tmp_path).under(*webserver.NGINX_CONF_STAGED))
@@ -1391,7 +1391,9 @@ def _reset_svc(tmp_path, listeners=()):
     cmds = {("nginx", "-v"): CR(0, "", "1.0"),
             ("nginx", "-t", "-c", staged): CR(0, "", "ok"),
             ("nginx", "-s", "reload", "-c", live): CR(0, "", "")}
-    fake = FakeSystem(commands=cmds, listeners=[Listener(**l) for l in listeners])
+    # an unrelated listener: the listeners were read (`read`), an empty list says that they were not
+    other = [{"family": "ipv4", "ip": "127.0.0.1", "port": 8770, "inode": 1}] if read else []
+    fake = FakeSystem(commands=cmds, listeners=[Listener(**l) for l in (*other, *listeners)])
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "state" / "run").mkdir(parents=True, exist_ok=True)
     pid_path.write_text(str(os.getpid()))       # a live master (os.kill(pid,0) succeeds)
@@ -1449,6 +1451,13 @@ def test_reset_proves_cessation_when_no_stack_proxy_was_enabled(tmp_path):
     svc = _reset_svc(tmp_path)
     res = svc.webserver_reset_defaults()
     assert res.ok and res.data["effective"]["remote_cessation_proven"] is True
+
+
+def test_reset_does_not_prove_cessation_while_the_listeners_cannot_be_read(tmp_path):
+    res = _reset_svc(tmp_path, read=False).webserver_reset_defaults()
+    assert not res.ok and "can't be read" in res.summary and "not proven off" in res.summary
+    assert res.data["effective"]["remote_cessation_proven"] is False
+    assert not webserver.read_applied(Paths(runtime_root=tmp_path))         # no record of what is not proven to run
 
 
 def test_reset_refuses_cessation_while_the_console_listener_stays_exposed(tmp_path):

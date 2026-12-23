@@ -840,7 +840,7 @@ class WebserverOpsMixin:
             "bypassable": self._upstream_bypassable(upstream_port, listeners, fw_status),
             # EFFECTIVE listen scope of the proxy port + whether it disagrees with the desired mode
             # (i.e. an Apply is still pending to make the live listener match the saved intent).
-            "listen_scope": listen_scope,
+            "listen_scope": listen_scope, "unread": not listeners,
             "live_port": live_port,
             "pending": lp["pending"],
             # Saved Disable, listener still up: the truthful state until Apply removes it.
@@ -1588,7 +1588,8 @@ class WebserverOpsMixin:
                            for sid in live]
                 remaining = remaining + live
                 console_exposed = console_scope == "exposed"
-                proven = (not remaining) and (not console_exposed)
+                unread = not self._listeners()
+                proven = not (remaining or console_exposed or unread)
                 ev["effective"] = {**ev.get("effective", {}),
                                    "listener_scope": console_scope,
                                    "remote_listener": console_exposed,
@@ -1602,6 +1603,9 @@ class WebserverOpsMixin:
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
                                         "(loopback-only config reloaded and proven)",
                                         details=detail, data=ev)
+                if unread and not (remaining or console_exposed):
+                    return ActionResult(False, "config reset and nginx reloaded, but the listeners can't be read — remote "
+                                        "access not proven off", details=detail, next_commands=["lhpc webserver verify"], data=ev)
                 what = ("the console listener" if console_exposed and not remaining
                         else "a stack web-UI proxy" if remaining and not console_exposed
                         else "the console listener and a stack web-UI proxy")

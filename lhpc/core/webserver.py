@@ -328,7 +328,7 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
       * `exposed`: the applied policy. Without one nothing is known: no authentication, no ranges, so red. An
         Apply records one.
       * `loopback`: local, whatever a policy says; access mode and scheme are the applied ones, else the saved ones.
-      * else (`absent`, unknown): the saved settings. Unknown is not proven local: a saved local page is yellow.
+      * else (`absent`, unknown): the saved settings. Unknown is not proven: safe saved settings are yellow.
 
     `applied`: one listener's fields from `applied_snapshot_of`. A verified firewall may soften the applied verdict: it
     is evidence about the running socket."""
@@ -342,9 +342,9 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
         saved = posture(local=desired["local"], public=desired["public"],
                         access_mode=desired["access_mode"], has_cidrs=desired["has_cidrs"],
                         scheme=desired["scheme"], firewall_contained=firewall_contained)
-        if live_scope != "absent" and desired["local"]:
-            saved.update({"iface_level" if desired["scheme"] == "https" else "scheme_level": "warn"},
-                         sec_level="warn", warn_reason="review")
+        if live_scope != "absent" and saved["sec_level"] == "ok":
+            plain = desired["local"] and desired["scheme"] != "https"
+            saved.update({"scheme_level" if plain else "iface_level": "warn"}, sec_level="warn", warn_reason="unread")
         return saved
     if not applied:
         # Nothing is known about this listener: "unknown" is not authenticated, no CIDRs reads "unset". The firewall is

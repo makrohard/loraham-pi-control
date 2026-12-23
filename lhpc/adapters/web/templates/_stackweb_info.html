@@ -12,6 +12,8 @@
               <strong>Currently listening on port {{ live_port }} on all interfaces</strong> — reachable from the LAN now.
             {% elif sw.listen_scope == 'loopback' %}
               <strong>Currently listening on <code>127.0.0.1:{{ live_port }}</code> only</strong> — loopback, not reachable remotely.
+            {% elif sw.unread %}
+              <strong>Whether port {{ sw.cfg.port }} is listening can't be read right now.</strong>
             {% else %}
               <strong>Port {{ sw.cfg.port }} is not listening</strong> — nginx is not running or Apply has not been run.
             {% endif %}
