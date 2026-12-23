@@ -1456,8 +1456,35 @@ def test_reset_proves_cessation_when_no_stack_proxy_was_enabled(tmp_path):
 def test_reset_does_not_prove_cessation_while_the_listeners_cannot_be_read(tmp_path):
     res = _reset_svc(tmp_path, read=False).webserver_reset_defaults()
     assert not res.ok and "can't be read" in res.summary and "not proven off" in res.summary
-    assert res.data["effective"]["remote_cessation_proven"] is False
+    eff = res.data["effective"]
+    assert (eff["remote_cessation_proven"], eff["remote_listener"], eff["listener_scope"]) == (False, "unknown", "unknown")
     assert not webserver.read_applied(Paths(runtime_root=tmp_path))         # no record of what is not proven to run
+
+
+class _FirstReadAfterTheReloadFails(FakeSystem):
+    """nginx keeps the console on 0.0.0.0:8443; the socket table can't be read once, right after the reload."""
+
+    fails = 0
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        self.fails += list(argv)[:3] == ["nginx", "-s", "reload"]
+        return super().run(argv, timeout, cwd, env)
+
+    def tcp_listeners(self):
+        if self.fails:
+            self.fails -= 1
+            raise OSError("/proc/net/tcp unreadable")
+        return super().tcp_listeners()
+
+
+def test_reset_does_not_mix_an_unread_listener_list_with_a_later_one(tmp_path):
+    svc = _reset_svc(tmp_path)
+    fake = _FirstReadAfterTheReloadFails(commands=dict(svc._system.runner.commands),
+                                         listeners=[Listener(family="ipv4", ip="0.0.0.0", port=8443, inode=7)])
+    res = ControllerService(system=fake.system, paths=svc._paths).webserver_reset_defaults()
+    assert fake.fails == 0                                                   # the failing read was used
+    assert not res.ok and res.data["effective"]["remote_cessation_proven"] is False
+    assert res.data["effective"]["remote_listener"] == "unknown"
 
 
 def test_reset_refuses_cessation_while_the_console_listener_stays_exposed(tmp_path):
@@ -1558,7 +1585,7 @@ def test_reset_persists_a_consistent_non_exposed_scope_when_cessation_is_proven(
     svc = _reset_svc(tmp_path)
     calls = {"n": 0}
 
-    def _scope(system, port):
+    def _scope(system, port, listeners=None):
         calls["n"] += 1
         return "exposed" if calls["n"] == 1 else "loopback"    # pre-reload exposed, then ceased
     monkeypatch.setattr(webserver, "listener_scope", _scope)

@@ -140,6 +140,7 @@ def test_meshchats_lists_count_only_with_a_tunnel_and_the_announced_path():
     lora, peer = {"name": "LoRa", "tunnel_id": None}, {"name": "Client access", "tunnel_id": "ef" * 32}
     assert release.meshchat_lists_a_tunnel({"interface_stats": {"interfaces": [lora, peer]}})
     assert not release.meshchat_lists_a_tunnel({"interface_stats": {"interfaces": [lora]}})
+    assert not release.meshchat_lists_a_tunnel({"interface_stats": {"interfaces": [{**peer, "tunnel_id": "no tunnel"}]}})
     known = release.meshchat_lists_a_path_to(_HASH)
     assert known({"path_table": [{"hash": "cd" * 16}, {"hash": _HASH}]})
     assert not known({"path_table": [{"hash": "cd" * 16}]})

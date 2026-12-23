@@ -393,11 +393,9 @@ def read_applied(paths: Paths) -> dict:
     return snap
 
 
-def drop_applied(paths: Paths, record: dict) -> None:
-    """Forget the applied `record`: nginx runs something else and it is not known what. A newer one stays."""
-    ev = read_evidence(paths)
-    if ev.get("applied_snapshot") == record:
-        write_evidence(paths, {k: v for k, v in ev.items() if k not in ("schema", "applied_snapshot")})
+def drop_applied(paths: Paths) -> None:
+    """Forget the applied record: nginx runs something else and it is not known what."""
+    write_evidence(paths, {k: v for k, v in read_evidence(paths).items() if k not in ("schema", "applied_snapshot")})
 
 
 def applied_proxy(applied: dict, stack_id: str, any_radio: bool = False) -> dict:

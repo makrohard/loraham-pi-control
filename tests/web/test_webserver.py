@@ -549,16 +549,17 @@ def test_the_firewalls_note_is_on_the_result_after_the_restart(moving, monkeypat
     assert "nginx restarted via the restart watcher" in page and "the firewall scripts are out of date" in page
 
 
-@pytest.mark.parametrize("meanwhile,recorded", [("nothing", "0.0.0.0"), ("saved", None), ("applied", "192.0.2.1")])
+@pytest.mark.parametrize("meanwhile,recorded", [
+    ("nothing", "0.0.0.0"), ("saved", None), ("applied", "192.0.2.1"), ("applied, then saved back", "192.0.2.1")])
 def test_a_later_restart_leaves_no_record_that_nginx_may_not_run(moving, meanwhile, recorded):
     """Other settings saved between the answer and the restart: nginx may run those or this Apply's, so the record from
-    before says nothing any more. One that a newer Apply wrote stays."""
+    before says nothing any more. One that a newer Apply wrote stays, also when this Apply's settings are saved again."""
     _seed_meshcom_public(moving.paths)
     moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
     moving.post("/webserver/apply")
-    if meanwhile != "nothing":
+    if meanwhile in ("saved", "applied"):
         config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")   # the same listeners
-    if meanwhile == "applied":
+    if meanwhile.startswith("applied"):
         _seed_applied(moving.paths, proxies=[("meshcom@r1", "192.0.2.1", 8444)])
     moving.deferred[0][1]()
     assert moving.fake.flipped
