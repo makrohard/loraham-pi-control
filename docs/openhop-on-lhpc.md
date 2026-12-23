@@ -135,10 +135,11 @@ asks for it.
 ## Waev companion
 
 The Waev web companion (dashboard → Plugins) connects its page to the Waev engine on port 8792 over
-plain `ws://`. A browser refuses that from an https page, so behind LHPC's https proxy it does not
-connect. Only on a network you trust: serve the openHop page over plain http and open port 8792
-from the home network (`<lan-cidr>` below). openHop's login and the companion's token then cross that network
-unencrypted.
+plain `ws://`, and the engine checks your sign-in with openHop over plain http, so behind LHPC's https
+proxy it does not work. Only on a network you trust: serve the openHop page over plain http and open port
+8792 from the home network (`<lan-cidr>` below). openHop's login and the companion's token then cross that
+network unencrypted. **Also set `repeater` → `port` in the plugin's settings (8000 by default) to the port in
+the address of your openHop page** (LHPC suggests 8449 on r1, 8582 on r2) and restart the plugin.
 
 ```
 lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr <lan-cidr> --scheme http \
