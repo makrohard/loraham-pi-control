@@ -2206,8 +2206,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "3ac134a60e1db3429490415b16fff18d9ff30a88"
-    pin_tag = "pin/32e9daa-13-g3ac134a"
+    pin_commit = "9a16ef6471de339a26614c647f4494e13c67c5e4"
+    pin_tag = "pin/32e9daa-14-g9a16ef6"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -2498,8 +2498,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "3ac134a60e1db3429490415b16fff18d9ff30a88"
-    pin_tag = "pin/32e9daa-13-g3ac134a"
+    pin_commit = "9a16ef6471de339a26614c647f4494e13c67c5e4"
+    pin_tag = "pin/32e9daa-14-g9a16ef6"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 

@@ -14,6 +14,8 @@
   once another Reticulum node is connected
 - Reticulum: with the internet link and transport on, path requests from the internet for unknown stations no longer go
   out over the radio (they still do with `lora_announce_relay = gateway`)
+- The first start of a new MeshCom node no longer repeats its last check for many minutes. Run
+  `lhpc update meshcom --yes`.
 
 ## 0.17.1
 
