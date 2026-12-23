@@ -1536,6 +1536,10 @@ class WebserverOpsMixin:
         every stack proxy disabled) and prove that nothing is exposed any more. The loopback-only config is validated
         and promoted, and a running nginx reloads it. It succeeds only when the live listeners then show no remote one;
         else it says that this is not proven. It deletes no key, certificate, CRL or export."""
+        # What nginx may serve now: the saved ports and those of the last Apply, which can differ.
+        config, applied = self.config(), _ws.read_applied(self._paths)
+        console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
+        old_ports = {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}
         # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
         # console on http could not be reset.
         _config.save_webserver_config(self._paths, bind="127.0.0.1", port=8443, scheme="https",
@@ -1544,10 +1548,9 @@ class WebserverOpsMixin:
         # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
         # block; mode and CIDRs stay for a later enable.
         disabled = []
-        old_ports = {}                           # sid -> the port its proxy listened on
-        for sid, swc in self.config().stackweb.items():
+        for sid, swc in config.stackweb.items():
             if swc.enabled:
-                old_ports[sid] = swc.port
+                old_ports[swc.port] = sid
                 _config.save_stackweb_config(self._paths, sid, port=0)
                 disabled.append(sid)
         self._invalidate_config()
@@ -1575,10 +1578,12 @@ class WebserverOpsMixin:
                     # One read for both: the console's scope, and each disabled proxy whose old port is still bound
                     # off-loopback (nginx kept its old config), a remote listener whatever the config now says.
                     seen = self._listeners()
-                    return (_ws.listener_scope(self._system, cfg.port, seen) if seen else "unknown",
-                            [sid for sid, port in old_ports.items() if sid not in remaining
+                    console = next((port for port in console_ports
+                                    if _ws.listener_scope(self._system, port, seen) == "exposed"), cfg.port)
+                    return (_ws.listener_scope(self._system, console, seen) if seen else "unknown", console,
+                            [port for port, sid in old_ports.items() if sid not in remaining
                              and _ws.listener_scope(self._system, port, seen) == "exposed"])
-                console_scope, live = look()
+                console_scope, console_port, live = look()
                 if console_scope == "exposed" and not os.environ.get("INVOCATION_ID"):
                     # A reload cannot move a held 0.0.0.0:P to 127.0.0.1:P: the master keeps its OLD
                     # config, every stack proxy included. Restart, as `apply` does. Not from inside
@@ -1586,11 +1591,11 @@ class WebserverOpsMixin:
                     rstate, rmsg2 = _ws.restart(self._system, self._paths)
                     if rstate == "restarted":
                         detail.append("  nginx restarted to rebind the listener (a reload cannot)")
-                        console_scope, live = look()
+                        console_scope, console_port, live = look()
                     else:
                         detail.append(f"  nginx restart failed: {rmsg2}")
-                detail += [f"  STILL LISTENING remotely: {sid} (port {old_ports[sid]})"
-                           for sid in live]
+                detail += [f"  STILL LISTENING remotely: {old_ports[port]} (port {port})"
+                           for port in live]
                 remaining = remaining + live
                 console_exposed = console_scope == "exposed"
                 unread = console_scope == "unknown"
@@ -1601,7 +1606,7 @@ class WebserverOpsMixin:
                                    "remote_cessation_proven": proven}
                 _ws.write_evidence(self._paths, ev)
                 if console_exposed:
-                    detail.append(f"  console listener still exposed on port {cfg.port}")
+                    detail.append(f"  console listener still exposed on port {console_port}")
                 if proven:
                     # An activation like an apply: record the policy, after write_evidence, which would overwrite it.
                     self._record_applied(self._ws_policy(proxies, config))

@@ -1568,6 +1568,53 @@ def test_reset_does_not_claim_cessation_while_a_stack_proxy_listener_survives(tm
     assert any("meshcom@r1" in d and "8444" in d for d in res.details)
 
 
+def _applied_then_kept_by_nginx(tmp_path, kept):
+    """An Apply with the console on 9443 and the MeshCom page on 8444; nginx then keeps `kept` through every reload."""
+    svc = _reset_svc(tmp_path, [{"family": "ipv4", "ip": "0.0.0.0", "port": kept, "inode": 7}])
+    cfgmod.save_webserver_config(svc._paths, port=9443)
+    _with_a_remote_stack_proxy(svc)
+    config = svc.config()
+    webserver.write_evidence(svc._paths, {"effective": {}})
+    webserver.record_applied(svc._paths, svc._ws_policy(svc._stack_web_proxies(config), config))
+    return svc
+
+
+@pytest.mark.parametrize("saved_port", [9443, 9500])                          # as applied, or changed without an Apply
+def test_reset_names_the_applied_console_port_that_nginx_keeps(tmp_path, monkeypatch, saved_port):
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc = _applied_then_kept_by_nginx(tmp_path, kept=9443)
+    cfgmod.save_webserver_config(svc._paths, port=saved_port)
+    svc._invalidate_config()
+    res = svc.webserver_reset_defaults()
+    assert not res.ok and "console listener" in res.summary
+    assert any("exposed on port 9443" in d for d in res.details)
+    assert res.next_commands == ["lhpc webserver apply"]
+    assert res.data["effective"]["remote_cessation_proven"] is False
+    assert webserver.read_applied(svc._paths)["console"]["port"] == 9443      # the default policy is not recorded
+
+
+@pytest.mark.parametrize("saved_port", [8500, 0])                             # changed, or switched off, without an Apply
+def test_reset_names_the_applied_proxy_port_that_nginx_keeps(tmp_path, saved_port):
+    svc = _applied_then_kept_by_nginx(tmp_path, kept=8444)
+    cfgmod.save_stackweb_config(svc._paths, "meshcom@r1", port=saved_port)
+    svc._invalidate_config()
+    res = svc.webserver_reset_defaults()
+    assert not res.ok and "stack web-UI proxy" in res.summary
+    assert any("meshcom@r1" in d and "8444" in d for d in res.details)
+    assert res.data["effective"]["remote_cessation_proven"] is False
+    assert [p["port"] for p in webserver.read_applied(svc._paths)["proxies"]] == [8444]
+
+
+def test_reset_restarts_nginx_when_it_keeps_the_console_on_its_old_port(tmp_path, monkeypatch):
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    svc, fake = _exposed_reset_svc(tmp_path)
+    fake.listeners = [Listener(family="ipv4", ip="0.0.0.0", port=9443, inode=7)]
+    cfgmod.save_webserver_config(svc._paths, port=9443)
+    res = svc.webserver_reset_defaults()
+    assert _RESTART in fake.calls
+    assert res.ok and res.data["effective"]["listener_scope"] == "loopback"
+
+
 def test_reset_inside_the_web_unit_names_apply_as_the_way_out(tmp_path, monkeypatch):
     monkeypatch.setenv("INVOCATION_ID", "x")                      # the managed console: no bus
     svc, fake = _exposed_reset_svc(tmp_path)
