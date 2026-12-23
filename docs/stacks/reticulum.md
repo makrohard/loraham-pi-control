@@ -218,9 +218,9 @@ or neither: lhpc refuses to generate a half-configured link and blocks the start
 accept either half alone). Two peers whose pair differs drop every packet, silently on both ends.
 
 **Interface modes are LHPC's** — client access `gateway`, the internet side `boundary`.
-Stations this node already knows are found from the internet; a request from there for an unknown
-station is not sent over the radio. Requests from the radio and from this box still go out. The one
-setting is the radio's mode, `lora_announce_relay`, read only while transport is on:
+With transport on, stations this node already knows are found from the internet; by default a request
+from there for an unknown station is not sent over the radio. Requests from the radio and from this box
+still go out. The one setting is the radio's mode, `lora_announce_relay`, read only while transport is on:
 
 | `lora_announce_relay` | what goes out over the radio |
 |---|---|

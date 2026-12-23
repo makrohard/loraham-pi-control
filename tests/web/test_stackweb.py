@@ -1593,10 +1593,13 @@ def test_reset_names_the_applied_console_port_that_nginx_keeps(tmp_path, monkeyp
     assert webserver.read_applied(svc._paths)["console"]["port"] == 9443      # the default policy is not recorded
 
 
-@pytest.mark.parametrize("saved_port", [8500, 0])                             # changed, or switched off, without an Apply
-def test_reset_names_the_applied_proxy_port_that_nginx_keeps(tmp_path, saved_port):
+@pytest.mark.parametrize("saved_port, taken_by", [                             # without an Apply since:
+    (8500, None), (0, None), (0, "meshcore")])                                # changed, off, off and its port reused
+def test_reset_names_the_applied_proxy_port_that_nginx_keeps(tmp_path, saved_port, taken_by):
     svc = _applied_then_kept_by_nginx(tmp_path, kept=8444)
     cfgmod.save_stackweb_config(svc._paths, "meshcom@r1", port=saved_port)
+    if taken_by:
+        cfgmod.save_stackweb_config(svc._paths, taken_by, port=8444)
     svc._invalidate_config()
     res = svc.webserver_reset_defaults()
     assert not res.ok and "stack web-UI proxy" in res.summary

@@ -1550,7 +1550,7 @@ class WebserverOpsMixin:
         disabled = []
         for sid, swc in config.stackweb.items():
             if swc.enabled:
-                old_ports[swc.port] = sid
+                old_ports.setdefault(swc.port, sid)      # nginx may still serve the applied proxy there
                 _config.save_stackweb_config(self._paths, sid, port=0)
                 disabled.append(sid)
         self._invalidate_config()

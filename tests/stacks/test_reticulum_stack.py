@@ -1330,10 +1330,10 @@ def test_the_rendered_interface_modes_are_the_intended_trio():
     pinned Reticulum 1.5.2, a `gateway` LoRa interface retransmits onto the radio every announce
     the node learns from the internet once transport is on (183-byte ANNOUNCE, one hop), because
     RNS filters announces on the OUTGOING interface and its gateway path has no branch rejecting
-    them. `internal` is that branch. Measured in all four directions, it costs nothing else, and
-    with transport off the two are indistinguishable. `recursive_prs` on the internet side would
-    undo it for path requests: every unknown address asked for from the internet would go out over
-    the radio (measured on the pinned 1.6.2: one request each, none without it)."""
+    them. `internal` is that branch. With transport off the two are indistinguishable. `recursive_prs`
+    on the internet side would undo it for path requests: every unknown address asked for from the
+    internet would go out over the radio (measured on the pinned 1.6.2: one request each, none
+    without it)."""
     out = _render()
     modes = {}
     section = ""
