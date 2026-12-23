@@ -16,6 +16,10 @@
   out over the radio (they still do with `lora_announce_relay = gateway`)
 - The first start of a new MeshCom node no longer repeats its last check for many minutes. Run
   `lhpc update meshcom --yes`.
+- "Reset to defaults" on the Webserver page no longer reports remote access as ended while the console's old port or a
+  page's port is still open to the network, or while the listeners can't be read
+- Headless Pi images: the box's own Wi-Fi is WPA2 only, so devices can join it on a Pi Zero 2 W too, and the first start
+  finishes with a network cable plugged in. Write a fresh card to get this
 
 ## 0.17.1
 
