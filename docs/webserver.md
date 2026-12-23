@@ -42,9 +42,9 @@ lhpc webserver start-service                      # generate + validate config, 
 ```
 
 The Debian package starts a root `nginx.service`; `bootstrap-deps.sh` disables it (LHPC uses the
-binary only, through the rootless `lhpc-nginx` user unit). `start-service` is the
-**only** path that starts nginx (it uses `systemctl --user` and refuses to run from a managed
-unit). The console is then at `https://127.0.0.1:8443/`; until then, [`lhpc web`](cli.md#web) serves it.
+binary only, through the rootless `lhpc-nginx` user unit). `start-service` starts
+nginx the first time (it uses `systemctl --user` and refuses to run from a managed unit). The console
+is then at `https://127.0.0.1:8443/`; until then, [`lhpc web`](cli.md#web) serves it.
 
 ## Access modes
 
@@ -97,8 +97,8 @@ Flags: [CLI](cli.md#webserver).
    `tls-renew` is saved but not served (the browser reports a name mismatch while status reports
    the config as applied). The command only writes the new certificate and the next `apply` serves
    it; the console's **Renew server certificate** also requests an nginx reload. Installed client credentials keep
-   working; only `init` recreates the CAs. **Never re-run `init` on a box with a PKI**: it voids
-   every client certificate.
+   working; only `init` recreates the CAs. **Never re-run `init` on a box with a PKI**, except to
+   replace [stolen CAs](#certificates-and-the-two-ca-pki): it voids every client certificate.
 2. **Turn on remote access.** `--cidr` is repeatable and REPLACES the allowed list; the default
    access mode already requires a client cert off-loopback:
    ```
@@ -239,11 +239,19 @@ may stop working immediately, so save both before you leave the page. If the ans
 Wi-Fi drops), run `lhpc webserver cert reissue <label>` in a shell on the box.
 
 **Who can download a `.p12` in the console:** a browser on the box, and a remote one whose device
-certificate nginx has verified. In `no-auth` mode no remote browser can; it still sees the
-passphrase of a certificate it issues or renews. So a browser with a valid device certificate can
-issue certificates and download their bundles: whoever controls it can take away a key that works
-until you revoke it. After an incident revoke that browser's certificate and every other one you
-did not issue or renew yourself, also under a name you know.
+certificate nginx has verified. In `no-auth` mode a remote one cannot, but it sees the
+passphrase of a certificate it issues or renews. The [backup](operations.md#backup--restore) has no such
+limit: whoever can open the console can download the private keys of both CAs in it and sign
+certificates that no revoke reaches. After an incident, recreate the CAs from a shell on the Pi:
+
+```
+lhpc webserver init --confirm-recreate
+lhpc webserver apply
+```
+
+No old certificate opens the console now. Issue every device a new one and install it there together
+with the new `ca.crt` ([runbook](#remote-exposure-runbook), steps 3 to 5), and change the stored
+passwords. Do this on every box that shares the CAs, and do not restore an older backup.
 
 ### The clock gate
 
@@ -323,8 +331,7 @@ feature or with work pending, else every 300 s) rebuilds it a week before `nextU
 unverified clock: once it has passed) or when `lastUpdate` is in the future, keeping the CA and every revoked serial, and reloads nginx.
 Under an unverified clock the rebuild uses the provisional window and is normalised later.
 Without the console running, nothing rebuilds it and after 30 days nginx refuses **every**
-client certificate ("400 The SSL certificate error"). Beyond this and normalisation, nothing
-is regenerated automatically.
+client certificate ("400 The SSL certificate error").
 
 **The access log** (`logs/nginx-access.log`) records every non-2xx/3xx request and, on the console
 and on the stack web UIs, the first request of each TLS connection with a full handshake and a
@@ -390,9 +397,8 @@ success only once the listeners match the desired exposure.
 https / `local-open-remote-auth` / remote off, clears the CIDRs and disables every stack proxy (port
 cleared, mode/CIDRs kept). It never deletes CA keys, certificates, the CRL, revocation history,
 `.p12` exports or the session secret. A reload cannot move a console nginx holds on `0.0.0.0` back
-to loopback, so from an operator shell reset then restarts `lhpc-nginx`; from the console (which
-cannot restart services) it says so, and Apply completes it. `verify` then proves the remote
-listener is gone. A box that came up loopback-only:
+to loopback, so from an operator shell reset then restarts `lhpc-nginx`; from the console it
+says so, and Apply completes it. `verify` then proves the remote listener is gone. A box that came up loopback-only:
 [the firewall's boot gate](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
 
 ## Local dependencies

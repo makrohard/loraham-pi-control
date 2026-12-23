@@ -173,16 +173,15 @@ install` keeps an installed source as it is and points there); a binary install 
 
 ## Secrets and passwords
 
-Callsign, passwords, HMAC keys and private keys live only in git-ignored local config:
+Callsign, passwords, HMAC keys and private keys live in git-ignored local config:
 `config/local.toml`, `config/secrets.toml` (`0600`) and file secrets in `config/secrets/`
-(`0600`, e.g. MeshCom's `xr_pw` and the web session key). None of it reaches tracked files or
-output ([architecture.md](architecture.md)).
+(`0600`, e.g. MeshCom's `xr_pw` and the web session key). None of it reaches tracked files;
+a [backup](#backup--restore) holds all of it.
 
-- No command prints a password, and none reaches a log, flash message or the API; from a shell on
-  the Pi, read the file itself.
-- In the console, a stored password is reachable only in the stack page's authenticated Password
-  section, masked behind *Show* and a copy button (a file that is not `0600` shows a reason
-  instead).
+- No command prints a stored password, and none reaches a log, flash message or the JSON API (`/api/…`);
+  from a shell on the Pi, read the file itself.
+- The console shows a stored password only in the stack page's Password section, masked behind
+  *Show* and a copy button (a file that is not `0600` shows a reason instead).
 - A generic Settings save never changes a stack password: MeshCom's is renewed through the HMAC
   actions ([stacks/meshcom.md](stacks/meshcom.md)); an app's own password is edited in its file,
   with the command that section prints. Which file each stack uses is in its stack page.

@@ -209,12 +209,13 @@ reads after checking it is root-owned. Three independent dimensions:
 check. Freshness uses the boot id plus `CLOCK_BOOTTIME`, so a clock change or suspend cannot fake
 it.
 
-**Exposure is gated on a valid current-boot receipt.** A webserver or proxy Apply that would
-expose something the firewall has not applied, and LHPC could not apply itself, is refused with *Firewall changes
-pending* and the command to run; that refused Apply completes automatically once Config and Live are verified (a
-later edit needs its own Apply). At boot, nginx binds a remote port only once the firewall is
-verified; otherwise it starts **loopback-only**, and opens again by itself once Config and Live are verified, when no
-other webserver settings await an Apply. To verify it, or to press Apply, use an [SSH tunnel](ssh-tunnel.md)
+**With the managed firewall in use, exposure is gated on a valid current-boot receipt.** A webserver
+or proxy Apply that would expose something the firewall has not applied, and LHPC could not apply
+itself, is refused with *Firewall changes pending* and the command to run; that refused Apply completes
+automatically once Config and Live are verified (a later edit needs its own Apply). At boot, nginx binds
+a remote port only once the firewall is verified. Otherwise it starts **loopback-only**, or not at all if
+that configuration can't be prepared; a loopback-only one opens again by itself once Config and Live are
+verified, when no other webserver settings await an Apply. To verify it, or to press Apply, use an [SSH tunnel](ssh-tunnel.md)
 (the SSH open port must be on).
 
 **Port colours.** On the Home page's webserver card, a live port that answers without
@@ -344,5 +345,3 @@ Out of scope:
 - **DHCP client replies** are accepted on any interface unless an earlier stack rule blocks them.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"
   hint appears only after the first apply.
-
-No lhpc-managed non-loopback listener comes up without a current-boot, live-verified receipt.
