@@ -1323,17 +1323,17 @@ def test_rnode_framing_gate_is_silent_when_the_driver_can_honour_it(tmp_path, mo
 
 
 def test_the_rendered_interface_modes_are_the_intended_trio():
-    """The radio is `internal`, the client door `gateway`, the internet side `boundary` with
-    `recursive_prs`.
+    """The radio is `internal`, the client door `gateway`, the internet side `boundary`
+    without `recursive_prs`.
 
     `internal` is the load-bearing one and it was WRONG in the first cut: measured against the
     pinned Reticulum 1.5.2, a `gateway` LoRa interface retransmits onto the radio every announce
     the node learns from the internet once transport is on (183-byte ANNOUNCE, one hop), because
     RNS filters announces on the OUTGOING interface and its gateway path has no branch rejecting
     them. `internal` is that branch. Measured in all four directions, it costs nothing else, and
-    with transport off the two are indistinguishable. `recursive_prs` on the internet side is its
-    companion: an internal interface is excluded from a boundary interface's default path search,
-    so without it no internet-side peer could ever discover a destination on the radio."""
+    with transport off the two are indistinguishable. `recursive_prs` on the internet side would
+    undo it for path requests: every unknown address asked for from the internet would go out over
+    the radio (measured on the pinned 1.6.2: one request each, none without it)."""
     out = _render()
     modes = {}
     section = ""
@@ -1344,15 +1344,15 @@ def test_the_rendered_interface_modes_are_the_intended_trio():
         elif s.startswith("mode ="):
             modes[section] = s.split("=", 1)[1].strip()
     assert modes == {"LoRa": "internal", "Client access": "gateway", "Internet": "boundary"}
-    assert "recursive_prs = yes" in out.split("[[Internet]]", 1)[1], (
-        "without it, `internal` on LoRa also hides the radio from the internet side's path search")
+    assert not [line for line in out.splitlines() if line.strip().startswith("recursive_prs")], (
+        "it sends the internet side's requests for unknown paths out over the radio")
 
 
 def test_the_radio_announce_policy_is_the_one_mode_an_operator_may_choose():
     """`internal` vs `gateway` on the radio is a POLICY question — how much of the public mesh's
     announce traffic may spend the duty-cycle budget — so it is a setting, while the other two
-    modes stay LHPC's. Both relay traffic and resolve paths in both directions; only the
-    unsolicited announces differ. The default must be the cheap one."""
+    modes stay LHPC's. Both relay traffic and answer for known stations; only the
+    internet's announces and its requests for unknown stations differ. The default must be the cheap one."""
     params = {p.name: p for p in _rns_file_params()[0]}
     p = params["lora_announce_relay"]
     assert (p.key, p.section) == ("mode", "interfaces/LoRa")

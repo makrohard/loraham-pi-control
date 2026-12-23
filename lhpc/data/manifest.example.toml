@@ -3898,17 +3898,18 @@ section = "interfaces/LoRa"
 # The ONE interface mode that is an operator decision, because it is a policy question and not a
 # correctness one. `internal` (default) keeps the public mesh's announce broadcast OFF the radio;
 # `gateway` relays those announces too, so radio peers DISCOVER internet-side nodes by themselves.
-# Measured against the pinned Reticulum 1.5.2: both settings relay traffic in both directions and
-# both resolve paths in both directions — the difference is only the unsolicited announces, which
-# on a 3.12 kbps link with a 1 % hourly budget is the expensive part. Only read while transport is
-# on; with transport off the two are indistinguishable.
+# Measured against the pinned Reticulum 1.6.2: both settings relay traffic in both directions and
+# both answer for known stations. `gateway` also puts the internet side's announces and its path
+# requests for unknown stations on the radio, which on a 3.12 kbps link with a 1 % hourly budget is
+# the expensive part. Only read while transport is on; with transport off the two are
+# indistinguishable.
 kind = "enum"
 choices = ["internal", "gateway"]
 default = "internal"
 advanced = true
 group = "Network exposure"
 label = "Radio announce policy — internal: keep internet-side announces off the air · gateway: relay them, so radio peers discover internet nodes"
-note = "Only matters once transport is on. `gateway` gives the fuller bridge and spends radio airtime on the public mesh's announce traffic, which competes with your own inside the same duty-cycle budget; `internal` still relays traffic and still answers path requests in both directions."
+note = "Only matters once transport is on. `gateway` gives the fuller bridge and spends radio airtime on the public mesh's announces and its requests for unknown stations, which compete with your own traffic inside the same duty-cycle budget; `internal` still relays traffic, and the internet still finds the stations this node knows."
 [[stack.component.config_file.param]]
 name = "enable_transport"
 key = "enable_transport"

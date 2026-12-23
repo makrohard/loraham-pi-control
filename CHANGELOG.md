@@ -12,6 +12,8 @@
 - While the listeners can't be read, the Webserver panel and `lhpc webserver status` no longer say "loopback only"
 - MeshChat follows upstream's latest commit (v2.4.0-8-g3f259bb): its Interfaces page and network view no longer fail
   once another Reticulum node is connected
+- Reticulum: with the internet link and transport on, path requests from the internet for unknown stations no longer go
+  out over the radio (they still do with `lora_announce_relay = gateway`)
 
 ## 0.17.1
 

@@ -217,14 +217,15 @@ Set `internet_ifac_netname` **and** `[reticulum] internet_ifac_netkey` in `confi
 or neither: lhpc refuses to generate a half-configured link and blocks the start (upstream would
 accept either half alone). Two peers whose pair differs drop every packet, silently on both ends.
 
-**Interface modes are LHPC's** — client access `gateway`, the internet side `boundary` with
-`recursive_prs` (keeps the radio discoverable from the internet). The one setting is the radio's
-mode, `lora_announce_relay`, read only while transport is on:
+**Interface modes are LHPC's** — client access `gateway`, the internet side `boundary`.
+Stations this node already knows are found from the internet; a request from there for an unknown
+station is not sent over the radio. Requests from the radio and from this box still go out. The one
+setting is the radio's mode, `lora_announce_relay`, read only while transport is on:
 
 | `lora_announce_relay` | what goes out over the radio |
 |---|---|
 | `internal` *(default)* | your own announces, your clients', and those heard on the radio — **not** the public mesh's; paths to internet nodes still resolve on demand |
-| `gateway` | those too, so radio peers discover internet-side nodes by themselves |
+| `gateway` | those too, so radio peers discover internet-side nodes by themselves — and the internet's requests for unknown stations |
 
 Relayed traffic cannot bypass the airtime limiter: `airtime_limit_short`/`_long` are enforced and
 persisted by the LoRa interface, so it is queued or dropped at the limit.
