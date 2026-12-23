@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.17.2
+
+- MeshCom-Firmware: 9d3736e34 -> 2d81b305d (v4.41a.12.20.P-10-g2d81b305), used by meshcom-firmware
 
 - The "No hardware list" banner links to Add Hardware
 - A confirmed action's button reads just "Stopping…" (or "Updating…", "Building…") while it works
