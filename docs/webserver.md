@@ -373,8 +373,8 @@ success only once the listeners match the desired exposure.
   reload itself; its button opens the console with the result of the Apply. When the console's scheme or port changes,
   or it closes to loopback while the browser is not on the box, the page links the new address, which shows the result
   too; it also does when the record of the last Apply is lost. Until the restart is done, the button stays on the old
-  address: if the console still opens there, it shows why the change is not in force. After a move that worked, the old
-  address no longer answers.
+  address: if the console still opens there, it shows the result, and why if the change is not in force. After a move that
+  worked, the old address no longer answers.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
   setting was in an earlier Apply; else nginx stays as it is and the message says to press Apply. On the command line

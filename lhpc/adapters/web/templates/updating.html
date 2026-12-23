@@ -11,14 +11,14 @@
     <div class="body">
       {% if nginx_back %}
       <p class="depnote depnote-warn"><strong>The web server settings are being applied.</strong>
-        The web server restarts or moves its address for that; it is back shortly, usually well under a minute.</p>
+        The web server may restart or move its address for that; it is back shortly, usually well under a minute.</p>
       {% if moved %}
       <p>The console's address {{ "after the restart is" if pending else "is now" }}
         <a href="{{ nginx_back }}">{{ moved }}</a>.{% if '//127.0.0.1:' in moved %} Only the box itself (or an SSH tunnel
         to it) reaches that address.{% endif %}</p>
       {% if pending %}
-      <p>The change is in force only once this address no longer answers: check it with the button. If the console still
-        opens, it shows why.</p>
+      <p>Check it with the button: if this address still opens the console, it shows the result, and why if the change is not
+        in force.</p>
       {% endif %}
       {% endif %}
       <p><a class="act" href="{{ here if pending else nginx_back }}"><button type="button">Return to the console &rarr;</button></a></p>
