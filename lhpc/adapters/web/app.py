@@ -3533,14 +3533,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _moved_console() -> str:
         """The console's new address (`scheme://host:port`) when the Apply just done takes it from the one this browser
-        uses, else ""."""
+        uses, else "". Without a record of the address before, it is always named: it may have moved."""
         was = _g.get("console_before")
-        if not was:
+        if was is None:
             return ""
         now = service.config().webserver
         if not now.remote_exposed and not peer_is_loopback():          # closed to this browser
             return _webserver.console_urls(now)[0].rstrip("/")
-        if (was.get("scheme", now.scheme), was.get("port", now.port)) == (now.scheme, now.port):
+        if (was.get("scheme"), was.get("port")) == (now.scheme, now.port):
             return ""
         return f"{now.scheme}://{_url_host(request.host or '')}:{now.port}"
 
@@ -3564,7 +3564,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         back = _menu_return(redirect(back)).headers["Location"]
         entry = {"result": None if run else r, "show": show, "back": back, "moved": moved}
         token = _applies.put(entry)
-        resp = Response(_apply_wait_page(token, entry))
+        resp = Response(_apply_wait_page(token, entry, pending=run is not None))
 
         def _restart() -> None:
             try:
@@ -3579,11 +3579,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             resp.call_on_close(lambda: _defer(_UPDATE_QUEUE_DELAY_S, _restart))
         return resp
 
-    def _apply_wait_page(token: str, entry: dict) -> str:
-        # While the restart is still to run, this address is the one that can tell that it failed.
+    def _apply_wait_page(token: str, entry: dict, pending: bool) -> str:
+        # While the restart is still to run (`pending`), this address is the one that can tell that it failed. The caller
+        # says so: the worker may set the result at any moment.
         here = url_for("webserver_applied", token=token)
         return render_template("updating.html", version=__version__, moved=entry["moved"],
-                               pending=entry["result"] is None, here=here, nginx_back=entry["moved"] + here)
+                               pending=pending, here=here, nginx_back=entry["moved"] + here)
 
     @app.get("/webserver/applied/<token>")
     def webserver_applied(token: str):
@@ -3593,8 +3594,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if entry is None:
             return _ws_back()
         if entry["result"] is None:
-            return _apply_wait_page(token, entry)
-        _applies.take(token)
+            return _apply_wait_page(token, entry, pending=True)
+        if _applies.take(token) is None:            # another request showed it just now
+            return _ws_back()
         entry["show"](entry["result"])
         return redirect(entry["back"])
 

@@ -199,17 +199,20 @@ class WebserverOpsMixin:
         except Exception:
             pass
 
-    def _record_if_still_saved(self, policy) -> None:
-        """`_record_applied` for a restart that ran after the answer: when other settings were saved meanwhile, nginx may
-        run those, and their own Apply records them."""
+    def _record_if_still_saved(self, before, policy) -> None:
+        """`_record_applied` for a restart that ran after the answer. When other settings were saved meanwhile, nginx may
+        run either: `before`, the record from before this Apply, goes, a newer Apply's stays."""
         try:
             self._invalidate_config()
             config = self.config()
-            if self._ws_policy(self._stack_web_proxies(config), config) != policy:
-                return
+            if self._ws_policy(self._stack_web_proxies(config), config) == policy:
+                return self._record_applied(policy)
         except Exception:
-            return
-        self._record_applied(policy)
+            pass
+        try:
+            _ws.drop_applied(self._paths, before)
+        except Exception:
+            pass
 
     # ---- Apply deferred by the firewall gate ---------------------------------------------------
     # The gate defers an Apply that the operator already confirmed, and a loopback-only start of nginx leaves one too
@@ -2009,7 +2012,8 @@ class WebserverOpsMixin:
         # The console's unit cannot reach the user bus (`InaccessiblePaths`): a compromised console must not command
         # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
         # whose Conflicts= and OnSuccess= stop and start nginx.
-        record = functools.partial(self._record_if_still_saved if restart_later else self._record_applied, policy)
+        record = functools.partial(self._record_if_still_saved, applied, policy) if restart_later else \
+            functools.partial(self._record_applied, policy)
         if os.environ.get("INVOCATION_ID"):
             if (refused := webserver_restart.watcher_refusal(self)) is not None:
                 return refused

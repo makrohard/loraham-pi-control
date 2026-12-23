@@ -20,6 +20,7 @@ from pathlib import Path
 from lhpc.adapters.cli.main import main
 from lhpc.core.config import ConfigError, WebserverConfig, load_config, save_webserver_config
 from lhpc.adapters.web import app as webapp
+from lhpc.adapters.web.oneshot import OneShot
 from htmlq import parse
 
 
@@ -108,7 +109,7 @@ def _reloaded(fake, paths):
 def _seed_applied(paths, console_bind="127.0.0.1", proxies=()):
     """The last Apply's snapshot: OUR listeners as nginx serves them now (C07's proof of ownership)."""
     webserver.write_evidence(paths, {"applied_snapshot": {
-        "console": {"bind": console_bind, "port": 8443},
+        "console": {"bind": console_bind, "port": 8443, "scheme": "https"},
         "proxies": [{"stack_id": sid, "bind": bind, "port": port} for sid, bind, port in proxies]}})
 
 
@@ -548,33 +549,64 @@ def test_the_firewalls_note_is_on_the_result_after_the_restart(moving, monkeypat
     assert "nginx restarted via the restart watcher" in page and "the firewall scripts are out of date" in page
 
 
-@pytest.mark.parametrize("saved_meanwhile", [False, True])
-def test_a_later_restart_records_its_policy_only_while_it_is_the_saved_one(moving, saved_meanwhile):
-    """Other settings saved between the answer and the restart: nginx may run those."""
+@pytest.mark.parametrize("meanwhile,recorded", [("nothing", "0.0.0.0"), ("saved", None), ("applied", "192.0.2.1")])
+def test_a_later_restart_leaves_no_record_that_nginx_may_not_run(moving, meanwhile, recorded):
+    """Other settings saved between the answer and the restart: nginx may run those or this Apply's, so the record from
+    before says nothing any more. One that a newer Apply wrote stays."""
     _seed_meshcom_public(moving.paths)
     moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
     moving.post("/webserver/apply")
-    if saved_meanwhile:
+    if meanwhile != "nothing":
         config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")   # the same listeners
+    if meanwhile == "applied":
+        _seed_applied(moving.paths, proxies=[("meshcom@r1", "192.0.2.1", 8444)])
     moving.deferred[0][1]()
     assert moving.fake.flipped
-    [page] = webserver.read_applied(moving.paths)["proxies"]
-    assert page["bind"] == ("127.0.0.1" if saved_meanwhile else "0.0.0.0")               # the old record, or this Apply's
+    assert [p["bind"] for p in webserver.read_applied(moving.paths).get("proxies", [])] == ([recorded] if recorded else [])
 
 
-def test_an_apply_that_moves_the_console_links_its_new_address(moving):
-    """nginx only reloads for a new port, but the page's own address is gone after it."""
+_RESULT_PATH = re.compile(r"/webserver/applied/[\w-]+")
+
+
+@pytest.mark.parametrize("fields,address", [
+    ({"port": "9443"}, "https://localhost:9443"), ({"scheme": "http", "access_mode": "no-auth"}, "http://localhost:8443")],
+    ids=["port", "scheme"])
+@pytest.mark.parametrize("record", ["recorded", "no record"])
+def test_an_apply_that_moves_the_console_links_its_new_address(moving, fields, address, record):
+    """nginx only reloads for a new port or scheme, but the page's own address is gone after it."""
+    if record == "no record":
+        webserver.write_evidence(moving.paths, {"checked_at": "T"})
     moving.fake.held = {8443: "127.0.0.1", 9443: "127.0.0.1", 8444: "127.0.0.1"}
-    page = moving.post("/webserver/configure", {"port": "9443"})
+    page = moving.post("/webserver/configure", fields)
     assert page.status_code == 200 and moving.deferred == []       # applied already, no restart
     link = _return_button(page)
-    assert link.startswith("https://localhost:9443/webserver/applied/")
-    shown = moving.client.get(link.removeprefix("https://localhost:9443"), headers=VIA_NGINX, follow_redirects=True)
+    path = link.removeprefix(address)
+    assert link == address + path and _RESULT_PATH.fullmatch(path), link
+    shown = moving.client.get(path, headers=VIA_NGINX, follow_redirects=True)
     assert "webserver configuration applied and nginx reloaded" in shown.get_data(as_text=True)
 
 
-def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_address(moving, capsys):
-    """Until the restart is done the console is still open to the LAN: the page must not say that it is closed."""
+def test_a_result_shown_by_another_request_is_not_shown_twice(moving, monkeypatch):
+    _seed_meshcom_public(moving.paths)
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    button = _return_button(moving.post("/webserver/apply"))
+    moving.deferred[0][1]()
+    peek = OneShot.peek
+
+    def taken_right_after(self, nonce):
+        entry = peek(self, nonce)
+        self.take(nonce)
+        return entry
+    monkeypatch.setattr(OneShot, "peek", taken_right_after)
+    second = moving.client.get(button, headers=VIA_NGINX)
+    assert second.status_code == 302 and second.headers["Location"] == "/stacks#webserver-row"
+    with moving.client.session_transaction() as kept:
+        assert not kept.get("_flashes")
+
+
+def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_address(moving, capsys, monkeypatch):
+    """Until the restart is done the console is still open to the LAN: the page must not say that it is closed, also not
+    one that is made while the restart fails."""
     lan = {"X-LHPC-Peer": "remote", "Host": "192.168.0.5"}
     config.save_webserver_config(moving.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.0.0/24"],
                                  access_mode="auth-everywhere", ip_sans=["192.168.0.5"])
@@ -584,11 +616,21 @@ def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_add
                        lan)
     text = page.get_data(as_text=True)
     [new] = [a["href"] for a in parse(text).find("a") if a.text == "https://127.0.0.1:8443"]
-    assert new.startswith("https://127.0.0.1:8443/webserver/applied/") and "SSH tunnel" in text
+    assert "SSH tunnel" in text
     assert "address after the restart is" in " ".join(text.split()) and "address is now" not in text   # not done yet
     here = _return_button(page)
-    assert here.startswith("/webserver/applied/")                  # this address tells whether it worked
-    moving.deferred[0][1]()                                        # nobody claims the request: still open to the LAN
+    assert _RESULT_PATH.fullmatch(here) and new == "https://127.0.0.1:8443" + here   # this address tells whether it worked
+    url_for = webapp.url_for
+
+    def fails_meanwhile(endpoint, **values):
+        if endpoint == "webserver_applied":
+            moving.deferred[0][1]()                                # nobody claims the request: still open to the LAN
+        return url_for(endpoint, **values)
+    with monkeypatch.context() as now:
+        now.setattr(webapp, "url_for", fails_meanwhile)
+        early = moving.client.get(here, headers=lan)
+    text = early.get_data(as_text=True)
+    assert _return_button(early) == here and "address is now" not in text
     assert "never picked up the request" in capsys.readouterr().err
     shown = moving.client.get(here, headers=lan, follow_redirects=True)
     assert shown.status_code == 200 and "never picked up the request" in shown.get_data(as_text=True)
