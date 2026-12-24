@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.3
 
 - The online demo shows a box that is set up: Network, Firewall, Webserver, Doctor, update checks and Install Stacks
   answer there too
@@ -12,6 +12,7 @@
   out, instead of a repair by hand
 - `lhpc doctor` no longer prints the long clock set-up script; Install › Dependencies has it to copy
 - A PC with a hardware clock is no longer offered the Pi's time set-up, unless LHPC's chrony file is already there
+- All stacks stay at the versions of 0.17.2
 
 ## 0.17.2
 
