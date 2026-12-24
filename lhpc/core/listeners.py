@@ -134,20 +134,22 @@ def _param_conflicts(svc, changes, inst=None) -> list[str]:
         st = svc.stack(svc.stack_of(cid) or "")
         comp = next((c for c in (st.components if st else ()) if c.id == cid), None)
         owner = f"{st.id if inst is None else f'{st.id}@{rid}'}/{cid}" if st else cid
-        for ep in (e for e in (comp.endpoints if comp else ()) if e.firewall and e.firewall.port_param == name):
+        eps = [e for e in (comp.endpoints if comp else ()) if e.firewall and e.firewall.port_param == name]
+        q = next((q for q in (comp.run_params if comp else ()) if q.name == name), None)
+        per_radio = q is not None and commands._PORT_RE.fullmatch(q.default_template or str(q.default))
+        if not (eps or per_radio) or not overrides[(cid, name, rid)].isdecimal():
+            continue
+        base = int(overrides[(cid, name, rid)])
+        if not PORT_MIN <= base <= PORT_MAX:
+            problems.append(f"{owner}: port {base} is outside {PORT_MIN}..{PORT_MAX}")
+            continue
+        if per_radio:                  # its own radio's port is in range, a client's too (no endpoint of its own)
             try:
-                base = int(overrides[(cid, name, rid)])
-            except ValueError:
+                commands.rid_port(base, rid or "r1")
+            except commands.CommandError as exc:
+                problems.append(f"{owner}: {exc}")
                 continue
-            if not PORT_MIN <= base <= PORT_MAX:
-                problems.append(f"{owner}: port {base} is outside {PORT_MIN}..{PORT_MAX}")
-                continue
-            if "{port" in (ep.address_template or ""):        # radio-derived: its own radio's port is in range
-                try:
-                    commands.rid_port(base, rid or "r1")
-                except commands.CommandError as exc:
-                    problems.append(f"{owner}: {exc}")
-                    continue
+        for ep in eps:
             port = _port(svc, st, comp, ep, inst, True, overrides)
             others = [o for o in taken.get(port, ()) if o != owner]
             if others:

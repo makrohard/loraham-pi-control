@@ -1005,7 +1005,9 @@ def _saved_bases(svc, stack, inst) -> dict:
             m = commands._PORT_RE.fullmatch(getattr(q, "default_template", "") or str(q.default))
             saved = str(svc._resolve_stored(stored, "r", c.id, q.name, counts.get(q.name, 0))[0] or "").strip() if m else ""
             if saved.isascii() and saved.isdigit() and 1024 <= int(saved) <= 65535:     # isdigit() takes '²'
-                bases[int(m.group(1))] = int(saved)
+                with contextlib.suppress(commands.CommandError):     # out of range on this radio: as if not saved
+                    commands.rid_port(int(saved), inst.rid)
+                    bases[int(m.group(1))] = int(saved)
     return bases
 
 

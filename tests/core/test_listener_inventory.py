@@ -82,6 +82,22 @@ def test_t_p3_a_base_whose_own_radios_port_leaves_the_range_is_refused_and_the_l
     assert svc.save_config("kiss", {"kiss_port": "65402"}, inst=r2).ok
 
 
+def test_a_clients_port_out_of_its_radios_range_is_refused_and_the_last_fitting_one_saves(tmp_path):
+    # meshcore-cli's port has no listener of its own, so nothing judged it (red before: saved, and the stack page failed)
+    import radios_fixture
+
+    from lhpc.core import instances
+    radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2_868))
+    svc = _svc(tmp_path)
+    r2 = instances.copy_of(svc, "meshcore", "r2")[0]
+    r = svc.save_config("meshcore", {"port": "65403"}, inst=r2)
+    assert not r.ok and r.details == ["meshcore@r2/meshcore-cli: port 65403 on r2 gives 65536, outside 1024..65535"], \
+        r.details
+    assert svc.save_config("meshcore", {"port": "65402"}, inst=r2).ok
+    # a number that is no port is not judged as one
+    assert svc.save_config("meshcom", {"rate": "10"}, inst=instances.copy_of(svc, "meshcom", "r1")[0]).ok
+
+
 def test_t_p3_a_stack_port_param_outside_the_range_is_refused(tmp_path):
     svc = _svc(tmp_path)
     r = svc.save_config("kiss", {"kiss_port": "80"})

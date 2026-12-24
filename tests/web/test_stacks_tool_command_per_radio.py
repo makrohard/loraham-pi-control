@@ -281,10 +281,11 @@ def _node(tmp_path, svc, rid, mode, saved, launch):
     # the CLI on another box, whatever listens on that port here
     (("r2", "5133", "192.0.2.7", 5266), AT_DEFAULT, AT_DEFAULT, "r2"),
     (("r2", "5133", "192.0.2.7", 5266), AT_DEFAULT, (UNREADABLE, None, {}), "r2"),
-    # a port out of range on its radio: r3's node's, recorded and saved; the CLI's too (then there is no command to show)
+    # a port out of range on its radio: recorded at the launch, it is no port of the node; saved, it counts as not saved:
+    # r3's node has its default one, and there is no command to show for the CLI
     (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", {"5000": 65400}), "r2"),
     (("r2", "65500", "127.0.0.1", None), AT_DEFAULT, (CHAT, "65400", "running"), "r2"),
-    (CLI_ON_R3, AT_DEFAULT, (CHAT, "65400", "running"), "r2")])
+    (CLI_ON_R3, AT_DEFAULT, (CHAT, "65400", "running"), "r3")])
 def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_path, monkeypatch, cli, r2, r3, lock):
     # one client at a time: each radio's Web UI waits on its own radio's lock, so a CLI under another lock is put out by
     # that Web UI. Red before: a node without a recorded port counted like a stopped one.
@@ -313,3 +314,17 @@ def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_
     assert [a for a in argv if a.endswith("meshcore-cli.lock")] == [f"{{runtime}}/state/{lock}/meshcore-cli.lock"]
     want = "(no run command)" if shown is None else _expected(tmp_path, f"{lock}/", shown).replace("127.0.0.1", host)
     assert svc.manual_start_command(comp, inst) == want
+
+
+def test_a_stored_cli_port_that_no_radio_can_have_does_not_break_the_page(tmp_path, web):
+    # saved by an earlier version or by hand: 65500 is 65633 on r2 (red before: the page answered 500)
+    svc = _repeater_on_r2(tmp_path, live=True, saved="chat", launched="chat")
+    r2 = instances.copy_of(svc, "meshcore", "r2")[0]
+    assert svc.save_config("meshcore", {"port": "5100"}, inst=r2).ok
+    file = tmp_path / "config" / "stacks" / "meshcore@r2.toml"
+    assert "5100" in file.read_text()
+    file.write_text(file.read_text().replace("5100", "65500"))
+    svc = ControllerService(system=svc._system, paths=Paths(runtime_root=tmp_path))
+    client = web(service_factory=lambda: svc)
+    assert [client.get(u).status_code for u in ("/", "/stacks?radio=r2&open=meshcore")] == [200, 200]
+    assert svc.manual_start_command(svc.stack("meshcore").component("meshcore-cli"), r2) == "(no run command)"
