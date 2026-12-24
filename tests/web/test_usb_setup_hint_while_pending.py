@@ -1,6 +1,6 @@
 """W18-1 open point (the USB stick entries): after an add or a bind whose stick this account cannot open, the line
 points at the USB setup box only while the setup is still needed. With the udev rule current and plugdev granted but
-not yet effective (PENDING), the page shows no box, so the line says the membership takes effect at the next login.
+not yet effective (PENDING), the page shows no box, so the line says the membership needs a reboot of the box.
 Through POST /hardware/add and /hardware/bind; asserted on the redirect and the rendered flash."""
 import pytest
 import radios_fixture
@@ -13,7 +13,7 @@ from lhpc.core.usb_access import Membership, Probe, RuleState
 
 STICKS = repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick"     # the Meshstick on 1-1.3, no serial
 REAL_SCAN = usb_access.scan
-RELOGIN = "plugdev membership is granted but takes effect at its next login (log out and in, or reboot)"
+REBOOT = "plugdev membership is granted but not yet in effect: reboot the box"   # a log-in does not reach the console
 SETUP = "run the USB setup on the Hardware page to give this account access"     # the bind's wording (W257)
 ADD_SETUP = "run the USB setup below to give this account access"                # the add's (it lands above the setup)
 DENIED = "plugdev is effective and the udev rule is current, yet this account still cannot open the stick"   # H21
@@ -38,7 +38,7 @@ USB = (radios.Radio("r1", "low", "loraham", "433"),
        radios.Radio("r2", "stick", "meshstick-1262", "868", usb_port="1-1.9"))
 
 
-@pytest.mark.parametrize("member, says, anchor", [(Membership.PENDING, RELOGIN, False),
+@pytest.mark.parametrize("member, says, anchor", [(Membership.PENDING, REBOOT, False),
                                                   (Membership.ABSENT, ADD_SETUP, True),
                                                   (Membership.MEMBER, DENIED, False)], ids=["pending", "absent", "member"])
 def test_the_add_points_at_the_setup_only_while_it_is_needed(web, tmp_path, monkeypatch, csrf, member, says, anchor):
@@ -47,10 +47,10 @@ def test_the_add_points_at_the_setup_only_while_it_is_needed(web, tmp_path, monk
     assert r.headers["Location"].endswith("#usb-setup") is anchor
     page = _text(c)
     assert says in page and (ADD_SETUP in page) is anchor
-    assert (RELOGIN in page) is (member is Membership.PENDING)          # H21: the login is blamed only when pending
+    assert (REBOOT in page) is (member is Membership.PENDING)           # H21: the reboot is asked only when pending
 
 
-@pytest.mark.parametrize("member, says, anchor", [(Membership.PENDING, RELOGIN, False),
+@pytest.mark.parametrize("member, says, anchor", [(Membership.PENDING, REBOOT, False),
                                                   (Membership.ABSENT, SETUP, True),
                                                   (Membership.MEMBER, DENIED, False)], ids=["pending", "absent", "member"])
 def test_the_bind_points_at_the_setup_only_while_it_is_needed(web, tmp_path, monkeypatch, csrf, member, says, anchor):
@@ -59,7 +59,7 @@ def test_the_bind_points_at_the_setup_only_while_it_is_needed(web, tmp_path, mon
     assert r.headers["Location"].endswith("#usb-setup") is anchor
     page = _text(c)
     assert says in page and (SETUP in page) is anchor
-    assert (RELOGIN in page) is (member is Membership.PENDING)          # H21: the login is blamed only when pending
+    assert (REBOOT in page) is (member is Membership.PENDING)           # H21: the reboot is asked only when pending
 
 
 def _system_box(web, tmp_path, monkeypatch, rows, fake):
@@ -84,7 +84,7 @@ def _granted(tmp_path):
     return fake
 
 
-@pytest.mark.parametrize("fake, says", [(_granted, RELOGIN), (lambda tmp_path: FakeSystem(), ADD_SETUP)],
+@pytest.mark.parametrize("fake, says", [(_granted, REBOOT), (lambda tmp_path: FakeSystem(), ADD_SETUP)],
                          ids=["granted", "default"])
 def test_the_add_line_reads_the_systems_groups_and_rule(web, tmp_path, monkeypatch, csrf, fake, says):
     system = fake(tmp_path)
@@ -95,7 +95,7 @@ def test_the_add_line_reads_the_systems_groups_and_rule(web, tmp_path, monkeypat
     assert calls == [(system.effective_group_names, -1)]          # the fake's groups, never the host's
 
 
-@pytest.mark.parametrize("fake, says", [(_granted, RELOGIN), (lambda tmp_path: FakeSystem(), SETUP)],
+@pytest.mark.parametrize("fake, says", [(_granted, REBOOT), (lambda tmp_path: FakeSystem(), SETUP)],
                          ids=["granted", "default"])
 def test_the_bind_line_reads_the_systems_groups_and_rule(web, tmp_path, monkeypatch, csrf, fake, says):
     system = fake(tmp_path)

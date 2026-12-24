@@ -241,7 +241,7 @@ def usb_setup_text(user, models, *, root="/", standalone=False, root_env=None) -
                 '\techo "[usb-setup] no running udev (an image build): udev reads the rule at the first boot."',
                 "fi"]
     out += [f'if usermod -aG {setup.group} "{user}"; then',
-            f'\techo "[usb-setup] granted {setup.group} to {user}; it takes effect at the next log-in."',
+            f'\techo "[usb-setup] granted {setup.group} to {user}; reboot the box for it to take effect."',
             "else",
             f'\techo "ERROR: [usb-setup] could not grant {setup.group} to {user}; the USB radios stay out of '
             f'reach until it is granted." >&2',
@@ -346,7 +346,7 @@ DOCTOR_TEXTS = {
     "module_absent": f"{CH341_MODULE} kernel module: not loaded",
     "module_unknown": f"{CH341_MODULE} kernel module: cannot be judged (/sys/module unreadable)",
     "plugdev_member": "group plugdev: the controller has it",
-    "plugdev_pending": "group plugdev: granted, effective after the next log-in or restart",
+    "plugdev_pending": "group plugdev: granted, not yet in effect (reboot the box)",
     "plugdev_absent": "group plugdev: not granted (run the USB setup on the Hardware page)",
     "plugdev_unknown": "group plugdev: the groups cannot be read",
     "libusb_present": "libusb: loaded ({detail})",

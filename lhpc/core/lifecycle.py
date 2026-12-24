@@ -50,7 +50,7 @@ GROUP_RESTART_HINT = "granted — restart the session to apply"
 # The command shown with GROUP_RESTART_HINT.
 GROUP_RESTART_CMD = 'loginctl terminate-user "$USER"'
 # A groups requirement the operator is not yet a member of.
-GROUP_MISSING_HINT = "not a member — grant it, then log out/in or reboot to apply"
+GROUP_MISSING_HINT = "not a member — grant it, then reboot the box to apply"
 # A missing dependency the manifest marks `gui = true`.
 GUI_MISSING_HINT = ("GUI dependencies not installed — headless-safe default; on a machine with a "
                     "display, run sudo bash bootstrap-deps.sh --spi-mode <mode> --with-gui")

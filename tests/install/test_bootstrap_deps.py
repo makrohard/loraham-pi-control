@@ -638,6 +638,8 @@ def test_on_a_pi_the_hardware_groups_are_granted_without_a_lookup(tmp_path):
     r, _cfg, _apt, um = _run(tmp_path, ["--spi-mode", "skip"], host_groups=("plugdev",))
     assert r.returncode == 0, r.stderr
     assert f"usermod -aG spi,gpio {_USER}" in um.splitlines()
+    (granted,) = [ln for ln in r.stdout.splitlines() if "granted spi,gpio" in ln]
+    assert "reboot the box" in granted                # with the console running a log-in does not bring the groups
 
 
 # --- small-RAM swapfile provisioning --------------------------------------------------------------
