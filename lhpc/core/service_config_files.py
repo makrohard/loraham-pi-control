@@ -76,7 +76,7 @@ class ConfigFilesMixin:
 
         # The GPS device comes from the resolved GPS plan, like the lifecycle's. It is empty when GPS is off or the
         # consumer needs no device, and its `omit_if_empty` key is then left out.
-        tokens = {**self._gps_config_values(target, inst),
+        tokens = {**self._gps_config_values(target, inst), **_radio_start.direct_tokens(self, target, inst),
                   "{instance_mac}": _instances.instance_mac(self, commands.own_rid(inst))}
 
         def subst(text: str) -> str:

@@ -25,6 +25,7 @@ from . import (
     reticulum_members,
     rflog,
     runtime_fs,
+    spi_mode,
     validators,
     web_client,
 )
@@ -203,6 +204,55 @@ def usb_precheck(radio, model, system) -> str:
     if v.outcome == "proceed":
         return ""
     return f"{radio.id}: {v.reason}" + (f"; {USB_SETUP_HINT}" if v.copybox else "")
+
+
+def spi_stick(svc, row) -> tuple:
+    """("<bus>:<address>", "") of USB radio `row`'s stick as the kernel numbers it now (they change when it is plugged
+    in again), or ("", why)."""
+    found = _scan(svc)
+    port, why = stick_port(row.usb_serial, row.usb_port, found)
+    if why:
+        return "", why
+    d = next(d for d in found.devices if d.port == port)
+    if not (d.busnum.value and d.devnum.value):
+        return "", f"the USB address of the stick on port {port} cannot be read"
+    return f"{int(d.busnum.value)}:{int(d.devnum.value)}", ""
+
+
+def _self_driven(svc, stack, rid: str) -> tuple:
+    """(row, model) of radio `rid` when `<stack>@<rid>` drives it itself by one of its `spi_chips`, else (None, None)."""
+    if not rid or stack is None or not instances.spi_chips(stack) or instances.radio_backend(svc, stack, rid) != "spi":
+        return None, None
+    row = next((r for r in radios.load(svc._paths).radios if r.id == rid), None)
+    model = radio_models.load().get(row.model) if row else None
+    return (row, model) if model else (None, None)
+
+
+def direct_refusal(svc, stack, rid: str) -> str:
+    """Why `<stack>@<rid>`, which drives its radio itself (_self_driven), may not start on it now, or "": its stick is not
+    plugged in or not accessible, or the kernel owns the chip selects and not the board's."""
+    row, model = _self_driven(svc, stack, rid)
+    if row is None:
+        return ""
+    if model.transport != "spi":
+        if why := usb_precheck(row, model, svc._system):
+            return why
+        why = spi_stick(svc, row)[1]
+        return f"{rid}: {why}" if why else ""
+    cs = radios.variant(row, model).pins["cs"]
+    if spi_mode.live_mode() != spi_mode.KERNEL or cs in spi_mode.CE_PINS:
+        return ""
+    return (f"the kernel owns the chip selects (GPIO 8 and 7) and {rid}'s is GPIO {cs}: use soft chip selects "
+            "(dtoverlay=spi0-0cs in config.txt, then reboot)")
+
+
+def direct_tokens(svc, target: str, inst) -> dict:
+    """The generated config's `{radio_preset}` and `{usb_device}` of `target`'s stack on `inst`'s radio when it drives its radio itself
+    (_self_driven): the board's preset and its stick's "<bus>:<address>" ("" for a board on SPI). Else both ""."""
+    rid = commands.own_rid(inst)
+    row, model = _self_driven(svc, svc.stack(svc.stack_of(target) or target), rid)
+    return {"{radio_preset}": row_preset(svc._paths, rid) if row else "",
+            "{usb_device}": spi_stick(svc, row)[0] if row and model.transport != "spi" else ""}
 
 
 def _no_groups() -> tuple:

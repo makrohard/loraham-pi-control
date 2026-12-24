@@ -87,7 +87,8 @@ Every component executes [**shell-free**](architecture.md#safety-model):
   directory (`N − 1` / `<N − 1>/` on rN; `0` / empty on r1) and `{rid}` the radio id.
 - `{daemon:power}`, a whole argv token, is the `POWER` the instance applies to its radio's daemon; a launch
   without that value is refused. `{instance_mac}` is the radio's own node MAC in a generated config file
-  (empty on r1 on a host with Bluetooth, where the base line is kept).
+  (empty on r1 on a host with Bluetooth, where the base line is kept). There too, for a stack with `spi_chips` on
+  backend `spi`: `{radio_preset}` is the radio's daemon preset and `{usb_device}` its stick's `<bus>:<address>`.
 
 ### Build
 

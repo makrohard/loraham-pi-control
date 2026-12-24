@@ -17,6 +17,7 @@ Placeholders:
     {instance_index}  -> N - 1 on rN ("0" for r1 and without a radio); {instance_index_dir} -> "<N - 1>/" ("" for 0)
     {instance_mac}    -> the radio's own node MAC, or "" (instances.instance_mac), in a generated config file
                          (service_config_files)
+    {radio_preset} / {usb_device} -> the radio a stack drives itself, there too (radio_start.direct_tokens)
     {rid}             -> the radio id inside a literal token; without a radio it is left and raises
     {runtime}/{source}/{controller_python} -> controller paths, also INSIDE a literal token
     {asset}/REL       -> a read-only packaged-data path (_asset_token)

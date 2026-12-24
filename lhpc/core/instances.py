@@ -282,14 +282,16 @@ def first_start_backend(svc, sid: str, rid: str) -> str:
 @contextlib.contextmanager
 def first_start(svc, sid: str, inst, apply: bool):
     """A start's backend step for `<sid>@<inst.rid>`: the apply saves first_start_backend's value through the
-    per-instance save; a dry run reads that value (first_start_view) and writes nothing. Then the marker refusal on
-    the backend it runs. Yields the refusal (an ActionResult) or None; the start runs inside the block."""
+    per-instance save; a dry run reads that value (first_start_view) and writes nothing. Then the marker refusal and
+    radio_start.direct_refusal on the backend it runs. Yields the refusal (an ActionResult) or None; the start runs inside the block."""
+    from . import radio_start
     from .service_base import ActionResult
     rid = commands.own_rid(inst)
     first = first_start_backend(svc, sid, rid)
     with first_start_view(svc, sid, rid, first) if first and not apply else contextlib.nullcontext():
         res = save_each(svc, sid, [(inst, {BACKEND: first}, {})]) if first and apply else None
-        why = "" if res is not None and not res.ok else marker_refusal(svc, sid, rid)
+        why = "" if res is not None and not res.ok else (
+            marker_refusal(svc, sid, rid) or radio_start.direct_refusal(svc, svc.stack(sid), rid))
         yield (ActionResult(False, f"Refusing to start: {res.summary}", details=res.details) if res is not None
                and not res.ok else ActionResult(False, f"Refusing to start: {why}") if why else None)
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 import radios_fixture
 
-from lhpc.core import instances, radios
+from lhpc.core import instances, radios, spi_mode, usb_access
 from lhpc.core.manifest import ManifestError
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -130,6 +130,87 @@ def test_without_a_radio_a_requirement_of_one_transport_is_kept(tmp_path):
 def test_needs_if_loads_only_as_a_transport_beside_a_backend(tmp_path, bad):
     with pytest.raises(ManifestError, match="needs_if is one of"):
         _svc(tmp_path, param=bad).stacks()
+
+
+# ---- a radio the stack drives itself (`spi_chips`): the start's own checks and what its config file is told ----
+CONFIG = """
+    [stack.component.config_file]
+    path = "{runtime}/config/files/{instance_dir}x.env"
+    fmt = "env"
+      [[stack.component.config_file.param]]
+      name = "board"
+      key = "BOARD"
+      default = "{radio_preset}"
+      hidden = true
+      [[stack.component.config_file.param]]
+      name = "stick"
+      key = "STICK"
+      default = "{usb_device}"
+      hidden = true
+"""
+
+
+def _direct(tmp_path, monkeypatch, *sticks, chips=CHIPS_1262, mode="soft", access=usb_access.Probe.PRESENT):
+    """HAT_AND_STICK (r2: known by its port 1-1) plus an equal stick r3 with a serial, all on `spi`; `sticks`: the
+    (port, USB address, serial or "") plugged in."""
+    svc = _svc(tmp_path, param=chips + CONFIG)
+    radios_fixture.write(tmp_path, HAT_AND_STICK + (
+        radios.Radio("r3", "stick 2", "pinedio-usb-1262", "868", usb_serial="PINE0003"),))
+    radios_fixture.reticulum_backend(tmp_path, ["r1", "r2", "r3"], "spi", sid="x")
+
+    def there(text):
+        return usb_access.Field(usb_access.Probe.PRESENT, text)
+    none = usb_access.Field(usb_access.Probe.ABSENT)
+    found = tuple(usb_access.UsbDevice(p, there("1a86"), there("5512"), there("1"), there(p[2:]), there(a), none,
+                                       there(serial) if serial else none) for p, a, serial in sticks)
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: usb_access.Scan(usb_access.Probe.PRESENT, found))
+    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: access)
+    monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: mode)
+    return svc
+
+
+def _start_refusal(svc, rid):
+    res = svc.start("x", inst=instances.copy_of(svc, "x", rid)[0])
+    return "" if res.ok else res.summary
+
+
+def _file(svc, tmp_path, rid):
+    svc.write_config_files("x", inst=instances.copy_of(svc, "x", rid)[0])
+    text = (tmp_path / "config" / "files" / rid / "x.env").read_text()
+    return dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln and not ln.startswith("#"))
+
+
+def test_two_equal_sticks_each_give_their_own_usb_address(tmp_path, monkeypatch):
+    svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""), ("1-2", "66", "PINE0003"))
+    assert [_start_refusal(svc, r) for r in ("r2", "r3")] == ["", ""]
+    assert [_file(svc, tmp_path, r)["STICK"] for r in ("r2", "r3")] == ["1:65", "1:66"]
+    assert _file(svc, tmp_path, "r3")["BOARD"] == "pinedio-usb-1262"
+
+
+def test_a_missing_or_locked_stick_refuses_the_start(tmp_path, monkeypatch):
+    svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""))
+    assert _start_refusal(svc, "r2") == ""
+    assert "r3: no stick with serial PINE0003 is plugged in" in _start_refusal(svc, "r3")
+    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: usb_access.Probe.ABSENT)
+    assert "r2: no access to /dev/bus/usb/001/065" in _start_refusal(svc, "r2")
+
+
+@pytest.mark.parametrize("mode, owned, refused", [("kernel", (8, 7), True), ("soft", (8, 7), False),
+                                                  ("kernel", (8, 21), False)])       # a board on the kernel's own pin
+def test_a_board_whose_chip_select_the_kernel_does_not_have_needs_soft_ones(tmp_path, monkeypatch, mode, owned, refused):
+    svc = _direct(tmp_path, monkeypatch, mode=mode)
+    monkeypatch.setattr(spi_mode, "CE_PINS", owned)
+    why = _start_refusal(svc, "r1")
+    assert bool(why) == refused and ("r1's is GPIO 21: use soft chip selects" in why) == refused
+    assert _file(svc, tmp_path, "r1")["BOARD"] == "waveshare-sx1262"
+
+
+def test_a_stack_without_spi_chips_or_on_the_daemon_is_not_asked(tmp_path, monkeypatch):
+    svc = _direct(tmp_path, monkeypatch, chips="", mode="kernel")               # Reticulum's and Meshtastic's case
+    assert _start_refusal(svc, "r1") == "" and _file(svc, tmp_path, "r1").get("BOARD", "") == ""
+    svc = _direct(tmp_path / "d", monkeypatch, mode="kernel")
+    radios_fixture.reticulum_backend(tmp_path / "d", ["r1", "r2"], "daemon", sid="x")
+    assert [_start_refusal(svc, r) for r in ("r1", "r2")] == ["", ""]
 
 
 def _first_start(svc, rid, apply=True):
