@@ -482,6 +482,7 @@ input.wide { width: 100%; min-width: 16rem; }
 .net .nets li:last-child { border-bottom: 0; }
 .net .nets .n { min-width: 9rem; overflow-wrap: anywhere; }
 .net .nets .n small { display: block; color: var(--muted); }
+.net .nets form, .net .nets select { max-width: 100%; }
 .net .nets .btnrow { margin: 0; }
 @media (max-width: 480px) {
   .net .fields { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
