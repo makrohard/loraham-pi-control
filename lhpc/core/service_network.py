@@ -56,7 +56,7 @@ class NetworkOpsMixin:
     # strictly below it so the record can never expire under a live helper. One exception: its last step, an Apply, may
     # wait for earlier nginx restarts (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out
     # then.
-    NET_PENDING_TTL_S: ClassVar[float] = 180.0
+    NET_PENDING_TTL_S: ClassVar[float] = 240.0
     NET_HELPER_BUDGET_S: ClassVar[float] = 120.0
     # Preferred-network retry cadence: each attempt costs a bounded AP outage while the
     # WLAN is away, so this is deliberately generous. The panel offers "Retry now".

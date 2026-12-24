@@ -23,7 +23,7 @@ AP_CIDR_CONFIRM = "change-ap-subnet"
 REASON_DIFFERS = "ap-firewall-subnet-differs"
 REASON_CONSOLE = "console-not-reachable"
 NM_ADDRESS = "10.42.0.1/24"         # NetworkManager's own for a shared profile that names none
-# The limits of the start's nmcli calls and of its wait for the address. With a way back their sum stays below the
+# The limits of the start's nmcli calls and of its wait for the address, on the way back too. Their sum stays below the
 # pending record's NET_PENDING_TTL_S.
 READ_S, MODIFY_S, UP_S, ADDRESS_WAIT_S = 5.0, 15.0, 45.0, 10.0
 
@@ -396,14 +396,25 @@ def _set_address(svc, address: str) -> str:
     return "" if rc == 0 else f"the AP profile's address could not be set: {err.strip()[:300]}"
 
 
-def _bring_up(svc, uuid: str, card: str, pwfile: str = "") -> str:
+def _bring_up(svc, uuid: str, address: str, card: str, pwfile: str = "") -> str:
+    """Start the AP; "" once it runs on exactly `address`, or why not. NetworkManager's own "up" does not prove that: the
+    AP can come up without an address or on the one from before."""
     try:
         rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])],
                                    timeout=UP_S)
     finally:
         if pwfile:                                 # nmcli reads it during `up`
             svc._safe_unlink(Path(pwfile))
-    return "" if rc == 0 else f"activation failed: {err.strip()[:300]}"
+    if rc != 0:
+        return f"activation failed: {err.strip()[:300]}"
+    deadline, wanted = time.monotonic() + ADDRESS_WAIT_S, ipaddress.ip_interface(address)
+    while True:
+        act = svc._nm_active(timeout=READ_S)
+        if act.get("uuid") == uuid and act.get("address") and ipaddress.ip_interface(act["address"]) == wanted:
+            return ""
+        if time.monotonic() >= deadline:
+            return f"the AP did not get the address {address} in time"
+        time.sleep(2.0)
 
 
 def set_address(svc) -> str:
@@ -445,24 +456,14 @@ def _start(svc, uuid: str, outcome: dict, pwfile: str) -> int:
     if (stored or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"
         return 1
-    why = _bring_up(svc, uuid, card, pwfile)
-    deadline, addr = time.monotonic() + ADDRESS_WAIT_S, ""
-    while not why and not addr:
-        act = svc._nm_active(timeout=READ_S)
-        if act.get("uuid") == uuid and act.get("address") and ipaddress.ip_interface(act["address"]) in net:
-            addr = act["address"]
-        elif time.monotonic() >= deadline:
-            why = f"no address of {net} in time"
-        else:
-            time.sleep(2.0)
-    if addr:
-        outcome.update(ok=True, address=addr, ssid=name, cidr=str(net))
+    if not (why := _bring_up(svc, uuid, wanted, card, pwfile)):
+        outcome.update(ok=True, address=wanted, ssid=name, cidr=str(net))
         return 0
     if not home and (not was_on or came_from == net):
         outcome["error"] = f"the access point did not start: {why}"
     elif came_from == net:
         outcome["error"] = f"{why} — the box returns as its own AP"
-    elif back := _set_address(svc, old) or _bring_up(svc, uuid, card):
+    elif back := _set_address(svc, old) or _bring_up(svc, uuid, old, card):
         outcome["error"] = f"{why}; going back to {old} failed too: {back}"
     else:
         outcome["error"] = f"{why}; the box's Wi-Fi is back on {old}"

@@ -474,7 +474,7 @@ _PERMS = ("org.freedesktop.NetworkManager.network-control:yes\n"
 class _FakeNm:
     """nmcli with its state: the lhpc-ap profile's ipv4.addresses ("" = NM's shared default) and the address the
     AP runs on. With `on` empty the box is a client of HomeNet (192.168.178.0/24) on wlan0. `ups` holds what the
-    next AP starts do: "ok" (also when it is empty), "fails", "no address", "old address"."""
+    next AP starts do: "ok" (also when it is empty), "fails", "no address", "old address", or the address it comes up on."""
 
     def __init__(self, addr="", on="", ups=()):
         self.addr, self.on, self.ups = addr, on, list(ups)
@@ -526,6 +526,8 @@ class _FakeNm:
             self.waits, self.on = does == "no address", (self.addr or "10.42.0.1/24") if does == "ok" else ""
             if does == "old address":
                 self.on = "10.42.0.1/24"
+            elif "/" in does:
+                self.on = does
             return (4, "", "device busy") if does == "fails" else (0, "", "")
         if "reapply" in args or "up" in args:
             return 0, "", ""
@@ -843,12 +845,31 @@ def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, f
     assert (nm.addr, nm.on) == (back, back)
 
 
-def test_a_way_back_that_fails_is_named_too(tmp_path, monkeypatch):
-    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, ups=["no address", "fails"])
+@pytest.mark.parametrize("ups, named", [
+    (["no address", "fails"], "device busy"), (["fails", "no address"], "did not get the address 10.42.0.1/24"),
+    (["fails", "10.43.0.1/24"], "did not get the address 10.42.0.1/24")], ids=["fails", "no-address", "stays-on-the-new-one"])
+def test_a_way_back_that_fails_is_named_too(tmp_path, monkeypatch, ups, named):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, ups=ups)
     assert svc.network_ap_now(apply=True).ok
     out = _helper(svc)
-    assert not out["ok"] and NEW in out["error"] and "10.42.0.1/24" in out["error"] and "device busy" in out["error"]
+    assert not out["ok"] and "10.42.0.1/24 failed too" in out["error"] and named in out["error"]
     assert "back on" not in out["error"] and nm.addr == "10.42.0.1/24"
+
+
+@pytest.mark.parametrize("comes_up_on", ["10.42.0.1/24", "10.42.0.7/23"], ids=["old-prefix", "another-host"])
+def test_an_ap_start_counts_only_on_the_exact_address(tmp_path, monkeypatch, comes_up_on):
+    """The old /24 lies inside the new /23, and its first host is the same."""
+    wider = "10.42.0.0/23"
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, local=f'[network]\nap_cidr = "{wider}"\n', profile_addr="10.42.0.1/24",
+                         live_for=wider)
+    nm.on, nm.ups = "10.42.0.1/24", [comes_up_on]
+    now = [1000.0]
+    monkeypatch.setattr(ap_network, "time", types.SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    assert svc.network_ap_now(apply=True).ok
+    out = _helper(svc)
+    assert not out["ok"] and "10.42.0.1/23" in out["error"] and "cidr" not in out
+    assert (nm.addr, nm.on) == ("10.42.0.1/24", "10.42.0.1/24")
 
 
 def test_an_address_that_cannot_be_written_starts_nothing(tmp_path, monkeypatch):
@@ -860,8 +881,9 @@ def test_an_address_that_cannot_be_written_starts_nothing(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("ups", [["fails", "fails"], ["no address", "no address"]], ids=["no-start", "no-address"])
 def test_the_longest_ap_start_ends_before_its_pending_record_expires(tmp_path, monkeypatch, ups):
-    """Every nmcli call takes its whole time limit."""
-    svc, _, spawned, now = _changed_box(tmp_path, monkeypatch, ups=ups)
+    """Every nmcli call takes its whole time limit, and the last look at the address begins just before the wait ends."""
+    svc, nm, spawned, now = _changed_box(tmp_path, monkeypatch, ups=ups)
+    monkeypatch.setattr(ap_network, "ADDRESS_WAIT_S", ap_network.ADDRESS_WAIT_S + 2.5)      # 10 s + 2 s: 0.5 s are left
     assert svc.network_ap_now(apply=True).ok
     fast = svc._system.runner.run
 
@@ -870,8 +892,9 @@ def test_the_longest_ap_start_ends_before_its_pending_record_expires(tmp_path, m
         return fast(argv, timeout, *a, **k)
     svc._system.runner.run = slow
     began = now[0] - float(spawned[0][spawned[0].index("--delay") + 1])
-    _helper(svc)
-    assert 100 < now[0] - began < svc.NET_PENDING_TTL_S
+    out = _helper(svc)
+    assert [c[1:3] for c in nm.calls].count(["connection", "up"]) == 2 and "failed too" in out["error"]
+    assert now[0] - began < svc.NET_PENDING_TTL_S
 
 
 def _asks(svc):
