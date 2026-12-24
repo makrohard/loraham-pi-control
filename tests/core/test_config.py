@@ -16,7 +16,7 @@ from lhpc.core.services import ControllerService
 from lhpc.core import config as cfgmod
 from lhpc.core.model import Component, ComponentKind, SourceSpec, FileConfig
 from lhpc.core.probes.backends import FakeSystem
-from seams import LifecycleSeam, outcomes, seed_built
+from seams import LifecycleSeam, observe_refused_writes, outcomes, seed_built
 
 
 def _paths(tmp_path: Path) -> Paths:
@@ -1474,32 +1474,6 @@ def _guard_svc(tmp_path):
     return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
 
 
-def _observe_refused_writes(monkeypatch):
-    """An Event set the first time a config WRITER is refused the exclusive flock — the moment
-    the stability guard is doing its job. The kernel flock is the collaborator stubbed here,
-    and only to watch: every call is passed through unchanged. Only config.py's calls route
-    through the proxy (the guard itself flocks through its own import), so the event can only
-    mean a writer met a held guard. Waiting on it, instead of sleeping and hoping the save
-    thread had reached the lock, is what lets the negative assertion below fail."""
-    import fcntl as _fcntl
-    refused = threading.Event()
-
-    class _Watched:
-        def __getattr__(self, name):
-            return getattr(_fcntl, name)
-
-        def flock(self, fh, op):
-            try:
-                return _fcntl.flock(fh, op)
-            except OSError:
-                if op == (_fcntl.LOCK_EX | _fcntl.LOCK_NB):
-                    refused.set()
-                raise
-
-    monkeypatch.setattr(cfgmod, "fcntl", _Watched())
-    return refused
-
-
 def _exclusive_available(paths) -> bool:
     """True iff the EXCLUSIVE config lock is free (a config SAVE could proceed right now). False
     means a start/restart holds the SHARED stability guard and a save would BLOCK."""
@@ -1556,7 +1530,7 @@ def test_direct_start_impl_and_restart_impl_hold_config_guard(tmp_path, monkeypa
 def test_competing_save_blocks_until_start_completes_then_succeeds(tmp_path, monkeypatch, set_call):
     svc = _guard_svc(tmp_path)
     set_call(svc)
-    refused = _observe_refused_writes(monkeypatch)
+    refused = observe_refused_writes(monkeypatch)
     done = threading.Event()
     def spy(*a, **k):
         threading.Thread(target=lambda: (svc.save_config_bundle("graywolf", values={"call": "DJ0XYZ"}),
@@ -1577,7 +1551,7 @@ def test_restart_not_stopped_then_failed_by_concurrent_invalid_save(tmp_path, mo
     from lhpc.core.services import ActionResult
     svc = _guard_svc(tmp_path)
     assert svc.save_config_bundle("graywolf", values={"call": "XX0XXA-5"}).ok  # valid persisted call
-    refused = _observe_refused_writes(monkeypatch)
+    refused = observe_refused_writes(monkeypatch)
     stops = []
     monkeypatch.setattr(svc, "stop",
                         lambda *a, **k: (stops.append(1), ActionResult(True, "stopped"))[1])

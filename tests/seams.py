@@ -1,8 +1,8 @@
 """Shared start-path probes for the ordinary tests (core/ and stacks/), beside `htmlq` and
 `repo_paths`: importable as a plain module because pytest puts this directory on `sys.path`.
 
-    from seams import LifecycleSeam, entry_args, exe, outcomes, every_stack, readable_heads, seed_built,
-        seed_installed, write_own_rev
+    from seams import LifecycleSeam, entry_args, exe, observe_refused_writes, outcomes, every_stack, readable_heads,
+        seed_built, seed_installed, write_own_rev
 """
 
 
@@ -21,6 +21,35 @@ def entry_args(spec):
 class LifecycleSeam(Exception):
     """Raised at the first lifecycle side effect (daemon ensure / config write) — proves whether a
     start reached the seam or was blocked BEFORE any side effect, without launching anything."""
+
+
+def observe_refused_writes(monkeypatch):
+    """An Event set the first time a config WRITER is refused the exclusive flock — the moment
+    the stability guard is doing its job. The kernel flock is the collaborator stubbed here,
+    and only to watch: every call is passed through unchanged. Only config.py's calls route
+    through the proxy (the guard itself flocks through its own import), so the event can only
+    mean a writer met a held guard. Waiting on it, instead of sleeping and hoping the save
+    thread had reached the lock, is what lets the negative assertion below fail."""
+    import fcntl as _fcntl
+    import threading
+
+    from lhpc.core import config as cfgmod
+    refused = threading.Event()
+
+    class _Watched:
+        def __getattr__(self, name):
+            return getattr(_fcntl, name)
+
+        def flock(self, fh, op):
+            try:
+                return _fcntl.flock(fh, op)
+            except OSError:
+                if op == (_fcntl.LOCK_EX | _fcntl.LOCK_NB):
+                    refused.set()
+                raise
+
+    monkeypatch.setattr(cfgmod, "fcntl", _Watched())
+    return refused
 
 
 def seed_built(tmp_path, *rels):

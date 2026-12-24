@@ -389,7 +389,7 @@ def test_concurrent_native_rolls_keep_the_retained_segment(tmp_path):
     assert p.stat().st_size == 0
 
 
-def test_clear_and_roll_share_the_lock(tmp_path):
+def test_clear_and_roll_share_the_lock(tmp_path, monkeypatch):
     """Clear must never interleave with a roll: with the lock held by a roll in flight, the
     Clear waits and finds the rolled state — it empties the live file and removes `.1`."""
     import fcntl
@@ -402,14 +402,23 @@ def test_clear_and_roll_share_the_lock(tmp_path):
     # name), so it is spelled here on purpose: a rename must fail this test.
     fh = runtime_fs.open_lock(svc._paths, svc._paths.under("state", "locks", "rflog-rf-meshcore.log.lock"))
     fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    done = threading.Event()
+    waiting, done = threading.Event(), threading.Event()
     result = {}
+    real = fcntl.flock
+
+    def watched(fd, op):                                   # the real lock; a refused first try names the wait
+        try:
+            return real(fd, op | fcntl.LOCK_NB)
+        except BlockingIOError:
+            waiting.set()
+            return real(fd, op)
+    monkeypatch.setattr(fcntl, "flock", watched)
 
     def clear():
         result["r"] = svc.rflog_clear("meshcore-node", "rf-meshcore.log")
         done.set()
-    threading.Thread(target=clear).start()
-    assert not done.wait(0.3)                              # blocked behind the held lock
+    threading.Thread(target=clear, daemon=True).start()
+    assert waiting.wait(5) and not done.is_set()           # blocked behind the held lock
     assert p.read_text() == "a\n"                          # nothing touched meanwhile
     fh.close()                                             # release
     assert done.wait(5) and result["r"].ok

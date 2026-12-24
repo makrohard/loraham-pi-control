@@ -11,6 +11,7 @@ from lhpc.core.install import Installer, PlanAction
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
+from seams import observe_refused_writes
 
 ADOPTED_AT = 1_700_000_000.0  # a fixed registry stamp: the registry stores it, nothing compares it with a clock
 
@@ -141,6 +142,7 @@ def test_concurrent_remote_save_blocks_behind_update(tmp_path, monkeypatch):
         Installer, "_adopt_locked",
         lambda self, comp, spec, dest_, action, force, source, pinned_expected=None:
         PlanAction("adopt", str(dest_), f"adopt {comp.id}", status="done", detail="(fake)"))
+    refused = observe_refused_writes(monkeypatch)
     save_done = threading.Event()
     save_result = []
 
@@ -154,8 +156,8 @@ def test_concurrent_remote_save_blocks_behind_update(tmp_path, monkeypatch):
         if p == "update-locked" and state["blocked_while_locked"] is None:
             t = threading.Thread(target=do_save, daemon=True)
             t.start()
-            # while update holds config-stable, the exclusive save must NOT complete
-            state["blocked_while_locked"] = not save_done.wait(0.4)
+            # while update holds config-stable, the exclusive save is refused the lock and must NOT complete
+            state["blocked_while_locked"] = refused.wait(5) and not save_done.is_set()
         return real(p)
     monkeypatch.setattr(svc, "_op_seam", seam)
     res = svc.update("kiss", apply=True, source="dev", build=False)   # stubbed adoption: no build
