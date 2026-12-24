@@ -454,8 +454,7 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
         assert "did NOT start" in end and "Restart this machine" in end and "running" not in end.lower(), end
         assert nginx or HOST_NGINX or "sudo apt install -y nginx" in end.partition("TO FINISH SETUP")[2], end
     elif console == "no-service":
-        assert "did NOT start" not in end, end
-        assert nginx or HOST_NGINX or "NOT running (no service enabled)" in end, end    # the fake `lhpc` starts any nginx
+        assert "NOT running (no service enabled)" in end and "did NOT start" not in end, end
     else:
         assert "running" in end.lower() and "did NOT start" not in end, end
 

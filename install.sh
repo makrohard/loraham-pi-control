@@ -418,7 +418,7 @@ The web console did NOT start.
                                  tail ${TARGET_DIR}/logs/lhpc-web.log
 ────────────────────────────────────────────────────────────────────────
 EOF
-elif [ "$HTTPS_UP" -eq 1 ]; then
+elif [ "$HTTPS_UP" -eq 1 ] && [ "$WEB_ANSWERS" -eq 1 ]; then
 	cat <<EOF
 
 ────────────────────────────────────────────────────────────────────────
