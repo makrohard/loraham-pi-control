@@ -163,3 +163,11 @@ jobs:
         with:
           name: wsl2-probe
           path: wsl2-probe
+
+      # the page step ends green so that the result line and the evidence are made; its verdict is the run's colour here
+      - name: Red unless every block passed
+        if: steps.page.outcome == 'success'
+        timeout-minutes: 1
+        run: |
+          cat "$EV/result.txt"
+          grep -qx 'rc=0' "$EV/verdict.txt"
