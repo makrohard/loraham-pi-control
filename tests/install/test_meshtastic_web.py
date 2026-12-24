@@ -11,6 +11,7 @@ import pytest
 import stores_fixture
 
 from lhpc.core import binary_install as bi
+from lhpc.core import stackupdates
 from lhpc.core import web_client as wc
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -334,8 +335,24 @@ def test_a_source_check_names_a_client_older_than_the_pin(tmp_path, monkeypatch,
     assert doc["data"]["stacks_behind"] == ["meshtastic-web"], doc
     assert "have an update" in doc["summary"], doc
     _binary_client(svc, wc.pin(wc.component(svc))[0])
+    current = _source_check(svc, monkeypatch, capsys, *target)
+    assert current["data"]["stacks_behind"] == [], current
+    # still looked at: the same number checked, one verdict moved from behind to current
+    before, after = doc["data"], current["data"]
+    assert after["checked"] == before["checked"] >= 1, current
+    assert after["counts"]["up_to_date"] == before["counts"]["up_to_date"] + 1, current
+
+
+@pytest.mark.parametrize("target", [(), ("meshtastic",), ("meshtastic-web",)])
+def test_a_source_check_offers_no_older_client_as_an_update(tmp_path, monkeypatch, binary_receipt, capsys, target):
+    """After a pin moved back, an "update" would install the older client (red before: named in `stacks_behind`)."""
+    svc = _svc(tmp_path, monkeypatch)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _serve(monkeypatch, [])
+    _binary_client(svc, "999.0.0")
     doc = _source_check(svc, monkeypatch, capsys, *target)
-    assert doc["data"]["stacks_behind"] == [], doc
+    assert doc["data"]["stacks_behind"] == [] and "have an update" not in doc["summary"], doc
+    assert stackupdates.fetched_releases(svc, *target)[wc.COMPONENT] == stackupdates.UP_TO_DATE      # still looked at
 
 
 def test_a_source_check_does_not_name_a_stable_an_absent_or_another_stacks_client(tmp_path, monkeypatch,

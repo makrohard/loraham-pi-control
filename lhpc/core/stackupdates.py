@@ -235,9 +235,10 @@ def fetched_releases(svc, target: str = "") -> dict:
         if (release := svc.fetched_version_state(sid)).get("installed"):
             out[sid] = BEHIND if release["has_update"] else UP_TO_DATE
     if target in ("", wc.DAEMON, wc.COMPONENT) and (comp := wc.component(svc)):
-        word = wc.state(wc.read_provenance(svc._paths), wc.pin(comp)[0], "")[0]
-        if word in ("behind", "current"):
-            out[wc.COMPONENT] = BEHIND if word == "behind" else UP_TO_DATE
+        from .service_maintenance import _version_key
+        prov, pinned = wc.read_provenance(svc._paths), wc.pin(comp)[0]
+        if wc.state(prov, pinned, "")[0] in ("behind", "current"):           # "behind": any version but the pin's
+            out[wc.COMPONENT] = BEHIND if _version_key(pinned) > _version_key(prov["web_version"]) else UP_TO_DATE
     return out
 
 
