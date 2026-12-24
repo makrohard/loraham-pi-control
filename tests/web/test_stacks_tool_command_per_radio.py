@@ -159,3 +159,15 @@ def test_a_cli_set_to_another_host_keeps_its_command(tmp_path, host, own):
     svc = _repeater_on_r2(tmp_path, live=True)
     assert svc.save_config("meshcore", {"host": host}, inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
     assert _cli_command(svc) == (None if own else _expected(tmp_path, "r2/", 5133).replace("127.0.0.1", host))
+
+
+@pytest.mark.parametrize("port, shown", [("5133", 5266), ("5000", None)])
+def test_a_cli_set_to_another_nodes_port_keeps_its_command(tmp_path, web, port, shown):
+    # r2 is repeater only and its CLI is set to r3's Companion (the saved base 5133 is 5266 on r2), where r3 runs as
+    # chat; red before: r2's page hid that working command. 5000 is the CLI's own default: r2's node.
+    svc = _repeater_on_r2(tmp_path, live=True)
+    assert svc.save_config("meshcore", {"port": port}, inst=instances.copy_of(svc, "meshcore", "r2")[0]).ok
+    page = web(service_factory=lambda: svc).get("/stacks?radio=r2&open=meshcore")
+    box = parse(page.get_data(as_text=True)).by_id("runc-meshcore-cli")
+    assert (page.status_code, box.tag) == (200, "pre" if shown else "p"), box.text
+    assert not shown or box.text == _expected(tmp_path, "r2/", shown)

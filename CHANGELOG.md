@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A repeater-only radio's page shows the MeshCore CLI's command again when the CLI is set to another node's port
+
 ## 0.17.2
 
 - MeshCom-Firmware: 9d3736e34 -> 2d81b305d (v4.41a.12.20.P-10-g2d81b305), used by meshcom-firmware
