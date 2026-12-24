@@ -19,8 +19,9 @@ server, no Raspberry Pi, no real radios.
 ## What you can do
 
 Browse the dashboard and Apps, open a stack, and **install → build → start → stop** it; every
-action is simulated and the real console reflects it. State persists across reloads
-(localStorage); **Reset demo** returns to a clean configured box.
+action is simulated and the real console reflects it. What is installed, built and running
+persists across reloads (localStorage), saved settings do not; **Reset demo** returns to a clean
+configured box.
 
 ## Independence (by design)
 
@@ -40,9 +41,9 @@ wheel or image and does not import `testlab/`; it only loads the lhpc wheel into
 - `lhpc_demo.bridge` holds one persistent `app.test_client()` (the session cookie and CSRF
   token survive), seeds a configured box (boot id, radio board, callsign), and exposes
   `handle(method, path, form)` to the front-end.
-- `web/boot.js` loads Pyodide, installs the wheels listed in `wheels.json`, and routes clicks
-  and form submits through the bridge, relying on LHPC's no-JS server-rendered fallbacks;
-  stack rows lazy-load their body through the bridge on expand.
+- `web/boot.js` loads Pyodide, installs the wheels listed in `wheels.json` and shows each
+  rendered page in an iframe, where the console's own scripts run unchanged. Links, form submits
+  and the scripts' `fetch` calls go through the bridge.
 
 ## Develop & test locally
 
@@ -88,7 +89,6 @@ a live radio — but not the stacks' own software or web UIs; for those use the
 
 ## Other limitations
 
-- The app's own scripts are not re-executed: the theme toggle and auto-install streaming do
-  not run. Live monitor polling works through the bridge. Stack web UIs (graywolf 8080, etc.)
-  cannot open.
+- An auto-install run does not start (a browser has no processes), and stack web UIs (graywolf
+  8080, etc.) cannot open.
 - Fault scenarios and network-join flows are not simulated.
