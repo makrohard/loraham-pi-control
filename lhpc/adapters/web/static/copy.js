@@ -15,9 +15,18 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(pre.textContent).then(done, function () {});
       } else {
-        var r = document.createRange(); r.selectNodeContents(pre);
-        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
-        try { document.execCommand("copy"); done(); } catch (e) {}
+        // A plain-http page has no clipboard API: this copies what is rendered, so a password's mask is off meanwhile.
+        var masked = pre.classList.contains("masked"), sel = window.getSelection();
+        try {
+          pre.classList.remove("masked");
+          var r = document.createRange(); r.selectNodeContents(pre);
+          sel.removeAllRanges(); sel.addRange(r);
+          if (document.execCommand("copy")) done();
+        } catch (e) {
+          // not copied: the button stays silent
+        } finally {
+          if (masked) pre.classList.add("masked");
+        }
         sel.removeAllRanges();
       }
     });
