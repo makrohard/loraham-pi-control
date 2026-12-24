@@ -11,6 +11,7 @@ if sys.platform != "emscripten":
 sys.path.insert(0, "/demo")
 R = {}
 try:
+    import htmlq          # tests/htmlq.py, which boot.mjs puts beside this
     os.environ["LHPC_SYSTEM_PROVIDER"] = "lhpc_demo.provider:build"
     os.environ["LHPC_RUNTIME_ROOT"] = "/tmp/lhpcroot"
     os.makedirs("/tmp/lhpcroot", exist_ok=True)
@@ -544,19 +545,22 @@ try:
         assert _br._svc.firewall_status()["reason"] == "active", "set up: the firewall is active"
         _b = json.loads(_br.handle("GET", "/"))["body"]
         assert not [t for t in ("setup required", "Not set up yet") if t in _b], "set up: Home names nothing to set up"
-        return _b
+        _doc = htmlq.parse(_b)
+        _ws, = _doc.find("div", **{"data-card": "card-ws"})
+        return [a["href"] for a in _doc.within(_ws).find("a", class_="wsurl")]      # the console's link, then the stacks'
 
     def _form(path, **form):
         _tok = _re.search(r'name="_csrf" value="([^"]+)"', json.loads(_br.handle("GET", "/stacks"))["body"]).group(1)
         return json.loads(_br.handle("POST", path, json.dumps({"_csrf": _tok, **form})))
 
-    assert "8500" not in _set_up()
+    _own = _set_up()
+    assert len(_own) == 1, "set up: no stack web UI yet"
     assert _br._svc.webserver_cert_issue("phone", "a-demo-passphrase").ok, "set up: a certificate is made"
     assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
     assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200
-    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500] and "8500" in _set_up(), \
-        "set up: a stack web UI is applied"
-    assert _br.reset_state() == "ok" and "8500" not in _set_up(), "set up: Reset"
+    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500], "set up: a stack web UI is applied"
+    assert _set_up() == [*_own, "https://127.0.0.1:8500"], "set up: Home links the stack's web UI"
+    assert _br.reset_state() == "ok" and _set_up() == _own, "set up: Reset"
     R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok
     _br.boot(_br.dump_state())

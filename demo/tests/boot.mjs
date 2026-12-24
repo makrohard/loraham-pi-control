@@ -21,6 +21,7 @@ await py.loadPackage("micropip");
 const whl = basename(wheel);
 py.FS.writeFile("/tmp/" + whl, readFileSync(wheel));
 await py.pyimport("micropip").install("emfs:/tmp/" + whl, { keep_going: true });
+py.FS.writeFile("htmlq.py", readFileSync(new URL("../../tests/htmlq.py", import.meta.url)));      // the tests' HTML queries
 py.FS.mkdirTree("/demo");
 py.FS.mount(py.FS.filesystems.NODEFS, { root: demoDir }, "/demo");
 const out = (await py.runPythonAsync(readFileSync(new URL("./probe.py", import.meta.url), "utf8"))) || "";

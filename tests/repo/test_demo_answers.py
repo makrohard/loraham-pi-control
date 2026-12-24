@@ -201,6 +201,7 @@ print(json.dumps({"posted": sorted(posted), "bad": bad}))
 _VIEWS = _BOOT + r'''
 import inspect
 from dataclasses import replace
+from unittest.mock import create_autospec
 from lhpc.core import radios
 from lhpc.core.services import ControllerService
 from lhpc.core.snapshot_memo import SNAPSHOT_NEUTRAL
@@ -271,7 +272,8 @@ def gates():
                               sorted({*now.ip_sans} - {*was.ip_sans}),
                               [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]]
     nmcli = svc._nmcli
-    svc._nmcli = lambda args, **k: (4, "", "no such secret") if args[:2] == ["connection", "up"] else nmcli(args, **k)
+    svc._nmcli = create_autospec(nmcli, side_effect=lambda args, **k:
+                                 (4, "", "no such secret") if args[:2] == ["connection", "up"] else nmcli(args, **k))
     failed = svc.network_connect(uuid=svc._nm.find("demo-wifi")["connection.uuid"], allow_console=False, apply=True)
     did["failed"] = [failed.ok, failed.summary]
     reset()

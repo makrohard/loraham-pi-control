@@ -16,6 +16,8 @@ REPO = repo_paths.REPO
 
 _CHILD = r'''
 import base64, json, re
+from unittest.mock import create_autospec
+import htmlq
 from lhpc.core import service_system
 service_system.read_kernel_time_state = lambda: None                    # a browser has no kernel to ask
 from lhpc_demo import bridge
@@ -81,8 +83,8 @@ def download(path):
 out["download"] = [download("/webserver/cert/phone/download"), download("/webserver/ca.crt")]
 # The renewal's own two steps: the confirm page names the old serial; the answer holds the password and, on a box, the file.
 renew = {"op": "reissue", "label": "phone", "_csrf": CSRF}
-asked = json.loads(bridge.handle("POST", "/webserver/cert", json.dumps(renew)))["body"]
-serial = re.search(r'name="serial" value="([^"]+)"', asked).group(1)
+asked = htmlq.parse(json.loads(bridge.handle("POST", "/webserver/cert", json.dumps(renew)))["body"])
+serial = asked.find("input", name="serial")[0]["value"]
 out["renewed"] = json.loads(bridge.handle("POST", "/webserver/cert", json.dumps({**renew, "confirmed": "yes", "serial": serial})))["body"]
 out["renewed_file"] = base64.b64encode(svc.webserver_cert_export_bytes("phone")).decode()
 out["renewed_serial"] = [c["serial"] != serial for c in svc.webserver_cert_list().data["certs"] if c["state"] == "active"]
@@ -125,14 +127,16 @@ out["doctor_less"] = doctor()
 out["check_less"] = answer("/source-check/meshcom")
 out["install"] = answer("/auto-install/start", **{"install:meshcom": "yes"})
 out["installed"] = [[svc.is_installed(s), svc.is_built(s)] for s in ("meshcom", "chat")]
-svc.build = lambda *a, **k: ActionResult(False, "no space left")
-out["install_fails"] = answer("/auto-install/start", **{"install:chat": "yes"})
-del svc.build
+for step in ("build", "install"):                                         # a failed install, the second one, tries no build
+    setattr(svc, step, create_autospec(getattr(svc, step), return_value=ActionResult(False, f"no space to {step}")))
+    out[f"{step}_fails"] = [answer("/auto-install/start", **{"install:chat": "yes"}), svc.build.call_count]
+del svc.build, svc.install
 bridge._svc = svc
 svc._radio_sets["r1"] = {"POWER": "5"}                                    # as an acked SET leaves it
 bridge.reset_state()
 svc = bridge._svc
-out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall()]
+out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall(), svc.hardware_setup()]
+out["reset_starts"] = [svc.start(s, apply=True, band=b).ok for s, b in (("meshtastic", "433"), ("meshcore", "868"))]
 out["reset_certs"] = [svc.webserver_cert_list().data["certs"], svc._radio_sets, svc.webserver_cert_issue("phone", "a-demo-passphrase").ok]
 print(json.dumps(out, default=str))
 '''
@@ -143,7 +147,7 @@ def box(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("demo_set_up")
     for d in ("fw", "root", "home", "tmp"):
         (tmp / d).mkdir()
-    env = {**os.environ, "PYTHONPATH": f"{REPO}{os.pathsep}{REPO / 'demo'}",
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(p) for p in (REPO, REPO / "demo", REPO / "tests")),
            "LHPC_FW_PATH_PREFIX": str(tmp / "fw"), "LHPC_SYSTEM_PROVIDER": "lhpc_demo.provider:build",
            "LHPC_RUNTIME_ROOT": str(tmp / "root"), "HOME": str(tmp / "home"), "TMPDIR": str(tmp / "tmp")}
     env.pop("INVOCATION_ID", None)                   # a systemd unit's mark; the browser's Python is in none
@@ -187,10 +191,15 @@ def test_a_renewed_certificate_hands_out_no_file(box):
 
 
 def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
-    def seen(step):                                  # the port's listener, its proxy rows, its links on Home
+    def seen(step):                                  # the port's listener, its proxy rows, the links of Home's web server card
         scope, rows, home = box[step]
-        return [scope, rows, len([a for a in htmlq.parse(home).find("a", class_="wsurl") if (a["href"] or "").endswith(":8500")])]
-    assert [seen(step) for step in ("ui_local", "ui_remote", "ui_off")] == [["loopback", 1, 1], ["exposed", 1, 1], ["absent", 0, 0]]
+        home = htmlq.parse(home)
+        card, = home.find("div", **{"data-card": "card-ws"})
+        return [scope, rows, [a["href"] for a in home.within(card).find("a", class_="wsurl")]]
+    own = "https://localhost"                        # the console's, in every state
+    assert seen("ui_local") == ["loopback", 1, [own, "https://127.0.0.1:8500"]]
+    assert seen("ui_remote") == ["exposed", 1, [own, "https://localhost:8500"]]
+    assert seen("ui_off") == ["absent", 0, [own]]
 
 
 def test_doctor_finds_a_set_up_box_and_counts_a_missing_source(box):
@@ -214,11 +223,14 @@ def test_an_update_check_answers_as_simulated(box):
 def test_install_stacks_installs_the_selected_stacks_only(box):
     assert "meshcom" in box["install"] and "chat" not in box["install"] and "(simulated)" in box["install"]
     assert box["installed"] == [[True, True], [False, False]]
-    assert "no space left" in box["install_fails"] and "Installed" not in box["install_fails"]
+    for step in ("build", "install"):
+        page, builds = box[f"{step}_fails"]
+        assert f"no space to {step}" in page and "Installed" not in page and builds == 1, step
 
 
 def test_reset_sets_the_box_up_again(box):
-    assert box["reset"] == ["loopback", "absent", "DL0DEM", ["active", "secure-default", True]]
+    assert box["reset"] == ["loopback", "absent", "DL0DEM", ["active", "secure-default", True], "loraham"]
+    assert box["reset_starts"] == [True, True]       # both node names are there again
     assert box["reset_certs"] == [[], {}, True]      # a certificate of the same name can be issued again
 
 
