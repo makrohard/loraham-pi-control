@@ -8,7 +8,7 @@
 - A build, update or start blocked by a terminal still open in a replaced source folder names that process and the way
   out, instead of a repair by hand
 - `lhpc doctor` no longer prints the long clock set-up script; Install › Dependencies has it to copy
-- A PC with a hardware clock is no longer offered the Pi's time set-up
+- A PC with a hardware clock is no longer offered the Pi's time set-up, unless LHPC's chrony file is already there
 
 ## 0.17.2
 

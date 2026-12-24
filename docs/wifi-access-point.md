@@ -79,16 +79,8 @@ sudo nmcli connection up lhpc-ap
 `ipv4.method shared` gives the box `10.42.0.1/24`. Keep it WPA2 only: with WPA1 or WPA3
 offered too, a Pi Zero 2 W refuses every device.
 
-`band bg` is 2.4 GHz, the only band of a Pi Zero 2 W. On a box whose Wi-Fi has 5 GHz, the AP can use that instead
-(not tested yet as typed here). Do it over a cable or at the box: without the [Wi-Fi country](#the-managed-ap) the AP
-does not come back on 5 GHz. A device without 5 GHz no longer sees it:
-
-```bash
-sudo nmcli connection modify lhpc-ap 802-11-wireless.band a 802-11-wireless.channel 36
-sudo nmcli connection up lhpc-ap
-```
-
-Back to 2.4 GHz: the same commands with `band bg` and `channel 0` (automatic).
+`band bg` is 2.4 GHz, the only band of a Pi Zero 2 W. An AP on 5 GHz needs a Wi-Fi adapter and a
+[Wi-Fi country](#the-managed-ap) that allow one on the chosen channel; this guide has no tested commands for it.
 
 Remove the AP with `sudo nmcli connection delete lhpc-ap` (the panel disappears).
 

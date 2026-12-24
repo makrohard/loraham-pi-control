@@ -102,8 +102,7 @@ the next start. A start without Sideband brings up no feed. Model: [GPS](../gps.
 
 ## Clients
 
-**NomadNet** is an ncurses browser: lhpc shows the command (its card on Home, `lhpc status
-reticulum`) and you run it in a terminal, wrapped in
+**NomadNet** is an ncurses browser: lhpc shows the command on Home and you run it in a terminal, wrapped in
 `loraham-rns-client --configdir <state/reticulum> --wait 10 -- .venv/bin/nomadnet …`, a guard that
 proves an authenticated shared instance exists (exit 3 otherwise); `lxmd`, Sideband and MeshChat
 launch through the same guard. Never run `.venv/bin/nomadnet` directly against the owner's config:

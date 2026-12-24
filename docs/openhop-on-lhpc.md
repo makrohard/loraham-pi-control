@@ -158,8 +158,9 @@ The next two steps are written from the plugin's files and not tested yet:
 1. Open the openHop page at its `http://` address and log in there: the login of the https page does not carry
    over. Then open `/plugins/waev.companion/` at the same address.
 2. In Waev, Settings → Connection: choose the companion on this repeater. If it asks for an address, enter `127.0.0.1`
-   and the radio's Companion port (5000 on r1, 5133 on r2). [The companion slot](#the-companion-slot) takes one
-   program at a time: stop the MeshCore Web UI and the CLI first.
+   and the Companion port of LHPC's chat node (5000 on r1, 5133 on r2; only in
+   [mode](stacks/meshcore.md#mode) `chat+repeater`). [The companion slot](#the-companion-slot) takes one program at a
+   time: stop the MeshCore Web UI and the CLI first.
 
 Back to https:
 
