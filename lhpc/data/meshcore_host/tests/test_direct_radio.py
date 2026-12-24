@@ -21,6 +21,8 @@ from openhop_core.hardware.transports import ch341_spi_transport
 SEED = "11" * 32
 SYNC_WRITE = bytes.fromhex("0d07401424")                  # WriteRegister 0x0740: 0x12 in the chip's two-byte form
 SET_RX, SET_FREQUENCY, SET_TX_PARAMS, SET_MODULATION, SET_SLEEP = 0x82, 0x86, 0x8E, 0x8B, 0x84
+# DIO3 powers the clock at 1.8 V (SetDIO3AsTcxoCtrl, its first value), DIO2 switches the antenna (SetDIO2AsRfSwitchCtrl)
+CLOCK, SWITCH = bytes.fromhex("9702"), bytes.fromhex("9d01")
 NO_STICK = "999:999"                                      # an address no computer has
 
 
@@ -208,6 +210,8 @@ async def test_the_chip_gets_upstreams_start_and_the_sync_word(tmp_path, board, 
     sx1262_wrapper.SX1262Radio(
         frequency=869618000, bandwidth=62500, spreading_factor=8, coding_rate=8, preamble_length=16, tx_power=power,
         spi_transport=plain, gpio_manager=plain.gpio_manager, **direct_radio.BOARDS[board]).begin()
+    clock = [] if board == "pinedio-usb-1262" else [CLOCK]            # the PineDio's clock is not on DIO3
+    assert [t[:2] for t in started if t[0] in (0x97, 0x9D)] == [*clock, SWITCH]
     assert started.count(SYNC_WRITE) == 1
     assert started.index(SYNC_WRITE) < next(i for i, t in enumerate(started) if t[0] == SET_RX)
     assert [t for t in started if t != SYNC_WRITE] == plain.sent
