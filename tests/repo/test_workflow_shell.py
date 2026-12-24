@@ -269,11 +269,10 @@ def test_a_test_schedule_without_a_last_wait_stops_after_the_list():
 def _bare_transfers(script: str) -> list:
     """The lines of a run block with a `git clone` or `docker push` that neither `retry` nor `backoff` runs."""
     def bare(before):
-        # The words between the last helper call and the transfer. An open quote: still the helper's `sh -c '…'`;
-        # a separator outside quotes: the helper's command ended before the transfer.
+        # The words between the last helper call and the transfer, without the quoted ones (the last quote may still be
+        # open: `sh -c '…`). A separator among them: the helper's command ended before the transfer.
         _, *calls = re.split(r"\b(?:retry\s+\d+|backoff)\s", before)
-        words = re.sub(r"""'[^']*'|"[^"]*\"""", "", calls[-1]) if calls else ";"
-        return not re.search(r"""['"]""", words) and bool(re.search(r"[;&|]", words))
+        return not calls or bool(re.search(r"[;&|]", re.sub(r"""'[^']*('|$)|"[^"]*("|$)""", "", calls[-1])))
     return [ln.strip() for ln in script.splitlines() if not ln.strip().startswith("#")
             and any(bare(ln[:m.start()]) for m in re.finditer(r"\b(?:git clone|docker push)\b", ln))]
 
@@ -292,6 +291,7 @@ def test_every_workflow_clone_and_push_goes_through_the_retry_helper():
     ("# git clone is retried above", False),
     ('retry 3 git clone "$A" a && git clone "$B" b', True),                 # the helper ran the first one only
     ('retry 3 git clone "$A" a; docker push "$IMAGE:$t"', True),
+    ('retry 3 git clone "$A" a && sh -c \'git clone "$B" b\'', True),
     ('retry 3 git clone "$A" a && retry 3 git clone "$B" b', False),
 ])
 def test_a_bare_transfer_is_told_from_a_retried_one(line, bare):
@@ -308,7 +308,10 @@ def test_the_scan_sees_a_one_line_run_command():
 _FAKE_PIP_AUDIT = """#!/bin/bash
 # one answer per call, in order: clean, finding (both give the report: into -o's file, else printed), none (no report)
 echo call >> "$FAKE/calls"
-case "$*" in ". --strict --progress-spinner=off"*) ;; *) echo "arguments: $*" >&2; exit 2 ;; esac
+case "$*" in    # the step's command, and the one-line step's before it
+  ". --strict --progress-spinner=off -f json -o $RUNNER_TEMP/pip-audit.json"|". --strict --progress-spinner=off") ;;
+  *) echo "arguments: $*" >&2; exit 2 ;;
+esac
 out=/dev/stdout
 answer=$(sed -n "$(wc -l < "$FAKE/calls")p" "$FAKE/answers")
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
