@@ -209,10 +209,25 @@ def _comes_back(view: dict) -> list:
     return [] if view["home"] else [c["name"] for c in view["stored"] if c["autoconnect"] and not c["active"]]
 
 
-def off_refusal(svc, view: dict) -> str:
+def on_warning(svc, view: dict) -> str:
+    """What switching on ends that nothing else replaces, "" when another way to the box stays: its only connection, or
+    the only one the console lets in."""
+    if cut := view["cuts"]:
+        return f"this cuts {cut['network']}, the only connection of this box" + (
+            "" if view["home"] or cut["joins"] else ", which does not connect again by itself")
+    here = [] if view["mode"] == "ap" else [d for d in view["devices"] if net_devices.connects(d)]
+    ends = next((d for d in here if d["device"] == view["card"]), None)
+    if ends and ap_network.console_open_to(svc, ends["address"]) and not any(
+            ap_network.console_open_to(svc, d["address"]) for d in here if d is not ends):
+        return f"this cuts {ends['network'] or ends['device']}, the only network the console lets in"
+    return ""
+
+
+def off_refusal(svc, view: dict, now: bool = False) -> str:
     """Why a browser on the network may not switch the running access point off, "" when it may: the box must stay
-    reachable over another connection, on a network the console lets in, or join a stored Wi-Fi by itself."""
-    if _comes_back(view):
+    reachable over another connection, on a network the console lets in, or join a stored Wi-Fi by itself. `now`: only
+    what is connected already counts, as a stored Wi-Fi can be out of range."""
+    if _comes_back(view) and not now:
         return ""
     others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"]["device"]]
     if not others:

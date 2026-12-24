@@ -1286,12 +1286,12 @@ def test_the_question_warns_of_the_network_on_its_card_whatever_is_listed_first(
 
 @pytest.fixture
 def cli(pc, monkeypatch, capsys):
-    """run(*args) -> (exit code, what it printed) of `lhpc network` on the PC; nobody answers its question."""
+    """run(*args, answer="") -> (exit code, what it printed) of `lhpc network` on the PC; `answer`: to its question."""
     svc, nm, _ = pc
     monkeypatch.setattr(cli_main, "ControllerService", lambda: svc)
-    monkeypatch.setattr("builtins.input", lambda _prompt: "")
 
-    def run(*args):
+    def run(*args, answer=""):
+        monkeypatch.setattr("builtins.input", lambda _prompt: answer)
         svc._net_view_invalidate()
         rc = cli_main.main(["network", *args])
         return rc, capsys.readouterr().out
@@ -1306,7 +1306,8 @@ def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
     assert "off, not set up yet" in out and "sudo" not in out and "failed" not in out
     _made(cli.svc, cli.nm)
     out = cli.run()[1]
-    assert "Access point: on · name shack-pc · 10.42.0.1/24" in out and f"{CARD}           used by the access point" in out and "failed" not in out
+    assert "Access point: on · name shack-pc · 10.42.0.1/24" in out and "failed" not in out
+    assert ["Wi-Fi", CARD, "used", "by", "the", "access", "point"] in [line.split() for line in out.splitlines()]
     assert cli.nm.did("add", "modify", "up", "down", "delete") == []
     cli.nm.on, cli.nm.ups = HOME, ["fails"]
     assert cli.svc.network_ap_now(apply=True, allow_console=False).ok
@@ -1314,16 +1315,20 @@ def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
     _helper(cli.svc)
     out = cli.run()[1]
     assert "Access point: off · name shack-pc" in out and "The last change failed: " in out
+    outcome = json.loads(cli.svc._net_outcome_path().read_text())
+    cli.svc._net_outcome_path().write_text(json.dumps({k: v for k, v in outcome.items() if k != "ok"}))
+    rc, out = cli.run()                                                         # a record that does not say how it ended
+    assert rc == 0 and "Access point: off" in out and "last change" not in out
 
 
-def test_the_command_says_what_stands_in_the_way(cli, monkeypatch):
+def test_the_command_says_what_stands_in_the_way(cli):
     cli.nm.can_ap = "no"
     assert "not possible: the Wi-Fi card cannot be an access point" in cli.run()[1]
     rc, out = cli.run("--ap", "on")
     assert rc == 1 and "on: the Wi-Fi card cannot be an access point" in out and "Network panel" not in out
-    assert "cannot be an access point" not in cli.run("--ap", "off")[1]
-    cli.nm.can_ap = "yes"
-    monkeypatch.setattr(cli.svc, "_network_authorized", lambda: False)
+    rc, out = cli.run("--ap", "off")
+    assert rc == 1 and "ERR   network controls are not available on this box" in out
+    cli.nm.can_ap, cli.nm.allowed, cli.svc._net_auth_cache = "yes", "auth", None
     assert "49-lhpc-network.rules" in cli.run()[1]
     for switch in ("on", "off"):
         rc, out = cli.run("--ap", switch, "--yes")
@@ -1351,22 +1356,57 @@ def test_the_command_switches_on_and_asks_only_when_it_cuts_the_only_connection(
         assert rc == 1 and "cuts HomeWiFi, the only connection" in out and "--yes" in out and not cli.asked()
         assert ("does not connect again by itself" in out) is (joins == "no")
     rc, out = cli.run("--ap", "on", *([] if cable else ["--yes"]))
-    assert rc == 0 and ("only connection" in out) is not cable and _helper(cli.svc)["console"] == "off" and cli.nm.on == HOTSPOT
+    assert rc == 0 and ("only connection" in out) == (not cable) and _helper(cli.svc)["console"] == "off" and cli.nm.on == HOTSPOT
     rc, out = cli.run("--ap", "on")
     assert rc == 0 and "on already" in out and not cli.asked()
 
 
-@pytest.mark.parametrize("joins", ["yes", "no"])
-def test_the_command_switches_off_and_asks_only_when_nothing_else_reaches_the_box(cli, joins):
+@pytest.mark.parametrize("lets_in, asks", [((), True), (("192.168.1.0/24",), True), (("192.168.1.0/24", "192.168.7.0/24"), False)],
+                         ids=["no network", "only the Wi-Fi", "the cable too"])
+def test_the_command_asks_before_the_only_network_the_console_lets_in_ends(cli, lets_in, asks):
     _made(cli.svc, cli.nm)
-    cli.nm.profiles[HOME]["connection.autoconnect"] = joins
-    if joins == "no":
-        rc, out = cli.run("--ap", "off")
-        assert rc == 1 and "the only way to this box" in out and not cli.asked()
-    rc, out = cli.run("--ap", "off", *(["--yes"] if joins == "no" else []))
+    cli.nm.on, cli.nm.cable = HOME, "192.168.7.2/24"
+    _console(cli.svc, *lets_in)
+    rc, out = cli.run("--ap", "on")
+    asks = asks and bool(lets_in)                                               # nothing is lost where nothing was open
+    assert (rc, "this cuts HomeWiFi, the only network the console lets in" in out, cli.asked()) == (int(asks), asks, not asks)
+
+
+@pytest.mark.parametrize("joins, cable", [("yes", ""), ("no", ""), ("yes", "192.168.7.2/24")],
+                         ids=["a stored Wi-Fi", "nothing else", "a cable"])
+def test_the_command_switches_off_and_asks_only_when_nothing_else_is_connected(cli, joins, cable):
+    _made(cli.svc, cli.nm)
+    cli.nm.profiles[HOME]["connection.autoconnect"], cli.nm.cable = joins, cable
+    _console(cli.svc, "192.168.7.0/24")
+    if not cable:                                                               # the stored one can be out of range
+        for answer in ("", "n"):
+            rc, out = cli.run("--ap", "off", answer=answer)
+            assert rc == 1 and "the only way to this box" in out and not cli.asked()
+    rc, out = cli.run("--ap", "off", answer="" if cable else "y")
     assert rc == 0 and "are cut off" in out and _helper(cli.svc)["ok"] and cli.nm.on != HOTSPOT
     rc, out = cli.run("--ap", "off")
     assert rc == 0 and "off already" in out and not cli.asked()
+
+
+def test_the_command_switches_off_without_the_question(cli):
+    _made(cli.svc, cli.nm)
+    rc, out = cli.run("--ap", "off", "--yes")
+    assert rc == 0 and "the only way to this box" in out and cli.asked()
+
+
+def test_a_cable_pulled_before_the_switch_is_noticed(cli, monkeypatch):
+    _made(cli.svc, cli.nm)
+    cli.nm.profiles[HOME]["connection.autoconnect"], cli.nm.cable = "no", "192.168.7.2/24"
+    _console(cli.svc, "192.168.7.0/24")
+    ask = cli.svc.network_ap_off
+
+    def pulled(**kw):
+        res = ask(**kw)
+        cli.nm.cable = ""
+        return res
+    monkeypatch.setattr(cli.svc, "network_ap_off", pulled)
+    rc, out = cli.run("--ap", "off")
+    assert rc == 1 and "the only way to this box" in out and not cli.asked()
 
 
 def test_the_command_has_nothing_to_switch_off_on_a_box_without_an_access_point(cli):

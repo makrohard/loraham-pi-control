@@ -116,8 +116,10 @@
 
 How to fix
 
-The Network panel says "Not authorized" on a box written from a Desktop or PC image made before this release. Allow it
-once, in a terminal on the box:
+Upgrading from 0.17.3:
+
+Only when the Network panel says "Not authorized", as on a box written from a Desktop or PC image made before this
+release: allow it once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its name in):
 
 ```bash
 sudo apt install -y polkitd

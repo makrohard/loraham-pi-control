@@ -366,7 +366,7 @@ def _network_status(svc) -> int:
         "off, not set up yet: the Network panel asks for its name and password"))
     if view["pending"]:
         print("  A change is running; look again in a minute.")
-    elif view["outcome"].get("uuid") and not view["outcome"]["ok"]:
+    elif view["outcome"].get("uuid") and view["outcome"].get("ok") is False:
         print(f"  The last change failed: {view['outcome'].get('error', '')}")
     if not view["authorized"] and (view["home"] or view["can"] not in ("none", "unmanaged")):
         print("\nLHPC may not change the network on this box yet. Run this once:\n" + view["install"])
@@ -374,30 +374,29 @@ def _network_status(svc) -> int:
 
 
 def _network_switch(svc, on: bool, yes: bool) -> int:
-    """`lhpc network --ap on|off`: the Network panel's buttons. A switch that cuts the box's only connection asks first."""
-    from lhpc.core.ap_switch import NOT_POSSIBLE
+    """`lhpc network --ap on|off`: the Network panel's buttons. A switch that cuts the last way to the box asks first."""
+    from lhpc.core.ap_switch import NOT_POSSIBLE, off_refusal, on_warning
     view = svc.network_view()
     if on and not view["ap"] and view["can"] in NOT_POSSIBLE:
         return _render(ActionResult(False, f"Cannot switch the access point on: {NOT_POSSIBLE[view['can']]}"))
     if not view["authorized"]:
         return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
-    if on and not view["ap"]:
-        return _render(ActionResult(False, "This box has no access point yet. Switch it on in the Network panel the first "
-                                           "time: it asks for the name and the password"))
     if on and view["mode"] == "ap" and not view["ap_restart"]:
         return _render(ActionResult(True, "The access point is on already"))
     asked = svc.network_ap_now() if on else svc.network_ap_off(at_box=True)
-    warn = "" if on else view["off_refused"]
-    if on and (cut := view["cuts"]):
-        warn = f"this cuts {cut['network']}, the only connection of this box" + (
-            "" if view["home"] or cut["joins"] else ", which does not connect again by itself")
+    if not asked.ok or asked.data.get("done"):
+        return _render(asked)
+    if asked.data.get("make"):
+        return _render(ActionResult(False, "This box has no access point yet. Switch it on in the Network panel the first "
+                                           "time: it asks for the name and the password"))
+    warn = on_warning(svc, view) if on else off_refusal(svc, view, now=True)
     for line in [*asked.details, *([f"  [warn] {warn}"] if warn else [])]:
         print(line)
     if warn and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
         return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
     # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
     return _render(svc.network_ap_now(apply=True, allow_console=False) if on else
-                   svc.network_ap_off(apply=True, at_box=True))
+                   svc.network_ap_off(apply=True, at_box=bool(warn or yes)))       # nobody was asked: the service checks again
 
 
 def _cmd_open_port(svc, args) -> int:
