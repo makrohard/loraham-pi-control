@@ -229,7 +229,8 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
         details.append(f"  [warn] devices on the Wi-Fi '{view['ap_ssid']}' are cut off")
         details += [f"  [then] the box stays connected: {d['label']} {d['address']}" for d in others]
         if back:
-            details.append(f"  [then] the box joins its usual Wi-Fi by itself if it is in range: {', '.join(back)}")
+            details.append(f"  [then] the box joins its usual Wi-Fi by itself if it is in range: {', '.join(back)}; the "
+                           "console answers there only if its settings let that network in")
         elif all(d["kind"] == "cable" for d in others):
             details.append("  [warn] " + ("leave the cable plugged in: without it" if others else "from then on")
                            + " this box cannot be reached over a network"

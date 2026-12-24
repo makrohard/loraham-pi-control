@@ -404,6 +404,19 @@ def _console(svc, *cidrs):
         "console": {"bind": "0.0.0.0", "port": 8443, "allowed_cidrs": list(cidrs)}, "proxies": []}})
 
 
+def test_off_needs_only_one_of_two_other_connections_let_in(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME]["connection.autoconnect"], nm.cable = "no", "192.168.7.2/24"
+    svc._system.fs.dirs["/sys/class/net"].append("wwan0")
+    run = nm.run
+    svc._system.runner.run = lambda argv, *a, **kw: nm._res(0, run(argv).stdout + "9: wwan0    inet 10.64.3.7/30 scope global wwan0\n") \
+        if argv[0] == "ip" else run(argv)
+    _console(svc, "192.168.7.0/24")
+    assert [d["device"] for d in _fresh(svc)["devices"] if net_devices.connects(d)] == ["enp3s0", "wwan0"]
+    assert svc.network_ap_off().ok
+
+
 @pytest.mark.parametrize("joins, cable, vpn, lets_in, why", [
     ("yes", "", "", (), ""),
     ("no", "", "", (), "the only way to this box"),
@@ -431,6 +444,7 @@ def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):
     _made(svc, nm)
     asked = "\n".join(svc.network_ap_off().details)
     assert "cut off" in asked and "usual Wi-Fi by itself if it is in range: HomeWiFi" in asked and "stays off" in asked
+    assert "only if its settings let that network in" in asked
     assert svc.network_ap_off(apply=True).ok
     out = _helper(svc)
     assert out["ok"] and out["op"] == "off" and nm.on == HOME
@@ -497,6 +511,14 @@ def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypat
     assert cfg.webserver.allowed_cidrs == ("192.168.1.0/24",) and cfg.webserver.remote_exposed
     assert cfg.stackweb["meshcom"].allowed_cidrs == ("192.168.1.0/24",) and cfg.stackweb["meshcom"].remote
     assert applied == [1] and not cfg.firewall.ap_enabled and svc.network_view()["ap"] == ""
+
+
+def test_remove_leaves_the_firewall_rules_of_another_access_point_on(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan5", ap_cidr="10.77.0.0/24").ok
+    assert svc.network_ap_off(remove=True, apply=True).ok and _helper(svc)["ok"]
+    assert svc.config().firewall.ap_enabled
 
 
 def test_a_page_open_only_to_the_removed_access_point_goes_back_to_the_box_itself(pc, monkeypatch):

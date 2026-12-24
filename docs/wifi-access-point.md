@@ -94,7 +94,8 @@ box itself it always works.
 ## Two Wi-Fi cards
 
 With a second Wi-Fi card, for example a USB stick, the access point can run on one card and a joined network on the other.
-Devices on the access point then use the internet of that network.
+Devices on the access point then use the internet of that network. If they reach the box but not the internet, switch the
+access point off and on again: NetworkManager can miss its forwarding rules at the first start after a restart.
 
 - The page that switches the access point on, and **Join**, ask for the **Wi-Fi card**. For the access point a free card
   stands first, for a join one without the access point. `lhpc-ap` runs on the card its profile names.
