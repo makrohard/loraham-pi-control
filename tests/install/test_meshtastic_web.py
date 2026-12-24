@@ -234,13 +234,15 @@ def test_a_pin_move_leaves_a_stable_client_built_and_makes_a_binary_one_read_beh
 
 
 def _fetch_svc(tmp_path, monkeypatch, rc):
-    """A service whose `binary` fetch step (the web-assets script) returns `rc`; nothing else is
-    faked, so the real build loop runs."""
+    """A service whose `binary` fetch step (the web-assets script) returns `rc` and, when that is 0, records the
+    version it was given as the script does; nothing else is faked, so the real build loop runs."""
     from lhpc.core.probes.backends import CommandResult
 
     class _Fetch(dict):
         def get(self, argv, default=None):
             web = len(argv) > 1 and argv[1].endswith("/" + wc.SCRIPT)
+            if web and rc == 0:
+                (tmp_path / wc.PROVENANCE_REL).write_text(f"web_version={argv[3]}\nweb_sha256={'2' * 64}\npinned=yes\n")
             return CommandResult(rc, "", "" if rc == 0 else "curl: (6) could not resolve host") if web else default
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     return ControllerService(system=FakeSystem(commands=_Fetch()).system, paths=Paths(runtime_root=tmp_path))
@@ -302,6 +304,8 @@ def test_the_update_command_installs_the_pinned_client(tmp_path, monkeypatch, bi
     marker.unlink()                                                 # only the build writes it again
     rc = _cli(svc, monkeypatch, "update", "meshtastic-web", *source, "--yes")
     assert rc == 0 and marker.is_file(), capsys.readouterr().out
+    prov = wc.read_provenance(svc._paths)
+    assert (prov["web_version"], wc.selector(prov)) == (wc.pin(wc.component(svc))[0], "binary"), prov
 
 
 @pytest.mark.parametrize("yes, installed", [(True, True), (False, False)])

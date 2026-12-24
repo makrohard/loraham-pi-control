@@ -4762,16 +4762,17 @@ def _refusals(monkeypatch, inst, comp):
 def test_a_refusal_names_the_terminal_that_holds_a_replaced_source(
         tmp_path, git, make_repo, installer, monkeypatch):
     # A shell left open in the replaced checkout: every refused operation names that process, as
-    # `lhpc status` does, not the by-hand repair; once it has ended the same build goes ahead.
+    # `lhpc status` does, not the by-hand repair; once it has ended the same update goes ahead.
     inst, comp, holder, _action = _held_prior_update(tmp_path, git, make_repo, installer, terminal=True)
     try:
-        svc, refused = _refusals(monkeypatch, inst, comp)
+        _svc, refused = _refusals(monkeypatch, inst, comp)
         for op, text in refused.items():
             assert f"pid {holder.pid}" in text and "prior-in-use" in text, (op, text)
             assert "state/source-txn" not in text, (op, text)
     finally:
         holder.communicate("\n", timeout=10)
-    assert "blocked" not in svc.build("chat", apply=True).summary
+    after = inst.adopt_source(comp, force=True, source="dev")                # the refused update itself
+    assert after.status == "done", after
     assert not inst.paths.under("src", ".app.prev").exists()
 
 
@@ -4784,7 +4785,7 @@ def test_a_refusal_names_the_kept_changes_and_the_command_that_moves_them(
     holder.communicate("\n", timeout=10)
     _svc, refused = _refusals(monkeypatch, inst, comp)
     for op, text in refused.items():
-        assert "prior-dirty" in text and f"mv {prev}" in text, (op, text)
+        assert "prior-dirty" in text and f"mv {prev} {inst.paths.runtime_root.parent / 'app.prev.saved'}" in text, (op, text)
         assert "state/source-txn" not in text, (op, text)
 
 

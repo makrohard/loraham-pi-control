@@ -696,7 +696,7 @@ try:
     assert _kj["path"].split("/logs/")[-1].startswith("start-loraham-kiss-tnc-"), _kj["path"]
     assert svc.start("meshcore", apply=True, band="868", stop_owners=True).ok      # a running node's CLI has its command
     _r = c.get("/stacks?open=meshcore")
-    _box = _re.search(r'<pre class="next" id="runc-meshcore-cli">([^<]*)</pre>', _r.get_data(as_text=True))
+    _box = _re.search(r'<pre\b[^>]*\sid="runc-meshcore-cli"[^>]*>([^<]*)</pre>', _r.get_data(as_text=True))
     assert _r.status_code == 200 and _box and "meshcli-run.sh" in _box.group(1), "demo-cli: no command in the MeshCore CLI's box"
     R["demo_logs"] = f"{len(_prog)} program/build + {len(_prev)} preview windows, {len(_written)} demo logs own"
 except Exception:
