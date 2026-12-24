@@ -3,8 +3,8 @@
 GitHub sometimes answers a release download with a non-standard HTTP status (618); `curl --retry`
 alone retries only 408, 429, 500, 502, 503, 504 and timeouts, so one such answer stopped the build. Each fetch
 script runs for real, with the real curl, against a loopback server that answers the targeted path
-once with 618 and then with the file; the sha256 checks stay as they are. A guard keeps every
-curl/wget invocation of the asset and install scripts on `--retry-all-errors`.
+once with 618, or stops in the middle of the file, and then with the file; the sha256 checks stay as they are. A
+guard keeps every curl/wget invocation of the asset and install scripts on `--retry-all-errors` and a stall limit.
 """
 import hashlib
 import http.server
@@ -27,9 +27,11 @@ GW_DEB = f"graywolf_{GW_VERSION}_arm64.deb"
 
 @pytest.fixture
 def flaky_server():
-    """A loopback HTTP server: `files` maps a path to its bytes; the path in `fail_once` gets one 618 first.
+    """A loopback HTTP server: `files` maps a path to its bytes; the path in `fail_once` gets one 618 first,
+    the one in `stall_once` half its bytes and then nothing until the server ends.
     `hits` counts the requests per path. Bound (and so ready) before the fixture returns."""
-    state = {"files": {}, "fail_once": None, "hits": {}}
+    state = {"files": {}, "fail_once": None, "stall_once": None, "hits": {}}
+    ended = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -43,6 +45,11 @@ def flaky_server():
             self.send_response(200 if body is not None else 404)
             self.send_header("Content-Length", str(len(body or b"")))
             self.end_headers()
+            if self.path == state["stall_once"] and state["hits"][self.path] == 1:
+                self.wfile.write(body[:len(body) // 2])
+                self.wfile.flush()
+                ended.wait()
+                return
             self.wfile.write(body or b"")
 
         def log_message(self, *args):
@@ -53,6 +60,7 @@ def flaky_server():
     thread.start()
     state["base"] = f"http://127.0.0.1:{server.server_address[1]}"
     yield state
+    ended.set()
     server.shutdown()
     server.server_close()
     thread.join()
@@ -64,9 +72,10 @@ def _shim(dirpath, name, body):
     (dirpath / name).chmod(0o755)
 
 
-@pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (CPU share 0.13 of 2.8 s serial)
-@pytest.mark.wallclock("curl --retry-delay waits 2 s in real time between the 618 and the retry")
-def test_the_web_client_download_survives_one_unusual_http_error(tmp_path, flaky_server):
+@pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (2.8 s; 9.6 s with the stall)
+@pytest.mark.wallclock("curl --retry-delay waits 2 s in real time before the retry; curl ends a stall after about 7 s")
+@pytest.mark.parametrize("trouble", ["fail_once", "stall_once"])
+def test_the_web_client_download_survives_one_broken_answer(tmp_path, flaky_server, trouble):
     assert REAL_CURL, "curl is needed: every supported install has it"
     member = io.BytesIO()
     with tarfile.open(fileobj=member, mode="w") as tf:
@@ -77,10 +86,12 @@ def test_the_web_client_download_survives_one_unusual_http_error(tmp_path, flaky
     tar = member.getvalue()
     path = "/meshtastic/web/releases/download/v2.7.2/build.tar"
     flaky_server["files"][path] = tar
-    flaky_server["fail_once"] = path
-    # The script's URL is GitHub's, fixed: the shim hands the real curl the same arguments, the URL moved to the server.
+    flaky_server[trouble] = path
+    # The script's URL is GitHub's, fixed: the shim hands the real curl the same arguments, the URL moved to the server
+    # and the stall limit's minute cut to a second.
     shims = tmp_path / "shims"
-    _shim(shims, "curl", '#!/bin/bash\na=()\nfor x in "$@"; do a+=("${x/#https:\\/\\/github.com/$FAKE_GH}"); done\n'
+    _shim(shims, "curl", '#!/bin/bash\na=()\nfor x in "$@"; do x="${x/#https:\\/\\/github.com/$FAKE_GH}"; '
+                         '[ "$x" = 60 ] && x=1; a+=("$x"); done\n'
                          'exec "$REAL_CURL" "${a[@]}"\n')
     dest = tmp_path / "web"
     r = subprocess.run(["bash", str(asset_path("scripts/meshtastic-web-assets.sh")), str(dest), "2.7.2",
@@ -92,23 +103,26 @@ def test_the_web_client_download_survives_one_unusual_http_error(tmp_path, flaky
     assert flaky_server["hits"] == {path: 2}
 
 
-@pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (CPU share 0.13 of 2.8 s serial)
-@pytest.mark.wallclock("curl --retry-delay waits 2 s in real time between the 618 and the retry")
+@pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (2.8 s; 9.6 s with the stall)
+@pytest.mark.wallclock("curl --retry-delay waits 2 s in real time before the retry; curl ends a stall after about 7 s")
+@pytest.mark.parametrize("trouble", ["fail_once", "stall_once"])
 @pytest.mark.parametrize("failing", ["checksums.txt", GW_DEB])
-def test_the_graywolf_downloads_survive_one_unusual_http_error(tmp_path, flaky_server, failing):
+def test_the_graywolf_downloads_survive_one_broken_answer(tmp_path, flaky_server, failing, trouble):
     assert REAL_CURL, "curl is needed: every supported install has it"
     deb = b"not a real deb: dpkg-deb is a shim"
     flaky_server["files"][f"/v{GW_VERSION}/{GW_DEB}"] = deb
     flaky_server["files"][f"/v{GW_VERSION}/checksums.txt"] = f"{hashlib.sha256(deb).hexdigest()}  {GW_DEB}\n".encode()
-    flaky_server["fail_once"] = f"/v{GW_VERSION}/{failing}"
+    flaky_server[trouble] = f"/v{GW_VERSION}/{failing}"
     shims = tmp_path / "shims"
+    _shim(shims, "curl", '#!/bin/bash\na=()\nfor x in "$@"; do [ "$x" = 60 ] && x=1; a+=("$x"); done\n'
+                         'exec "$REAL_CURL" "${a[@]}"\n')
     _shim(shims, "dpkg", "#!/bin/sh\necho arm64\n")
     _shim(shims, "dpkg-deb", '#!/bin/sh\nmkdir -p "$3/usr/bin" && cd "$3/usr/bin"'
                              ' && touch graywolf graywolf-modem && chmod 755 graywolf graywolf-modem\n')
     dest = tmp_path / "gw"
     r = subprocess.run(["bash", str(asset_path("scripts/graywolf-fetch.sh")), str(dest), GW_VERSION, "--from-upstream"],
                        capture_output=True, text=True, check=False, timeout=60,
-                       env={"PATH": f"{shims}:/usr/bin:/bin", "GRAYWOLF_BASE_URL": flaky_server["base"],
+                       env={"PATH": f"{shims}:/usr/bin:/bin", "GRAYWOLF_BASE_URL": flaky_server["base"], "REAL_CURL": REAL_CURL,
                             "TMPDIR": str(tmp_path)})
     assert r.returncode == 0, (r.returncode, r.stderr)
     assert (dest / ".lhpc-graywolf-version").read_text() == f"{GW_VERSION} arm64\n"
@@ -120,7 +134,7 @@ def test_the_graywolf_downloads_survive_one_unusual_http_error(tmp_path, flaky_s
 _INVOCATION = re.compile(r"(^|\$\(|[|;&]|&&|\|\|)\s*(curl|wget)\s+-")
 
 
-def test_every_download_in_the_asset_and_install_scripts_retries_any_error():
+def test_every_download_in_the_asset_and_install_scripts_retries_any_error_and_a_stall():
     """Guarded: each curl/wget invocation in lhpc/data/scripts/*.sh and the repo-root *.sh in `_INVOCATION`'s forms
     (the command word at a line start or after `$(`, `|`, `;`, `&`, `&&`, `||`, then an option). Other forms
     (`if curl ...`, the URL before every option) are not seen."""
@@ -128,5 +142,6 @@ def test_every_download_in_the_asset_and_install_scripts_retries_any_error():
     lines = [(p.name, n, line) for p in scripts for n, line in enumerate(p.read_text().splitlines(), 1)
              if not line.lstrip().startswith("#") and _INVOCATION.search(line)]
     assert len(lines) >= 3, lines          # the anchor: the scan sees the known downloads
-    missing = [f"{name}:{n}: {line.strip()}" for name, n, line in lines if "--retry-all-errors" not in line]
-    assert not missing, "a download that gives up on an unusual HTTP status:\n" + "\n".join(missing)
+    missing = [f"{name}:{n}: {line.strip()}" for name, n, line in lines
+               if not all(o in line for o in ("--retry-all-errors", "--connect-timeout", "--speed-limit", "--speed-time"))]
+    assert not missing, "a download that gives up on an unusual HTTP status, or hangs:\n" + "\n".join(missing)

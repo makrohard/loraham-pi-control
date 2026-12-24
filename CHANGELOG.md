@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- An install or update tries a source download again when it breaks off or no data comes for a while; a build does so
+  for Graywolf and the Meshtastic web page
+
 ## 0.17.4
 
 How to fix
