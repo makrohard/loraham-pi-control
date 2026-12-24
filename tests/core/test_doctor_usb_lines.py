@@ -110,6 +110,13 @@ def test_d4_each_plugdev_state_gives_a_different_line():
     assert len(seen) == len(list(ua.Membership))
 
 
+def test_d4_a_granted_plugdev_not_yet_in_effect_asks_for_a_reboot():
+    """The console keeps its groups over a log-in (lingering), so the line names the reboot."""
+    lines = _lines([_r("r1", usb_serial="ABCDEFGH")], plugdev=lambda: _ua().Membership.PENDING)
+    (pending,) = [ln for ln in lines if "plugdev" in ln and "granted" in ln]
+    assert "reboot the box" in pending
+
+
 def test_d3_module_and_binding_states_give_different_lines():
     ua = _ua()
     seen = set()

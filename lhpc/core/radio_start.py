@@ -446,8 +446,8 @@ def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
                         data={"reason": "data-left"} if failed else {})
 
 
-_RELOGIN = (" — this account's plugdev membership is granted but takes effect at its next login (log out and in, or"
-            " reboot)")
+# A reboot, not a new log-in: install.sh turns lingering on, so the console runs on from boot with its old groups.
+_REBOOT = " — this account's plugdev membership is granted but not yet in effect: reboot the box"
 _DENIED_MEMBER = (" — plugdev is effective and the udev rule is current, yet this account still cannot open the stick"
                   " (another udev rule or the device's mode)")
 
@@ -455,7 +455,7 @@ _DENIED_MEMBER = (" — plugdev is effective and the udev rule is current, yet t
 def _access_line(svc, msg: str, no_access: bool) -> tuple:
     """(message, copybox) after an add or a bind; without `no_access` the message as it is. While the USB setup is
     needed, `copybox` points at the page's setup box. Else the message says why the stick cannot be opened: the plugdev
-    membership takes effect at the next login (PENDING), or it is in effect and not enough."""
+    membership is granted but not yet in effect (PENDING), or it is in effect and not enough."""
     from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
     if not no_access:
         return msg, False
@@ -464,7 +464,7 @@ def _access_line(svc, msg: str, no_access: bool) -> tuple:
     member = usb_access.plugdev(effective, configured)
     if usb_access.setup_needed(rule, member):
         return msg, True
-    return msg + (_RELOGIN if member is usb_access.Membership.PENDING else _DENIED_MEMBER), False
+    return msg + (_REBOOT if member is usb_access.Membership.PENDING else _DENIED_MEMBER), False
 
 
 def _account() -> str:

@@ -54,6 +54,8 @@ def test_the_standalone_block_writes_only_the_rule_and_leaves_the_kernel_module_
     r, root, calls = _run(tmp_path, text)
     assert r.returncode == 0, r.stderr
     assert calls == [RELOAD, TRIGGER, "usermod -aG plugdev tester"]
+    (granted,) = [ln for ln in r.stdout.splitlines() if "granted plugdev" in ln]
+    assert "reboot the box" in granted                # the console keeps its groups over a log-in (lingering)
     written = sorted(str(p.relative_to(root)) for p in (root / "etc").rglob("*") if p.is_file())
     assert written == ["etc/udev/rules.d/90-lhpc-usb-radio.rules"]
     assert (root / "etc/udev/rules.d/90-lhpc-usb-radio.rules").read_text(encoding="utf-8") == \
@@ -101,7 +103,7 @@ def test_the_bootstrap_scaffold_in_a_booted_image_build_without_udevd_runs_no_ud
 
 @pytest.mark.parametrize("rule, member, needed", [
     (usb_access.RuleState.CURRENT, usb_access.Membership.MEMBER, False),
-    (usb_access.RuleState.CURRENT, usb_access.Membership.PENDING, False),   # granted; a log-in makes it effective
+    (usb_access.RuleState.CURRENT, usb_access.Membership.PENDING, False),   # granted; a reboot makes it effective
     (usb_access.RuleState.CURRENT, usb_access.Membership.ABSENT, True),
     (usb_access.RuleState.CURRENT, usb_access.Membership.UNKNOWN, True),
     (usb_access.RuleState.MISSING, usb_access.Membership.MEMBER, True),

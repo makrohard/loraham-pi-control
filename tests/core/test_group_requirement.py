@@ -134,6 +134,7 @@ def test_two_tier_group_states_gate_on_effective_hint_on_configured(tmp_path):
     assert sd["install"] == "sudo usermod -aG spi,gpio $USER" and GROUP_MISSING_HINT in sd["what"]
     assert di.install_cmd == "sudo usermod -aG spi,gpio $USER" and di.detail == GROUP_MISSING_HINT
     assert GROUP_RESTART_HINT not in di.detail and GROUP_RESTART_HINT not in sd["what"]
+    assert "reboot the box" in di.detail                     # the console keeps its groups over a log-in (lingering)
 
     # (ii) CONFIGURED but not EFFECTIVE -> restart pending: START STILL BLOCKED, usermod suppressed,
     #      both surfaces carry the restart hint (re-granting is not the fix); the overview dep flags

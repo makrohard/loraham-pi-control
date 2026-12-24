@@ -1298,7 +1298,7 @@ if [ "$PLATFORM" != pi ]; then
 fi
 if [ -n "$HW_GROUPS" ]; then
 	if usermod -aG "$HW_GROUPS" "$OP"; then
-		echo "[bootstrap-deps] granted $HW_GROUPS to $OP — log out/in (or reboot) to take effect."
+		echo "[bootstrap-deps] granted $HW_GROUPS to $OP — reboot the box for it to take effect."
 	else
 		echo "ERROR: could not grant $HW_GROUPS to $OP — do those groups exist on this system? Rootless SPI/GPIO access will NOT work until this is resolved." >&2
 		_GROUPS_FAILED=1
@@ -1338,7 +1338,7 @@ else
 	echo "[usb-setup] no running udev (an image build): udev reads the rule at the first boot."
 fi
 if usermod -aG plugdev "$OP"; then
-	echo "[usb-setup] granted plugdev to $OP; it takes effect at the next log-in."
+	echo "[usb-setup] granted plugdev to $OP; reboot the box for it to take effect."
 else
 	echo "ERROR: [usb-setup] could not grant plugdev to $OP; the USB radios stay out of reach until it is granted." >&2
 	_GROUPS_FAILED=1

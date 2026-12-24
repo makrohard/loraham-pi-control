@@ -1984,7 +1984,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "fi",
             'if [ -n "$HW_GROUPS" ]; then',
             '\tif usermod -aG "$HW_GROUPS" "$OP"; then',
-            '\t\techo "[bootstrap-deps] granted $HW_GROUPS to $OP — log out/in (or reboot) to take effect."',
+            '\t\techo "[bootstrap-deps] granted $HW_GROUPS to $OP — reboot the box for it to take effect."',
             "\telse",
             '\t\techo "ERROR: could not grant $HW_GROUPS to $OP — do those groups exist on this'
             ' system? Rootless SPI/GPIO access will NOT work until this is resolved." >&2',

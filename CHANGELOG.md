@@ -39,6 +39,8 @@
 - On a read-only disk `lhpc stack stop` and `lhpc kill` say in one line why they cannot run, instead of a Python error
 - The firewall command run from a shell with a strict umask (027, 077) no longer leaves LHPC unable to read what it
   installed ("partially installed"); on a box where that happened, run the command once more
+- A USB or SPI group that was just granted: the USB setup, `lhpc doctor`, the Hardware page and the bootstrap now say
+  "reboot the box"; logging out and in does not bring it to the running console
 
 How to fix
 
