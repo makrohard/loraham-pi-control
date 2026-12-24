@@ -63,7 +63,7 @@ it; **Build → Start** if its build has not finished). Fault scenarios and traf
 
 | Real | Simulated |
 |---|---|
-| The web console (waitress), every page/form/confirm flow | The radios: a fake `loraham_daemon` speaks the v112 wire protocol (raw + framed + CONF sockets) with scenario-driven `RADIO=` state |
+| The web console (waitress), every page/form/confirm flow | The radios: a fake `loraham_daemon` speaks the daemon's wire protocol (raw + framed + CONF sockets) with scenario-driven `RADIO=` state |
 | The CLI (`lhpc …`, the installed executable) | NetworkManager (`nmcli`: profiles, scan, join, wrong-password, AP fallback) |
 | The headless stacks (`populate`: kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) install/build/start/stop through the production lifecycle; meshcom (emulated-ESP32 qemu) and meshtastic (sim radio) install from the binary channel on aarch64 and x86_64 | logind power handshake (`busctl` CanReboot/CanPowerOff) |
 | nginx (the stackweb proxies run a real unprivileged nginx driven by the lab supervisor) | `systemctl` (stateful unit model in `state/testlab/units.json`) |
