@@ -130,6 +130,7 @@ curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/i
 
 Everything but the `~/.local/bin/lhpc` link and the systemd user units lands under
 `~/loraham-pi-control/` ([the runtime root](architecture.md#the-runtime-root)).
+The install says whether the WebGUI runs; when it does not, it prints what to do.
 
 <details><summary><em>Manual — clone / venv / bootstrap</em></summary>
 

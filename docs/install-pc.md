@@ -56,8 +56,8 @@ udev rule and `plugdev` come from here.
 curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/install.sh -o install.sh && bash install.sh
 ```
 
-As [Pi install step 5](install-pi.md#5-install-lhpc). The install starts the WebGUI; when it cannot (no user
-systemd), it prints the commands that do.
+As [Pi install step 5](install-pi.md#5-install-lhpc). The install starts the WebGUI and says whether it
+runs; when it does not, it prints what to do.
 
 <details><summary><em>By hand instead</em></summary>
 

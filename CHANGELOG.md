@@ -12,6 +12,7 @@
   the old one if that fails
 - An install or update tries a source download again when it breaks off or stalls; a build does so for Graywolf and
   the Meshtastic web page
+- The installer says when the web console did not start, and what to do, instead of calling it running
 
 ## 0.17.3
 
