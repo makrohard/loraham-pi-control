@@ -11,7 +11,7 @@ lhpc's (lhpc/core/build_regression.py), both loaded by path: stdlib only, no ins
 What only a doc-run meets is added here: a block's output mixes LHPC's own summary lines (`OK`/`ERR`,
 bootstrap-deps.sh's dry-run verdict) with the tools' lines, so those summaries are dropped (they are
 never the decisive line), and apt runs in a block, so apt's lines are judged too. A decisive line naming a local address is never
-a transfer.
+a transfer. One summary is judged itself: an auto-install refused only because GitHub's releases API did not answer.
 """
 from __future__ import annotations
 
@@ -46,6 +46,12 @@ _APT_NETWORK = re.compile(r"Could not resolve|Temporary failure resolving|Could 
                           r"|Connection timed out|Connection failed|^5\d\d\b")
 _LOCAL = re.compile(r"(?<![\w.:\[-])(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?=$|[^\w.:-]|:\d)")
 
+# `lhpc auto-install` refuses before it installs anything when a source has no version to go to
+# (lhpc/core/service_auto_install.py); the reason per source follows, one line each (lhpc/core/stable_lane.py `resolve`).
+_REFUSED = re.compile(r"^ERR {2,}Refusing the auto-install run: incompatible source resolutions")
+_NO_ANSWER = re.compile(r"releases could not be checked \S+ try again later"
+                        r" \(GitHub API: (?:no answer|HTTP (?:403|429|5\d\d))\)$")
+
 
 def step_log(block_log: str) -> str:
     found = list(br.TYPED_BUILD_FAILURE.finditer(block_log))
@@ -57,8 +63,21 @@ def _apt_network(line: str) -> bool:
     return bool(m and _APT_NETWORK.search(m.group(2)))
 
 
+def _releases_unanswered(block_log: str) -> str:
+    """The first source's line when the block's last ERR line is that refusal and every line after it gives GitHub's
+    missing answer as the reason, else ""."""
+    lines = [ln for ln in block_log.splitlines() if ln.strip()]
+    at = max((i for i, ln in enumerate(lines) if ln.startswith("ERR ")), default=None)
+    if at is None or not _REFUSED.match(lines[at]):
+        return ""
+    reasons = [ln.strip() for ln in lines[at + 1:]]
+    return reasons[0] if reasons and all(_NO_ANSWER.search(r) for r in reasons) else ""
+
+
 def external(what: str, block_log: str, step: str = "") -> str:
     """The EXTERNAL-UNAVAILABLE lines when the block failed on a transfer, else ""."""
+    if why := _releases_unanswered(block_log):
+        return f"EXTERNAL-UNAVAILABLE what={what}\n{why[:300]}\n"
     lines = [ln for ln in (step or block_log).splitlines()
              if not (_LHPC_STATUS.match(ln) or br.TYPED_BUILD_FAILURE.search(ln)
                      or _APT_SUMMARY.match(ln))]

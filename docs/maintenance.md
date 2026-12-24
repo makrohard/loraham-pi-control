@@ -80,7 +80,8 @@ block that runs apt and before the block that runs pip, it fetches the packages 
 with the lanes' transfer backoff ([testlab.md](testlab.md#running-the-verification-lanes)); the blocks then run as
 written: apt finds the package archives in its cache (its `apt-get update` still runs, with a short network
 timeout), and pip reads only those wheels. A download that ran out on the network or the server reads
-`EXTERNAL-UNAVAILABLE`; any other failure is `DOC-RUN-FAILED`, never a pass.
+`EXTERNAL-UNAVAILABLE`, as does an `lhpc auto-install` refused only because GitHub's releases API did not answer;
+any other failure is `DOC-RUN-FAILED`, never a pass.
 
 The run concludes as its Debian 13 job: an Ubuntu 26.04 red does not turn it red. Read the Ubuntu job by itself:
 

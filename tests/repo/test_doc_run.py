@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 import repo_paths
+from lhpc.core import stable_lane
 
 REPO = repo_paths.REPO
 DOC_RUN = REPO / ".github" / "doc-run" / "doc-run.sh"
@@ -436,6 +437,39 @@ def test_a_red_block_is_external_only_when_its_decisive_line_is_a_failed_transfe
         assert p.returncode == 0 and p.stdout.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=doc-run-block-001", p
     else:
         assert p.returncode == 1 and p.stdout == "", p
+
+
+def _refusal(*whys: str, head: str = "incompatible source resolutions for a shared checkout.") -> str:
+    """`lhpc auto-install`'s refusal as the CLI prints it, one source per why."""
+    return ("OK    auto-install install/update plan: 9 stack(s) in dependency order.\n"
+            f"ERR   Refusing the auto-install run: {head}\n"
+            + "".join(f"  source 'src/s{i}': exact binary resolution failed — {why}\n" for i, why in enumerate(whys)))
+
+
+_LATER = stable_lane.TRY_LATER                          # LHPC's own words: a new wording there fails here
+_QUIET = f"{_LATER} (GitHub API: no answer)"
+
+
+@pytest.mark.parametrize("log, external", [
+    (_refusal(_QUIET), True),
+    (_refusal(_QUIET, f"{_LATER} (GitHub API: HTTP 403)", f"{_LATER} (GitHub API: HTTP 429)",
+              f"{_LATER} (GitHub API: HTTP 503)"), True),
+    (_refusal(_QUIET, "no binary for this target"), False),                       # one source has a real reason
+    (_refusal("no binary for this target", _QUIET), False),
+    (_refusal(f"{_LATER} (GitHub API: HTTP 401)"), False),
+    (_refusal(_LATER), False),                                                    # the API answered, not usefully
+    (_refusal(), False),                                                          # no reason at all
+    (_refusal(_QUIET, head="another run holds the lock."), False),
+    (_refusal(_QUIET) + "ERR   it did not start\n", False),                       # the last ERR line decides
+    (f"  [warn] kiss: {_QUIET}\nERR   auto-install finished with failures\n", False),
+])
+def test_a_refused_auto_install_is_external_only_when_githubs_missing_answer_is_every_reason(tmp_path, log, external):
+    f = tmp_path / "block.log"
+    f.write_text(log)
+    p = subprocess.run([sys.executable, str(CLASSIFY), "doc-run-block-006", str(f)], capture_output=True, text=True,
+                       check=False)
+    want = f"EXTERNAL-UNAVAILABLE what=doc-run-block-006\nsource 'src/s0': exact binary resolution failed — {_QUIET}\n"
+    assert (p.returncode, p.stdout) == ((0, want) if external else (1, "")), p
 
 
 # apt's own line forms of each network or server why (an E: of the package fetch; a W: of the index fetch before a
