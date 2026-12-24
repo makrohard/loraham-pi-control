@@ -20,10 +20,13 @@ WORKFLOWS = repo_paths.WORKFLOWS
 
 
 def _run_blocks(text: str):
-    """(line number, script) for every `run: |` block, by indentation. No YAML parser: the
-    controller's dev dependencies have none, and this must run in CI."""
+    """(line number, script) for every `run:`, a block by its indentation or a one-line command. No YAML
+    parser: the messages name the line, which a parsed file no longer has."""
     lines, out = text.splitlines(), []
     for i, line in enumerate(lines):
+        if one := re.match(r"^\s*-?\s*run:\s+([^|>\s].*)$", line):
+            out.append((i + 1, one.group(1)))
+            continue
         m = re.match(r"^(\s*)-?\s*run:\s*[|>]-?\s*$", line)
         if not m:
             continue
@@ -263,10 +266,15 @@ def test_a_test_schedule_without_a_last_wait_stops_after_the_list():
 # --- a transfer the helper can carry goes through it -------------------------------------------------------------------
 
 def _bare_transfers(script: str) -> list:
-    """The `git clone` and `docker push` lines of a run block that neither `retry` nor `backoff` runs."""
-    return [ln.strip() for ln in script.splitlines()
-            if (m := re.search(r"\b(?:git clone|docker push)\b", ln)) and not ln.strip().startswith("#")
-            and not re.search(r"\b(?:retry\s+\d+|backoff)\s", ln[:m.start()])]
+    """The lines of a run block with a `git clone` or `docker push` that neither `retry` nor `backoff` runs."""
+    def bare(before):
+        # The words between the last helper call and the transfer. An open quote: still the helper's `sh -c '…'`;
+        # a separator outside quotes: the helper's command ended before the transfer.
+        _, *calls = re.split(r"\b(?:retry\s+\d+|backoff)\s", before)
+        words = re.sub(r"""'[^']*'|"[^"]*\"""", "", calls[-1]) if calls else ";"
+        return not re.search(r"""['"]""", words) and bool(re.search(r"[;&|]", words))
+    return [ln.strip() for ln in script.splitlines() if not ln.strip().startswith("#")
+            and any(bare(ln[:m.start()]) for m in re.finditer(r"\b(?:git clone|docker push)\b", ln))]
 
 
 def test_every_workflow_clone_and_push_goes_through_the_retry_helper():
@@ -281,9 +289,17 @@ def test_every_workflow_clone_and_push_goes_through_the_retry_helper():
     ('backoff sh -c \'rm -rf "$1" && git clone --quiet --mirror "$2" "$1"\' _ "$dir" "$remote"', False),
     ('backoff docker push "$IMAGE:$t"', False),
     ("# git clone is retried above", False),
+    ('retry 3 git clone "$A" a && git clone "$B" b', True),                 # the helper ran the first one only
+    ('retry 3 git clone "$A" a; docker push "$IMAGE:$t"', True),
+    ('retry 3 git clone "$A" a && retry 3 git clone "$B" b', False),
 ])
 def test_a_bare_transfer_is_told_from_a_retried_one(line, bare):
     assert _bare_transfers(line) == ([line] if bare else [])
+
+
+def test_the_scan_sees_a_one_line_run_command():
+    assert _run_blocks('steps:\n  - run: git clone "$REMOTE" /tmp/x\n  - name: y\n    run: ls\n') == [
+        (2, 'git clone "$REMOTE" /tmp/x'), (4, "ls")]
 
 
 # --- the pip-audit step: a verdict is final, only a missing one is asked for again -----------------------------------
