@@ -202,7 +202,7 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
         if not apply:
             return ActionResult(True, f"Plan: install the known-working web client {version} "
                                       "(binary, the manifest pin).",
-                                next_commands=[binary_cmd])
+                                next_commands=[binary_cmd], data={"changes": 1})   # the CLI applies a counted change
         token = _FORCE_BINARY.set(True)            # the record changes only on success
         try:
             return svc.build(COMPONENT, apply=True)
@@ -223,7 +223,8 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
             f"{entry.components[COMPONENT][:9]}) for meshtasticd {daemon[:9]}")
     if not apply:
         return ActionResult(True, f"Plan: install the {what}.", details=[f"  artifact {entry.filename}"],
-                            next_commands=[f"lhpc update {COMPONENT} --source {sel} --yes"])
+                            next_commands=[f"lhpc update {COMPONENT} --source {sel} --yes"],
+                            data={"changes": 1})
     try:
         with lock(svc._paths):
             _publish(svc, comp, entry, sel)

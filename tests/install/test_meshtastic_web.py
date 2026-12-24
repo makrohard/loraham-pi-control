@@ -286,6 +286,37 @@ def test_a_switch_to_binary_builds_the_pin_and_records_it_under_the_web_lock(tmp
     assert wc.selector(wc.read_provenance(svc._paths)) == "binary"
 
 
+def _cli(svc, monkeypatch, *argv):
+    from lhpc.adapters.cli import main as cli_main
+    monkeypatch.setattr(cli_main, "ControllerService", lambda *a, **k: svc)
+    return cli_main.main(list(argv))
+
+
+@pytest.mark.parametrize("source", [(), ("--source", "binary")])
+def test_the_update_command_installs_the_pinned_client(tmp_path, monkeypatch, binary_receipt, capsys, source):
+    svc = _fetch_svc(tmp_path, monkeypatch, rc=0)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _binary_client(svc, "0.0.1")
+    marker = tmp_path / wc.component(svc).build_marker
+    marker.unlink()                                                 # only the build writes it again
+    rc = _cli(svc, monkeypatch, "update", "meshtastic-web", *source, "--yes")
+    assert rc == 0 and marker.is_file(), capsys.readouterr().out
+
+
+@pytest.mark.parametrize("yes, installed", [(True, True), (False, False)])
+def test_the_update_command_installs_a_stable_client_once_confirmed(tmp_path, monkeypatch, binary_receipt, capsys,
+                                                                   yes, installed):
+    from lhpc.adapters.cli import main as cli_main
+    svc = _fetch_svc(tmp_path, monkeypatch, rc=0)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _serve(monkeypatch, [_web("6" * 64, "stable", DAEMON_A)])
+    asked = []
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: asked.append(prompt))          # answered no
+    rc = _cli(svc, monkeypatch, "update", "meshtastic-web", "--source", "stable", *(["--yes"] if yes else []))
+    assert rc == 0 and len(asked) == (0 if yes else 1), capsys.readouterr().out
+    assert (wc.read_provenance(svc._paths).get("selector") == "stable") is installed
+
+
 # ---- the pairing with meshtasticd ------------------------------------------------------------
 
 def test_a_daemon_change_reads_unproven_in_status_and_doctor(tmp_path, monkeypatch, binary_receipt):
