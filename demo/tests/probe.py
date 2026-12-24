@@ -536,7 +536,25 @@ try:
     _action(op="start", target="kiss@r1")
     assert _off in _txt(_card("r1")), "optional: a daemon-stop cascade clears it (kiss back without it)"
     _br.boot("")
-    assert "Run the apply command once" in json.loads(_br.handle("GET", "/stacks/loraham-pi-control"))["body"]
+    # The box is set up: its firewall is active, its certificates are made here, and nginx takes a stack's page. Reset
+    # brings this state back.
+    def _set_up():
+        assert _br._svc.firewall_status()["reason"] == "active", "set up: the firewall is active"
+        _b = json.loads(_br.handle("GET", "/"))["body"]
+        assert not [t for t in ("setup required", "Not set up yet") if t in _b], "set up: Home names nothing to set up"
+        return _b
+
+    def _form(path, **form):
+        _tok = _re.search(r'name="_csrf" value="([^"]+)"', json.loads(_br.handle("GET", "/stacks"))["body"]).group(1)
+        return json.loads(_br.handle("POST", path, json.dumps({"_csrf": _tok, **form})))
+
+    assert "8500" not in _set_up()
+    assert _br._svc.webserver_cert_issue("phone", "a-demo-passphrase").ok, "set up: a certificate is made"
+    assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
+    assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200
+    assert _br._svc.webserver_monitor().data["stack_proxies"] and "8500" in _set_up(), "set up: a stack web UI is applied"
+    assert _br.reset_state() == "ok" and "8500" not in _set_up(), "set up: Reset"
+    R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok
     _br.boot(_br.dump_state())
     _home = json.loads(_br.handle("GET", "/"))["body"]

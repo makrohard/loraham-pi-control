@@ -1,0 +1,175 @@
+"""The demo shows its box as set up: the real console over the simulated box (demo/lhpc_demo), seeded as the browser's
+boot seeds it, and used through its own pages and forms.
+
+Importing the demo sets LHPC_FW_PATH_PREFIX and installs its shims, so it runs in ONE child interpreter per module, with its
+own runtime root, HOME and TMPDIR (as in test_demo_overrides_match_lhpc.py)."""
+import json
+import os
+import subprocess
+import sys
+
+import htmlq
+import pytest
+import repo_paths
+
+REPO = repo_paths.REPO
+
+_CHILD = r'''
+import json, re
+from lhpc.core import service_system
+service_system.read_kernel_time_state = lambda: None                    # a browser has no kernel to ask
+from lhpc_demo import bridge
+from lhpc_demo.app import build_app
+
+app, svc = build_app()
+app.config["SESSION_COOKIE_SECURE"] = False
+client = app.test_client()
+bridge._seed(svc)
+svc.seed_all_installed()
+out = {}
+
+
+def page(path):
+    r = client.get(path, follow_redirects=True)
+    assert r.status_code == 200, (path, r.status_code)
+    return r.get_data(as_text=True)
+
+
+def post(path, **form):
+    """A form's POST with the page's own CSRF token; the page the browser ends on."""
+    form["_csrf"] = CSRF
+    r = client.post(path, data=form, follow_redirects=True)
+    assert r.status_code == 200, (path, r.status_code)
+    return r.get_data(as_text=True)
+
+
+CSRF = re.search(r'name="_csrf" value="([^"]+)"', page("/stacks")).group(1)      # one client, one token
+
+
+def firewall():
+    st = svc.firewall_status()
+    return [st["reason"], st["mode"], st["config_ok"] and st["boot_ok"] and st["live_ok"]]
+
+
+out["home"] = page("/")
+out["fw_fresh"] = firewall()
+out["fw_ap"] = svc.firewall_settings_view()["ap"]
+post("/firewall/configure", switch="off")
+out["fw_off"] = firewall()
+post("/firewall/configure", switch="on")
+out["fw_on"] = firewall()
+
+
+def listening(port):
+    from lhpc.core.webserver import listener_scope
+    return listener_scope(svc._system, int(port))
+
+
+out["cert"] = svc.webserver_cert_issue("phone", "a-demo-passphrase").ok
+bridge._client = client
+
+
+def download(path):
+    try:
+        return json.loads(bridge.handle("GET", path))["body"]
+    except UnicodeDecodeError as e:                                      # the bridge took a file's bytes for a page
+        return str(e)
+
+
+out["download"] = [download("/webserver/cert/phone/download"), download("/webserver/ca.crt")]
+svc.webserver_configure(port=9000)                                       # saved, not applied
+out["ws_saved"] = [listening(8443), listening(9000)]
+post("/webserver/apply")
+out["ws_applied"] = [listening(8443), listening(9000)]
+stack = "graywolf"
+def save(**form):
+    post(f"/stacks/{stack}/webserver", **form)
+    rows = [w for w in svc.webserver_monitor().data["stack_proxies"] if w["port"] == 8500]
+    return [listening(8500), len(rows), "8500" in page("/")]
+out["ui_local"] = save(mode="local", port="8500")
+out["ui_remote"] = save(mode="lan", port="8500", cidrs="192.168.1.0/24", confirm_phrase="enable-remote")
+out["ui_off"] = save(mode="local", port="0")
+bridge._svc = svc
+bridge.reset_state()
+out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall()]
+print(json.dumps(out, default=str))
+'''
+
+
+@pytest.fixture(scope="module")
+def box(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("demo_set_up")
+    for d in ("fw", "root", "home", "tmp"):
+        (tmp / d).mkdir()
+    env = {**os.environ, "PYTHONPATH": f"{REPO}{os.pathsep}{REPO / 'demo'}",
+           "LHPC_FW_PATH_PREFIX": str(tmp / "fw"), "LHPC_SYSTEM_PROVIDER": "lhpc_demo.provider:build",
+           "LHPC_RUNTIME_ROOT": str(tmp / "root"), "HOME": str(tmp / "home"), "TMPDIR": str(tmp / "tmp")}
+    env.pop("INVOCATION_ID", None)                   # a systemd unit's mark; the browser's Python is in none
+    r = subprocess.run([sys.executable, "-B", "-c", _CHILD], env=env, cwd=tmp, capture_output=True, text=True, check=False,
+                       timeout=120)
+    assert r.returncode == 0, f"demo child failed (rc {r.returncode}):\n{r.stderr[-3000:]}"
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_the_firewall_reads_active_and_a_save_is_in_force_at_once(box):
+    assert box["fw_fresh"] == ["active", "secure-default", True]
+    assert box["fw_ap"] == {"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"}
+    assert "setup required" not in htmlq.parse(box["home"]).text
+    assert box["fw_off"] == ["off", "secure-default", True]
+    assert box["fw_on"] == ["active", "secure-default", True]
+
+
+def test_the_web_server_is_set_up_and_a_saved_port_waits_for_its_apply(box):
+    assert "Not set up yet" not in htmlq.parse(box["home"]).text
+    assert box["cert"] is True
+    for body in box["download"]:                     # the bundle is binary, the CA text: neither is a page
+        assert "hands out no files" in htmlq.parse(body).text
+    assert box["ws_saved"] == ["loopback", "absent"]
+    assert box["ws_applied"] == ["absent", "loopback"]
+
+
+def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
+    assert box["ui_local"] == ["loopback", 1, True]
+    assert box["ui_remote"] == ["exposed", 1, True]
+    assert box["ui_off"] == ["absent", 0, False]
+
+
+def test_reset_sets_the_box_up_again(box):
+    assert box["reset"] == ["loopback", "absent", "DL0DEM", ["active", "secure-default", True]]
+
+
+_LINK_CHILD = r'''
+import json, os
+from lhpc_demo import shims
+
+
+def behaviour(name):
+    """What os.link answers in a folder of its own: the second name's content and mode, a taken name, an absent source."""
+    os.mkdir(name)
+    fd = os.open(name, os.O_RDONLY)
+    with open(os.open("a", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd), "wb") as f:
+        f.write(b"\x00key")
+    out = []
+    for src, dst in (("a", "b"), ("a", "b"), ("absent", "c")):
+        try:
+            os.link(src, dst, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            with open(os.path.join(name, dst), "rb") as f:
+                out.append([f.read().hex(), oct(os.stat(dst, dir_fd=fd).st_mode)])
+        except (OSError, AttributeError) as e:
+            out.append(type(e).__name__)
+    return [*out, sorted(os.listdir(name))]
+
+
+real = behaviour("real")
+del os.link
+shims.install()
+print(json.dumps([real, behaviour("shim")]))
+'''
+
+
+def test_the_browsers_hard_link_shim_answers_as_the_real_function(tmp_path):
+    r = subprocess.run([sys.executable, "-B", "-c", _LINK_CHILD], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(REPO / "demo")},
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert r.returncode == 0, r.stderr[-2000:]
+    real, shim = json.loads(r.stdout)
+    assert real[1:] == ["FileExistsError", "FileNotFoundError", ["a", "b"]] and shim == real

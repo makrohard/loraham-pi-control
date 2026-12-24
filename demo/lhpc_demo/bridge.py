@@ -16,13 +16,17 @@ _client = None
 
 
 def _seed(svc) -> None:
-    """Present a CONFIGURED box: a radio board and the identities below, so the dashboard shows
-    a set-up station every stack can start on, instead of first-run prompts. Non-fatal."""
+    """Present a CONFIGURED box: a radio board, the identities below, the firewall and the web server, so the dashboard
+    shows a set-up station every stack can start on, instead of first-run prompts."""
     try:
         svc.set_hardware_setup("loraham")
     except Exception:
         pass
     _seed_identities(svc)
+    # The access point's firewall rules, as on a box with the lhpc-ap profile.
+    svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
+    svc.webserver_init()                # the CAs and the server certificate, as a box's first start makes them
+    svc.webserver_start_service()
 
 
 def _seed_identities(svc) -> None:
@@ -76,7 +80,6 @@ def boot(state_json: str = "") -> str:
         _svc._write_logs()              # its running instances' logs, as their starts wrote them
     else:
         _svc.seed_all_installed()       # fresh or stale-schema: a fully installed, not-running box
-    _svc.firewall_render()              # the apply script, as a box's bootstrap writes it: its page names the command
     return "ok"
 
 
@@ -105,6 +108,9 @@ def handle(method: str, path: str, form_json: str = "", cookies: str = "") -> st
     resp = (_client.post(path, data=data, follow_redirects=True) if m == "POST"
             else _client.get(path, follow_redirects=True))
     ctype = resp.headers.get("Content-Type", "")
+    if resp.headers.get("Content-Disposition", "").startswith("attachment"):      # a file, perhaps binary: no page to show
+        return json.dumps({"status": 200, "ctype": "text/html; charset=utf-8", "body": (
+            "<p>The demo hands out no files; on a box this link downloads one.</p><p><a href='/'>Back to Home</a></p>")})
     return json.dumps({"status": resp.status_code, "ctype": ctype,
                        "body": resp.get_data(as_text=True)})
 
@@ -116,11 +122,11 @@ def dump_state() -> str:
 def reset_state() -> str:
     if _svc is not None:
         _svc._demo = {}
-        # Params the session saved land in the (Pyodide) FS via the real config APIs, so a
-        # reset must clear config/stacks too — not just the in-memory model — or a prior
-        # run's kiss.toml etc. survives the reset.
+        # Settings the session saved land in the (Pyodide) FS via the real config APIs, so a
+        # reset must clear them too (local.toml: the web server, the firewall, the callsign),
+        # not just the in-memory model. The boot seed then sets the box up again.
         try:
-            for f in _svc.paths.under("config", "stacks").glob("*.toml"):
+            for f in [_svc.paths.under("config", "local.toml"), *_svc.paths.under("config", "stacks").glob("*.toml")]:
                 try:
                     f.unlink()
                 except OSError:
@@ -129,5 +135,6 @@ def reset_state() -> str:
             pass
         _svc._invalidate_config()
         _svc.reset_network()
+        _seed(_svc)
         _svc.seed_all_installed()       # Reset -> the clean fully-installed baseline
     return "ok"

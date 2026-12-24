@@ -7,6 +7,7 @@ everything else (rendering, config, CSRF, routing) is the unmodified lhpc app.""
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 
@@ -75,8 +76,8 @@ class _DemoProcfs:
 
     def tcp_listeners(self):
         from lhpc.core.probes.backends import Listener
-        console = Listener("ipv4", "127.0.0.1", 8443, 1)           # the page the visitor looks at
-        return [console, *self._inner.tcp_listeners(), *self._owned()]
+        nginx = [Listener("ipv4", ip, port, 1 + i) for i, (ip, port) in enumerate(self._svc._nginx_listens)]
+        return [*nginx, *self._inner.tcp_listeners(), *self._owned()]
 
     def owner_pid(self, inode, budget_s):
         return next(((pid, False) for li, pid in self._owned().items() if li.inode == inode), None) \
@@ -84,6 +85,30 @@ class _DemoProcfs:
 
     def socket_owners(self, budget_s):
         return {**self._inner.socket_owners(budget_s), **{li.inode: {pid} for li, pid in self._owned().items()}}
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+class _BoxCommands:
+    """The nginx commands of a box with the web server set up: the binary is there and accepts every config the console
+    renders; a reload, a start or a restart makes the live config the one it serves (DemoService._nginx_load). Every
+    other command: the stock fake."""
+    _UNIT = "lhpc-nginx.service"
+
+    def __init__(self, svc, inner):
+        self._svc, self._inner = svc, inner
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        from lhpc.core.probes.backends import CommandResult
+        argv = list(argv)
+        loads = argv[:3] == ["nginx", "-s", "reload"] or (argv[:2] == ["systemctl", "--user"] and argv[-1] == self._UNIT
+                                                         and argv[2] in ("enable", "restart"))
+        if loads:
+            self._svc._nginx_load()
+        if loads or argv[:2] in (["nginx", "-v"], ["nginx", "-t"]):
+            return CommandResult(returncode=0, stdout="", stderr="")
+        return self._inner.run(argv, timeout, cwd=cwd, env=env)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -106,7 +131,8 @@ class _DemoFs:
         return any(k == "unix" and str(root / a) == path for p in self._svc._projection() for k, a in p[6])
 
     def exists(self, path):
-        return path in self._FILES or self._sock(path) or self._inner.exists(path)
+        return path in self._FILES or path in self._svc._fw_files() or self._sock(path) \
+            or self._inner.exists(path)
 
     def statvfs(self, path):
         from . import system_sim
@@ -137,6 +163,9 @@ class DemoService(ControllerService):
         self._system.fs = _DemoFs(self, self._system.fs)              # ... and their unix sockets
         self._nm = NetworkSim(self._system.runner, self.box_name(), self._NET_ACTIONS)
         self._system.runner = self._nm                                # ... and nmcli
+        self._system.runner = _BoxCommands(self, self._system.runner)
+        self._nginx_listens = [("127.0.0.1", 8443)]                   # the console page the visitor looks at
+        self._fw_built: dict | None = None
         self._demo: dict[str, dict] = {}
         self._projected: tuple = (None, [])                            # _projection's last (state, processes)
         self._comp2stack: dict[str, str] | None = None
@@ -588,6 +617,43 @@ class DemoService(ControllerService):
         self.network_set_ap_cidr("default", self.AP_CIDR_CONFIRM)
         self._net_scan_cache = ((), 0.0)
         self._net_view_invalidate()
+
+    # --- the firewall of a box whose apply command ran once: its root-owned files are there (_DemoFs.exists) and its helper
+    #     has verified the saved settings, whatever they are. So each save is in force at once; the status, the page and
+    #     the gates are the core's. ---------------------------------------------------------------------------------
+    def _fw_files(self) -> tuple:
+        from lhpc.core import firewall
+        wants = "/etc/systemd/system/{}.target.wants/{}"
+        return (*self._fw_required_artifacts(), firewall.REQUEST_SOCKET,
+                wants.format("multi-user", firewall.LOADER_UNIT), wants.format("timers", firewall.CHECKER_TIMER))
+
+    def firewall_candidate(self, fwcfg=None) -> dict:
+        cand = super().firewall_candidate(fwcfg)
+        if fwcfg is None:
+            self._fw_built = cand                    # the saved settings' rules, which the receipt below is for
+        return cand
+
+    def _fw_read_receipt(self, path=None):           # the core reads the helper's root-owned file
+        from lhpc.core import firewall
+        built = self._fw_built or self.firewall_candidate()       # built once per status: it takes a while in a browser
+        return {"protocol": firewall.PROTOCOL_VERSION, "integration_rev": firewall.integration_rev(),
+                "verdict": "verified", "detail": "", "intent_hash": firewall.intent_hash(built), "model_hash": "",
+                "boot_id": "", "boottime": 0.0, "walltime": time.time(), "transitional": False, "foreign_tables": []}
+
+    def _fw_receipt_fresh(self, receipt) -> bool:    # the core compares boot id and boot clock; a browser has neither
+        return True
+
+    def _fw_ap_live(self, iface: str, cidr: str) -> bool:      # the core reads the helper's snapshot
+        fw = self.config().firewall
+        return bool(fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (iface, cidr))
+
+    # --- the web server: nginx serves the config it loaded last, on that config's own `listen` lines, so a saved change that
+    #     was not applied still reads as not applied. Its process is this one: the core asks whether the pid is alive. ------
+    def _nginx_load(self) -> None:
+        from lhpc.core import runtime_fs, webserver
+        conf = runtime_fs.read_text_regular(self.paths, self.paths.under(*webserver.NGINX_CONF))
+        self._nginx_listens = [(ip, int(port)) for ip, port in re.findall(r"^\s*listen ([\d.]+):(\d+)", conf, re.MULTILINE)]
+        runtime_fs.atomic_write(self.paths, self.paths.under(*webserver.NGINX_PID), f"{os.getpid()}\n", 0o644)
 
     # --- simulated host metrics: make the System box LIVE. Feed synthetic RAW /proc text
     #     through the REAL parsers so the shape can never drift from the product; the browser

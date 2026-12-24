@@ -15,9 +15,12 @@ shims.install()   # fcntl no-op MUST precede any lhpc import that pulls it in
 
 def build_app(service=None):
     from lhpc.adapters.web.app import create_app
+    from lhpc.core import service_system
 
     from . import logs_fixture
     from .service import DemoService
     svc = service or DemoService()
+    # Certificates need a verified clock, and a browser has no kernel to ask: the clock state the Time page shows.
+    service_system.read_kernel_time_state = svc._kernel_time_state
     logs_fixture.install(svc.paths)        # the log windows' fixed box logs
     return create_app(service_factory=lambda: svc), svc

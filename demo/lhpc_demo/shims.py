@@ -1,7 +1,8 @@
 """Browser shims installed BEFORE lhpc is imported. Pyodide lacks a few POSIX modules that
 lhpc imports at module load (fcntl, grp); in a single browser tab their real behaviour is meaningless. It has no
 account database (pwd, geteuid), which the USB setup of the hardware page names an account from. Its socket
-module reads no IPv6 address, which the check of the firewall settings needs."""
+module reads no IPv6 address, which the check of the firewall settings needs. Its os has no hard links, which a new
+certificate keeps the old one by."""
 from __future__ import annotations
 
 import ipaddress
@@ -46,6 +47,15 @@ def install() -> None:
     # The host name in every text and archive: the simulated box's, not the browser's or the test host's.
     from .system_sim import info
     socket.gethostname = lambda: info()["hostname"]
+    # Hard links: the browser's files have none. A copy under the second name serves one process; an absent source and a
+    # taken name raise as in the real function, which stays on CPython.
+    if not hasattr(os, "link"):
+        def _link(src, dst, *, src_dir_fd=None, dst_dir_fd=None, follow_symlinks=True):
+            with os.fdopen(os.open(src, os.O_RDONLY, dir_fd=src_dir_fd), "rb") as old:
+                mode = os.fstat(old.fileno()).st_mode & 0o777
+                with os.fdopen(os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode, dir_fd=dst_dir_fd), "wb") as new:
+                    new.write(old.read())
+        os.link = _link
     # IPv6 addresses as text: Pyodide is built without IPv6, so its socket refuses them, and with them the default
     # firewall settings. On a Python with IPv6 the real functions stay.
     if not socket.has_ipv6:

@@ -82,6 +82,9 @@ simulated:
   is the real one.
 - **Network** — `lhpc_demo/network_sim.py` answers the `nmcli` commands of the real Network panel for a box joined to a
   home Wi-Fi: scan, join, prefer, forget, back to the AP and its subnet. The switch itself is simulated.
+- **Firewall and web server** — shown as set up: the pages, the checks and Apply are the real
+  ones, over a simulated firewall and nginx. The certificates are real, made in the browser, but
+  the demo hands out no files. No page opens on the ports they name.
 - **Log windows** — a fixed, anonymized copy of real box logs (`lhpc_demo/fixtures/`, its README
   names the rules and what is kept). A stack started in the demo writes its own start and RF logs.
 
