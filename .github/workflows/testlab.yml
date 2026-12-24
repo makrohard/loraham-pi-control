@@ -648,14 +648,15 @@ jobs:
       - name: Acquire the timed operations' transfers (timed, recorded, never judged)
         # Decision (a): a timed operation's transfer is measured as its own number and never
         # fails a budget. The git sources (mirrors), the pinned Graywolf .deb with its
-        # checksums.txt, and the wheels of the Meshtastic CLI venv, of the self-update's pip
+        # checksums.txt, the Meshtastic web client's build.tar (its sha256 checked here and again
+        # by the product), and the wheels of the Meshtastic CLI venv, of the self-update's pip
         # sync and of every timed build's pip install are fetched here with the transfer
         # backoff, each timed into transfers.toml; the lane then times those operations
-        # against these local copies. Still inside a timed build: the graywolf build's .deb.
+        # against these local copies.
         run: |
           . .github/scripts/containers.sh   # crun: every container of this step is removed when it ends
           . .github/scripts/retry.sh
-          mkdir -p srcmirror xfer/graywolf xfer/wheels slowevidence
+          mkdir -p srcmirror xfer/graywolf xfer/meshtastic-web xfer/wheels slowevidence
           timed() {  # timed <what> <argv...>: run it, append its wall time to transfers.toml
             local what=$1 t0 t1; shift; t0=$(date +%s%N)
             "$@"; t1=$(date +%s%N)
@@ -674,6 +675,9 @@ jobs:
           for f in "graywolf_${gw}_arm64.deb" checksums.txt; do
             timed "graywolf $f" backoff curl -fsSL -o "xfer/graywolf/v$gw/$f" "$base/$f"
           done
+          read -r web_url web_sha < <(python3 .github/scripts/mirror-sources.py web-tarball lhpc/data/manifest.example.toml)
+          timed "meshtastic web client" backoff curl -fsSL -o xfer/meshtastic-web/build.tar "$web_url"
+          echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -
           # In the lab image (the Python of the lane), as root: xfer/ belongs to the runner user.
           cli=$(python3 .github/scripts/mirror-sources.py cli-requirements lhpc/data/manifest.example.toml)
           # The self-update sync installs requirements.txt with no index: these wheels are the files the
@@ -844,6 +848,7 @@ jobs:
           cp /srcmirror/gitconfig ~/.gitconfig
           python3 .github/scripts/mirror-sources.py resolved /srcmirror
           export GRAYWOLF_BASE_URL=file:///xfer/graywolf
+          export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar
           # No -x: the budget case needs every measurement the run could make.
           LHPC_SLOW_BUILD=1 LHPC_SLOW_BUILD_OUT=/out LHPC_SLOW_BUILD_WHEELS=/xfer/wheels \
             python -m pytest testlab/tests/slowbuild -q -rs \

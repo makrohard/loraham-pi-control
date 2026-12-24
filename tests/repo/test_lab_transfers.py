@@ -77,6 +77,18 @@ def test_the_slow_build_lane_installs_with_no_index():
     assert f"backoff {PIP_INSTALL}" not in lane
 
 
+def test_the_slow_build_lane_reads_the_web_client_from_a_copy():
+    """The timed Meshtastic build fetched the web client itself: a GitHub error in it failed the lane (testlab job
+    142282477840). It is acquired and sha256-checked before the lane, like the build's other transfers."""
+    acquire = _step("Acquire the timed operations' transfers (timed, recorded, never judged)")
+    assert 'backoff curl -fsSL -o xfer/meshtastic-web/build.tar "$web_url"' in acquire
+    assert "mirror-sources.py web-tarball" in acquire
+    assert 'echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -' in acquire
+    lane = _step("Slow-target build")
+    assert "export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar" in [ln.strip() for ln in lane.splitlines()]
+    assert '-v "$PWD/xfer":/xfer:ro' in lane
+
+
 def test_the_web_tarball_is_the_scripts_own_url_and_the_manifests_pin():
     r = subprocess.run([sys.executable, str(REPO / ".github" / "scripts" / "mirror-sources.py"),
                         "web-tarball", str(REPO / "lhpc" / "data" / "manifest.example.toml")],
