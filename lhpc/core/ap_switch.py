@@ -224,7 +224,7 @@ def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
 
 
 def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
-    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"]["device"]]
+    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"].get("device")]
     details, back = [], _comes_back(view)
     if on:
         details.append(f"  [warn] devices on the Wi-Fi '{view['ap_ssid']}' are cut off")

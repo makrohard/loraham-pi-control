@@ -766,6 +766,14 @@ def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):
     assert "own AP" in "\n".join(svc.network_forget(HOME, ask=True).details)
 
 
+def test_a_switched_off_access_point_can_be_removed_with_only_a_cable(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.cable = "", "192.168.1.9/24"
+    assert not _fresh(svc)["active"]
+    assert svc.network_ap_off(remove=True).summary == "Remove the access point?"
+
+
 def test_forget_warns_of_the_only_connection_only_when_it_is_one(two):
     svc, nm, _ = two
     nm.where = {CARD: "", STICK: HOME}
@@ -791,6 +799,7 @@ def test_an_access_point_that_runs_on_the_other_card_is_not_another_connection(t
     nm.profiles[ap]["connection.interface-name"] = ""
     nm.where = {CARD: "", STICK: ap}
     assert "only way to this box" in svc.network_ap_off().summary
+    assert "stays connected" not in "\n".join(svc.network_ap_off(at_box=True).details)
 
 
 def test_a_join_never_picks_the_access_points_card_by_itself(two):

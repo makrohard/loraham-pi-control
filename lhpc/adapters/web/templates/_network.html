@@ -101,7 +101,7 @@
         <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.active.address %} · {{ nv.active.address }}{% endif %}
           {% else %}Off{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}<br>
           <span class="muted">{% if nv.preferred %}After a restart the box joins {{ nv.preferred.ssid }}; the access point comes back
-            {{ 'too, unless that network needs its card' if join_cards|length > 1 else 'while that network is away' }}.{% else %}Comes back after a restart, and when the joined network is lost.{% endif %}</span>{% endif %}</p>
+            {{ 'too, unless that network joins on its card' if join_cards|length > 1 else 'while that network is away' }}.{% else %}Comes back after a restart, and when the joined network is lost.{% endif %}</span>{% endif %}</p>
       {% elif nv.can == 'none' %}
         <p>Not possible without a Wi-Fi card.<br>
           <span class="muted">Plug in a USB Wi-Fi stick and its settings appear here.</span></p>
