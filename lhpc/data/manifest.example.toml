@@ -2554,9 +2554,8 @@ main = "meshcom-qemu"
     # makrohard/meshcom-qemu-raspi adds new files only (a build variant and the emulated-network
     # code) and changes no MeshCom file; its apply-overlay.sh refuses the build when a tracked
     # MeshCom file is modified, so a pin move needs no overlay rebase unless upstream adds a file
-    # at the overlay's paths. The variant builds at TX_OUTPUT_POWER 17: the daemon accepts
-    # 2..17 dBm on SX127x since 1.0.0 and refuses the old 20, which left the bridge unable to
-    # configure the radio at all.
+    # at the overlay's paths. The variant builds at TX_OUTPUT_POWER 14, a fresh node's power; the
+    # tx power post-step of meshcom-qemu then sets the instance's POWER.
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
@@ -2641,9 +2640,8 @@ main = "meshcore-node"
   build_marker = ".venv/.lhpc-build-complete"
   test_timeout = 900.0
   # The MeshCore implementation is upstream openhop_core, pinned below, built PRISTINE: LHPC
-  # carries no patch against it. The noise-floor fix that used to be applied here is upstream as
-  # openhop_core PR #133; until that merges the noise floor is simply not reported, which is an
-  # accepted gap and not a regression. The host application
+  # carries no patch against it. The noise floor is not reported: the core asks the radio for
+  # get_cached_noise_floor(), which the host application's adapter does not have. The host application
   # glue (LoRaHAM radio adapter, identity loading, persistence, GPS feed consumer) ships WITH lhpc as
   # the `meshcore_host` package-data asset and is installed into the same venv — so the checkout
   # stays an unmodified upstream tree, never a fork.
