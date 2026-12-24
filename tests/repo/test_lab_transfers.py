@@ -118,16 +118,17 @@ def test_mirror_sources_runs_alone_as_the_proof_steps_run_it():
     assert r.returncode == 0 and r.stdout.strip() == "github.com_x_y.git", r.stderr[-400:]
 
 
-def test_the_web_client_tarball_reaches_a_step_through_the_command_runner(tmp_path):
-    """The product's command runner drops variables it does not list; the web client script's
+@pytest.mark.parametrize("name", ["LHPC_MESHTASTIC_WEB_TARBALL", "GRAYWOLF_BASE_URL"])
+def test_a_download_scripts_local_copy_reaches_a_step_through_the_command_runner(tmp_path, name):
+    """The product's command runner drops variables it does not list; the web client's and Graywolf's
     own offline input must reach it, or the lab's copy is ignored and the step fetches live."""
     probe = ("from lhpc.core.probes.backends import RealCommandRunner; "
-             "print(RealCommandRunner().run(['sh', '-c', 'echo \"[$LHPC_MESHTASTIC_WEB_TARBALL]\"'],"
+             f"print(RealCommandRunner().run(['sh', '-c', 'echo \"[${name}]\"'],"
              " 30).stdout, end='')")
-    env = {**os.environ, "LHPC_MESHTASTIC_WEB_TARBALL": str(tmp_path / "build.tar")}
+    env = {**os.environ, name: str(tmp_path / "copy")}
     out = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True,
                          timeout=60, check=False).stdout
-    assert out.strip() == f"[{tmp_path / 'build.tar'}]"
+    assert out.strip() == f"[{tmp_path / 'copy'}]"
 
 
 # The x86 leg (docs/testlab.md "The x86 leg"): one step list for both testlab jobs, the stacks of each runner's
