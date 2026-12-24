@@ -140,8 +140,8 @@ Full reference: [`docs/cli.md`](docs/cli.md); the RF rules: [TX safety](docs/ope
 
 ### Wi-Fi access point
 
-The WebGUI's **Network** panel shows the box's network devices. With an `lhpc-ap` NetworkManager profile
-it also joins a WLAN from the browser, with the box's own access point as fallback. Creating the profile:
+The WebGUI's **Network** panel shows the box's network devices, joins a WLAN and switches an access point on
+and off. On the headless Pi image that access point is on from the first boot:
 [`docs/wifi-access-point.md`](docs/wifi-access-point.md).
 
 ### Autostart

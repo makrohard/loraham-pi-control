@@ -9,6 +9,7 @@ import types
 
 import pytest
 
+from lhpc.adapters.cli import main as cli_main
 from lhpc.core import ap_network, config, net_devices, service_network, webserver
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
@@ -844,3 +845,92 @@ def test_the_question_warns_of_the_network_on_its_card_whatever_is_listed_first(
     nm.profiles[CLUB] = {"connection.id": "Club", "connection.autoconnect": "no", "connection.interface-name": STICK}
     nm.where = {c: {CARD: HOME, STICK: CLUB}[c] for c in order}
     assert "leaves the Wi-Fi" in "\n".join(svc.network_ap_now().details)
+
+
+# --- `lhpc network` ---
+
+@pytest.fixture
+def cli(pc, monkeypatch, capsys):
+    """run(*args) -> (exit code, what it printed) of `lhpc network` on the PC; nobody answers its question."""
+    svc, nm, _ = pc
+    monkeypatch.setattr(cli_main, "ControllerService", lambda: svc)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+
+    def run(*args):
+        svc._net_view_invalidate()
+        rc = cli_main.main(["network", *args])
+        return rc, capsys.readouterr().out
+    return types.SimpleNamespace(run=run, svc=svc, nm=nm, asked=lambda: svc._net_pending_path().exists())
+
+
+def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
+    cli.nm.cable = "192.168.7.2/24"
+    rc, out = cli.run()
+    rows = [line.split() for line in out.splitlines()]
+    assert rc == 0 and ["Cable", "enp3s0", "192.168.7.2/24"] in rows and ["Wi-Fi", CARD, "HomeWiFi", "192.168.1.40/24"] in rows
+    assert "off, not set up yet" in out and "sudo" not in out and "failed" not in out
+    _made(cli.svc, cli.nm)
+    out = cli.run()[1]
+    assert "Access point: on · name shack-pc · 10.42.0.1/24" in out and f"{CARD}           used by the access point" in out and "failed" not in out
+    assert cli.nm.did("add", "modify", "up", "down", "delete") == []
+    cli.nm.on, cli.nm.ups = HOME, ["fails"]
+    assert cli.svc.network_ap_now(apply=True, allow_console=False).ok
+    assert "A change is running" in cli.run()[1]
+    _helper(cli.svc)
+    out = cli.run()[1]
+    assert "Access point: off · name shack-pc" in out and "The last change failed: " in out
+
+
+def test_the_command_says_what_stands_in_the_way(cli, monkeypatch):
+    cli.nm.can_ap = "no"
+    assert "not possible: the Wi-Fi card cannot be an access point" in cli.run()[1]
+    monkeypatch.setattr(cli.svc, "_network_authorized", lambda: False)
+    assert "49-lhpc-network.rules" in cli.run()[1]
+    for switch in ("on", "off"):
+        rc, out = cli.run("--ap", switch, "--yes")
+        assert rc == 1 and "49-lhpc-network.rules" in out and not cli.asked()
+
+
+def test_the_command_sets_up_no_access_point(cli):
+    rc, out = cli.run("--ap", "on", "--yes")
+    assert rc == 1 and "in the Network panel the first time" in out and not cli.asked()
+
+
+@pytest.mark.parametrize("cable, joins", [("192.168.7.2/24", "yes"), ("", "yes"), ("", "no")])
+def test_the_command_switches_on_and_asks_only_when_it_cuts_the_only_connection(cli, cable, joins):
+    _made(cli.svc, cli.nm)
+    cli.nm.on, cli.nm.cable, cli.nm.profiles[HOME]["connection.autoconnect"] = HOME, cable, joins
+    if not cable:
+        rc, out = cli.run("--ap", "on")
+        assert rc == 1 and "cuts HomeWiFi, the only connection" in out and "--yes" in out and not cli.asked()
+        assert ("does not connect again by itself" in out) is (joins == "no")
+    rc, out = cli.run("--ap", "on", *([] if cable else ["--yes"]))
+    assert rc == 0 and ("only connection" in out) is not cable and _helper(cli.svc)["console"] == "off" and cli.nm.on == HOTSPOT
+    rc, out = cli.run("--ap", "on")
+    assert rc == 0 and "on already" in out and not cli.asked()
+
+
+@pytest.mark.parametrize("joins", ["yes", "no"])
+def test_the_command_switches_off_and_asks_only_when_nothing_else_reaches_the_box(cli, joins):
+    _made(cli.svc, cli.nm)
+    cli.nm.profiles[HOME]["connection.autoconnect"] = joins
+    if joins == "no":
+        rc, out = cli.run("--ap", "off")
+        assert rc == 1 and "the only way to this box" in out and not cli.asked()
+    rc, out = cli.run("--ap", "off", *(["--yes"] if joins == "no" else []))
+    assert rc == 0 and "are cut off" in out and _helper(cli.svc)["ok"] and cli.nm.on != HOTSPOT
+    rc, out = cli.run("--ap", "off")
+    assert rc == 0 and "off already" in out and not cli.asked()
+
+
+def test_the_command_has_nothing_to_switch_off_on_a_box_without_an_access_point(cli):
+    rc, out = cli.run("--ap", "off")
+    assert rc == 1 and "ERR" in out and not cli.asked()
+
+
+def test_the_command_restarts_a_running_access_point_only_for_a_new_subnet(cli):
+    _home_box(cli.nm)
+    assert "on already" in cli.run("--ap", "on")[1] and not cli.asked()
+    config.set_network(cli.svc._paths, ap_cidr="10.43.0.0/24")
+    rc, out = cli.run("--ap", "on")
+    assert rc == 0 and "10.43.0.1" in out and "only way" not in out and cli.asked()

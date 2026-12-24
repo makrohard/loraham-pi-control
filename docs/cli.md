@@ -294,10 +294,21 @@ lhpc autostart on            # re-enable (the default)
 ---
 
 ### network
-The access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP profile's
-address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. Web: the **Network** panel.
-The command stores the setting; the box's Wi-Fi takes it at the next AP start from the panel (**Switch access
-point on** or **Restart the AP**). If the console is out of reach, open it through an [SSH tunnel](ssh-tunnel.md).
+The [**Network** panel](wifi-access-point.md#the-network-panel) in a terminal: the box's network devices with their
+addresses, the access point, and why its last change failed.
+
+```
+lhpc network             # devices and access point
+lhpc network --ap on     # switch the access point on
+lhpc network --ap off    # switch it off
+```
+`--ap on` needs an access point that is there already: the panel sets up a new one, because it asks for the password. A
+switch that cuts the box's only connection, or leaves only one that the console does not let in, asks first; `--yes`
+switches without the question. The switch goes on in the background and leaves the console's settings as they are.
+
+`--ap-cidr` stores the access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP
+profile's address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. The box's Wi-Fi
+takes it at the next AP start (`lhpc network --ap on`, or **Restart the AP** in the panel).
 
 ```
 lhpc network --ap-cidr 10.43.0.0/24 --confirm-phrase change-ap-subnet   # a private /16 to /28 subnet

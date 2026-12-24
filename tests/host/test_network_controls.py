@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -154,6 +155,12 @@ def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
     script = svc.deps_script()
     assert script.count("49-lhpc-network.rules <<NETWORKRULE") == 1
     assert getpass.getuser() not in script
+
+
+def test_the_changelog_has_the_command_that_allows_the_network_panel():
+    """For a box whose image came without the rule, the same command as the panel's, for any user name."""
+    panels = deps_mod.network_rule_install_cmd("$USER").replace("<<'NETWORKRULE'", "<<NETWORKRULE")
+    assert f"```bash\n{panels}\n```" in (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
 
 
 def test_shared_ap_way_home_actions_are_required_and_granted(tmp_path):

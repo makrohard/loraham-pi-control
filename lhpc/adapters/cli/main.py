@@ -344,6 +344,56 @@ def _ssh_confirm(r: ActionResult, command: str) -> ActionResult:
     return ActionResult(False, r.summary, details=r.details, next_commands=[f"{command} --confirm-phrase {SSH_CLOSE_CONFIRM}"])
 
 
+def _network_status(svc) -> int:
+    """`lhpc network`: the Network panel's devices, access point and last change."""
+    from lhpc.core.ap_switch import NOT_POSSIBLE
+    view = svc.network_view()
+    on = view["mode"] == "ap"
+    print("OK    network")
+    for d in view["devices"]:
+        wifi = d["kind"] == "wifi"
+        what = ("used by the access point" if on and d["device"] == view["active"].get("device") else
+                " ".join(filter(None, (wifi and d["network"], d["address"])))
+                or ("connected, no address" if not wifi and d["link"] == "1" else "not connected"))
+        print(f"  {d['label']:<13} {d['device']:<16} {what}")
+    named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
+    print("  Access point: " + (
+        f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else f"off{named}" if view["ap"] else
+        f"not possible: {NOT_POSSIBLE[view['can']]}" if view["can"] in NOT_POSSIBLE else
+        "off, not set up yet: the Network panel asks for its name and password"))
+    if view["pending"]:
+        print("  A change is running; look again in a minute.")
+    elif view["outcome"].get("uuid") and not view["outcome"]["ok"]:
+        print(f"  The last change failed: {view['outcome'].get('error', '')}")
+    if not view["authorized"] and (view["home"] or view["can"] not in ("none", "unmanaged")):
+        print("\nLHPC may not change the network on this box yet. Run this once:\n" + view["install"])
+    return 0
+
+
+def _network_switch(svc, on: bool, yes: bool) -> int:
+    """`lhpc network --ap on|off`: the Network panel's buttons. A switch that cuts the box's only connection asks first."""
+    view = svc.network_view()
+    if not view["authorized"]:
+        return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
+    if on and not view["ap"]:
+        return _render(ActionResult(False, "This box has no access point yet. Switch it on in the Network panel the first "
+                                           "time: it asks for the name and the password"))
+    if on and view["mode"] == "ap" and not view["ap_restart"]:
+        return _render(ActionResult(True, "The access point is on already"))
+    asked = svc.network_ap_now() if on else svc.network_ap_off(at_box=True)
+    warn = "" if on else view["off_refused"]
+    if on and (cut := view["cuts"]):
+        warn = f"this cuts {cut['network']}, the only connection of this box" + (
+            "" if view["home"] or cut["joins"] else ", which does not connect again by itself")
+    for line in [*asked.details, *([f"  [warn] {warn}"] if warn else [])]:
+        print(line)
+    if warn and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
+        return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
+    # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
+    return _render(svc.network_ap_now(apply=True, allow_console=False) if on else
+                   svc.network_ap_off(apply=True, at_box=True))
+
+
 def _cmd_open_port(svc, args) -> int:
     """`lhpc firewall open-port`: the console's Open ports table. A change saves the whole row list through
     `firewall_configure` (row checks, the SSH guard, the scripts), as the console's Save does."""
@@ -994,14 +1044,19 @@ def build_parser() -> argparse.ArgumentParser:
                       help="add: who may connect; home (default) = private networks")
     p_op.add_argument("--confirm-phrase", default=argparse.SUPPRESS, help=ssh_help)
 
-    # NA: the AP subnet setting, the console's Network panel field. It stores the setting (network_set_ap_cidr: the
-    # phrase first, then the value); the AP takes it at its next start from the panel.
-    p_net = sub.add_parser("network", help="The access point's IPv4 subnet (network.ap_cidr)")
-    p_net.add_argument("--ap-cidr", required=True, metavar="CIDR|default",
-                       help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
+    # NA: the console's Network panel in a terminal. --ap-cidr stores the setting (network_set_ap_cidr: the phrase
+    # first, then the value); the AP takes it at its next start.
+    p_net = sub.add_parser("network", help="The box's network devices and its access point: status, on, off, IPv4 subnet")
+    net_do = p_net.add_mutually_exclusive_group()
+    net_do.add_argument("--ap", choices=("on", "off"),
+                        help="Switch the access point on or off; the Network panel sets up a new one")
+    net_do.add_argument("--ap-cidr", metavar="CIDR|default",
+                        help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
+    p_net.add_argument("--yes", action="store_true",
+                       help="Switch without confirmation, also when that cuts the box's only connection")
     from lhpc.core.ap_network import AP_CIDR_CONFIRM
     p_net.add_argument("--confirm-phrase", default="",
-                       help=f"Type '{AP_CIDR_CONFIRM}' to confirm the change")
+                       help=f"Type '{AP_CIDR_CONFIRM}' to confirm a new subnet")
 
     p_daemon = sub.add_parser("daemon", help="Monitor a radio's daemon, or apply a live setting")
     p_daemon.add_argument("rid", help="the radio id (r1..r99, the Hardware list's)")
@@ -1824,7 +1879,9 @@ def _run(argv: list[str] | None = None) -> int:
         from lhpc.core import gps_bridge as _gpsb
         return _gpsb.run(args.consumer, svc.paths, state=args.state)
     if args.command == "network":
-        return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
+        if args.ap_cidr is not None:
+            return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
+        return _network_switch(svc, args.ap == "on", args.yes) if args.ap else _network_status(svc)
     if args.command == "firewall":
         import json as _json
 

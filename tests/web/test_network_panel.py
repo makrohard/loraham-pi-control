@@ -166,6 +166,7 @@ def test_the_question_asks_for_name_and_password_once(ask):
     fields = _inputs(doc)
     assert (fields["ssid"]["value"], fields["psk"]["value"], fields["allow_console"].has_attr("checked")) == ("shack-pc", "", True)
     assert "cuts HomeWiFi, the only connection" in " ".join(doc.by_id("network-cuts").text.split()) and ask.done == []
+    assert "lhpc network --ap off" in [c.text for c in doc.find("code")]                   # a way back without the page
     doc = parse(ask(make=False).get_data(as_text=True))                    # an access point that is there already
     assert list(_inputs(doc)) == ["allow_console"] and doc.by_id("network-cuts") is None
 

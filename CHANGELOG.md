@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Apps shows the **Network** panel on every box, with its network devices and their addresses. A PC or a Desktop box can
-  switch an access point on there; it stays off until you do, and the headless image keeps its own as before
+- Every box has the **Network** panel (Apps) and `lhpc network`: they show its network devices, and a PC or a Desktop box
+  can switch an access point on. It stays off until you do; the headless image keeps its own as before
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - An address typed with `http://` leads to `https://` instead of an nginx error page
@@ -19,6 +19,27 @@
   earlier no longer makes Home and the stack page fail with an error 500
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
+
+How to fix
+
+The Network panel says "Not authorized" on a box written from a Desktop or PC image made before this release. Allow it
+once, in a terminal on the box:
+
+```bash
+sudo apt install -y polkitd
+sudo install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-network.rules <<NETWORKRULE
+// Installed by LoRaHAM Pi Control — lets the operator user join Wi-Fi networks from the console and switch the box back to its own AP.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "$USER" &&
+        (action.id == "org.freedesktop.NetworkManager.network-control" ||
+         action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.share.open" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.share.protected")) {
+        return polkit.Result.YES;
+    }
+});
+NETWORKRULE
+```
 
 ## 0.17.3
 

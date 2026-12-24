@@ -13,8 +13,8 @@ from . import ap_network, net_devices
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
-_NO = {"none": "no Wi-Fi card was found", "unmanaged": "NetworkManager does not manage the Wi-Fi card on this box",
-       "blocked": "Wi-Fi is switched off on this box", "no-ap": "the Wi-Fi card cannot be an access point"}
+NOT_POSSIBLE = {"none": "no Wi-Fi card was found", "unmanaged": "NetworkManager does not manage the Wi-Fi card on this box",
+                "blocked": "Wi-Fi is switched off on this box", "no-ap": "the Wi-Fi card cannot be an access point"}
 _DNSMASQ = ("/usr/sbin/dnsmasq", "/usr/local/sbin/dnsmasq", "/sbin/dnsmasq")       # where NetworkManager looks for it
 
 
@@ -84,7 +84,7 @@ def _refusal(svc, allow_console: bool, can: str) -> ActionResult | None:
     as net_devices.read says it."""
     if (refused := ap_network.config_refusal(svc)) is not None:
         return refused
-    if why := _NO.get(can):
+    if why := NOT_POSSIBLE.get(can):
         return ActionResult(False, f"Cannot switch the access point on: {why}")
     if not any(svc._system.fs.exists(p) for p in _DNSMASQ):
         return ActionResult(False, "Cannot switch the access point on: NetworkManager needs the package dnsmasq-base for it, "
@@ -186,7 +186,7 @@ def off_refusal(svc, view: dict) -> str:
         return ""
     others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"]["device"]]
     if not others:
-        return "it is the only way to this box right now. Plug in a cable, or join a network below"
+        return "it is the only way to this box right now. Plug in a cable, or join a network"
     nets = [str(ipaddress.ip_interface(d["address"]).network) for d in others]
     if any(ap_network.console_open_to(svc, net) for net in nets):
         return ""

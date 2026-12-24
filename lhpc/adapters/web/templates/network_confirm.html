@@ -55,7 +55,7 @@
           <ol><li>On your phone or laptop, join the Wi-Fi {% if plan.make %}by this name, with this password{% else %}<strong>{{ plan.ssid }}</strong>{% endif %}.</li>
             <li>Open <code>{{ plan.url }}</code>.</li></ol>
           <h3>How to get back</h3>
-          <p>On the Network panel: <strong>Switch access point off</strong>. Or restart the box: the access point is off then{% if cut.joins %}, and it joins {{ cut.network }} again{% endif %}.</p>
+          <p>On the Network panel: <strong>Switch access point off</strong>. Or in a terminal on the box: <code>lhpc network --ap off</code>. Or restart it: the access point is off then{% if cut.joins %}, and it joins {{ cut.network }} again{% endif %}.</p>
         {% endif %}
         {% if op_target == 'connect' %}
           <input type="hidden" name="ssid" value="{{ ssid }}">

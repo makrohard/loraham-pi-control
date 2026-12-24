@@ -3,7 +3,8 @@
 The box's one Wi-Fi radio is either its **own access point** (NetworkManager profile `lhpc-ap`;
 the box is `10.42.0.1`) or a **client** of your WLAN. The console's **Network** panel switches
 between the two, with the AP as the automatic way home. The AP's subnet is a setting (default
-`10.42.0.0/24`, the box on its first host): the Network panel or [`lhpc network`](cli.md#network).
+`10.42.0.0/24`, the box on its first host): the Network panel or [`lhpc network`](cli.md#network), which also shows
+the network devices and switches the access point on and off in a terminal.
 
 ## Contents
 
@@ -91,7 +92,7 @@ network that connects automatically still does. If the first start fails, the pr
 **Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart. The panel
 refuses it when you would lose the box: it needs a cable, a modem, a USB network or a second Wi-Fi card, on a network the
 console lets in, or a stored Wi-Fi that a box without `lhpc-ap` joins by itself. A VPN does not count. In a browser on the
-box itself it always works.
+box itself, or with `lhpc network --ap off`, it always works.
 
 ## Two Wi-Fi cards
 
@@ -126,7 +127,8 @@ offered too, a Pi Zero 2 W refuses every device.
 `band bg` is 2.4 GHz, the only band of a Pi Zero 2 W. An AP on 5 GHz needs a Wi-Fi adapter and a
 [Wi-Fi country](#the-managed-ap) that allow one on the chosen channel; this guide has no tested commands for it.
 
-Remove the AP with `sudo nmcli connection delete lhpc-ap` (the panel disappears).
+Remove the AP with `sudo nmcli connection delete lhpc-ap`; the panel then treats the box like
+[a PC](#an-access-point-on-a-pc-or-a-desktop-box).
 
 While the managed firewall is on, AP clients need its DHCP and DNS rules on that interface (the Lite image sets them
 at first boot):

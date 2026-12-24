@@ -105,6 +105,7 @@ echo "WebGUI answers $code"
 ```
 
 Open it in the browser on the PC. From another machine: [Pi install step 8](install-pi.md#8-the-webgui--and-reaching-it-from-another-machine).
+The PC as a Wi-Fi access point: [Wi-Fi](wifi-access-point.md#an-access-point-on-a-pc-or-a-desktop-box).
 
 ## 8. The radio
 
