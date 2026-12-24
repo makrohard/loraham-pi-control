@@ -277,9 +277,10 @@ def test_malformed_chunk_framing_is_refused_before_any_unbounded_read(meshchat, 
     is bounded and a negative one is the named failure, at once (-2 was a bare ValueError, G2-GROUP11 r3 B2)."""
     fake = meshchat(**kw)
     rc, out = _script(fake.api, timeout=_after_settle(10))
-    want = "larger than 65536 bytes" if kw.get("stream") == "trailers" else "malformed chunk framing"
+    # An http.client that checks the chunk size itself (cpython `_is_legal_chunk_size`) refuses it as IncompleteRead.
+    want = ("larger than 65536 bytes",) if kw.get("stream") == "trailers" else ("malformed chunk framing", "IncompleteRead")
     assert fake.calls == ["/api/v1/announce"], fake.calls
-    assert rc == 1 and want in out, out
+    assert rc == 1 and any(w in out for w in want), out
     assert "Traceback" not in out and "read length must" not in out.lower(), out
 
 
