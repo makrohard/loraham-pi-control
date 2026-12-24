@@ -26,6 +26,8 @@
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
 - Backup: a second press on Restore, or Cancel after it, no longer disturbs the running restore or says that nothing was
   changed
+- Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
+  answered "Bad Request" before
 
 How to fix
 

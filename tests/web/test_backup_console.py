@@ -99,13 +99,17 @@ def test_a_plain_download_is_the_whole_box_file_sent_after_the_locks_and_leaves_
     assert _names(root) == before
 
 
-@pytest.mark.parametrize("secure", [False, True])
-def test_a_finished_download_sets_the_done_cookie_of_its_click(box, secure):
+@pytest.mark.parametrize("scheme, secure", [(None, False), ("https", True), ("http", False)],
+                         ids=["foreground", "nginx-https", "nginx-http"])
+def test_a_finished_download_sets_the_done_cookie_of_its_click(box, csrf, scheme, secure):
     """The page's "Backup successful" banner (static/backup.js) waits for this cookie: it comes with the written
     file, named after the click's marker (another tab's backup sets another name), readable by the page (no
-    HttpOnly), Secure by the app's SESSION_COOKIE_SECURE."""
-    c, token, _root = box
-    c.application.config["SESSION_COOKIE_SECURE"] = secure
+    HttpOnly), Secure while nginx serves the console over https."""
+    c, _token, root = box
+    if scheme:
+        config.save_webserver_config(Paths(runtime_root=root), scheme=scheme, access_mode="no-auth")
+        c.application.config["LHPC_BEHIND_NGINX"] = True
+    token = csrf(c)                                                          # http and https have each their session
     r = c.post(URL, data={"_csrf": token, "password": "", "password_again": "", "progress": MARK,
                           "_slot": "slot-backup"})
     assert r.status_code == 200

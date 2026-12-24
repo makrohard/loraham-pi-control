@@ -2901,6 +2901,38 @@ def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, 
     assert kw["unix_socket_perms"] == "600" and not {"host", "port", "listen"} & set(kw)
 
 
+def test_the_console_cookies_follow_the_scheme_an_apply_leaves_nginx_on(monkeypatch, tmp_path: Path):
+    """An Apply restarts nginx, not the console: a browser drops a Secure cookie that came over plain http and lets no
+    http page replace a Secure one of the same name, and without a session every button is refused."""
+    import types
+    fake, apps = types.ModuleType("waitress"), []
+    fake.serve = lambda app, **kw: apps.append(app)
+    monkeypatch.setitem(sys.modules, "waitress", fake)
+    monkeypatch.setattr(ControllerService, "firewall_post_update_reconcile", lambda self: [])
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "state" / "locks").mkdir(parents=True)
+    paths = Paths(runtime_root=tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(threading.Thread, "start", lambda self: None)          # no watch loops
+        assert run_server(socket=True) == 0
+    webserver.write_evidence(paths, {"checked_at": "T"})                     # a setup writes it; the applied record joins it
+
+    def session_cookie():
+        """(name, Secure) of the session cookie a new browser gets."""
+        r = apps[0].test_client().get("/hardware/add", headers={"Host": "localhost"})
+        (cookie,) = r.headers.getlist("Set-Cookie")
+        return cookie.partition("=")[0], "Secure" in [p.strip() for p in cookie.split(";")]
+    seen = [session_cookie()]                                                # nothing applied yet: the saved https
+    for scheme in ("http", "https"):
+        config.save_webserver_config(paths, scheme=scheme, access_mode="no-auth")
+        seen.append(session_cookie())                                        # saved only: nginx still runs the old one
+        webserver.record_applied(paths, webserver.applied_snapshot_of(config.load_config(paths).webserver))
+        seen.append(session_cookie())
+    https, http = ("session", True), ("session_http", False)
+    assert seen == [https, http, http, http, https]
+
+
 def _console_start(monkeypatch, tmp_path: Path, *, stale: bool) -> tuple[Path, list]:
     """A socket-mode start with a fake waitress and no watch loops: (the nginx-restart request, whether it was there
     when the post-update reconcile ran)."""

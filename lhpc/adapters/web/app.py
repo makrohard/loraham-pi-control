@@ -52,6 +52,7 @@ from flask import (
 )
 from flask import g as _g
 from flask.globals import request_ctx
+from flask.sessions import SecureCookieSessionInterface
 from markupsafe import Markup
 from werkzeug.security import safe_join as _safe_join
 
@@ -473,6 +474,21 @@ def _doctor_report(findings: list) -> dict:
 # A row's result address, as a button's `_slot` names it (a panel id's characters; bounded)
 _SLOT_ID = _re.compile(r"[a-z0-9][a-z0-9@._-]{0,159}")
 
+class _SessionCookie(SecureCookieSessionInterface):
+    """The session cookie. Behind nginx it follows the scheme nginx serves (`secure()`), its name too: a browser lets no
+    plain-http page replace a Secure cookie of the same name, and drops a Secure one that came over http."""
+
+    def __init__(self, secure: Callable[[], bool]) -> None:
+        self._secure = secure
+
+    def get_cookie_secure(self, app: Flask) -> bool:
+        return self._secure()
+
+    def get_cookie_name(self, app: Flask) -> str:
+        name = super().get_cookie_name(app)
+        return name + "_http" if app.config["LHPC_BEHIND_NGINX"] and not self._secure() else name
+
+
 def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     """Build the Flask app. `service_factory` is injectable for tests."""
     app = Flask(__name__)
@@ -492,10 +508,25 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     except Exception:
         app.secret_key = _secrets.token_bytes(32)
     # Cookie hardening. Secure is OFF here so the bare interactive http mode and the test clients
-    # round-trip the session; run_server() turns it on for productive socket serving when the
-    # configured listener scheme is https.
+    # round-trip the session; behind nginx (run_server) `_cookies_secure` decides.
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-                      SESSION_COOKIE_SECURE=False)
+                      SESSION_COOKIE_SECURE=False, LHPC_BEHIND_NGINX=False)
+
+    def _cookies_secure() -> bool:
+        """Whether this request's cookies are Secure: behind nginx, while it serves this console over https. An Apply
+        changes that under this process, so each request reads the applied settings, or the saved ones without a record."""
+        if not app.config["LHPC_BEHIND_NGINX"]:
+            return app.config["SESSION_COOKIE_SECURE"]
+        if "cookies_secure" not in _g:
+            try:
+                ran = _webserver.read_applied(service.paths).get("console") or {}
+                scheme = ran.get("scheme") or service.config().webserver.scheme
+            except Exception:
+                scheme = "https"
+            _g.cookies_secure = scheme != "http"
+        return _g.cookies_secure
+
+    app.session_interface = _SessionCookie(_cookies_secure)
     # The p12 passphrase, shown once: never in the session cookie (oneshot.py).
     _passphrases = OneShot()
     _applies = OneShot()                 # an Apply whose result is shown after nginx's restart (`_apply_answer`)
@@ -3779,7 +3810,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         token = request.form.get("progress", "")
         if _re.fullmatch(r"[0-9a-f]{16}", token):
             resp.set_cookie("lhpc_backup_" + token, "done", max_age=60, path="/", samesite="Strict",
-                            secure=app.config["SESSION_COOKIE_SECURE"])
+                            secure=_cookies_secure())
         return resp
 
     def _backup_back():
@@ -4221,17 +4252,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
 
         threading.Thread(target=_request_repair, name="lhpc-repair-request", daemon=True).start()
         if socket:
-            # PRODUCTIVE mode (behind nginx). Two separate facts, deliberately not one flag:
-            #   * the trusted-host policy must be enforced whenever we serve through nginx;
-            #   * Secure cookies only make sense when the LISTENER is https — a browser DROPS a
-            #     Secure cookie over plain http, which would silently break the CSRF session.
-            #
-            try:
-                from lhpc.core.config import load_config as _load_config
-                _scheme = _load_config(_resolve_paths()).webserver.scheme
-            except Exception:
-                _scheme = "https"
-            app.config.update(SESSION_COOKIE_SECURE=(_scheme == "https"))
+            app.config["LHPC_BEHIND_NGINX"] = True
         # Best-effort, NON-BLOCKING upstream freshness checks (process startup + a slow
         # periodic loop — NOT GET routes) so the footer's "Update →" indicator appears
         # without the operator pressing "Check for updates". One check right away, then
