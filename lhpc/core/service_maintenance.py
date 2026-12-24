@@ -350,13 +350,13 @@ class MaintenanceOpsMixin:
         if spec.artifact or source == "dev":
             # An artifact uses HEAD, dev the configured branch or HEAD.
             ref = "HEAD" if spec.artifact else (spec.dev_branch or "HEAD")
-            sha = stable_lane.remote_tip(run, remote, ref, 15.0)
+            sha = stable_lane.remote_tip(run, remote, ref, 15.0, again=True)
             if not sha:
                 return (None, None), f"could not resolve {ref!r} on {remote}"
             label = ("declared artifact (default branch)" if spec.artifact
                      else f"development branch {ref}")
             return (sha, f"frozen: {label} @ {sha[:9]}"), ""
-        return stable_lane.resolve(run, remote, spec.branch, self._paths).frozen()   # stable: the lane's target
+        return stable_lane.resolve(run, remote, spec.branch, self._paths, again=True).frozen()   # stable: the lane's target
 
     def _plan_source_groups(self, items, source: str, freeze: bool = False,
                             stable_refs: dict | None = None) -> tuple:

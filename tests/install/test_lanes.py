@@ -216,6 +216,80 @@ def test_the_clone_without_a_log_gets_the_same_stall_limit_and_second_try(box, b
     assert [bool(env and env["GIT_HTTP_LOW_SPEED_TIME"]) for _a, env, _r in clones] == [True, True]
 
 
+def _is_fetch(argv):
+    return argv[0] == "git" and "fetch" in argv
+
+
+def _is_api(argv):
+    return argv[0] == "curl"
+
+
+def _is_ls_remote(argv):
+    return argv[:2] == ["git", "ls-remote"]
+
+
+NO_ANSWER = CommandResult(7, "", "curl: (7) Failed to connect")
+TOO_BUSY = CommandResult(0, '{"message": "x"}\n503', "")
+LOST = {"fetch": ("stable", _is_fetch, BROKE), "api": ("stable", _is_api, NO_ANSWER), "api 503": ("stable", _is_api, TOO_BUSY),
+        "ls-remote": ("dev", _is_ls_remote, BROKE)}
+
+
+@pytest.mark.parametrize("what", LOST)
+def test_an_install_and_an_update_ask_once_more_what_got_no_answer(box, broken, what):
+    # One lost answer per command: the target is still read, nothing falls back or is refused.
+    lane, match, lost = LOST[what]
+    box.release = "v2.8.0.7239fe8"
+    at = {"stable": box.c[1], "dev": box.c[2]}[lane]
+    seen = broken(match, [lost])
+    assert box.cli("install", "s", "--source", lane, "--yes") == 0 and box.head() == at and box.selector() == lane
+    if lane == "stable":                             # a dev install only clones
+        assert len(seen) >= 2 and seen[0][0] == seen[1][0], seen
+    tip = box.advance()
+    box.push_tag("v3.0", tip)
+    box.release = "v3.0"
+    seen = broken(match, [lost])
+    assert box.cli("update", "s", "--source", lane, "--yes") == 0 and box.head() == tip
+    assert len(seen) >= 2 and seen[0][0] == seen[1][0], seen
+
+
+@pytest.mark.parametrize("what, tries", [("fetch", 2), ("api", 2), ("api 503", 2), ("fetch, out of time", 1),
+                                         ("api 404 page", 1), ("api 429", 1)])
+def test_a_stable_target_is_asked_for_at_most_twice_and_an_answer_never_again(box, broken, what, tries):
+    from lhpc.core import stable_lane
+    match, answer = {**{k: v[1:] for k, v in LOST.items()},
+                     "fetch, out of time": (_is_fetch, CommandResult(124, "", "", timed_out=True)),
+                     "api 404 page": (lambda argv: _is_api(argv) and argv[-1].endswith("/repos/up/app"),
+                                      CommandResult(0, "{}\n404", "")),
+                     "api 429": (_is_api, CommandResult(0, "{}\n429", ""))}[what]
+    seen = broken(match, [answer] * 5)
+    svc = box.svc()
+    ref = stable_lane.resolve(svc._system.runner.run, GH, "main", svc._paths, again=True)
+    assert not ref.sha and ref.why and len(seen) == tries, (ref, seen)
+
+
+@pytest.mark.parametrize("what", ["fetch", "api"])
+def test_a_check_and_a_page_ask_once(box, broken, what):
+    # A self-update waits 60 s for the whole check of every stack; a page has 45 s for all its calls.
+    from lhpc.core import netbudget, stable_lane
+    _lane, match, lost = LOST[what]
+    assert box.cli("install", "s", "--source", "stable", "--yes") == 0
+    seen = broken(match, [lost] * 5)
+    box.cli("source-check", "s")
+    assert len(seen) == 1, seen
+    svc = box.svc()
+    with netbudget.request():
+        stable_lane.resolve(svc._system.runner.run, GH, "main", svc._paths, again=True)
+    assert len(seen) == 2, seen
+
+
+def test_the_commit_of_a_dev_source_is_asked_for_once_more(box, broken):
+    # The lookup an auto-install and an update's plan share, after the gate's own.
+    seen = broken(_is_ls_remote, [BROKE])
+    svc = box.svc()
+    (sha, _label), why = svc._frozen_ref(svc.stack("s").components[0], "dev")
+    assert (sha, why, len(seen)) == (box.c[2], "", 2), seen
+
+
 def test_the_latest_release_beats_an_older_plain_tag_for_install_and_check(box):
     box.release = "v2.8.0.7239fe8"
     assert box.cli("install", "s", "--source", "stable", "--yes") == 0
@@ -634,10 +708,10 @@ def test_the_apply_reads_each_release_once_and_under_its_locks(box, monkeypatch)
         state["apply"] = k.get("apply", False)
         return real_update(self, *a, **k)
 
-    def resolve(run, remote, branch, paths, history=None):
+    def resolve(run, remote, branch, paths, history=None, **kw):
         if state["apply"]:
             reads.append(state["locked"])
-        return real_resolve(run, remote, branch, paths, history)
+        return real_resolve(run, remote, branch, paths, history, **kw)
     monkeypatch.setattr(ControllerService, "_source_operation_guard", guard)
     monkeypatch.setattr(ControllerService, "update", update)
     monkeypatch.setattr(stable_lane, "resolve", resolve)
@@ -2708,7 +2782,7 @@ def test_one_operation_fetches_a_remote_branch_once_for_its_stable_target_and_it
     from lhpc.core import stable_lane
     calls = []
     monkeypatch.setattr(stable_lane, "fetch_history",
-                        lambda run, remote, branch, paths: (calls.append((remote, branch)), (None, "offline"))[1])
+                        lambda run, remote, branch, paths, **kw: (calls.append((remote, branch)), (None, "offline"))[1])
     get = stable_lane.resolver(lambda *a, **k: pytest.fail("no other command"), Paths(runtime_root=tmp_path))
     assert get(GH, "main").why == "offline"
     assert get.history(GH, "main") == (None, "offline")

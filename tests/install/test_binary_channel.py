@@ -838,7 +838,7 @@ def test_a_default_auto_install_asks_the_releases_api_nothing(tmp_path, monkeypa
             return CommandResult(0, "", "")
         return fake_run(self, argv, timeout, cwd=cwd, env=env)
     monkeypatch.setattr(FakeSystem, "run", run)
-    monkeypatch.setattr(stable_lane, "fetch_history", lambda run, remote, branch, paths: (tmp_path / "mirror", ""))
+    monkeypatch.setattr(stable_lane, "fetch_history", lambda run, remote, branch, paths, **kw: (tmp_path / "mirror", ""))
     installed: list = []                                     # the binary install itself is not under test here
     monkeypatch.setattr(ControllerService, "binary_install",
                         lambda self, sid, **kw: installed.append(sid) or ActionResult(False, "not under test"))
