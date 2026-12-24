@@ -6,6 +6,7 @@ decoders' own suites, run in the stacks' venvs)."""
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import sys
@@ -272,21 +273,50 @@ def test_the_cache_is_bounded_and_the_meshcore_mode_resets_it(tmp_path, monkeypa
     assert counter.read_text().splitlines() == ["3", "1", "2"]            # new mode: nothing reused
 
 
-@pytest.mark.wallclock("the real decoder runs for 0.4 s, so that the other polls arrive meanwhile")
+# A decoder of `_polls_at_once` first waits here, until the test lets go of the file {hold!r}.
+HELD = "import fcntl; fcntl.flock(open({hold!r}), fcntl.LOCK_SH)\n"
+
+
+def _polls_at_once(tmp_path, monkeypatch, svc, polls):
+    """Run `polls` in a thread each. The first decoder ends (HELD) only once every other poll has met the job's lock taken."""
+    real, waiting = ControllerService._rflog_flight, threading.Semaphore(0)
+
+    class _Door:
+        def __init__(self, lock):
+            self.lock = lock
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):
+                waiting.release()
+                self.lock.acquire()
+
+        def __exit__(self, *_exc):
+            self.lock.release()
+
+    monkeypatch.setattr(ControllerService, "_rflog_flight", lambda self, job: _Door(real(self, job)))
+    threads = [threading.Thread(target=p) for p in polls]
+    with open(tmp_path / "hold", "w") as hold:
+        fcntl.flock(hold, fcntl.LOCK_EX)
+        for th in threads:
+            th.start()
+        met = [waiting.acquire(timeout=svc.RFLOG_DECODE_TIMEOUT_S) for _ in polls[1:]]
+    for th in threads:
+        th.join()
+    assert all(met), "a poll did not wait for the one before it"
+
+
 def test_simultaneous_identical_polls_share_one_decoder_run(tmp_path, monkeypatch):
     """Two browser polls arriving together: the second waits on the per-job lock and then finds
     the first's answers in the cache — one child, not two."""
     svc = _svc(tmp_path)
     counter = tmp_path / "runs"
-    _use(monkeypatch, _fake(tmp_path, f"import time; time.sleep(0.4); open({str(counter)!r}, 'a').write('run\\n')\n" + ECHO))
+    _use(monkeypatch, _fake(tmp_path, HELD.format(hold=str(tmp_path / "hold"))
+                            + f"open({str(counter)!r}, 'a').write('run\\n')\n" + ECHO))
     recs = _records(4)
     results = []
-    ts = [threading.Thread(target=lambda: results.append(svc.rflog_decode("meshtastic", "rf-meshtastic.log", recs)))
-          for _ in range(3)]
-    for th in ts:
-        th.start()
-    for th in ts:
-        th.join()
+    _polls_at_once(tmp_path, monkeypatch, svc, 3 * [
+        lambda: results.append(svc.rflog_decode("meshtastic", "rf-meshtastic.log", recs))])
+    assert len(results) == 3
     assert counter.read_text().count("run") == 1
     assert all(r["error"] == "" and [x["status"] for x in r["records"]] == ["ok"] * 4 for r in results)
 
@@ -329,24 +359,18 @@ def test_the_meshcore_decoder_follows_the_running_mode_until_a_restart(tmp_path,
     assert _mode(svc._rflog_decoder_argv(rflog.entry("meshcore"))[0]) == "repeater"
 
 
-@pytest.mark.slow
-@pytest.mark.wallclock("each real decoder runs for 0.3 s, so that two at once would meet")
 def test_one_decoder_at_a_time_per_job(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     marker = tmp_path / "overlap"
-    body = (f"import os, time\np = {str(marker)!r}\n"
+    body = (f"import os\np = {str(marker)!r}\n"
             "assert not os.path.exists(p), 'two decoders ran at once'\n"
-            "open(p, 'w').close(); time.sleep(0.3); os.unlink(p)\n" + ECHO)
+            "open(p, 'w').close()\n" + HELD.format(hold=str(tmp_path / "hold")) + "os.unlink(p)\n" + ECHO)
     _use(monkeypatch, _fake(tmp_path, body))
     errors = []
 
     def go(i):
         errors.append(svc.rflog_decode("meshtastic", "rf-meshtastic.log", _records(5)[i:i + 1])["error"])
-    ts = [threading.Thread(target=go, args=(i,)) for i in range(4)]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join()
+    _polls_at_once(tmp_path, monkeypatch, svc, [lambda i=i: go(i) for i in range(4)])
     assert errors == ["", "", "", ""]
 
 
