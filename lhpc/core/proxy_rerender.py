@@ -196,18 +196,24 @@ def confirmed(policy: dict, old: dict | None) -> bool:
 
 PRESS_APPLY = ("Press Apply on the Webserver page: other web server settings are saved and not applied, so nginx was not "
                "changed.")
+PRESS_APPLY_LATER = ("Wait a minute, then press Apply on the Webserver page: nginx was restarted three times in the last "
+                     "minute and was not changed now.")
 
 
 def follow(svc) -> str:
     """After a radio was switched or removed: nginx follows, by an automatic Apply. A note for the operator, "" when
-    there is nothing to say. It never raises: the radio change itself is done."""
+    there is nothing to say. It never raises: the radio change itself is done. It runs in a web request, so it does not
+    sit out a pause between restarts (`webserver_restart.pause_s`)."""
     from . import webserver as _ws
+    from . import webserver_restart
     try:
         if not _ws.nginx_master_active(svc._paths):
             return ""
         fresh = _ws.render_nginx_config(svc._paths, svc.config().webserver, svc._stack_web_proxies())
         if fresh == _deployed(svc._paths):
             return ""
+        if webserver_restart.pause_s(svc._paths):
+            return PRESS_APPLY_LATER
         res = svc.webserver_apply(automatic=True)
     except Exception as exc:
         return f"Its web pages were not changed: {type(exc).__name__}: {exc}"

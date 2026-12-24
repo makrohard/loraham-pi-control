@@ -380,16 +380,18 @@ success only once the listeners match the desired exposure.
   console does not come back:
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
 - **Apply in the console** (LHPC Webserver, Web Proxies All Stacks, a stack's own proxy, Firewall): when nginx must
-  restart, the console answers with the "Restarting" page first and restarts nginx about 1 s later. The page does not
-  reload itself; its button opens the console with the result of the Apply. When the console's scheme or port changes,
-  or it closes to loopback while the browser is not on the box, the page links the new address, which shows the result
-  too; it also does when the record of the last Apply is lost. Until the restart is done, the button stays on the old
-  address: if the console still opens there, it shows the result, and why if the change is not in force. After a move that
-  worked, the old address no longer opens the console.
+  restart, the console answers with the "Restarting" page first and restarts nginx about 1 s later. After three
+  such restarts within a minute, the next one waits until the minute is over; the old listener stays until then. The
+  page does not reload itself; its button opens the console with the result of the Apply. When the console's scheme or
+  port changes, or it closes to loopback while the browser is not on the box, the page links the new address, which
+  shows the result too; it also does when the record of the last Apply is lost. Until the restart is done, the button
+  stays on the old address: if the console still opens there, it shows the result, and why if the change is not in
+  force. After a move that worked, the old address no longer opens the console.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
-  setting was in an earlier Apply; else nginx stays as it is and the message says to press Apply. On the command line
-  `lhpc hardware remove` names `lhpc webserver apply` as the next step while nginx may still have a page of the radio.
+  setting was in an earlier Apply and the console did not restart nginx three times in the last minute; else nginx stays
+  as it is and the message says to press Apply. On the command line `lhpc hardware remove` names `lhpc webserver apply`
+  as the next step while nginx may still have a page of the radio.
 - **Renew server certificate in the console**: it also requests an immediate reload of a running nginx, for the new
   certificate. Saved settings that wait for an Apply keep waiting. If the reload command fails, the message says so;
   press Apply then.

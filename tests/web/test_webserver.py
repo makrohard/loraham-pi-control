@@ -549,6 +549,85 @@ def test_the_firewalls_note_is_on_the_result_after_the_restart(moving, monkeypat
     assert "nginx restarted via the restart watcher" in page and "the firewall scripts are out of date" in page
 
 
+def _restart_limit():
+    """(starts, seconds) that systemd allows the restart helper, from its unit."""
+    from lhpc.core import updater_units as U
+    unit = U.render(U.RESTART_UNIT, "/r", "/r/src", "/r/venv")
+    return tuple(int(re.search(rf"^{key}=(\d+)$", unit, re.MULTILINE)[1]) for key in ("StartLimitBurst", "StartLimitIntervalSec"))
+
+
+def _systemd(moving, monkeypatch, clock):
+    """The restart units as systemd runs them: each request starts the real helper, then nginx listens as saved. A start
+    over the unit's limit fails its watcher, which serves no request any more. Returns the times of the starts."""
+    from lhpc.core import service_webserver as SW
+    from lhpc.core import webserver_restart
+    monkeypatch.setattr(SW, "time", clock)
+    monkeypatch.setattr(webserver_restart, "time", clock, raising=False)
+    burst, interval = _restart_limit()
+    starts, failed, real = [], [], runtime_fs.open_marker_excl
+
+    def written(paths, path, text, *a, **k):
+        marker = real(paths, path, text, *a, **k)
+        if path == moving.req and not failed:
+            if sum(clock.now - t < interval for t in starts) >= burst:
+                failed.append(clock.now)
+                return marker
+            starts.append(clock.now)
+            assert ControllerService(system=moving.fake.system, paths=paths).webserver_run_restart_service().ok
+            moving.fake.flipped = True
+            moving.fake.held = {listener.port: listener.ip for listener in moving.fake.tcp_listeners()}
+            moving.fake.flipped = False
+        return marker
+    monkeypatch.setattr(runtime_fs, "open_marker_excl", written)
+    return starts
+
+
+def test_every_apply_of_a_busy_minute_moves_its_listener(moving, monkeypatch, fake_clock):
+    """The fourth restart within a minute tripped the unit's start limit: the watcher failed, and a page that was set to
+    local stayed open to the network."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    for n in range(6):
+        remote = n % 2 == 0
+        config.save_stackweb_config(moving.paths, "meshcom@r1", mode="public" if remote else "local", port=8444)
+        moving.post("/webserver/apply")
+        moving.deferred.pop()[1]()                                 # the restart after the answer
+        assert moving.fake.held[8444] == ("0.0.0.0" if remote else "127.0.0.1"), n
+        fake_clock.advance(5)
+    assert len(starts) == 6
+    assert starts[2] - starts[0] < 60                              # the first three do not wait
+
+
+def test_a_restart_that_another_process_makes_during_the_wait_counts_too(moving, monkeypatch, fake_clock):
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    for at in (1000.0, 1040.0, 1050.0):
+        fake_clock.now = at
+        runtime_fs.open_marker_excl(moving.paths, moving.req, "restart\n").close()
+
+    def sleep(s):
+        fake_clock.advance(s - 0.5)
+        if len(starts) == 3:                                       # the first start is over 60 s ago: systemd allows it
+            runtime_fs.open_marker_excl(moving.paths, moving.req, "restart\n").close()
+        fake_clock.advance(0.5)
+    monkeypatch.setattr(fake_clock, "sleep", sleep)
+    _seed_meshcom_public(moving.paths)
+    moving.post("/webserver/apply")
+    moving.deferred.pop()[1]()
+    assert moving.fake.held[8444] == "0.0.0.0" and len(starts) == 5
+
+
+@pytest.mark.parametrize("noted", [None, "", "[1, 2", "{}", "7", "[null, 1, 2]", "[999, 998]", "[5000, 6000, 7000]",
+                                   "[1, 2, 3]"])
+def test_a_restart_waits_for_nothing_but_three_starts_of_the_last_minute(moving, monkeypatch, fake_clock, noted):
+    """No note, a damaged one, two starts, times of an earlier boot (ahead of this boot's clock), or old ones."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    if noted is not None:
+        (moving.paths.runtime_root / "state" / "nginx-restart.times").write_text(noted)
+    _seed_meshcom_public(moving.paths)
+    moving.post("/webserver/apply")
+    moving.deferred.pop()[1]()
+    assert starts == [1000.0] and moving.fake.held[8444] == "0.0.0.0"
+
+
 @pytest.mark.parametrize("meanwhile,recorded", [
     ("nothing", "0.0.0.0"), ("saved", None), ("applied", "192.0.2.1"), ("applied, then saved back", "192.0.2.1")])
 def test_a_later_restart_leaves_no_record_that_nginx_may_not_run(moving, meanwhile, recorded):

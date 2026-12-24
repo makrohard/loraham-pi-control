@@ -2032,13 +2032,11 @@ class WebserverOpsMixin:
     def _apply_via_restart_watcher(self, cfg, proxies, record, listeners_ok) -> ActionResult:
         """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
         service claimed it and a verify shows that the listeners match. A timeout with the request still there means that
-        the watcher does not run; with the request claimed, the problem is in nginx."""
+        the watcher does not run; with the request claimed, the problem is in nginx. After three restarts within a minute
+        the request waits first."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         try:
-            m = runtime_fs.open_marker_excl(self._paths, req, "restart\n")
-            m.close()
-        except FileExistsError:
-            pass                                    # a restart is already queued/in flight — ride it
+            webserver_restart.leave_request(self._paths)
         except Exception as exc:
             return ActionResult(False, f"could not queue the front-end restart request: {exc}")
         deadline = time.monotonic() + _RESTART_WATCH_WAIT_S
@@ -2083,6 +2081,7 @@ class WebserverOpsMixin:
         the claim tried again."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         inflight = self._paths.under(*updater_units.NGINX_RESTART_INFLIGHT_REL)
+        webserver_restart.note_start(self._paths)          # before the claim: who sees the request gone, sees the start
         for attempt in (1, 2):
             try:
                 runtime_fs.rename_leaf(self._paths, req, inflight, replace=False)

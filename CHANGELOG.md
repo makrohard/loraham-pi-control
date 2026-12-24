@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Several Applies within a minute no longer leave a page open to the network that was set to local: the web server's
+  fourth restart waits until the minute is over
+
 ## 0.17.3
 
 - The online demo shows a box that is set up: Network, Firewall, Webserver, Doctor, update checks and Install Stacks

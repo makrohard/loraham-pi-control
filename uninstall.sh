@@ -337,7 +337,8 @@ done
 # The watchers + helper are now PROVEN stopped -> safe to clear any pending/in-flight requests
 # (self-update AND the nginx-restart escape hatch — explicit, never assumed covered by a dir wipe).
 rm -f "${TARGET_DIR}/state/selfupdate.request" "${TARGET_DIR}/state/selfupdate.inflight" \
-      "${TARGET_DIR}/state/nginx-restart.request" "${TARGET_DIR}/state/nginx-restart.inflight" 2>/dev/null || true
+      "${TARGET_DIR}/state/nginx-restart.request" "${TARGET_DIR}/state/nginx-restart.inflight" \
+      "${TARGET_DIR}/state/nginx-restart.times" 2>/dev/null || true
 # PASS 2 — TRANSACTIONAL unit removal. STAGE each canonical unit ASIDE (a rename, NOT a delete), then
 # daemon-reload. If reload FAILS (or systemctl is gone), RESTORE the staged units so systemd still sees
 # the still-installed units, and abort — retaining ALL controller code, state and the guard. A retry

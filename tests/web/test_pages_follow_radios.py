@@ -93,6 +93,21 @@ def test_a_disabled_radios_page_goes_and_comes_back_with_the_radio(two):
     assert two.served() == {8445: False, 8446: False}
 
 
+@pytest.mark.parametrize("change", ["switch", "remove"])
+def test_a_radio_change_right_after_three_nginx_restarts_leaves_nginx_to_the_apply(two, monkeypatch, fake_clock, change):
+    """The web request would have to sit out the pause of up to a minute, longer than nginx waits for an answer."""
+    from lhpc.core import webserver_restart
+    monkeypatch.setattr(webserver_restart, "time", fake_clock, raising=False)
+    (two.paths.runtime_root / "state" / "nginx-restart.times").write_text("[990, 995, 1000]")
+    message = two.switch("r3", False) if change == "switch" else two.remove("r3")
+    assert "Wait a minute, then press Apply" in message and message.count("ress Apply") == 1
+    assert two.served() == {8445: False, 8446: False}
+    if change == "switch":
+        fake_clock.advance(61)                                            # the pause is over
+        assert two.switch("r3", True) == "r3 enabled" and two.switch("r3", False) == "r3 disabled"
+        assert two.served() == {8445: False}
+
+
 def test_a_removed_radios_page_goes_and_the_answer_asks_for_nothing(two):
     message = two.remove("r3")
     assert two.served() == {8445: False}

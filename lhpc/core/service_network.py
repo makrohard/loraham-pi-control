@@ -51,7 +51,8 @@ class NetworkOpsMixin:
     NETWORK_OP_KEY: ClassVar[str] = "controller-network-op"
     # Pending record TTL recovers ABANDONED/CRASHED helpers only (the helper removes the
     # record in `finally` on every completion path); the helper's own budget stays
-    # strictly below it so the record can never expire under a live helper.
+    # strictly below it so the record can never expire under a live helper. One exception: its last step, an Apply, may
+    # wait up to a minute more (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out then.
     NET_PENDING_TTL_S: ClassVar[float] = 180.0
     NET_HELPER_BUDGET_S: ClassVar[float] = 120.0
     # Preferred-network retry cadence: each attempt costs a bounded AP outage while the
@@ -616,8 +617,8 @@ class NetworkOpsMixin:
     @invalidates_snapshot
     def network_finalize(self, *, uuid: str, op_id: str, delay: float = 1.5) -> int:
         """Runs DETACHED after the connect response: activation + lease + console CIDR.
-        Hard-bounded strictly below NET_PENDING_TTL_S; removes the pending record in
-        `finally` (the TTL recovers crashes only). Exit code is for the log. Whatever the
+        Hard-bounded strictly below NET_PENDING_TTL_S (one exception: see there); removes the
+        pending record in `finally` (the TTL recovers crashes only). Exit code is for the log. Whatever the
         exit — a refusal before the activation included — the passphrase file of this op_id
         is gone afterwards."""
         try:
