@@ -59,6 +59,9 @@ polkit.addRule(function(action, subject) {
 NETWORKRULE
 ```
 
+- From 0.13.x, with the steps under 0.14.0: before a stack's first start, in `~/loraham-pi-control`, run
+  `mkdir -p state/<rid>` and move its state/meshtasticd, meshcore, meshcore-webui, openhop or graywolf folder there.
+
 ## 0.17.3
 
 - The online demo shows a box that is set up: Network, Firewall, Webserver, Doctor, update checks and Install Stacks
