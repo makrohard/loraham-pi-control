@@ -15,7 +15,7 @@ import repo_paths
 REPO = repo_paths.REPO
 
 _CHILD = r'''
-import json, re
+import base64, json, re
 from lhpc.core import service_system
 service_system.read_kernel_time_state = lambda: None                    # a browser has no kernel to ask
 from lhpc_demo import bridge
@@ -77,6 +77,12 @@ def download(path):
 
 
 out["download"] = [download("/webserver/cert/phone/download"), download("/webserver/ca.crt")]
+# The renewal's own two steps: the confirm page asks about the old serial; the answer holds the password and, on a box, the file.
+renew = {"op": "reissue", "label": "phone", "_csrf": CSRF}
+serial = svc.webserver_cert_list().data["certs"][0]["serial"]
+out["renewed"] = json.loads(bridge.handle("POST", "/webserver/cert", json.dumps({**renew, "confirmed": "yes", "serial": serial})))["body"]
+out["renewed_file"] = base64.b64encode(svc.webserver_cert_export_bytes("phone")).decode()
+out["renewed_serial"] = [c["serial"] != serial for c in svc.webserver_cert_list().data["certs"] if c["state"] == "active"]
 svc.webserver_configure(port=9000)                                       # saved, not applied
 out["ws_saved"] = [listening(8443), listening(9000)]
 post("/webserver/apply")
@@ -98,7 +104,8 @@ def doctor():
 
 def answer(path, **form):
     """What a POST tells the visitor, on the page it leads to."""
-    client.post(path, data={**form, "_csrf": CSRF})
+    r = client.post(path, data={**form, "_csrf": CSRF})
+    assert r.status_code == 302, (path, r.status_code)
     with client.session_transaction() as sess:
         return " ".join(text for _category, text in sess.pop("_flashes", []))
 
@@ -107,15 +114,20 @@ out["doctor"] = doctor()
 out["checks"] = {s.id: answer(f"/source-check/{s.id}") for s in svc.stacks() if any(c.source for c in s.components)}
 out["upstream"] = answer("/graywolf/upstream-check/graywolf")
 out["upstream_state"] = svc.graywolf_upstream_state("graywolf")
-for sid in ("chat", "meshcom"):
+gone = ("chat", "meshcom")
+for sid in gone:
     svc.uninstall(sid, apply=True)
+out["sources_gone"] = sum(1 for s in svc.stacks() if s.id in gone for c in s.components if c.source)
 out["doctor_less"] = doctor()
 out["check_less"] = answer("/source-check/meshcom")
 out["install"] = answer("/auto-install/start", **{"install:meshcom": "yes"})
 out["installed"] = [[svc.is_installed(s), svc.is_built(s)] for s in ("meshcom", "chat")]
 bridge._svc = svc
+svc._radio_sets["r1"] = {"POWER": "5"}                                    # as an acked SET leaves it
 bridge.reset_state()
+svc = bridge._svc
 out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall()]
+out["reset_certs"] = [svc.webserver_cert_list().data["certs"], svc._radio_sets, svc.webserver_cert_issue("phone", "a-demo-passphrase").ok]
 print(json.dumps(out, default=str))
 '''
 
@@ -138,18 +150,27 @@ def box(tmp_path_factory):
 def test_the_firewall_reads_active_and_a_save_is_in_force_at_once(box):
     assert box["fw_fresh"] == ["active", "secure-default", True]
     assert box["fw_ap"] == {"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"}
-    assert "setup required" not in htmlq.parse(box["home"]).text
+    home = htmlq.parse(box["home"]).text
+    assert "Firewall Active" in home and "setup required" not in home
     assert box["fw_off"] == ["off", "secure-default", True]
     assert box["fw_on"] == ["active", "secure-default", True]
 
 
 def test_the_web_server_is_set_up_and_a_saved_port_waits_for_its_apply(box):
-    assert "Not set up yet" not in htmlq.parse(box["home"]).text
+    home = htmlq.parse(box["home"]).text
+    assert "Webserver secure" in home and "Not set up yet" not in home
     assert box["cert"] is True
     for body in box["download"]:                     # the bundle is binary, the CA text: neither is a page
         assert "hands out no files" in htmlq.parse(body).text
     assert box["ws_saved"] == ["loopback", "absent"]
     assert box["ws_applied"] == ["absent", "loopback"]
+
+
+def test_a_renewed_certificate_hands_out_no_file(box):
+    page = htmlq.parse(box["renewed"])
+    assert box["renewed_serial"] == [True] and page.by_id("one-time-passphrase").text
+    assert "hands out no files" in page.text
+    assert "data:" not in box["renewed"] and box["renewed_file"][:40] not in box["renewed"]
 
 
 def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
@@ -158,12 +179,12 @@ def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
     assert box["ui_off"] == ["absent", 0, False]
 
 
-def test_doctor_finds_a_set_up_box_and_names_a_missing_stack(box):
+def test_doctor_finds_a_set_up_box_and_counts_a_missing_source(box):
     ok = [["systemctl", "ok"], ["char-device", "ok"], ["char-device", "ok"]]
     assert [[key, severity] for key, severity, _text in box["doctor"]] == [*ok, ["sources", "ok"]]
     assert [[key, severity] for key, severity, _text in box["doctor_less"]] == [*ok, ["sources", "warn"]]
     assert "provided by a binary artifact" in box["doctor"][-1][2] and "missing" not in box["doctor"][-1][2]
-    assert "missing" in box["doctor_less"][-1][2]
+    assert box["sources_gone"] and box["doctor_less"][-1][2].endswith(f", {box['sources_gone']} missing")
 
 
 def test_an_update_check_answers_as_simulated(box):
@@ -173,7 +194,7 @@ def test_an_update_check_answers_as_simulated(box):
     assert "up to date" in box["upstream"] and "(simulated)" in box["upstream"]
     state = box["upstream_state"]
     assert state["latest"] == state["installed"] != "" and not state["error"]
-    assert "up to date" not in box["check_less"]     # an uninstalled stack has nothing to compare, as on a box
+    assert box["check_less"].startswith("No installed/comparable sources could be checked for 'meshcom'")      # as on a box
 
 
 def test_install_stacks_installs_the_selected_stacks_only(box):
@@ -183,6 +204,7 @@ def test_install_stacks_installs_the_selected_stacks_only(box):
 
 def test_reset_sets_the_box_up_again(box):
     assert box["reset"] == ["loopback", "absent", "DL0DEM", ["active", "secure-default", True]]
+    assert box["reset_certs"] == [[], {}, True]      # a certificate of the same name can be issued again
 
 
 _LINK_CHILD = r'''

@@ -484,22 +484,23 @@ try:
     _answers("/network/connect", ("client", "demo-workshop", ""), uuid=_wifi["demo-workshop"])
     _answers("/network/ap-cidr", ("client", "demo-workshop", ""), ap_cidr="10.55.0.0/24", confirm_phrase=svc.AP_CIDR_CONFIRM)
     _answers("/network/ap", ("ap", "lhpc-ap", ""))
+    assert svc.network_view()["active"]["address"] == "10.55.0.1/24", "network: the AP is not on the set subnet"
     _answers("/network/prefer", ("ap", "lhpc-ap", "demo-wifi"), uuid=_wifi["demo-wifi"], on="1")
     _answers("/network/retry", ("client", "demo-wifi", "demo-wifi"))
     _answers("/network/forget", ("client", "demo-wifi", "demo-wifi"), uuid=_wifi["demo-workshop"])
+    assert [n["name"] for n in svc.network_view()["stored"]] == ["demo-wifi"], "network: the forgotten network is still stored"
     assert "Restarting" in c.post("/console/restart", data={"_csrf": _csrf()}, follow_redirects=True).get_data(as_text=True)
     assert svc.start("graywolf", apply=True, band="433", stop_owners=True).ok
-    assert c.get("/kill/graywolf?radio=r1").status_code == 200
-    _r = c.post("/kill/graywolf", data={"_csrf": _csrf(), "radio": "r1", "component": ""}, follow_redirects=True)
-    assert _r.status_code == 200 and not svc.stack_running("graywolf"), ("kill: graywolf", _r.status_code)
-    svc.stop("daemon", apply=True)
-    svc.reset_network()
-    svc.seed_all_installed()
+    for _sid in ("graywolf", "daemon"):
+        assert c.get(f"/kill/{_sid}?radio=r1").status_code == 200
+        _r = c.post(f"/kill/{_sid}", data={"_csrf": _csrf(), "radio": "r1", "component": ""}, follow_redirects=True)
+        assert _r.status_code == 200 and not svc.stack_running(_sid), (f"kill: {_sid}", _r.status_code)
     R["answers"] = "7 network buttons, Kill and Restart console"
     # A restored state (a returning visitor's localStorage) shows its running instances' logs as their starts left them.
     import shutil as _sh
 
     from lhpc_demo import bridge as _br
+    _sh.rmtree(svc.paths.runtime_root)
     _br.boot("")
     assert _br._svc.start("kiss", apply=True, band="433").ok
     _saved = _br.dump_state()

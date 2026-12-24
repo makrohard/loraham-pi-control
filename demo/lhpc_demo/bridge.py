@@ -4,6 +4,8 @@ navigation/form submit, and (de)serializes the simulated state for localStorage.
 from __future__ import annotations
 
 import json
+import re
+import shutil
 
 from .app import build_app
 
@@ -89,6 +91,9 @@ def boot(state_json: str = "") -> str:
 _OPEN_COOKIE = "lhpc_open"
 
 
+_NO_FILES = "The demo hands out no files; on a box this link downloads one."
+
+
 def handle(method: str, path: str, form_json: str = "", cookies: str = "") -> str:
     """Route one request through the real app's test client and return {status,ctype,body}. `cookies`: the page's
     document.cookie; only `lhpc_open` is taken from it (set while it holds one, else deleted)."""
@@ -109,10 +114,12 @@ def handle(method: str, path: str, form_json: str = "", cookies: str = "") -> st
             else _client.get(path, follow_redirects=True))
     ctype = resp.headers.get("Content-Type", "")
     if resp.headers.get("Content-Disposition", "").startswith("attachment"):      # a file, perhaps binary: no page to show
-        return json.dumps({"status": 200, "ctype": "text/html; charset=utf-8", "body": (
-            "<p>The demo hands out no files; on a box this link downloads one.</p><p><a href='/'>Back to Home</a></p>")})
+        return json.dumps({"status": 200, "ctype": "text/html; charset=utf-8",
+                           "body": f"<p>{_NO_FILES}</p><p><a href='/'>Back to Home</a></p>"})
+    # A renewed certificate's page holds the file itself, in its link.
     return json.dumps({"status": resp.status_code, "ctype": ctype,
-                       "body": resp.get_data(as_text=True)})
+                       "body": re.sub(r'<a [^>]*href="data:[^>]*>.*?</a>', _NO_FILES, resp.get_data(as_text=True),
+                                      flags=re.DOTALL)})
 
 
 def dump_state() -> str:
@@ -120,21 +127,6 @@ def dump_state() -> str:
 
 
 def reset_state() -> str:
-    if _svc is not None:
-        _svc._demo = {}
-        # Settings the session saved land in the (Pyodide) FS via the real config APIs, so a
-        # reset must clear them too (local.toml: the web server, the firewall, the callsign),
-        # not just the in-memory model. The boot seed then sets the box up again.
-        try:
-            for f in [_svc.paths.under("config", "local.toml"), *_svc.paths.under("config", "stacks").glob("*.toml")]:
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
-        except OSError:
-            pass
-        _svc._invalidate_config()
-        _svc.reset_network()
-        _seed(_svc)
-        _svc.seed_all_installed()       # Reset -> the clean fully-installed baseline
-    return "ok"
+    """The box a first visit sees: every file the session left (settings, certificates) goes, and the box boots again."""
+    shutil.rmtree(_svc.paths.runtime_root)
+    return boot()

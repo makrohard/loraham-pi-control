@@ -12,7 +12,7 @@ import os
 import re
 import time
 
-from lhpc.core import ap_subnet, commands, known_bands, utcstamp
+from lhpc.core import commands, known_bands, utcstamp
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
@@ -149,6 +149,9 @@ class _DemoFs:
         return self._sock(path) or self._inner.is_socket(path)
 
     def read_text(self, path, max_bytes):
+        from . import system_sim
+        if path == "/proc/uptime":
+            return system_sim.uptime()
         if path == self._SAVED:
             return time.strftime("%Y-%m-%d %H:17:01\n", time.gmtime(time.time() - 3600))
         if path.startswith("/sys/class/rtc/rtc0/"):
@@ -172,6 +175,7 @@ class DemoService(ControllerService):
         self._system.runner = self._nm                                # ... and nmcli
         self._system.runner = _BoxCommands(self, self._system.runner)
         self._nginx_listens = [("127.0.0.1", 8443)]                   # the console page the visitor looks at
+        self._net_helper: list[str] = []                               # the argv of the helper a join or a switch asked for
         self._fw_built: dict | None = None
         self._demo: dict[str, dict] = {}
         self._projected: tuple = (None, [])                            # _projection's last (state, processes)
@@ -470,7 +474,15 @@ class DemoService(ControllerService):
                                        else (False, "process gone"))
         lc._group_members = lambda pgid, sid: [{"pid": p[4], "starttime": 1} for p in self._projection() if p[4] == pgid]
         lc._signal_members = lambda pgid, sid, sig: self._process_ended(pgid)
+        lc._spawn = self._spawn_helper
         return lc
+
+    def _spawn_helper(self, argv, log_path, **_kw):
+        """A process lhpc would start: only the helper of a join or a switch (_net_finish runs it)."""
+        if "_network-finalize" not in argv:
+            raise OSError("the demo starts no processes")
+        self._net_helper = list(argv)
+        return os.getpid()
 
     def _process_ended(self, pid: int) -> None:
         """A kill ended projected process `pid`: an optional part ends alone, a daemon leaves its band with the stacks
@@ -593,37 +605,24 @@ class DemoService(ControllerService):
         return ["systemd-timesyncd"]
 
     # --- the Network panel: the real console on a simulated NetworkManager (network_sim.py). A join and the way back to
-    #     the AP are a detached helper's work on a box; here the simulated box switches at once. -----------------------
-    def _net_switch(self, profile: dict, text: str):
-        self._nm.up(profile)
+    #     the AP leave their work to a helper process, which a browser cannot start: it runs here, once lhpc's own call
+    #     is through and has let go of its lock. ------------------------------------------------------------------------
+    def _net_finish(self, res):
+        argv, self._net_helper = self._net_helper, []
+        if not (argv and res.ok):
+            return res
+        opt = dict(zip(argv[4::2], argv[5::2], strict=True))                               # --uuid, --op-id, --delay
+        self.network_finalize(uuid=opt["--uuid"], op_id=opt["--op-id"], delay=0)
         self._net_view_invalidate()
-        return ActionResult(True, f"{text} (simulated) — the demo page stays reachable.")
+        return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
                         apply: bool = False):
-        if not apply:
-            return super().network_connect(ssid=ssid, uuid=uuid, allow_console=allow_console)
-        profile = self._nm.find(uuid) if uuid else self._nm.add(ssid) if ssid else None
-        if profile is None:
-            return ActionResult(False, "Cannot join: no stored network with that id — rescan and pick again" if uuid
-                                else "Cannot join: no network given")
-        return self._net_switch(profile, f"Joined '{profile['connection.id']}'")
+        return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
+                                                        apply=apply))
 
     def network_ap_now(self, apply: bool = False):
-        if not apply:
-            return super().network_ap_now()
-        ap = self._nm.find(self.AP_PROFILE)
-        ap["ipv4.addresses"] = ap_subnet.ap_address(ap_subnet.validate(self.ap_cidr()))      # the set AP subnet
-        self._safe_unlink(self._net_preferred_path())                # as a box: it stays on its AP
-        self._net_apply_preference(self._nm_connections(), "")
-        return self._net_switch(ap, "Switched to AP mode")
-
-    def reset_network(self) -> None:
-        """The Network panel of a first visit (the demo's Reset)."""
-        self._nm.reset()
-        self._safe_unlink(self._net_preferred_path())
-        self._net_scan_cache = ((), 0.0)
-        self._net_view_invalidate()
+        return self._net_finish(super().network_ap_now(apply))
 
     def _source_folders(self) -> dict:
         """{path: the components whose source is there}, fixed by the manifest."""

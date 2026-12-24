@@ -98,7 +98,10 @@ class NetworkSim:
                 if p["connection.uuid"] == self._active:         # a forgotten network is left: the box is back on its AP
                     self.up(self.find(_AP))
                 return 0, ""
-            case ["connection", "up", key, "ifname", _]:
+            case ["connection", "add", "type", "wifi", "ifname", _, "con-name", _, "ssid", ssid, *_more]:
+                p = self.add(ssid)
+                return 0, f"Connection '{ssid}' ({p['connection.uuid']}) successfully added.\n"
+            case ["connection", "up", key, "ifname", _, *_password]:
                 if (p := self.find(key)) is None:
                     return 10, ""
                 self.up(p)

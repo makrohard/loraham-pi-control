@@ -1,8 +1,8 @@
-"""The browser demo answers: no button of it answers with an error, and what a demo class makes by hand has the shape of
-what lhpc makes.
+"""The browser demo answers: no button of it, pressed as the page offers it (nothing typed or ticked), answers with an
+error, and what a demo class makes by hand has the shape of what lhpc makes.
 
 Each child interpreter boots the demo as the browser page does (demo/lhpc_demo/bridge.py) in its own runtime root and refuses
-processes, signals and threads as the browser does, so the test process changes no sys.path, os.environ or sys.modules."""
+processes, signals, threads and connections as the browser does, so the test process changes no sys.path, os.environ or sys.modules."""
 import json
 import os
 import subprocess
@@ -14,7 +14,7 @@ import repo_paths
 REPO = repo_paths.REPO
 
 _BOOT = r'''
-import copy, json, os, re, shutil, subprocess, sys, threading
+import copy, json, os, re, shutil, socket, subprocess, sys, threading
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 _real_kill = os.kill
@@ -25,7 +25,7 @@ def _kill(pid, sig):                                         # a process may ask
 _start = threading.Thread.start
 def _no_thread(self):
     raise RuntimeError("can't start new thread")
-subprocess.Popen.__init__ = os.fork = os.killpg = _refuse
+subprocess.Popen.__init__ = os.fork = os.killpg = socket.socket.connect = _refuse
 os.kill = _kill
 threading.Thread.start = _no_thread
 
@@ -42,6 +42,11 @@ def _built(service=None):
 bridge.build_app = _built
 bridge.boot()
 svc = bridge._svc
+
+def reset():
+    global svc
+    bridge.reset_state()
+    svc = bridge._svc                                        # the box booted again
 
 def ask(method, path, form=None, follow=True):
     """One page or button as the browser asks it: (status, page or None). Without `follow`, a redirect is the answer."""
@@ -137,14 +142,21 @@ def files():
     found = {os.path.join(d, n): os.lstat(os.path.join(d, n)) for d, dirs, names in os.walk(root) for n in (*dirs, *names)}
     return {path: (st.st_size, st.st_mtime_ns) for path, st in found.items()}
 files_was = files()
-was = copy.deepcopy((svc._demo, svc._nm._profiles, svc._nm._active))
+def model():
+    return svc._demo, svc._nm._profiles, svc._nm._active, svc._nginx_listens, svc._radio_sets
+was = copy.deepcopy(model())
+with bridge._client.session_transaction() as s:
+    session_was = dict(s)
 posted = set()
 def put_back():
-    # The box as the page showed it: its files (settings, hardware list, preferred network), the model, the network.
+    # The box as the page showed it: its files (settings, hardware list, preferred network), the model, the session.
     if files() != files_was:                                 # not after every button: a rewrite waits for the disk
         shutil.rmtree(root)
         shutil.copytree(root + ".was", root, symlinks=True)
-    svc._demo, svc._nm._profiles, svc._nm._active = copy.deepcopy(was)
+    svc._demo, svc._nm._profiles, svc._nm._active, svc._nginx_listens, svc._radio_sets = copy.deepcopy(was)
+    with bridge._client.session_transaction() as s:
+        s.clear()
+        s.update(session_was)
     svc._invalidate_config()
     svc.invalidate_snapshot()
     svc._net_scan_cache = ((), 0.0)
@@ -157,12 +169,11 @@ def kind_of(path, sent):
 followed = set()
 def press(action, sent, pressed=()):
     # A kind of button is pressed once as the browser does: from its page, and on to the page it leads to. The same button
-    # of another stack or component is only posted, and the redirect is its answer (a page takes about a second). With
-    # stacks running that is so for every button but those that start and end processes.
+    # of another stack or component is only posted, and the redirect is its answer (a page takes about a second).
     path = action.partition("?")[0]
     kind = kind_of(path, sent)
     errors.clear()
-    follow = kind not in followed and (STATE != "running" or path.startswith(("/action", "/kill/")))
+    follow = kind not in followed
     if not follow:
         sent = {k: v for k, v in sent.items() if k != "return"}
     status, doc = ask("POST", action, sent, follow)
@@ -176,9 +187,10 @@ def press(action, sent, pressed=()):
             press(a, s, (*pressed, (a, len(s))))
             break
 
+CHANGED = {"idle": "/", "running": ("/action", "/kill/"), "ap": "/network/"}
 for action, sent in found.values():
-    if STATE == "ap" and not action.startswith("/network/"):
-        continue                                             # the idle box's own
+    if not action.startswith(CHANGED[STATE]):
+        continue                                             # it does what it does on the idle box
     put_back()
     press(action, sent)
 print(json.dumps({"posted": sorted(posted), "bad": bad}))
@@ -235,9 +247,29 @@ def network():
     press("/network/prefer", uuid=uuid["demo-wifi"])         # preferred, and the box is on its AP: it can be retried
     did["retry"] = [press("/network/retry")[0], seen()]
     did["forget"] = [press("/network/forget", uuid=uuid["demo-workshop"])[0], seen()]
-    bridge.reset_state()
+    reset()
     did["reset"] = svc.network_view() == first
     did["warned"].append(svc.ap_firewall_gap())
+    return did
+
+def gates():
+    # What lhpc itself checks and changes around a switch: the firewall before the AP, the console's access on a join.
+    did = {}
+    assert svc.firewall_configure(ap_cidr="10.99.0.0/24").ok     # not the subnet of the AP
+    status, doc = press("/network/ap")
+    did["ap"] = [status, svc.network_view()["mode"], doc.text]
+    for tick in ("1", "0"):
+        reset()
+        was = svc.config().webserver
+        join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
+        join |= {"ssid": "demo-guest", "allow_console": tick}
+        confirm = next(s for a, s in buttons(ask("POST", "/network/connect", join)[1]) if a == "/network/connect")
+        ask("POST", "/network/connect", {**confirm, "psk": "a-demo-wifi-key"})
+        now = svc.config().webserver
+        did["join" + tick] = [svc.network_view()["active"].get("name"), sorted({*now.allowed_cidrs} - {*was.allowed_cidrs}),
+                              sorted({*now.ip_sans} - {*was.ip_sans})]
+    did["kept"] = [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]
+    reset()
     return did
 
 def records():
@@ -259,8 +291,9 @@ def disk():
 
 def views():
     def keys(d, at=""):
-        return {k for name, v in d.items()
-                for k in (at + str(name), *(keys(v, at + str(name) + ".") if isinstance(v, dict) else ()))}
+        # Of a list: the keys its rows have. One that lhpc's answer leaves empty here (the satellites) is not compared.
+        rows = d.items() if isinstance(d, dict) else [("[]", v) for v in d] if isinstance(d, list) else ()
+        return {k for name, v in rows for k in (at + str(name), *keys(v, at + str(name) + "."))}
     given, found = {"target": "graywolf", "stack_id": "graywolf", "band": "433"}, {}
     for name, fn in vars(type(svc)).items():
         if name not in SNAPSHOT_NEUTRAL or not inspect.isfunction(fn):
@@ -273,8 +306,10 @@ def views():
         args = [given[n] for n in need]
         mine = fn(svc, *args)
         threading.Thread.start = _start                      # lhpc answers as on a box, which has threads
-        real = getattr(ControllerService, name)(svc, *args)
-        threading.Thread.start = _no_thread
+        try:
+            real = getattr(ControllerService, name)(svc, *args)
+        finally:
+            threading.Thread.start = _no_thread
         if isinstance(mine, dict) or isinstance(real, dict):
             found[name] = sorted(keys(real) - keys(mine or {})) if real else "lhpc's answer is empty on the demo's box"
     return found
@@ -299,13 +334,14 @@ def kill():
 
 def after_reset():
     # The names MeshCore's start asks for are part of the box a visitor first sees.
-    bridge.reset_state()
+    reset()
     return svc.run_action("start", "meshcore", apply=True, stop_owners=True, band="868").ok
 
 part(forms)
 part(network)
-# A gpsd on a closed port: lhpc's own monitor then has all its fields, whether or not this machine runs a gpsd.
-assert svc.set_gps(source="gpsd", host="127.0.0.1", port=1).ok
+part(gates)
+# With a gpsd set that nobody reaches, lhpc's own monitor has all its fields.
+assert svc.set_gps(source="gpsd", host="127.0.0.1", port=2947).ok
 assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
 for fn in (records, radio_off, disk, views, restart, kill, after_reset):
     part(fn)
@@ -336,8 +372,10 @@ def _child(tmp, *argv):
     for d in ("fw", "root", "home", "tmp"):
         (tmp / d).mkdir()
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(p) for p in (REPO, REPO / "demo", REPO / "tests")),
+           "LHPC_SYSTEM_PROVIDER": "lhpc_demo.provider:build",
            "LHPC_FW_PATH_PREFIX": str(tmp / "fw"), "LHPC_RUNTIME_ROOT": str(tmp / "root"), "HOME": str(tmp / "home"),
            "TMPDIR": str(tmp / "tmp")}
+    env.pop("INVOCATION_ID", None)                   # a systemd unit's mark; the browser's Python is in none
     r = subprocess.run([sys.executable, "-B", "-c", *argv], env=env, cwd=tmp, capture_output=True, text=True, check=False,
                        timeout=600)
     assert r.returncode == 0, f"demo child failed (rc {r.returncode}):\n{r.stderr[-3000:]}"
@@ -370,6 +408,14 @@ def test_every_network_button_shows_its_result(views):
     assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", "", both]         # the set subnet, no preferred network
     assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
     assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]
+
+
+def test_a_switch_passes_lhpcs_own_gates(views):
+    did = views["gates"]
+    assert did["ap"][:2] == [200, "client"] and "10.99.0.0/24" in did["ap"][2]       # refused, and the page says why
+    assert did["join1"] == ["demo-guest", ["192.168.1.0/24"], ["192.168.1.50"]]
+    assert did["join0"] == ["demo-guest", [], []]
+    assert did["kept"] == []
 
 
 def test_kill_ends_the_processes_it_names(views):
