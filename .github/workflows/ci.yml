@@ -183,6 +183,8 @@ jobs:
       # A VERDICT IS NEVER RETRIED: pip-audit exits 1 on a vulnerability and also when pypi.org does
       # not answer, but it writes its report only when it has a verdict. With a report the step ends
       # with that run's own status; without one the audit is run again, and is red after three tries.
+      # It reads the lock (requirements.txt), the exact versions a box installs; `pip-audit .` would resolve the
+      # ranges of pyproject.toml and judge the newest versions of the day instead.
       - name: pip-audit (dependency vulnerabilities)
         if: ${{ !cancelled() }}
         run: |
@@ -190,7 +192,7 @@ jobs:
           report="$RUNNER_TEMP/pip-audit.json"
           audit_answers() {
             rm -f "$report"; rc=0
-            pip-audit . --strict --progress-spinner=off -f json -o "$report" || rc=$?
+            pip-audit -r requirements.txt --no-deps --disable-pip --strict --progress-spinner=off -f json -o "$report" || rc=$?
             [ -s "$report" ]
           }
           retry 3 audit_answers

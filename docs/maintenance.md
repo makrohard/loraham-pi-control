@@ -35,7 +35,8 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
     parallel processes, no `-m` lane; branch
     coverage in the log, a `coverage.xml` artifact per Python version and the total in the job
     summary
-  - `bandit -q -r lhpc -lll` (high severity) and `pip-audit . --strict`, also after a test failure
+  - `bandit -q -r lhpc -lll` (high severity) and `pip-audit` of `requirements.txt` (the
+    versions a box installs), also after a test failure
 - `guards`, on Python 3.13, names the two suite guards that also run inside `test`:
   - a fake that `monkeypatch.setattr` puts over an LHPC function or method is checked at every call
     against the real signature (`tests/conftest.py`, `tests/repo/test_fake_signatures.py`);

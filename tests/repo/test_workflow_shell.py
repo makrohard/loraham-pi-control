@@ -326,8 +326,8 @@ def test_the_syntax_check_reads_each_of_the_three_scripts(tmp_path, broken):
 _FAKE_PIP_AUDIT = """#!/bin/bash
 # one answer per call, in order: clean, finding (both give the report: into -o's file, else printed), none (no report)
 echo call >> "$FAKE/calls"
-case "$*" in    # the step's command, and the one-line step's before it
-  ". --strict --progress-spinner=off -f json -o $RUNNER_TEMP/pip-audit.json"|". --strict --progress-spinner=off") ;;
+case "$*" in    # the lock a box installs, as it is: not the project, whose ranges resolve to the newest versions
+  "-r requirements.txt --no-deps --disable-pip --strict --progress-spinner=off -f json -o $RUNNER_TEMP/pip-audit.json") ;;
   *) echo "arguments: $*" >&2; exit 2 ;;
 esac
 out=/dev/stdout
