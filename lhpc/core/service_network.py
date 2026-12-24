@@ -475,7 +475,7 @@ class NetworkOpsMixin:
         Respond-first: the detached finalize helper performs the activation and writes the outcome the panel shows.
         `without_login`: the question named what has no login (its `data`), and `allow_console` was ticked under that."""
         host = socket.gethostname()
-        card, no_card = net_devices.join_card(self, card, uuid)
+        card, no_card = net_devices.join_card(self, card, uuid, apply)
         label, home = ssid or uuid, self.network_supported() and card in ("", net_devices.wifi_card(self))
         if no_card:
             return ActionResult(False, f"Cannot join '{label}': {no_card}")
@@ -681,7 +681,7 @@ class NetworkOpsMixin:
         try:
             if op == "ap":
                 rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
-                                      made=own and rec.get("made") is True)
+                                      made=own and rec.get("made") is True, was=card if own else "")
                 if rc == 0 and allow_console:
                     self._net_open_console(outcome, without_login)
                 return rc

@@ -29,7 +29,7 @@ def question(svc) -> ActionResult:
     cards = net_devices.choice(view, for_ap=True)
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
-        view["devices"], c["device"], set(_comes_back(view))))), {})
+        view["devices"], c["device"], {n["name"] for n in view["stored"] if n["autoconnect"]}))), {})
     return ActionResult(True, "Switch the access point on?", data={
         "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
         "without_login": ap_network.without_login(svc),
@@ -62,9 +62,18 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             if (refused := _refusal(svc, allow_console, here["can"], without_login)) is not None:
                 return refused
         if ap and not half_made:
-            if not home and (why := _move(svc, ap["uuid"], card)):
+            if home:
+                return _start(svc, name, ap["uuid"])
+            # The gates read the card from the profile, so it moves first and goes back when the start is refused.
+            was = (ap_network.profile(svc) or ("", ""))[0]
+            if was == card:
+                was = ""
+            elif why := ap_network.bind(svc, ap["uuid"], card):
                 return ActionResult(False, f"Cannot switch the access point on: {why}")
-            return _start(svc, name, ap["uuid"], allow_console=allow_console and not home, without_login=without_login)
+            res = _start(svc, name, ap["uuid"], allow_console=allow_console, without_login=without_login, was=was)
+            if was and not res.ok and (why := ap_network.bind(svc, ap["uuid"], was)):
+                res.summary += f"; {why}"
+            return res
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
         if half_made and ap_network.drop_profile(svc, name):
@@ -113,14 +122,6 @@ def _refusal(svc, allow_console: bool, can: str, without_login: bool) -> ActionR
     return None
 
 
-def _move(svc, uuid: str, card: str) -> str:
-    """Bind the panel's profile to `card` when it names another one; "" or why that failed."""
-    if (ap_network.profile(svc) or ("", ""))[0] == card:
-        return ""
-    rc, _out, err = svc._nmcli(["connection", "modify", uuid, "connection.interface-name", card])
-    return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
-
-
 def _create(svc, ssid: str, card: str) -> tuple[str, str]:
     """(uuid, "") of the new profile, else ("", why). The settings of the headless image's access point (WPA2 only: with
     WPA1 or WPA3 offered too, a Pi Zero 2 W refuses every device), without its password, which the first start stores."""
@@ -141,7 +142,7 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
 
 
 def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login: bool = False,
-           made: bool = False) -> ActionResult:
+           made: bool = False, was: str = "") -> ActionResult:
     """The gates, then the hand-over to the detached helper, which also writes the subnet's address into the profile. It
     starts 1.5 s later and gives up while this call still holds the network lock: nothing is asked after the hand-over."""
     cidr = ap_network.effective(svc)                        # the subnet that the checks approve, for the helper
@@ -167,7 +168,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         svc._safe_unlink(svc._net_preferred_path())
         svc._net_apply_preference(svc._nm_connections(), "")
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
-                              "without_login": allow_console and without_login, "made": made, "cidr": cidr}, psk)
+                              "without_login": allow_console and without_login, "made": made, "cidr": cidr, "card": was}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
                                    + ("; the preferred-network flag was already cleared" if clears else ""))
@@ -203,8 +204,9 @@ def actions(svc) -> set:
 
 
 def _comes_back(view: dict) -> list:
-    """The stored Wi-Fi networks a box without home rules joins by itself once its access point is off."""
-    return [] if view["home"] else [c["name"] for c in view["stored"] if c["autoconnect"]]
+    """The stored Wi-Fi networks a box without home rules joins by itself once its access point is off; one that is joined
+    already, on the other card, is no new way to the box."""
+    return [] if view["home"] else [c["name"] for c in view["stored"] if c["autoconnect"] and not c["active"]]
 
 
 def off_refusal(svc, view: dict) -> str:

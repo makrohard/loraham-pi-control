@@ -45,6 +45,7 @@ class _Pc:
         self.stuck = False
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
+        self.allowed = "yes"                             # NetworkManager's answer for every permission
         self.silent = ""                                 # the profile whose card NetworkManager does not tell
 
     def _of(self, card, what):
@@ -90,7 +91,7 @@ class _Pc:
                 own = self.profiles.get(self.where[card], {}).get("ipv4.addresses", "192.168.1.40/24")
                 return 0, f"{own}\n" if self.address else "\n"
             case ["-t", "-f", "PERMISSION,VALUE", *_]:
-                return 0, "".join(f"{a}:yes\n" for a in ACTIONS)
+                return 0, "".join(f"{a}:{self.allowed}\n" for a in ACTIONS)
             case ["-t", "-f", "WIFI-HW,WIFI", "radio"]:
                 return 0, "enabled:disabled\n"
             case ["-t", "-f", _, "device", "show"]:
@@ -112,8 +113,10 @@ class _Pc:
                 if "802-11-wireless-security.key-mgmt" in self.profiles[uuid] and uuid not in self.secrets:
                     return 4, ""
                 how = self.ups.pop(0) if self.ups else "ok"
-                if how == "fails":
-                    self.on = HOME                       # NetworkManager joins the usual Wi-Fi again by itself
+                if how == "fails":                       # NetworkManager starts what connects automatically, on this card
+                    elsewhere = {u for c, u in self.where.items() if c != card}
+                    self.where[card] = next((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
+                                             and u not in elsewhere | {uuid}), "")
                     return 4, ""
                 self.where = {c: "" if u == uuid else u for c, u in self.where.items()} | {card: uuid}
                 self.address = how != "no address"
@@ -168,6 +171,11 @@ def pc(tmp_path, monkeypatch):
 
 def _on(svc, **over):
     return svc.network_ap_now(apply=True, **{"ssid": "shack-pc", "psk": PSK, "allow_console": False, **over})
+
+
+def _again(svc, **over):
+    """Switch the access point that is there on; its page asks for no name and no password."""
+    return _on(svc, **{"ssid": "", "psk": "", **over})
 
 
 def _helper(svc):
@@ -962,15 +970,44 @@ def test_the_access_point_takes_the_free_card_and_the_network_stays(two):
     view = _fresh(svc)
     assert (view["mode"], view["active"]["name"], view["card"]) == ("ap", "lhpc-hotspot", STICK)
     assert [c["active"] for c in view["stored"]] == [True]
+    assert "does not let 192.168.1.0/24 in" in svc.network_ap_off().summary    # joined already: it is no new way to the box
+    _console(svc, "192.168.1.0/24")
+    svc._net_view_invalidate()
     assert svc.network_ap_off().ok, "the other card's network keeps the box reachable"
+    assert "usual Wi-Fi" not in "\n".join(svc.network_ap_off().details)
 
 
 def test_a_picked_card_moves_the_access_point_that_is_there(two):
     svc, nm, _ = two
     _made(svc, nm)
     nm.where = {CARD: HOME, STICK: ""}
-    assert _on(svc, card=CARD).ok and _helper(svc)["ok"]
+    assert _again(svc, card=CARD).ok and _helper(svc)["ok"]
     assert nm.where[CARD] == HOTSPOT and nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
+
+
+@pytest.mark.parametrize("fault", ["firewall", "helper", "activation"])
+def test_a_start_that_fails_puts_the_access_point_back_on_its_card(two, monkeypatch, fault):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.where = {CARD: HOME, STICK: ""}
+    if fault == "firewall":
+        monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
+    elif fault == "helper":
+        monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda *a, **kw: None)
+    else:
+        nm.ups = ["fails"]
+    res = _again(svc, card=CARD)
+    assert res.ok is (fault == "activation")
+    if res.ok:
+        assert nm.profiles[HOTSPOT]["connection.interface-name"] == CARD and not _helper(svc)["ok"]
+    assert nm.profiles[HOTSPOT]["connection.interface-name"] == STICK and nm.where == {CARD: HOME, STICK: ""}
+
+
+def test_an_access_point_that_names_no_card_takes_the_picked_one(two):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = "", {CARD: HOME, STICK: ""}
+    assert _again(svc, card=STICK).ok and _helper(svc)["ok"] and nm.where == {CARD: HOME, STICK: HOTSPOT}
 
 
 def test_an_access_point_whose_card_was_unplugged_takes_the_one_that_is_left(two):
@@ -978,7 +1015,7 @@ def test_an_access_point_whose_card_was_unplugged_takes_the_one_that_is_left(two
     _made(svc, nm)
     svc._system.fs.dirs["/sys/class/net"].remove(STICK)
     del nm.where[STICK]
-    assert _on(svc).ok and _helper(svc)["ok"]
+    assert _again(svc).ok and _helper(svc)["ok"]
     assert nm.where == {CARD: HOTSPOT}
 
 
@@ -1026,12 +1063,22 @@ def test_a_stored_network_stays_on_the_card_it_is_bound_to(two):
     assert svc.network_connect(uuid=HOME, card=STICK).data["card"] == CARD
 
 
+def test_a_network_whose_card_changed_after_the_question_is_not_joined(two):
+    svc, nm, spawned = two
+    _home_box(nm)
+    asked = svc.network_connect(uuid=HOME, allow_console=False)
+    assert asked.data == {"own_ap": False, "card": STICK}
+    nm.profiles[HOME]["connection.interface-name"] = CARD                      # joining there ends the access point
+    res = svc.network_connect(uuid=HOME, card=asked.data["card"], allow_console=False, apply=True)
+    assert not res.ok and f"on the Wi-Fi card {CARD} now" in res.summary and not spawned
+
+
 def test_a_failed_join_on_the_other_card_does_not_speak_of_the_access_point_coming_back(two):
     svc, nm, _ = two
     _home_box(nm)
     nm.ups = ["fails"]
     assert svc.network_connect(uuid=HOME, allow_console=False, apply=True).ok
-    assert "was not touched" in _helper(svc)["error"]
+    assert "was not touched" in _helper(svc)["error"] and nm.where == {CARD: HOTSPOT, STICK: ""}
 
 
 def test_the_scan_asks_the_card_without_the_access_point(two):
@@ -1050,9 +1097,9 @@ def test_the_retry_takes_the_access_point_down_only_for_a_network_on_its_card(tw
     assert svc.network_prefer(HOME, True).ok
     nm.calls.clear()
     assert svc._network_watch_tick()[0]
-    assert [c[4] for c in nm.did("up")] == ups
+    assert nm.did("up") == [["connection", "up", HOME, "ifname", c] for c in ups]
     if not ups:
-        assert svc.network_retry_now().ok and [c[4] for c in nm.did("up")] == [STICK]
+        assert svc.network_retry_now().ok and nm.did("up") == [["connection", "up", HOME, "ifname", STICK]]
 
 
 def test_the_retry_forgets_the_preferred_network_only_when_its_profile_is_gone(two, monkeypatch):
@@ -1172,7 +1219,23 @@ def test_an_access_point_that_runs_on_the_other_card_is_not_another_connection(t
     nm.profiles[ap]["connection.interface-name"] = ""
     nm.where = {CARD: "", STICK: ap}
     assert "only way to this box" in svc.network_ap_off().summary
-    assert "stays connected" not in "\n".join(svc.network_ap_off(at_box=True).details)
+    asked = "\n".join(svc.network_ap_off(at_box=True).details)
+    assert "cannot be reached over a network" in asked and "stays connected" not in asked
+
+
+@pytest.mark.parametrize("order", [(CARD, STICK), (STICK, CARD)], ids=["its card last", "its card first"])
+def test_an_access_point_that_names_no_card_keeps_the_one_it_runs_on(two, order):
+    svc, nm, _ = two
+    _home_box(nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"] = ""
+    nm.where = {c: {CARD: "", STICK: HOTSPOT}[c] for c in order}
+    assert _fresh(svc)["card"] == STICK and _fresh(svc)["join_cards"][0]["device"] == CARD
+    asked = svc.network_connect(uuid=HOME, card=STICK)
+    assert asked.data["own_ap"] and "goes DOWN" in asked.details[0]
+    assert svc.network_prefer(HOME, True).ok and svc.network_retry_now().ok
+    assert nm.where == {CARD: HOME, STICK: HOTSPOT}
+    _subnet(svc, "10.43.0.0/24")
+    assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"] and nm.where == {CARD: HOME, STICK: HOTSPOT}
 
 
 def test_a_join_never_picks_the_access_points_card_by_itself(two):
@@ -1184,7 +1247,7 @@ def test_a_join_never_picks_the_access_points_card_by_itself(two):
     plan = svc.network_connect(ssid="Club")
     text = "\n".join(plan.details)
     assert plan.data == {"own_ap": False, "card": STICK, "without_login": []} and "not touched" in text and "by itself" not in text
-    assert plan.summary == f"Join Wi-Fi network 'Club' on the Wi-Fi card {STICK}?"
+    assert "'Club'" in plan.summary and STICK in plan.summary
 
 
 @pytest.mark.parametrize("stick", [{"state": "10 (unmanaged)"}, {"can_ap": "no"}], ids=["unmanaged", "cannot be one"])

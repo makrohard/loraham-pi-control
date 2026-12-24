@@ -541,14 +541,23 @@ def _refusal_now(svc, approved) -> ActionResult | None:
     return changed() or console_refusal(svc) or firewall_refusal(svc) or changed()
 
 
-def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False) -> int:
-    """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, and NetworkManager
-    joins the box's usual Wi-Fi by itself. `approved`: the subnet the gate let go on, from the pending record."""
+def bind(svc, uuid: str, card: str) -> str:
+    """Put the panel's profile on this Wi-Fi card; "" or why not."""
+    rc, _out, err = svc._nmcli(["connection", "modify", uuid, "connection.interface-name", card])
+    return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
+
+
+def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: str = "") -> int:
+    """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, or puts it back on
+    the card it `was` on, and NetworkManager joins the box's usual Wi-Fi by itself. `approved`: the subnet the gate let go
+    on, from the pending record."""
     rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc == 0:
         svc._safe_unlink(unfinished(svc))
     elif made:
         outcome["error"] += drop_profile(svc, uuid)
+    elif was and (why := bind(svc, uuid, was)):
+        outcome["error"] += f"; {why}"
     return rc
 
 
@@ -567,8 +576,9 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
     if (act := active(svc)) is None:
         outcome["error"] = f"{unread_refusal().summary} — the AP was not started"
         return 1
-    name, card, stored, old = _name(svc), read[0] or "wlan0", read[1], old_address(svc, read[1], act)
+    name = _name(svc)
     home, was_on = name == svc.AP_PROFILE, act.get("name") == name
+    card, stored, old = read[0] or (act["device"] if was_on else "wlan0"), read[1], old_address(svc, read[1], act)
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
     if stored != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"

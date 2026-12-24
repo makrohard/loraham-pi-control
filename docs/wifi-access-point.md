@@ -38,9 +38,9 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
 `--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Join** (SSID + password). With one Wi-Fi card, **Scan** shows only while the box is not hosting its AP (the
-  card cannot survey other channels then). A confirm page comes first, because your AP session ends
-  when the box joins; a detached helper then activates the profile, waits for the lease and
-  records the outcome the panel shows. The password reaches NetworkManager through a 0600 file
+  card cannot survey other channels then). A confirm page comes first, because a join on the access point's card
+  ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the
+  panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
 - **Allow console from that network** (checkbox, default on): the helper adds the joined subnet
   to the allow-list of the console and of every remote stack page, and the joined
@@ -106,11 +106,13 @@ instead.
 ## Two Wi-Fi cards
 
 With a second Wi-Fi card, for example a USB stick, the access point can run on one card and a joined network on the other.
-Devices on the access point then use the internet of that network. If they reach the box but not the internet, switch the
-access point off and on again: NetworkManager can miss its forwarding rules at the first start after a restart.
+Devices on the access point then use the internet of that network, if it has any. If they reach the box but not the
+internet, switch the access point off and on again: NetworkManager can miss its forwarding rules at the first start after
+a restart.
 
-- The page that switches the access point on, and **Join**, ask for the **Wi-Fi card**. For the access point a free card
-  stands first, for a join one without the access point. `lhpc-ap` runs on the card its profile names.
+- The page that switches the access point on, and **Join**, ask for the **Wi-Fi card** when more than one can be used.
+  For the access point a free card stands first, for a join one without the access point. `lhpc-ap` runs on the card its
+  profile names.
 - A network joined in the panel stays on its card. To move it, **Forget** it and join it again on the other one.
 - On a box with `lhpc-ap`, a joined network comes back after a restart only when it is the preferred one, as with one
   card. A preferred network on the other card is joined by NetworkManager; the access point stays on for it.

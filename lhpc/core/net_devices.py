@@ -94,15 +94,15 @@ def _profile_card(svc, key: str) -> str | None:
 
 
 def _ap_card(svc, rows: list) -> str:
-    """The card of the box's access point: `lhpc-ap` names its own ("wlan0" when it names none; "" when NetworkManager
-    does not say and the box has more than one). The panel's takes the best one there is: a card that can be one and
-    carries no network, then the one its profile names."""
+    """The card of the box's access point: `lhpc-ap` names its own (when it names none, the one it runs on, else "wlan0"; ""
+    when NetworkManager does not say and the box has more than one). The panel's takes the best one there is: a card that
+    can be one and carries no network, then the one its profile names."""
     name = svc._ap_profile()
     own = _profile_card(svc, name) if name else ""
     if name == svc.AP_PROFILE:
         if own is None:
             return "" if len(found := cards(svc)) > 1 else (*found, "wlan0")[0]
-        return own or "wlan0"
+        return own or ((act := svc._nm_active()).get("name") == name and act["device"]) or "wlan0"
     best = min(rows, default=None, key=lambda r: (r["state"] in _UNMANAGED, not r["can_ap"],
                                                    r["network"] not in ("", name), r["device"] != own))
     return best["device"] if best else ""
@@ -173,14 +173,17 @@ def choice(view: dict, *, for_ap: bool) -> list[dict]:
              f"connected to {r['network']}" if r["network"] else "free"} for r in rows]
 
 
-def join_card(svc, asked: str, uuid: str) -> tuple[str, str]:
+def join_card(svc, asked: str, uuid: str, confirmed: bool) -> tuple[str, str]:
     """(the Wi-Fi card for a join, "") or ("", why not). A stored network (`uuid`) stays on the card it is bound to;
-    else the asked card, else the first of `choice`. With one card and none asked for it is "": the access point's."""
+    else the asked card, else the first of `choice`. With one card and none asked for it is "": the access point's.
+    `confirmed`: the operator was told what a join on the asked card ends, so it is that one or none."""
     if not asked and len(cards(svc)) < 2:
         return "", ""
     bound, view = _profile_card(svc, uuid) if uuid else "", svc.network_view()
     if bound is None or (view["home"] and not view["card"]):
         return "", NOT_TOLD
+    if confirmed and asked and bound not in ("", asked):
+        return "", f"it is on the Wi-Fi card {bound} now, not on {asked}; press Reconnect again"
     names = [c["device"] for c in choice(view, for_ap=False)]
     card = bound or asked or (names[0] if names else "")
     return (card, "") if card in names else ("", f"NetworkManager has no Wi-Fi card {card} on this box")
