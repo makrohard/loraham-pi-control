@@ -1357,15 +1357,16 @@ class Installer:
         return out
 
     def blocked_text(self, before: str, unnamed: str = "") -> str:
-        """The refusal on a journal this command's own recovery left open: the `pending_states`
-        a user can clear (`prior-in-use`, `prior-dirty`), else `unnamed` and the by-hand text.
-        `update-interrupted` stays by hand: its "the next command finishes it" just failed."""
-        named = [f"{rel}: {word} — {how}" for rel, word, how in self.pending_states()
-                 if word in ("prior-in-use", "prior-dirty")]
-        if named:
-            return "source operation blocked — " + "; ".join(named)
-        return (f"{unnamed}source operation blocked — check state/source-txn/ and resolve it "
-                f"before {before}")
+        """The refusal on a journal this command's own recovery left open: every one of
+        `pending_states` when a user can clear one of them (`prior-in-use`, `prior-dirty`), else
+        `unnamed` and the by-hand text.
+        `update-interrupted` gets the by-hand text: its "the next command finishes it" just failed."""
+        by_hand = f"check state/source-txn/ and resolve it before {before}"
+        states = [(rel, word, by_hand if word == "update-interrupted" else how)
+                  for rel, word, how in self.pending_states()]
+        if any(word in ("prior-in-use", "prior-dirty") for _rel, word, _how in states):
+            return "source operation blocked — " + "; ".join(f"{rel}: {word} — {how}" for rel, word, how in states)
+        return f"{unnamed}source operation blocked — {by_hand}"
 
     def _pending_journals(self) -> bool:
         """True if ANY unresolved journal remains in the txn dir (blocks ALL source

@@ -3883,6 +3883,14 @@ def test_prev_dirty_before_cleanup_is_retained_operator_only(tmp_path, monkeypat
     # and further source mutation stays blocked while the journal is unresolved
     blocked = inst.adopt_source(comp, force=True, source="dev")
     assert blocked.status == "failed" and "src/app: prior-dirty" in blocked.detail, blocked.detail
+    assert "check state/source-txn/" not in blocked.detail, "nothing else is left to resolve"
+    # a second journal, one lhpc cannot read: the refusal keeps the first's command and names it too
+    (jf.parent / "other.json").write_text("{")
+    blocked = inst.adopt_source(comp, force=True, source="dev")
+    assert blocked.status == "failed"
+    assert "src/app: prior-dirty" in blocked.detail and f"mv {prev} " in blocked.detail, blocked.detail
+    _, named, rest = blocked.detail.partition("state/source-txn/other.json: recovery-required")
+    assert named and "inspect it by hand" in rest, blocked.detail
 
 
 def test_an_lhpc_patched_checkout_still_carries_an_added_file(tmp_path, git, make_repo, installer):
@@ -4804,6 +4812,12 @@ def test_a_refusal_on_an_update_that_recovery_cannot_finish_stays_by_hand(
     assert [w for _r, w, _h in inst.pending_states()] == ["update-interrupted"]
     for op, text in refused.items():
         assert "state/source-txn/" in text and "update-interrupted" not in text, (op, text)
+    # beside a state with its own way out it is named too, still by hand
+    states = [*inst.pending_states(), ("src/other", "prior-dirty", "move it away")]
+    monkeypatch.setattr(inst, "pending_states", lambda: states)
+    text = inst.blocked_text("a build")
+    assert "src/app: update-interrupted — check state/source-txn/" in text and "move it away" in text, text
+    assert "next lhpc source command" not in text, text
 
 
 def test_an_activated_journal_reads_prior_in_use_only_while_the_probe_finds_a_holder(
