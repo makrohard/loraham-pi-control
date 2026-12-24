@@ -277,8 +277,8 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
 
 ## Builds that wait for the lab
 
-A new program build of lhpc-binaries is not public until the lab has passed it: its index entry waits in a file no
-box reads ([lhpc-binaries README](https://github.com/makrohard/lhpc-binaries#waiting-builds-public-only-after-the-test-lab)).
+A new program build of lhpc-binaries goes public by a step of its own, after the lab's verdict: until then its index
+entry waits in a file no box reads ([lhpc-binaries README](https://github.com/makrohard/lhpc-binaries#waiting-builds-public-only-after-the-test-lab)).
 The input `waiting` takes the build-binary run ids, separated by blanks, on the LHPC commit the builds were made from:
 
 ```sh
@@ -291,7 +291,8 @@ gh workflow run testlab.yml --ref <ref> -f pc_verify=true -f waiting="<run id> <
 - A run id with neither a waiting file nor a public entry stops the job: a public build is never tested in its place.
 - Without `waiting` the release lane installs from the public release, as a box does.
 - Green: make them public with **publish-waiting** in lhpc-binaries. The daemon's build is only checked for its entry
-  here (the lab simulates the daemon).
+  here (the lab simulates the daemon). A build for Ubuntu 26.04 (`amd64-resolute`) runs in no lab job; `install-pc`
+  installs it once it is public.
 
 ## The x86 leg
 
