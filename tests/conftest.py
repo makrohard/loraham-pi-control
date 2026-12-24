@@ -599,13 +599,22 @@ def _no_host_processes(monkeypatch):
     through `RealProcFs`. What the developer's machine happens to run then decides the test:
     with the MeshCom emulator running, `lhpc gps --source fixed` was refused "in use by:
     meshcom-qemu" (R12). Pin those reads to a box where nothing runs — the empty
-    `FakeSystem`'s answers. A test that needs a process or listener injects its own System.
-    Proven by `tests/repo/test_suite_hygiene.py::test_a_process_running_on_the_host_is_invisible_to_the_suite`."""
-    from lhpc.core.probes import backends
+    `FakeSystem`'s answers — and the unit probe (`systemctl show`) to one without the unit. A test that needs a
+    process, a listener or a unit injects its own System.
+    Proven by `tests/repo/test_suite_hygiene.py::test_a_process_running_on_the_host_is_invisible_to_the_suite` and
+    `::test_a_unit_running_on_the_host_is_invisible_to_the_suite`."""
+    from lhpc.core.probes import backends, systemd
     monkeypatch.setattr(backends.RealProcFs, "cmdlines", lambda self: {})
     monkeypatch.setattr(backends.RealProcFs, "tcp_listeners", lambda self: [])
     monkeypatch.setattr(backends.RealProcFs, "owner_pid", lambda self, inode, budget_s: (None, False))
     monkeypatch.setattr(backends.RealProcFs, "socket_owners", lambda self, budget_s: {})
+    real_run = backends.RealCommandRunner.run
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        if argv[0] == "systemctl" and argv[-1] == systemd._PROPS:                         # the unit probe's argv
+            return backends.CommandResult(0, "LoadState=not-found\nActiveState=inactive\nSubState=dead\n", "")
+        return real_run(self, argv, timeout, cwd=cwd, env=env)
+    monkeypatch.setattr(backends.RealCommandRunner, "run", run)
 
 
 def _ppid(pid):

@@ -92,6 +92,19 @@ def test_a_process_running_on_the_host_is_invisible_to_the_suite(monkeypatch, tm
         host.wait(5)
 
 
+def test_a_unit_running_on_the_host_is_invisible_to_the_suite(monkeypatch, tmp_path):
+    """The same for a systemd unit: here a `systemctl` that reports every unit active, as on a developer box whose
+    daemon runs as a unit. The real unit probe must read "not found"."""
+    from lhpc.core.model import SystemdScope
+    from lhpc.core.probes import backends, systemd
+    (tmp_path / "systemctl").write_text("#!/bin/sh\necho LoadState=loaded\necho ActiveState=active\n")
+    (tmp_path / "systemctl").chmod(0o755)
+    monkeypatch.setitem(backends._FIXED_ENV, "PATH", f"{tmp_path}:/usr/bin:/bin")
+    for scope in SystemdScope:
+        probe = systemd.probe_unit(backends.RealSystem(), "loraham-daemon@433.service", scope)
+        assert probe.state is systemd.UnitState.NOT_FOUND, (scope, probe)
+
+
 def test_a_fake_spawn_pid_never_names_a_host_process(tmp_path, monkeypatch):
     """tests/README rule C12: `Lifecycle` records a spawn's identity from the HOST's /proc whatever System is
     injected, so a fake spawn that returned a possible pid (4321) recorded a host process as LHPC's own on a host
