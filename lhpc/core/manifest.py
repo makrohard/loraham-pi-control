@@ -900,6 +900,8 @@ def _check_backend_keys(cid: str, c: Component) -> None:
         if p.spi_chips and (p.name != "backend" or "spi" not in p.choices or set(p.spi_chips) - set(CHIPS)):
             raise ManifestError(f"component {cid!r}: spi_chips is a key of a `backend` param with the choice `spi`, "
                                 f"each one of {', '.join(CHIPS)}")
+    if any(q.needs_if and (q.needs_if not in TRANSPORTS or not q.backend) for q in c.requires):
+        raise ManifestError(f"component {cid!r}: needs_if is one of {TRANSPORTS}, on a requirement with a `backend` key")
     if not (bool(c.backend_marker) == bool(c.marker_path) == bool(c.marker_note)):
         raise ManifestError(f"component {cid!r}: backend_marker, marker_path and marker_note come together")
     if c.marker_path and (c.marker_path.startswith(("/", "{")) or ".." in c.marker_path.split("/")):
@@ -980,7 +982,7 @@ def _parse_component(raw: dict) -> Component:
                         module=_require_module(r.get("module", ""), raw.get("id", "?")),
                         gui=bool(r.get("gui", False)),
                         gps=bool(r.get("gps", False)),
-                        backend=str(r.get("backend", "") or ""),
+                        backend=str(r.get("backend", "") or ""), needs_if=str(r.get("needs_if", "") or ""),
                         sources=_require_sources(r.get("sources", ()), raw.get("id", "?")))
             for r in raw.get("require", [])
         ),

@@ -8,7 +8,8 @@ from __future__ import annotations
 import pytest
 import radios_fixture
 
-from lhpc.core import instances
+from lhpc.core import instances, radios
+from lhpc.core.manifest import ManifestError
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -96,6 +97,39 @@ def test_a_save_of_spi_is_judged_by_the_chip_too(tmp_path):
                for r in ("r2", "r4")}
     assert refusal == {"r4": "", "r2": "x@r2: x with backend spi drives SX1262 radios only, r2 is an SX127x radio: "
                                        "keep backend = daemon"}
+
+
+SPIDEV = '[[stack.component.require]]\n  check_file = "/dev/spidev0.0"\n  backend = "spi"\n  needs_if = "spi"\n'
+HAT_AND_STICK = (radios.Radio("r1", "hat", "waveshare-sx1262", "868"),
+                 radios.Radio("r2", "stick", "pinedio-usb-1262", "868", usb_port="1-1"))
+
+
+@pytest.mark.parametrize("on_spi, needed", [(["r2"], False), (["r1"], True), (["r1", "r2"], True)])
+def test_a_requirement_of_one_transport_is_asked_only_with_such_a_radio_on_its_backend(tmp_path, on_spi, needed):
+    # the radio not named stays on the daemon: a HAT there does not make the stick's stack need the SPI device
+    svc = _svc(tmp_path, param=CHIPS_1262 + "\n    " + SPIDEV)
+    radios_fixture.write(tmp_path, HAT_AND_STICK)
+    radios_fixture.reticulum_backend(tmp_path, on_spi, "spi", sid="x")
+    assert [d["what"] for d in svc.install_dep_gate("x")["block"]] == ["/dev/spidev0.0"] * needed
+    order = {r: svc._run_order("x", instances.copy_of(svc, "x", r)[0]) for r in on_spi}
+    assert {r: [q.check_file for _s, c in o for q in c.requires] for r, o in order.items()} == \
+        {r: ["/dev/spidev0.0"] * (r == "r1") for r in on_spi}                    # each start asks its own radio
+
+
+def test_without_a_radio_a_requirement_of_one_transport_is_kept(tmp_path):
+    svc = _svc(tmp_path, param=SPIDEV)
+    m = tmp_path / "m.toml"
+    m.write_text(m.read_text().replace('default = "daemon"', 'default = "spi"'))
+    radios_fixture.write(tmp_path, ())
+    svc = ControllerService(manifest_path=m, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    assert [d["what"] for d in svc.install_dep_gate("x")["block"]] == ["/dev/spidev0.0"]
+
+
+@pytest.mark.parametrize("bad", [SPIDEV.replace('needs_if = "spi"', 'needs_if = "i2c"'),
+                                 SPIDEV.replace('  backend = "spi"\n', "")])
+def test_needs_if_loads_only_as_a_transport_beside_a_backend(tmp_path, bad):
+    with pytest.raises(ManifestError, match="needs_if is one of"):
+        _svc(tmp_path, param=bad).stacks()
 
 
 def _first_start(svc, rid, apply=True):

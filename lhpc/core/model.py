@@ -172,6 +172,7 @@ class Requirement:
     #                             the source is off/nmea/fixed — telling an operator whose gpsd runs on
     #                             another box to install a local package would be simply wrong.
     backend: str = ""           # "" = every backend; else only when the instance's `backend` param is this value
+    needs_if: str = ""          # with `backend`: needed only for a radio with this transport ("spi" | "usb")
     sources: tuple[str, ...] = ()   # the install sources (pinned | stable | dev | binary) it holds on (manual: as pinned); () = every
     #                             source. A build tool or a -dev probe of a binary-covered component holds on
     #                             the source lanes only: a binary install has no build and checks the artifact's

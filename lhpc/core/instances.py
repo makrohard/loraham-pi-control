@@ -69,18 +69,35 @@ def for_backend(comp, backends):
 
 def on_radio(svc, comp, rid: str):
     """`comp` as it runs on radio `rid`, or without a radio ("") on the radios of the hardware list: a claim with
-    `claims_if` is kept only when it names the transport of that radio (of one of them: "spi", or "usb" for a USB
-    model); every claim is kept when there is no such radio (not on the list, an empty list) or one is of an unknown
-    model."""
-    if not any(r.claims_if for r in comp.resources):
+    `claims_if` and a requirement with `needs_if` are kept only when they name the transport of that radio (of one of
+    them); all are kept when `transports` cannot tell."""
+    if not any(r.claims_if for r in comp.resources) and not any(q.needs_if for q in comp.requires):
         return comp
+    have = transports(svc, (rid,) if rid else None)
+    if not have:
+        return comp
+    return dataclasses.replace(
+        comp, resources=tuple(r for r in comp.resources if not r.claims_if or r.claims_if in have),
+        requires=tuple(q for q in comp.requires if not q.needs_if or q.needs_if in have))
+
+
+def transports(svc, rids=None) -> set:
+    """The transports ("spi", or "usb" for a USB model) of the radios `rids` (None: every radio of the hardware list);
+    empty when it lists none of them or one is of an unknown model."""
     models = radio_models.load()
-    rows = [r for r in radios.load(svc._paths, models).radios if not rid or r.id == rid]
-    have = {getattr(models.get(r.model), "transport", "").split("-")[0] for r in rows}
-    if not have or "" in have:
-        return comp
-    return dataclasses.replace(comp, resources=tuple(
-        r for r in comp.resources if not r.claims_if or r.claims_if in have))
+    have = {getattr(models.get(r.model), "transport", "").split("-")[0]
+            for r in radios.load(svc._paths, models).radios if rids is None or r.id in rids}
+    return set() if "" in have else have
+
+
+def _needed(svc, stack, comp) -> tuple:
+    """The requirements of keyed `comp`, without a `needs_if` one whose transport none of the radios saved on its backend
+    has (kept when `transports` cannot tell)."""
+    if not any(q.needs_if for q in comp.requires):
+        return comp.requires
+    on = {r: backend_of(svc, stack.id, comp, r) for r in radios_of(stack, svc._paths)}
+    have = {b: transports(svc, [r for r, saved in on.items() if saved == b]) for b in set(on.values())}
+    return tuple(q for q in comp.requires if not q.needs_if or q.needs_if in (have.get(q.backend) or {q.needs_if}))
 
 
 def backend_extra(comp, backends) -> list:
@@ -339,12 +356,13 @@ def stacks_in_use(svc) -> tuple:
 
 
 def stack_as(svc, stack, which):
-    """`stack` with each keyed component through for_backend(comp, which(svc, stack, comp)) (`which`: in_use or live);
-    the stack itself when none is keyed."""
+    """`stack` with each keyed component through for_backend(comp, which(svc, stack, comp)) (`which`: in_use or live)
+    and its requirements through _needed; the stack itself when none is keyed."""
     if stack is None or not any(keyed(c) for c in stack.components):
         return stack
-    return dataclasses.replace(stack, components=tuple(for_backend(c, which(svc, stack, c)) if keyed(c) else c
-                                                       for c in stack.components))
+    return dataclasses.replace(stack, components=tuple(
+        for_backend(dataclasses.replace(c, requires=_needed(svc, stack, c)), which(svc, stack, c)) if keyed(c) else c
+        for c in stack.components))
 
 
 def access(svc, stack, rid: str) -> str:
