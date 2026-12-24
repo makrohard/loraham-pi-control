@@ -125,6 +125,7 @@ def test_post_refused_while_component_running(tmp_path, monkeypatch, web, csrf):
 
 @pytest.mark.contract
 def test_post_blocked_by_unacked_interrupted_marker(tmp_path, monkeypatch, web, csrf):
+    from lhpc.core.lifecycle import Lifecycle
     paths = Paths(runtime_root=tmp_path)
     m = ai_mod.new_marker("a" * 32, "install", "pinned", True, False,
                             [{"id": "daemon", "name": "d"}])
@@ -132,15 +133,15 @@ def test_post_blocked_by_unacked_interrupted_marker(tmp_path, monkeypatch, web, 
     assert ai_mod.write_marker(paths, m)
     c, svc = _client(web, tmp_path)
     spawned = []
-    monkeypatch.setattr(type(svc), "spawn_auto_install_job",
-                        lambda self, *a, **k: (spawned.append(1), (None, "no"))[1])
+    monkeypatch.setattr(Lifecycle, "_real_spawn", lambda self, argv, *a, **k: spawned.append(argv))
     body = c.get("/auto-install").data.decode()
     assert "ended unexpectedly" in body or "Acknowledge" in body
-    tok = csrf(c, "/auto-install")
-    r = c.post("/auto-install/start", data={"_csrf": tok, "source": "pinned",
-                                           "tests": "yes"}, follow_redirects=True)
-    # spawn_auto_install_job (real) would refuse; monkeypatched here it reports its error flash
-    assert r.status_code == 200
+    r = c.post("/auto-install/start", data=_all_form(svc, csrf(c, "/auto-install"), tests=False))
+    assert r.status_code == 302
+    with c.session_transaction() as s:
+        (why,) = [m for _cat, m in s.get("_flashes", [])]
+    assert "lhpc auto-install --recover" in why, why
+    assert spawned == [] and ai_mod.read_reservation(paths)[0] == "absent"
 
 
 @pytest.mark.contract

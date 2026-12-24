@@ -15,6 +15,7 @@ import re
 import pytest
 from lhpc.core import webserver, config as cfgmod
 from lhpc.core.config import StackWebConfig, WebserverConfig, ConfigError, load_config, save_stackweb_config
+from lhpc.core.validators import ValidationError
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener, CommandResult as CR
 from lhpc.core.services import ControllerService
@@ -590,7 +591,7 @@ def test_two_stacks_do_not_clobber_each_other(tmp_path):
 ])
 def test_save_validates_before_writing(tmp_path, kw):
     p = _paths_stackweb_config(tmp_path)
-    with pytest.raises(Exception):
+    with pytest.raises((ConfigError, ValidationError)):
         save_stackweb_config(p, "meshcom@r1", **kw)
     assert load_config(p).stackweb == {}                   # nothing written
 
@@ -598,6 +599,7 @@ def test_save_validates_before_writing(tmp_path, kw):
 def test_port_zero_disables_and_is_savable(tmp_path):
     p = _paths_stackweb_config(tmp_path)
     save_stackweb_config(p, "meshcom@r1", port=8444)
+    assert load_config(p).stackweb["meshcom@r1"].enabled
     save_stackweb_config(p, "meshcom@r1", port=0)
     assert not load_config(p).stackweb["meshcom@r1"].enabled
 
@@ -727,7 +729,8 @@ def test_port_collision_between_stacks_is_refused(tmp_path):
 
 
 def test_configure_refuses_a_stack_without_a_web_ui(tmp_path):
-    assert not _svc(tmp_path).stack_web_configure("daemon", port=8444).ok
+    r = _svc(tmp_path).stack_web_configure("daemon", port=8444)
+    assert not r.ok and "names no web UI to proxy" in r.summary, r.summary
 
 
 def test_default_ports_are_stable_per_stack_and_never_collide(tmp_path):
