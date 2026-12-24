@@ -31,7 +31,7 @@ def verdict(kernel: dict | None, now: float | None = None) -> tuple[bool, str]:
     when ok.
 
     Three conditions, all from evidence that already exists:
-      1. the kernel says synchronised (not STA_UNSYNC, and ntp_adjtime did not return TIME_ERROR);
+      1. the clock is synchronised (`clock_sources.kernel_synced`);
       2. maxerror is inside GREEN_MAXERROR_US -- the same bound the Time row calls green;
       3. the clock is at or above PKI_NOT_BEFORE -- a STABLE compile-time lower bound.
 

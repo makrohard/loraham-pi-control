@@ -25,6 +25,7 @@ from lhpc.core.service_system import (
     parse_uptime,
 )
 from lhpc.core.services import ControllerService
+from seams import LOCAL_RTC, UTC_RTC, fake_kernel_clock
 
 _PROC_STAT = """cpu  10 20 30 4000 50 6 7 8 0 0
 cpu0 1 2 3 400 5 0 0 0 0 0
@@ -793,16 +794,23 @@ def _code_only(src: str) -> str:
 ])
 def test_kernel_time_state_reads_sync_from_rc_and_status(real_kernel_time_state, monkeypatch, rc, status, expect_synced):
     from lhpc.core import service_system as ss
-
-    class _FakeLibc:
-        def ntp_adjtime(self, ptr):
-            tx = ctypes.cast(ptr, ctypes.POINTER(ss._Timex)).contents
-            tx.status = status
-            tx.maxerror = 1
-            return rc
-
-    monkeypatch.setattr(ss, "_libc", lambda: _FakeLibc())
+    fake_kernel_clock(monkeypatch, rc, status, 1)
     assert ss.read_kernel_time_state()["synced"] is expect_synced
+
+
+@pytest.mark.parametrize("status, maxerror, adjtime, marker, expect_synced", [
+    (0x2041, 250_000, LOCAL_RTC, True, True),            # what timesyncd leaves after a good sync
+    (0x2041, 250_000, UTC_RTC, True, False),
+    (0x2041, 250_000, "", True, False),                  # no /etc/adjtime, or an unreadable one
+    (0x2041, 250_000, LOCAL_RTC, False, False),          # before the first sync of this boot
+    (0x2041, 16_000_000, LOCAL_RTC, True, False),        # the clock was set by hand since
+    (0x3041, 250_000, LOCAL_RTC, True, False),           # the clock hardware failed
+], ids=["synced", "utc", "no-adjtime", "no-sync-yet", "clock-set", "clock-error"])
+def test_a_local_time_hardware_clock_is_synced_by_timesyncds_own_marker(
+        real_kernel_time_state, monkeypatch, status, maxerror, adjtime, marker, expect_synced):
+    from lhpc.core import service_system as ss
+    fake_kernel_clock(monkeypatch, 5, status, maxerror, adjtime=adjtime, timesyncd_synced=marker)
+    assert ss.read_kernel_time_state() == {"synced": expect_synced, "maxerror_us": maxerror}
 
 
 def test_kernel_time_state_is_none_when_anything_goes_wrong(real_kernel_time_state, monkeypatch):

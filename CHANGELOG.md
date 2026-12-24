@@ -7,6 +7,7 @@
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
+- A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
 
 ## 0.17.3
 

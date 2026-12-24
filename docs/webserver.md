@@ -268,7 +268,8 @@ out.
 re-issues the server certificate (a WLAN join under an unverified clock skips the re-issue instead). The check runs before anything is written (for
 `reissue`, before the old certificate is revoked). The clock counts as verified when the kernel
 reports it synchronised, its estimated error is at most 1 s, and it reads no earlier than
-2025-01-01 (compiled in). Otherwise:
+2025-01-01 (compiled in). On a PC whose hardware clock keeps local time, the kernel never reports
+that with systemd-timesyncd; there timesyncd's own mark of a good sync counts. Otherwise:
 
 ```
 ERR   refusing to reissue the certificate for 'phone': the clock is not synchronised

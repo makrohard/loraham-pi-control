@@ -28,7 +28,7 @@ from .clock import (  # noqa: F401  CLOCK_OVERRIDE_FLAG, clock_refusal: re-expor
     clock_refusal,
     verdict,
 )
-from .clock_sources import sync_state
+from .clock_sources import kernel_synced, sync_state
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
@@ -183,8 +183,6 @@ def parse_dt_model(text: str) -> str:
 # failure at all (no libc, unexpected ABI, EPERM) yields UNKNOWN, never a red pin: an unreadable
 # clock state is not evidence of a bad clock.
 
-_STA_UNSYNC = 0x0040          # kernel: clock is not synchronised
-_TIME_ERROR = 5               # ntp_adjtime() return code when unsynchronised
 # Operator guidance, shown only when the pin is not green. TEXT ONLY — lhpc never runs any of it.
 # The COMMAND is kept separate from the prose so the element carrying it can be select-all
 # copyable: prose pasted into a shell is a syntax error. And the advice is per-state, because "enable NTP" is wrong guidance when a
@@ -273,7 +271,7 @@ def read_kernel_time_state() -> dict | None:
         rc = libc.ntp_adjtime(ctypes.byref(tx))
         if rc < 0:
             return None
-        return {"synced": rc != _TIME_ERROR and not (tx.status & _STA_UNSYNC),
+        return {"synced": kernel_synced(rc, tx.status, int(tx.maxerror)),
                 "maxerror_us": int(tx.maxerror)}
     except Exception:                       # no libc, odd ABI, anything at all -> UNKNOWN
         return None

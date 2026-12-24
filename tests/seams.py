@@ -1,8 +1,8 @@
 """Shared start-path probes for the ordinary tests (core/ and stacks/), beside `htmlq` and
 `repo_paths`: importable as a plain module because pytest puts this directory on `sys.path`.
 
-    from seams import LifecycleSeam, entry_args, exe, observe_refused_writes, outcomes, every_stack, readable_heads,
-        seed_built, seed_installed, write_own_rev
+    from seams import LifecycleSeam, entry_args, exe, fake_kernel_clock, observe_refused_writes, outcomes, every_stack,
+        readable_heads, seed_built, seed_installed, write_own_rev
 """
 
 
@@ -131,3 +131,26 @@ def write_own_rev(svc, comp):
         rev[0].parent.mkdir(parents=True, exist_ok=True)
         rev[0].write_text(rev[1])
 
+
+# /etc/adjtime of a machine whose hardware clock keeps local time (a PC that also runs Windows), and of one in UTC
+LOCAL_RTC = "0.0 0 0.0\n0\nLOCAL\n"
+UTC_RTC = "0.0 0 0.0\n0\nUTC\n"
+
+
+def fake_kernel_clock(monkeypatch, rc: int, status: int, maxerror: int, adjtime: str = "", timesyncd_synced: bool = False):
+    """`read_kernel_time_state` meets this ntp_adjtime answer and these files, never the host's."""
+    import ctypes
+
+    from lhpc.core import clock_sources, service_system
+    from lhpc.core.probes.backends import FakeSystem
+
+    class _FakeLibc:
+        def ntp_adjtime(self, ptr):
+            tx = ctypes.cast(ptr, ctypes.POINTER(service_system._Timex)).contents
+            tx.status, tx.maxerror = status, maxerror
+            return rc
+
+    fake = FakeSystem(files={"/etc/adjtime": adjtime},
+                      paths={"/run/systemd/timesync/synchronized"} if timesyncd_synced else set())
+    monkeypatch.setattr(service_system, "_libc", lambda: _FakeLibc())
+    monkeypatch.setattr(clock_sources, "_HOST_FS", fake.system.fs)
