@@ -315,7 +315,9 @@ Settings suggest) to the console's networks, so after a radio's apply, exposing 
 to them is one click. With other networks the Webserver Apply passes and the next firewall apply
 sets them. A page saved on a port another page held keeps that page's networks in the firewall
 until the next apply; nginx admits only the new page's. A pre-opened port has no listener until
-its page is exposed. While a stack's settings file does not read, no page port is pre-opened and the
+its page is exposed. No page port is pre-opened when the console is open to everyone (`/0`) or to IPv6 networks
+only, unless the AP rules are on; a page port that is not one page's alone is never pre-opened, and the
+Firewall panel names it. While a stack's settings file does not read, no page port is pre-opened and the
 Firewall panel names the file. Where the applied firewall holds pre-opened rows that this drops, it
 reads changes pending, and an apply in that state closes those ports (an exposed page keeps its row).
 If the rules need that file (a port or an address in it), LHPC applies no change until it reads, and the
