@@ -369,8 +369,9 @@ def _time_fake(tmp_path, **kw):
     return fake
 
 
-def _time_state(tmp_path, fake, kernel, now=_NOW, monkeypatch=None):
-    """Drive `system_stats()["time"]` with a pinned kernel state and a pinned wall clock."""
+def _time_state(tmp_path, fake, kernel, now=_NOW, monkeypatch=None, tz=None):
+    """Drive `system_stats()["time"]` with a pinned kernel state, a pinned wall clock and the box's `TZ` setting
+    (none by default): the one of the PC that runs the tests would win over the box's files."""
     import time as _time
 
     from lhpc.core.services import ControllerService as _CS
@@ -378,6 +379,10 @@ def _time_state(tmp_path, fake, kernel, now=_NOW, monkeypatch=None):
     mp = monkeypatch or pytest.MonkeyPatch()
     mp.setattr(_CS, "_kernel_time_state", lambda self: kernel)
     mp.setattr(_time, "time", lambda: now)
+    if tz is None:
+        mp.delenv("TZ", raising=False)
+    else:
+        mp.setenv("TZ", tz)
     try:
         return svc.system_stats()["time"]
     finally:
@@ -942,12 +947,11 @@ def test_gpsd_alone_is_never_named_as_the_time_source(tmp_path):
     assert d["daemons"] == []
 
 
-def test_the_zone_label_matches_the_zone_the_timestamp_is_in(tmp_path, monkeypatch):
+def test_the_zone_label_matches_the_zone_the_timestamp_is_in(tmp_path):
     """`TZ` in the environment is what `time.localtime()` honours. Reading the label from
     /etc/localtime instead labelled a Bogota reading as Europe/Berlin."""
-    monkeypatch.setenv("TZ", "America/Bogota")
     fake = _time_fake(tmp_path, links={"/etc/localtime": "../usr/share/zoneinfo/Europe/Berlin"})
-    assert _time_state(tmp_path, fake, None)["tz"] == "America/Bogota"
+    assert _time_state(tmp_path, fake, None, tz="America/Bogota")["tz"] == "America/Bogota"
 
 
 def test_rtc_presence_is_reported_even_when_the_kernel_state_is_unreadable(tmp_path):
