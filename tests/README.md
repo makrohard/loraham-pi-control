@@ -17,7 +17,7 @@ a sentence or an equivalent JavaScript rewrite changed.
 | layer | proves | where |
 |---|---|---|
 | ordinary tests | LHPC's own behaviour, against injected fakes. No radio, no root, no network, no browser. | this directory |
-| testlab, five lanes | the simulator; the real executable and server over a simulated host; the console in headless Chromium; a release's evidence; build times on a throttled slow target — [docs/testlab.md](../docs/testlab.md#running-the-verification-lanes). | `testlab/tests/` |
+| testlab, six lanes | the simulator; the hardware test line without hardware; the real executable and server over a simulated host; the console in headless Chromium; a release's evidence; build times on a throttled slow target — [docs/testlab.md](../docs/testlab.md#running-the-verification-lanes). | `testlab/tests/` |
 | meshcore host tests | LHPC's adapter against the pinned real openHop API. | `lhpc/data/meshcore_host` |
 | RF-log decoder tests | the three decoders against each stack's pinned libraries (meshtastic, openHop, RNS/LXMF): generated keys plus the bench-recorded frames. | `lhpc/data/rfdecode/tests` |
 | release / live matrix | a real Pi, kernel and radios; nothing else replaces it. | [docs/test-matrix.md](../docs/test-matrix.md) |
@@ -62,8 +62,8 @@ in a file named after when or how a defect was found:
   `golden/test_golden_argv_r1.py` holds every component's resolved r1-instance argv to the base
   recorded in `golden/argv_r1_0af1d413.json`, except for the tokens its `EXCEPTIONS` names.
 
-`tools/check_houserules.py` refuses (HARD) a new or renamed test file outside these folders and their
-`testlab/tests/` counterparts; which of them a test belongs in is the table above. A test of lhpc code
+`tools/check_houserules.py` refuses (HARD) a new or renamed test file outside these folders, the `testlab/tests/`
+lanes and the two in-package suites; which of them a test belongs in is the list above. A test of lhpc code
 belongs in `tests/<area>`, not in `testlab/tests/unit`, which tests the simulator itself.
 
 A transaction whose state another run must recover (a journal, receipt or marker) is also driven
@@ -145,7 +145,7 @@ All markers are declared in `pyproject.toml`; `--strict-markers` rejects a typo.
   Flask route, or a typed `ActionResult` — and states a happy path or the one refusal that defines a
   boundary.
 - `-m safety` is every case guarding a named invariant of the
-  [safety model](../docs/architecture.md). The two lanes overlap; neither is a subset of the other.
+  [safety model](../docs/architecture.md#safety-model). The two lanes overlap; neither is a subset of the other.
 - `wallclock("reason")` marks a test that uses a real clock on purpose (`time.time`, `time.monotonic`,
   `time.sleep`, a `sleep N` child or fake-script body); everything else takes the `fake_clock` fixture of
   `conftest.py`. The checker refuses an unmarked one; a line outside any test carries `# wallclock: <reason>`.
@@ -213,6 +213,10 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **B5** A decision-bearing value (a command, a lock key, a unit line, a hash) is compared whole, not by its
   prefix ([rule 10](#the-rules)). **CI WARN** for `assert ….startswith(`
 - **B6** Coverage is diagnostic: no test is added or kept only because it covers lines.
+- **B7** No test holds a manifest pin of today (a commit or a tag) as a literal: the release bot moves the pins and
+  proves them with this suite. **test**
+- **B8** A browser test changes the radio list of an open page only through `set_radios`, and a test's page script
+  never sets a window global the console's own scripts set. **test**
 
 ### C. Determinism and time
 
@@ -243,12 +247,14 @@ in full, the line links to it. The mark after a rule says what enforces it:
   alone; change only the bound the mechanism needs.
 - **C12** A pid a fake spawn hands to Lifecycle's identity capture, and a fake pid the code compares with
   `os.getpid()` (or the parent's), is `radios_fixture.NO_PID` or above; at that capture conftest fails a pid
-  below it that is not a child of the test process (`_no_fake_spawn_of_a_host_pid`).
+  below it that is not a child of the test process (`_no_fake_spawn_of_a_host_pid`). **test**
 - **C13** A "dead" pid is a spawned and reaped child, not a constant.
 - **C14** A browser state that lasts one poll or refresh or less (the TX pill's pulse) is recorded as it is
   painted (a `MutationObserver`, as in `testlab/tests/browser/test_dash_tx_pill_counter.py`), or the test asserts a
   stable state; it is never sampled later. A test never waits on two independently polled elements together before
   it reads a transient one: the slower one's catch-up can outlast the pulse.
+- **C15** A test whose web Start spawns the real child waits through `web_admission_waits_for_the_child`; it never
+  raises `LHPC_WEB_ADMIT_TIMEOUT_S`. **test**
 
 ### D. Isolation
 
@@ -265,6 +271,9 @@ in full, the line links to it. The mark after a rule says what enforces it:
   subprocess's own sockets. A real transfer belongs to a workflow acquire step.
   **CI WARN** for `requests.`, `urllib.request` or `socket.create_connection`
 - **D7** A suite that uses git never runs under `git rebase --exec` or with an inherited `GIT_*` environment.
+- **D8** With a hardware list, a fake answers on no band-form daemon socket (`lora433.sock`, `loraconf868.sock`): the
+  daemon serves `lora-<rid>.sock` and `loraconf-<rid>.sock` only. An exception is named in `DELIBERATE` of `tests/band_socket_guard.py`. **test**
+- **D9** A real Waitress server in a test comes from the one helper, `_served` in `web/test_console_offline.py`. **test**
 
 ### E. A test must be able to fail
 
@@ -282,7 +291,8 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **E6** No test is weakened (fewer rows, extra stubs, a narrowed setup), deleted or skipped to go green; a
   narrowing that is needed is listed with its reason.
 - **E7** `needs_git_checkout` skips in a source export and fails under CI; `needs_gpg` and the browser lane
-  skip without `gpg` or Chromium and fail without it under CI. **test** for the browser lane
+  skip without `gpg` or Chromium and fail without it under CI, as the deploy tests' real installs do without
+  `LHPC_TEST_WHEELHOUSE` (their skip prints the command that makes one). **test** for the browser lane
 
 ### F. Markers
 
@@ -311,7 +321,7 @@ in full, the line links to it. The mark after a rule says what enforces it:
 
 ### H. Mechanical checks
 
-What a machine enforces today. The checker's other rows (changelog, docs, attribution, ids, code-ids, profile) are not test rules.
+What a machine enforces of these rules today. The checker's other rows (changelog, docs, attribution, ids, code-ids, profile) are not test rules.
 
 | check | fails on | severity |
 |---|---|---|
@@ -322,10 +332,13 @@ What a machine enforces today. The checker's other rows (changelog, docs, attrib
 | checker `markers` row | a new test that builds a venv, runs `pip install` or loops on `monotonic`, without `slow` (F3) | CI WARN |
 | checker `wallclock` row | a real clock on an added line without `wallclock` (C1) | CI HARD |
 | checker `modules` row | the service family over a budget, or grown without a budget raise that carries its reason ([rule 13](#the-rules)) | CI HARD |
-| `repo/test_suite_hygiene.py` | in a `tests/` module other than `conftest.py`: an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`, `selenium` or `pyppeteer` (D5) | test |
-| `tests/conftest.py`, `pyproject.toml` | a fake called in a way the real signature refuses (D4); an unknown marker (F1); an unhandled exception in a test's thread (C8) | test |
+| `repo/test_suite_hygiene.py` | in a `tests/` module other than `conftest.py`: an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`, `selenium` or `pyppeteer` (D5); a radio list rewritten under an open page (B8); a raised web admission bound (C15); a second real Waitress server (D9) | test |
+| `tests/conftest.py`, `pyproject.toml` | a fake called in a way the real signature refuses (D4); an unknown marker (F1); an unhandled exception in a test's thread (C8); a fake spawn's pid that may be a host process (C12) | test |
 | `tests/af_unix_path_guard.py` (+ its copies in `testlab/tests/`, `lhpc/data/meshcore_host/tests/`) | a literal absolute AF_UNIX path under the basetemp in a bind/connect/connect_ex of the test process, also when the code under test catches the refusal (C9) | test |
 | `tests/af_unix_path_guard.py` (this tree only) | a TCP connect/connect_ex of the test process to a host other than `localhost` or a loopback literal, also when caught (D6) | test |
+| `tests/band_socket_guard.py` | a band-form daemon socket faked beside a hardware list (D8) | test |
+| `repo/test_no_pin_literals_in_tests.py` | in a `tests/` module: a current pin's commit, or its tag on a line that names `pin_tag` or `pin_commit` (B7) | test |
+| `repo/test_test_pages_keep_console_globals.py` | a test page script that sets a console global (B8) | test |
 | ruff | `ruff check lhpc testlab`; `ruff check tests --select F,E9` | CI |
 | vulture | `vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py` (kept names: the whitelist) | CI |
 
