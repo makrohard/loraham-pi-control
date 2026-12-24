@@ -16,6 +16,7 @@ import sys
 from .app import HostApp
 from .config import ConfigError, load_config
 from .identity import IdentityError
+from .radio import RadioStartError
 
 EXIT_CONFIG = 2
 EXIT_IDENTITY = 3
@@ -49,14 +50,20 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, ValueError) as exc:
         logging.getLogger("meshcore-host").error("Configuration error: %s", exc)
         return EXIT_CONFIG
+    except RadioStartError as exc:
+        logging.getLogger("meshcore-host").error("%s", exc)
+        return 1
     try:
         asyncio.run(app.run_until_signal())
     except KeyboardInterrupt:
         return 0
+    except RadioStartError as exc:
+        logging.getLogger("meshcore-host").error("%s", exc)
+        return 1
     except Exception as exc:
         logging.getLogger("meshcore-host").error("Fatal: %s", exc, exc_info=True)
         return 1
-    return 0
+    return int(getattr(app.radio, "lost", False))
 
 
 if __name__ == "__main__":

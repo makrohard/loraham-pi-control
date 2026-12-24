@@ -392,7 +392,7 @@ def _host_with_fakes(monkeypatch, tmp_path, *, radio_hangs=False, gps_raises=Fal
             order.append("plugins stop")
 
     armed = []
-    monkeypatch.setattr(rep, "LoRaHAMRadio", lambda **kw: FakeRadio())
+    monkeypatch.setattr(rep, "make_radio", lambda cfg: FakeRadio())
     monkeypatch.setattr(rep, "PluginManagerChild", lambda sd: FakeChild())
     monkeypatch.setattr(rep, "CLEANUP_STEP_S", 0.05)
     cfg = HostConfig(name="Chat 1", allow="127.0.0.1", bind="127.0.0.1", port=5000, key="11" * 32,

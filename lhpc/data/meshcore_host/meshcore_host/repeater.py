@@ -1,8 +1,9 @@
-r"""The repeater roles: upstream openhop_repeater's RepeaterDaemon on the LoRaHAM radio adapter.
+r"""The repeater roles: upstream openhop_repeater's RepeaterDaemon on the host's radio.
 
     LoRaHAM Daemon -> LoRaHAMRadio -> RepeaterDaemon (dispatcher, router, policy, dashboard)
                                         \-> CompanionBridge -> CompanionFrameServer -> TCP 5000
                                             (chat+repeater only: the SAME chat node as the chat role)
+    (backend spi: DirectRadio in LoRaHAMRadio's place, no daemon)
 
 openHop keeps its own configuration file, `<state_dir>/config.yaml` (openhop_file): every setting
 LHPC does not own is saved there the upstream way and takes effect from it. LHPC's TOML owns the
@@ -30,8 +31,8 @@ from .config import ConfigError, HostConfig
 from .gps_feed import GpsFeed
 from .gps_file import NmeaFile
 from .identity import IdentityError, load_identity_hex
-from .loraham_radio import LoRaHAMRadio
 from .plugin_manager import KILL_GRACE_S, SELF_EXIT_S, TERM_GRACE_S, PluginManagerChild
+from .radio import RadioStartError, make_radio
 
 logger = logging.getLogger("meshcore-host.repeater")
 
@@ -203,15 +204,7 @@ class _Host:
         ofile.write_atomic(self.path, ofile.dump(disk_config(self.conf)))
         self.chat_pub = chat_pubkey(cfg)
         self.nmea: NmeaFile | None = NmeaFile(cfg.gps_file) if cfg.use_gps else None
-        self.radio = LoRaHAMRadio(
-            data_socket=cfg.data_socket, config_socket=cfg.config_socket,
-            frequency=cfg.frequency, bandwidth=cfg.bandwidth,
-            spreading_factor=cfg.spreading_factor, coding_rate=cfg.coding_rate,
-            txpower=cfg.txpower, txmaxpower=cfg.txmaxpower, crc=cfg.crc,
-            preamble=cfg.preamble, syncword=cfg.syncword, ldro=cfg.ldro,
-            enable_tx=cfg.enable_tx,
-            rf_log_path=cfg.rf_log_path if cfg.rf_log else "",
-        )
+        self.radio = make_radio(cfg)
         self.gps: GpsFeed | None = None
         # The plugin manager is part of the repeater: spawned by this host in the repeater roles
         # (docs/stacks/meshcore.md, "Plugins"). Built here so a missing upstream module surfaces
@@ -381,6 +374,9 @@ def run_repeater(cfg: HostConfig) -> int:
     except ImportError as exc:
         logger.error("openHop repeater is not installed in this venv: %s", exc)
         return EXIT_CONFIG
+    except RadioStartError as exc:
+        logger.error("%s", exc)
+        return 1
     try:
         asyncio.run(host.run())
     except KeyboardInterrupt:
@@ -391,10 +387,13 @@ def run_repeater(cfg: HostConfig) -> int:
     except (ConfigError, ValueError) as exc:
         logger.error("Configuration error: %s", exc)
         return EXIT_CONFIG
+    except RadioStartError as exc:
+        logger.error("%s", exc)
+        return 1
     except Exception as exc:
         logger.error("Fatal: %s", exc, exc_info=True)
         return 1
-    return 0
+    return int(getattr(host.radio, "lost", False))
 
 
 __all__ = ["apply_overlay", "check_one_store", "lhpc_values", "radio_status", "run_repeater"]

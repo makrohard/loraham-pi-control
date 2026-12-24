@@ -1,8 +1,9 @@
 """Host application assembly and lifecycle.
 
     LoRaHAM Daemon -> LoRaHAMRadio -> CompanionRadio -> CompanionFrameServer -> TCP
+    (backend spi: DirectRadio in LoRaHAMRadio's place, no daemon)
 
-Startup failures (config, identity, TCP bind) PROPAGATE — the process exits nonzero
+Startup failures (config, identity, a radio of our own, TCP bind) PROPAGATE — the process exits nonzero
 rather than reporting a false healthy state. An unavailable LoRaHAM daemon is the one
 deliberate exception: it is a recoverable condition (LHPC orders the daemon first;
 restarts happen), so the adapter keeps reconnecting while the Companion stays up.
@@ -20,7 +21,6 @@ from openhop_core.companion.frame_server.server import CompanionFrameServer
 from .config import HostConfig
 from .gps_feed import GpsFeed
 from .identity import load_identity, load_identity_hex
-from .loraham_radio import LoRaHAMRadio
 from .persistence import (
     CompanionStore,
     PeriodicFlusher,
@@ -28,6 +28,7 @@ from .persistence import (
     PersistentFrameServer,
     install_persistence,
 )
+from .radio import make_radio
 
 logger = logging.getLogger("meshcore-host")
 
@@ -38,22 +39,7 @@ class HostApp:
         # Fail closed before anything else; never mint.
         self.identity = (load_identity_hex(cfg.key)
                          if cfg.key else load_identity(cfg.key_file))
-        self.radio = LoRaHAMRadio(
-            data_socket=cfg.data_socket,
-            config_socket=cfg.config_socket,
-            frequency=cfg.frequency,
-            bandwidth=cfg.bandwidth,
-            spreading_factor=cfg.spreading_factor,
-            coding_rate=cfg.coding_rate,
-            txpower=cfg.txpower,
-            txmaxpower=cfg.txmaxpower,
-            crc=cfg.crc,
-            preamble=cfg.preamble,
-            syncword=cfg.syncword,
-            ldro=cfg.ldro,
-            enable_tx=cfg.enable_tx,
-            rf_log_path=cfg.rf_log_path if cfg.rf_log else "",
-        )
+        self.radio = make_radio(cfg)
         self.store: CompanionStore | None = (
             CompanionStore(cfg.db) if cfg.db else None
         )

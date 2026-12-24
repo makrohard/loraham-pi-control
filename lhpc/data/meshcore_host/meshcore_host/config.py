@@ -37,6 +37,8 @@ RF_PRESETS = {
 }
 
 GPS_MODES = ("off", "fixed", "feed")
+BACKENDS = ("daemon", "spi")
+BOARDS = ("waveshare-sx1262", "meshstick-1262", "pinedio-usb-1262")    # direct_radio.BOARDS has their pins
 
 # LOCKSTEP with lhpc/core/meshcore_mode.py (the controller's copy of the same rule set; this
 # package installs standalone into the stack venv, so the constants are duplicated by necessity).
@@ -68,6 +70,9 @@ class HostConfig:
     key: str = ""
 
     # [radio]
+    backend: str = "daemon"
+    board: str = ""                          # spi only: the radio's preset name in LHPC
+    usb_device: tuple[int, int] | None = None    # spi only: the stick's USB bus and address; None for the HAT
     data_socket: str = "/run/loraham/lora868f.sock"
     config_socket: str = "/run/loraham/loraconf868.sock"
     frequency: int = 0
@@ -147,6 +152,23 @@ def _loopback_only(allow: str) -> bool:
         raise ConfigError(f"[companion] allow is not an IPv4 address or CIDR: {s!r}") from exc
 
 
+def _self_driven(cfg: HostConfig, radio: dict) -> None:
+    """The keys of a radio openHop drives itself, `spi_txpower` as the one power of this process."""
+    cfg.board = _opt(radio, "board", "", str, "radio")
+    if cfg.board not in BOARDS:
+        raise ConfigError("[radio] board must be one of: " + ", ".join(BOARDS))
+    stick = _opt(radio, "usb_device", "", str, "radio")
+    if cfg.board != BOARDS[0]:
+        if not re.fullmatch(r"\d{1,3}:\d{1,3}", stick, re.ASCII):
+            raise ConfigError("[radio] usb_device must be the stick's <bus>:<address>")
+        bus, address = stick.split(":")
+        cfg.usb_device = (int(bus), int(address))
+    # -8, not the chip's -9: upstream's driver fails on -9 (its power table sends a negative byte)
+    cfg.txpower = _opt(radio, "spi_txpower", 22, int, "radio")
+    if not -8 <= cfg.txpower <= 22:
+        raise ConfigError("[radio] spi_txpower must be -8 to 22")
+
+
 def load_config(path: str | Path) -> HostConfig:
     try:
         raw = Path(path).read_bytes()
@@ -207,6 +229,9 @@ def load_config(path: str | Path) -> HostConfig:
             raise ConfigError(f"[radio] {key} must be one of: " + ", ".join(names))
         return names[value]
 
+    cfg.backend = _opt(radio, "backend", cfg.backend, str, "radio")
+    if cfg.backend not in BACKENDS:
+        raise ConfigError("[radio] backend must be one of: " + ", ".join(BACKENDS))
     cfg.data_socket = _opt(radio, "data_socket", cfg.data_socket, str, "radio")
     cfg.config_socket = _opt(radio, "config_socket", cfg.config_socket, str, "radio")
     cfg.frequency = radio_value("frequency", None, int)
@@ -215,6 +240,8 @@ def load_config(path: str | Path) -> HostConfig:
     cfg.coding_rate = radio_value("coding_rate", None, int)
     cfg.txpower = radio_value("txpower", 14, int)
     cfg.txmaxpower = radio_value("txmaxpower", cfg.txpower, int)
+    if cfg.backend == "spi":
+        _self_driven(cfg, radio)
     cfg.preamble = radio_value("preamble", 16, int)
     sync = radio.get("syncword", 0x12)
     if isinstance(sync, str):
