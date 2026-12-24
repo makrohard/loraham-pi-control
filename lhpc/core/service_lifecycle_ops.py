@@ -1811,7 +1811,7 @@ class LifecycleOpsMixin:
         run_over, _file_over = self._materialize_inherited_identity(sid, hint, inst)
         params.update(self._overrides_for_comp(sid, "run", run_over, comp.id))
         inst, _why = radio_start.client_instance(self, comp, band or hint or comp.band, inst)   # the radio's sockets
-        cmd = commands.display_command(comp, op, runtime, src, band, params, inst=inst, daemon=radio_start.daemon_values(self, sid, inst)) if inst else ""
+        cmd = commands.display_command(_meshcore_mode.with_companion_lock(self, comp, inst), op, runtime, src, band, params, inst=inst, daemon=radio_start.daemon_values(self, sid, inst)) if inst else ""
         if not cmd:
             return f"(no run command: {_why})" if _why else "(no run command)"
         cwd = (commands._paths_subst(comp.run_cwd, runtime, src, "", inst=inst) if comp.run_cwd else src)   # its dir

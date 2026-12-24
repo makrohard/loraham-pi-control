@@ -23,12 +23,15 @@ rules at startup from the generated config.
 
 from __future__ import annotations
 
+import dataclasses
+
 MODES = ("chat", "chat+repeater", "repeater")
 DEFAULT_MODE = "chat"
 
 STACK_ID = "meshcore"
 NODE_ID = "meshcore-node"
-CLIENT_IDS = ("meshcore-webui", "meshcore-cli")   # Companion clients of TCP 5000
+CLI_ID = "meshcore-cli"
+CLIENT_IDS = ("meshcore-webui", CLI_ID)   # Companion clients of TCP 5000
 COMPANION_PORT = 5000
 REASON_REPEATER_NAME_REQUIRED = "repeater-name-required"   # ActionResult.data["reason"] token
 DASHBOARD_PORT = 8000
@@ -105,11 +108,31 @@ def _node_live(svc, inst) -> bool:
     return instances.instance_runs(svc, svc.stack(STACK_ID).component(NODE_ID), inst, inst.band)
 
 
+def _on_this_box(svc, cid: str, inst) -> bool:
+    """The Companion client `cid` of `inst` is set to this box, not to another host."""
+    return svc._resolved_param_value(STACK_ID, "run", cid, "host", inst=inst) in ("", "127.0.0.1", "localhost", "::1")
+
+
+def with_companion_lock(svc, comp, inst):
+    """`comp` with the CLI lock of the radio whose Companion it connects to: that radio's Web UI waits on its own lock.
+    Another radio's only when the CLI is set to that radio's port on this box; any other component unchanged."""
+    from . import commands, instances
+    if comp.id != CLI_ID or not commands.own_rid(inst) or not _on_this_box(svc, CLI_ID, inst):
+        return comp
+    base = svc._resolved_param_value(STACK_ID, "run", CLI_ID, "port", inst=inst)
+    if not base.isdecimal():                              # the default: the CLI's own radio
+        return comp
+    steps, off = divmod(int(base) - COMPANION_PORT, commands.PORT_STEP)      # rN's Companion: 5000 + 133 x (N - 1)
+    served = f"r{commands.rid_number(inst.rid) + steps}"
+    rid = served if not off and served in {commands.own_rid(i) for i in instances.saved_insts(svc, STACK_ID)} else inst.rid
+    return dataclasses.replace(comp, run_argv=tuple(t.replace("{instance_dir}", f"{rid}/") for t in comp.run_argv))
+
+
 def no_client_command(svc, cid: str, inst) -> str:
     """Why a Companion client of `inst` has no command to show, "" when it has one: by the running mode while the node
     runs (its generated config outlives a stop), else by the saved one. A CLI set to another host or port is not this
     node's."""
-    if cid not in CLIENT_IDS or svc._resolved_param_value(STACK_ID, "run", cid, "host", inst=inst) not in ("", "127.0.0.1", "localhost", "::1"):
+    if cid not in CLIENT_IDS or not _on_this_box(svc, cid, inst):
         return ""
     own = svc._resolved_param_value(STACK_ID, "file", NODE_ID, "companion_port", inst=inst)
     if svc._resolved_param_value(STACK_ID, "run", cid, "port", inst=inst) not in ("", own):

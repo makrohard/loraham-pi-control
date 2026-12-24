@@ -146,7 +146,8 @@ adverts pass.
 
 `meshcore-cli` (`meshcli`, params `host`/`port`/`json`/`debug`) is interactive — you run it. The
 node serves one Companion client at a time, and the Web UI, running by default, holds it unless unticked: the CLI wrapper holds `state/<rid>/meshcore-cli.lock` while
-it runs and the Web UI waits on it instead of reconnecting. In `chat+repeater` a browser chat with
+it runs and the Web UI waits on it instead of reconnecting. `<rid>` is the CLI's own radio; with `port` set to
+another radio's Companion on this box, it is that radio. In `chat+repeater` a browser chat with
 LHPC's chat node on the repeater dashboard (`/ws/companion_frame`, e.g. Waev Outpost) takes the
 same lock (further companions set up in openHop take none); while
 `meshcli` holds it the browser is refused with "Companion in use by meshcore-cli". A one-shot `meshcli` invocation evicts

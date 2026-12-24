@@ -170,4 +170,20 @@ def test_a_cli_set_to_another_nodes_port_keeps_its_command(tmp_path, web, port, 
     page = web(service_factory=lambda: svc).get("/stacks?radio=r2&open=meshcore")
     box = parse(page.get_data(as_text=True)).by_id("runc-meshcore-cli")
     assert (page.status_code, box.tag) == (200, "pre" if shown else "p"), box.text
-    assert not shown or box.text == _expected(tmp_path, "r2/", shown)
+    assert not shown or box.text == _expected(tmp_path, "r3/", shown)      # r3's Web UI waits on r3's lock
+
+
+@pytest.mark.parametrize("rid, values, lock, shown", [
+    ("r2", {"port": "5133"}, "r3/", "127.0.0.1 -p 5266"),                              # r3's Companion
+    ("r3", {"port": "4867"}, "r2/", "127.0.0.1 -p 5133"),                              # r2's, a base below the default
+    ("r3", {"port": "5000"}, "r3/", "127.0.0.1 -p 5266"),                              # its own, saved as the default
+    ("r2", {"port": "5266"}, "r2/", "127.0.0.1 -p 5399"),                              # r4's port, but there is no r4
+    ("r2", {"port": "5100"}, "r2/", "127.0.0.1 -p 5233"),                              # no radio's port
+    ("r2", {"port": "5133", "host": "192.0.2.7"}, "r2/", "192.0.2.7 -p 5266")])        # another box's
+def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_path, rid, values, lock, shown):
+    # one client at a time: each radio's Web UI waits on its own radio's lock (red before: always the CLI's own radio's,
+    # so the other radio's Web UI reconnected and put the CLI out)
+    svc = _repeater_on_r2(tmp_path, live=True, saved="chat", launched="chat")
+    assert svc.save_config("meshcore", values, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
+    want = _expected(tmp_path, lock, 0).replace("127.0.0.1 -p 0", shown)
+    assert _cli_command(svc, rid) == want
