@@ -769,6 +769,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # A stored config file is present but malformed/unreadable/oversized/wrong-typed. Fail closed:
         # a bounded, operator-repairable 409 — NEVER a traceback, and NEVER the malformed value echoed
         # back. The detail (path + parse error) goes only to the server log. The bad file is preserved.
+        if isinstance(exc, _config.ConfigLockBusy):     # the config lock was refused: no file is malformed
+            return Response(f"409 Conflict: {exc}\n", status=409, mimetype="text/plain")
         app.logger.warning("malformed stored config (409): %s", str(exc)[:500])
         body = ("409 Conflict: a stored configuration file is unreadable or malformed. It was left "
                 "untouched for inspection. Repair or remove it (config/*.toml under the runtime root), "
