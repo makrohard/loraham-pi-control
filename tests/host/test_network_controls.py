@@ -1580,20 +1580,18 @@ def test_live_ap_rules_for_the_profile_let_the_switch_go_on(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("profile, iface, cidr", [("wlan1\nshared\n\n", "wlan1", "10.42.0.0/24"),
-                                                  ("wlan0\nshared\n192.168.4.1/24\n", "wlan0",
-                                                   "192.168.4.0/24")])
+                                                  ("wlan0\nshared\n192.168.4.1/24\n", "wlan0", "")])
 def test_rules_for_another_interface_or_subnet_do_not_cover_the_profile(tmp_path, monkeypatch,
                                                                         profile, iface, cidr):
-    """round 1 N1: saved AND live AP rules for wlan0 / 10.42.0.0/24 leave a profile on another
-    interface or subnet without DHCP/DNS: a gap for the profile's own pair. The switch is refused for another
-    interface; a profile on another subnet is moved to the set one, which the rules cover."""
+    """Saved and live AP rules for wlan0 / 10.42.0.0/24 leave a profile on another interface without DHCP/DNS: a gap,
+    and the switch is refused. A profile on another subnet is moved to the set one, which the rules cover: no gap."""
     from lhpc.core import config as cfgmod
     svc, calls = _ap_fw_svc(tmp_path, monkeypatch, live=True, profile=profile)
     cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0",
                                 ap_cidr="10.42.0.0/24")
     svc._invalidate_config()
     gap = svc.ap_firewall_gap()
-    assert (gap["interface"], gap["cidr"], gap["live"]) == (iface, cidr, False)
+    assert (gap and (gap["interface"], gap["cidr"], gap["live"])) == ((iface, cidr, False) if cidr else None)
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
     assert svc.network_ap_now(apply=True).ok is (iface == "wlan0")
     if iface == "wlan0":                                     # the detached helper writes the profile

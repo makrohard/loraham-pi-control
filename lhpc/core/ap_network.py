@@ -5,8 +5,8 @@ The setting drives the AP profile's `ipv4.addresses` (<first host>/<prefix>), th
 previous effective setting and keeps one that differs; one that happens to equal it moves too, because nothing
 records who saved it. The AP start saves the candidate to the firewall only when nothing is saved; its gate then
 requires the saved firewall AP subnet to equal the candidate, with the rules live, and the console to let the new
-subnet in when it lets the old one in. The gate only decides: the detached helper repeats its checks, writes the AP profile (`start`) and
-goes back to the old address when the new one does not come up.
+subnet in when it lets the old one in. The gate only decides: the detached helper repeats its checks, writes the AP
+profile (`start`) and tries to go back to the old address when the new one does not come up.
 """
 from __future__ import annotations
 
@@ -274,6 +274,15 @@ def partial_gap(svc) -> dict:
                     "is not finished: AP clients may get no DHCP/DNS"}
 
 
+def firewall_subnet(svc, on_profile: str) -> str:
+    """The subnet that `ap_firewall_gap` checks the AP rules for: the profile's, or the set one once the firewall has it
+    saved. The next AP start moves the profile there, and rules for the old subnet would block that start."""
+    if not svc.config().network.valid:
+        return on_profile
+    cand = str(ap_subnet.validate(effective(svc)))
+    return cand if svc.config().firewall.ap_cidr == cand else on_profile
+
+
 def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
     """Save the firewall's AP rules for a switch to AP. None when they are saved, else the refusal: live rules that
     are not saved are dropped by the next apply, which cuts the AP's clients off."""
@@ -332,10 +341,11 @@ def _new_subnet_notes(svc) -> list[str]:
     net = ap_subnet.validate(effective(svc))
     if (act := active(svc)) is None:
         return []
-    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1], act)).network
-    if old == net:
+    address = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1], act))
+    if (old := address.network) == net:
         return []
-    notes = [f"  [note] if the start on {net} fails, the box's Wi-Fi goes back to {old}",
+    before = svc._console_url(str(address.ip))
+    notes = [f"  [note] if the start on {net} fails, LHPC tries to go back to {old}, with the console at {before}",
              "  [note] web pages of stacks have their own Allowed CIDRs, and the console's certificate may not name the "
              "new address"]
     ports = open_ports.ssh_left_out(svc.config().firewall, svc._system.etc_root, old, net)
@@ -350,7 +360,8 @@ def question(svc) -> ActionResult:
     restart = svc._nm_active().get("name") == _name(svc)
     act = svc._nm_active(only=net_devices.wifi_card(svc))       # a second card keeps its network
     preferred = svc._net_preferred().get("uuid")
-    details = [*(["  [warn] the box's own Wi-Fi goes off for up to a minute — your session on it ends"] if restart else
+    details = [*(["  [warn] the box's own Wi-Fi goes off while it restarts, longer if it has to go back — your "
+                  "session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
                f"{svc._console_url(first_host(svc))}"]
@@ -495,7 +506,7 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
     if not home and (not was_on or came_from == net):
         outcome["error"] = f"the access point did not start: {why}"
     elif came_from == net:
-        outcome["error"] = f"{why} — the box returns as its own AP"
+        outcome["error"] = why
     elif back := _set_address(svc, old) or _bring_up(svc, uuid, old, card):
         outcome["error"] = f"{why}; going back to {old} failed too: {back}"
     else:
