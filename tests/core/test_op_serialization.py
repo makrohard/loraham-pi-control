@@ -109,7 +109,7 @@ def test_multi_source_update_holds_locks_across_groups(tmp_path, monkeypatch):
     # BETWEEN the groups meets the update that still runs: a refusal that names it, nothing
     # starts, and the second source is mutated only under the same original boundary.
     svc = _svc(tmp_path)
-    start_results, held = [], []
+    start_results, held, entered = [], [], []
     monkeypatch.setattr(
         Installer, "_adopt_locked",
         lambda self, comp, spec, dest, action, force, source, pinned_expected=None:
@@ -123,13 +123,13 @@ def test_multi_source_update_holds_locks_across_groups(tmp_path, monkeypatch):
             for path in ("src/loraham-daemon", "src/RadioLib"):     # both sources are locked, the finished one too
                 with pytest.raises(reslock.ResourceBusy), reslock.operation_lock(
                         svc2._paths, reslock.source_lock_key(path), "start", "daemon"):
-                    pass
+                    entered.append(path)
                 held.append(path)
             start_results.append(svc2.start("daemon", apply=True))
         return real(p)
     monkeypatch.setattr(svc, "_op_seam", seam)
     res = svc.update("daemon", apply=True, source="dev")
-    assert fired["n"] == 1 and len(held) == 2
+    assert fired["n"] == 1 and len(held) == 2 and not entered
     assert res.ok, res.details                             # update completed both groups
     assert start_results and not start_results[0].ok      # the injected Start was refused
     assert "is busy: update on 'daemon'" in start_results[0].summary, start_results[0]

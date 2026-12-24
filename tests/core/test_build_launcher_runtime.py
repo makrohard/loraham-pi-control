@@ -458,7 +458,7 @@ _CLOCK_FROM_CHILDPID = ("import os, runpy, sys, time\n_real, _t0 = time.monotoni
 def test_build_launcher_step_timeout_kills_child_group(tmp_path):
     prog = ("import os, subprocess, sys, time\n"
             "c = subprocess.Popen(['sleep', '60'])\n"
-            "open(sys.argv[1] + '.new', 'w').write(str(c.pid))\n"
+            "open(sys.argv[1] + '.new', 'w').write('%d %r' % (c.pid, time.monotonic()))\n"
             "os.replace(sys.argv[1] + '.new', sys.argv[1])\n"
             "time.sleep(60)\n")
     childpid = tmp_path / "childpid"
@@ -469,8 +469,9 @@ def test_build_launcher_step_timeout_kills_child_group(tmp_path):
                        capture_output=True, text=True, timeout=50,
                        env={**os.environ, "PYTHONPATH": str(REPO), "LHPC_BUILD_STEP_TIMEOUT_S": "0.6"})
     assert r.returncode == 124 and "step timed out" in r.stderr
-    assert time.time() - childpid.stat().st_mtime < 10     # the 0.6 s ran from the moment the child was named
-    child = int(childpid.read_text())
+    child, named = childpid.read_text().split()
+    assert time.monotonic() - float(named) < 10            # one clock for every process of the host
+    child = int(child)
     try:
         fd = os.pidfd_open(child)                          # readable once it has exited (a zombie too)
     except ProcessLookupError:
