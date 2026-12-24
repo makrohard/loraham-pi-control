@@ -404,11 +404,11 @@ def test_install_target_runs_the_webserver_setup_for_the_target(tmp_path):
 
 
 @pytest.mark.parametrize("nginx", [True, False], ids=["nginx", "no-nginx"])
-@pytest.mark.parametrize("console", ["answers", "late", "failed"])
+@pytest.mark.parametrize("console", ["answers", "late", "failed", "no-service"])
 def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp_path, console, nginx):
     """Every unit start and the HTTPS setup succeed here; only the console's own socket (a real one, asked by the real
     curl) says whether it came up. One that answers at the second try runs; one systemd calls failed is named with
-    its way out, not as running."""
+    its way out, not as running. Where systemd takes no unit there is nothing to wait for: not running, not failed."""
     from http.server import BaseHTTPRequestHandler
     from socketserver import ThreadingUnixStreamServer
     from threading import Thread
@@ -419,7 +419,7 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
     _fake_toolchain(fb)
     late = f'[ -e "{asked}" ] || {{ touch "{asked}"; exit 7; }}\n' if console == "late" else ""
     fakes = {"curl": f'{late}exec /usr/bin/curl "$@"\n', "sleep": "exit 0\n",
-             "systemctl": f'[ "$2" != is-failed ] || exit {0 if console == "failed" else 1}\nexit 0\n'}
+             "systemctl": f'[ "$2" != is-failed ] || exit {0 if console == "failed" else 1}\nexit {int(console == "no-service")}\n'}
     if nginx:
         fakes["nginx"] = "exit 0\n"
     for name, body in fakes.items():
@@ -439,7 +439,7 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
     with ThreadingUnixStreamServer(str(sock), Healthz) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            if console != "failed":
+            if console in ("answers", "late"):
                 (fb / "loginctl").write_text(f'#!/usr/bin/env bash\nmkdir -p "{link.parent}" && ln -s "{sock}" "{link}"\n')
             r = _run(INSTALL, [], home, fb)
         finally:
@@ -449,6 +449,9 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
     if console == "failed":
         assert "did NOT start" in end and "Restart this machine" in end and "running" not in end.lower(), end
         assert nginx or HOST_NGINX or "sudo apt install -y nginx" in end.partition("TO FINISH SETUP")[2], end
+    elif console == "no-service":
+        assert "did NOT start" not in end, end
+        assert nginx or HOST_NGINX or "NOT running (no service enabled)" in end, end    # the fake `lhpc` starts any nginx
     else:
         assert "running" in end.lower() and "did NOT start" not in end, end
 
