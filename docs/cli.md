@@ -562,7 +562,7 @@ the Network panel's detached join helper; outcome in `state/network-outcome.json
 Internal — `lhpc _hmac-apply <stack> <enable|disable|renew> <run_id>`: the detached HMAC apply runner.
 
 ### _stack-start
-Internal — `lhpc _stack-start <target> --web-result web-<start|restart>-<target>.log --attempt-id <hex> [--radio rN] [--stop-owners] [--cascade] [--restart] [--plan-hash <hash>]`:
+Internal — `lhpc _stack-start <target> --web-result web-<start|restart>-<target>.log --attempt-id <hex> [--radio rN] [--stop-owners] [--join] [--cascade] [--restart] [--plan-hash <hash>]`:
 the detached runner behind a web Start/Restart
 ([operations](operations.md#operating-the-console)).
 
@@ -572,7 +572,7 @@ it renders the nginx config, applies it when it differs from the deployed one, a
 *Apply needed* stays ([deployment](deployment.md)).
 
 ### _units-repair
-Internal — `lhpc _units-repair --root <dir>`: while *units-stale* is recorded it reinstalls the managed units like
+Internal — `lhpc _units-repair --root <dir> [--lock-fd <fd>]`: while *units-stale* is recorded it reinstalls the managed units like
 `lhpc self-update --repair-integration`, without restarting the console; exits 1 when that did not finish.
 It holds task admission from its check of the record through the record's clear, and exits 1 while another task holds
 it; the shell update's own repair, its child, runs under that update's admission.

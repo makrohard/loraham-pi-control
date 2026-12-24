@@ -96,10 +96,9 @@ Not every module is listed.
 
 Dependency rule: `adapters/*` import `core/*`; `core/*` never imports `adapters/*`. Adapters
 obtain `ControllerService` and `ActionResult` from `lhpc.core.services`; the `service_*` modules
-are internal mixins composed by that facade. Exceptions: the CLI imports `ActionResult` from
-`service_base` in one place and the two cooperative-abort
-flags from `service_auto_install` and `service_hmac` for its signal handlers, and the web imports
-the disk helpers from `service_system`. Both adapters parse input, call one `ControllerService`
+are internal mixins composed by that facade. Exceptions: both adapters import shared types from
+`service_base`, the CLI the two cooperative-abort flags from `service_auto_install` and `service_hmac`
+for its signal handlers, and the web the disk helpers from `service_system`. Both adapters parse input, call one `ControllerService`
 method and render the `ActionResult`; the web's detached jobs run the same verbs as `python -m lhpc`
 child processes, so validation, gating and results are identical.
 
