@@ -7,13 +7,25 @@ local file, run dry, then run live.
 Every live run, either lane, needs the maintainer's transmit and lab permission and the release coordinator's go for that
 run, with the hardware connected, reachable and set up. `live` prints that line first.
 
+## Contents
+
+- [The lanes](#the-lanes)
+- [How the rows are judged](#how-the-rows-are-judged)
+- [The pre-step M](#the-pre-step-m)
+- [Hardware that is not there](#hardware-that-is-not-there)
+- [The local file](#the-local-file)
+- [Safety](#safety)
+- [Running it](#running-it)
+- [The evidence](#the-evidence)
+- [Bench setup and reflash](#bench-setup-and-reflash-manual-outside-every-lane)
+
 ## The lanes
 
 | lane | proves | rows | needs |
 |---|---|---|---|
 | **RF fast** | every present radio sends and receives one nonce frame through the daemon | the frame rows 7–11 | the boxes only: no PC peer, no Bluetooth, no PIN |
 | **RF full** | RF fast, plus every stack on air with a real peer | rows 1–12 | the PC peers below |
-| **rns** | Reticulum's two radios on one node | row 13 | box H's board 868 and Meshstick, the RNode |
+| **rns** | Reticulum's two radios on one node | row 13 | box H's board 868 and Meshstick, the Zero's board 868, the RNode |
 | **mt** | Meshtastic through the daemon | rows 14–15 | box H's Meshstick and board 433, the Zero's board 433, the Station G2 |
 
 `LANE=fast|full|rns|mt` picks the rows (default `fast`); row 13 and rows 14–15 have lanes of their own, so the RNode's
@@ -38,7 +50,11 @@ The rows, in run order (the `ROWS` table in `rf-proof.sh` is the only place that
 | 6 | chat | box H, board 433 | the Zero, board 433 | as-is / as-is |
 | 14 | Meshtastic, daemon backend (lane mt) | box H, Meshstick 868 | the Station G2 | as-is (the daemon's POWER) / low, restored; both ways, the stick unplugged and replugged, both ways again |
 | 15 | Meshtastic 433, daemon <-> spi (lane mt) | box H, board 433 (daemon) | the Zero, board 433 (direct SPI) | as-is / as-is |
-| 13 | Reticulum: two radios, one node (lane rns) | box H, board 868 (the owner) + Meshstick 868 (the member) | the Heltec RNode through the PC's shared rnsd | as-is, the owner at minimum for the member's exchange (restored) / read only |
+| 13 | Reticulum: two radios, one node (lane rns) | box H, board 868 (the owner) + Meshstick 868 (the member) | the Heltec RNode through the PC's shared rnsd; the Zero, board 868 (direct SPI), for the member | as-is / read only, the Zero as-is |
+
+## How the rows are judged
+
+### Frame rows and chat
 
 A row-6 direction passes only when its word is in the receiving radio's log and on the other box's chat screen (the
 chat client's pane, written as `SEEN <nonce> <time> screen`; a miss writes only the screen's line count, never a screen
@@ -49,11 +65,13 @@ present but incompatible). BW, coding rate and sync word are not in STATUS: a mi
 Each frame send waits for the daemon's TX_RESULT (form `dtxr` sets TXRESULT=1 on the row's own daemon; recovery restores the
 found value before it stops the daemon): a refusal, a frame error or no result (cause unknown) is the row's FAIL, with the
 daemon's STATUS and STATS from before and after the send in the evidence (`<row>-txstat0-*`, `<row>-txstat-*`).
-Rows 5, 12 and 13 have no on-air PASS yet.
-The Reticulum rows (5, 12, 13) tell the box's announce by its LXMF address, read only from MeshChat's identity before each
+
+### Reticulum (rows 5, 12, 13)
+
+The Reticulum rows tell the box's announce by its LXMF address, read only from MeshChat's identity before each
 exchange (its display name is only logged; the address is masked in the evidence like the passwords, and the end scan checks
-it). They prove the shipped defaults: each reads `rnode_framing` (it must be `yes`) and the radio's `backend` (row 5 `spi`,
-rows 12 and 13 `daemon`), else STOP; the kit sets neither. The PC listens before the MeshChat start, whose own announce it
+it). They prove the shipped defaults: each reads `rnode_framing` (it must be `yes`) and the radio's `backend` (row 5 and
+the Zero in row 13 `spi`, row 12 and box H in row 13 `daemon`), else STOP; the kit sets neither. The PC listens before the MeshChat start, whose own announce it
 must hear (the kit asks for none; the start is counted as that send: 2 frames, MeshChat's LXMF and audio-call announces,
 on every radio of the node).
 The PC announces at launch and once more after the release (its TX checks passed again), right before its message: the
@@ -71,30 +89,47 @@ step, about 3 s after MeshChat answers, so that RNS's own register-time announce
 it) is the first the PC hears (the peer's `BOX-ANNOUNCE heard`), strictly before the kit's own call; the call's (`rt_announce`,
 the Announce button's) is a later one (`BOX-ANNOUNCE again`) at or after it. Either missing is the peer -> box FAIL by name
 ("the start's announce NOT heard before the kit's call", "the kit's announce call ...: API accepted, not heard on air"); the exchange
-still runs out, box -> peer is then NOT RUN. The call comes after the release's go file, 10 s after MeshChat answers on
-127.0.0.1:8790 (waited for at most 60 s, else the row FAILs with no call; 2 more frames on the row's radio). Row 12 runs
+still runs out, box -> peer is then NOT RUN. The call comes 10 s after MeshChat answers on
+127.0.0.1:8790 (waited for at most 60 s, else the row FAILs with no call; 2 more frames on the row's radio), and the PC's
+message is released only after it. Row 12 runs
 with the box's announce awaited (never `known`: no cached path response counts). Limit: that MeshChat opens its port only
 after it has registered its destinations is read from MeshChat 45f89a8 (meshchat.py:126, :151 before :2063), not tested
 here.
-Row 5's prerequisite (an operator step before the run): save `backend = spi` on the Zero's board radio
-(`lhpc config reticulum@<rid> backend spi`); the product's default is `daemon`, and row 5 stops on it.
+The prerequisite of rows 5 and 13 (an operator step before the run): `backend = spi` saved on the Zero's board radio 868;
+the product's default is `daemon`, and both rows stop on it:
+
+```
+lhpc config reticulum@<rid> backend spi
+```
+
 The Reticulum rows' prerequisite on each of their boxes: MeshChat started there once (its first start writes
 `state/meshchat/identity`, which the rows read before their own start); R0 reads it and a row whose box has none is NOT
 RUN with that reason.
-Row 13 opens the node on the owner as row 12 does (one exchange; MeshChat starts once and runs to the row's end), then
-joins the member (`lhpc stack start reticulum@<rid> --join`): the node keeps its pid and start time, the member's
-interface is up and MeshChat answers. One exchange over the member follows with the owner at its minimum (restored after),
-heard through one announce call to MeshChat (`rt_announce`); the member's own RF log must gain an RX line and at least 3
-TX lines: the announce's 2 and the exchange, which the node relays over no other radio. Each announce must be heard by
-the other side first (`rt_rfseen`: an RX line holding its LXMF address in the leg's part of the RF log, 20 s): the Zero's
-start announce on the member, then H's call (only once the Zero has sent nothing for 2 s) on the Zero; one not heard is
-the leg's FAIL with that side's RX/TX lines copied, never retried, and a NO-PATH after both were heard is a FAIL too. Then the member's stop (the node
-keeps its pid, the member's interface is gone) and one exchange over the owner without an announce: the PC takes the
-box's path from its shared rnsd, answered locally (absent: the exchange fails, no path request on air). Then the
-member's join again, and the owner's stop (no node process, no Reticulum instance left). Owner budget: 2 + 2 + 3 x 2
-(proof and send) = 10 frames, exactly TXMAX: a frame outside this count (an LXMF retry after a lost proof, MeshChat's
-auto-announce falling due, a local propagation node's third announce) ends the row FAIL at RS, after the TX. The member is the row's third
-endpoint (`member=H:HMS` in the `ROWS` flags): absent, the row is NOT RUN.
+Row 13 runs in six steps; MeshChat starts once and runs to the row's end:
+
+1. The owner starts as in row 12, without the kit's call: the PC's message arrives. The box sends no message here (row 12
+   and step 3 prove that direction).
+2. The member joins (`lhpc stack start reticulum@<rid> --join`): the node keeps its pid and start time, the member's
+   interface is up and MeshChat answers.
+3. The member and the Zero's board 868 send one message each way, both on 868.3 MHz (the RNode, on 868.5, hears neither);
+   the kit sets the member's frequency before its join and the Zero's here, and restores both. Each announce must be heard by the other side first (`rt_rfseen`: an RX line holding its LXMF address
+   in the step's part of the RF log, 20 s): the Zero's start announce on the member, then box H's call, sent once the Zero
+   has sent nothing for 2 s (after 20 s it goes anyway), on the Zero. An announce not heard is the step's FAIL with that
+   side's RX/TX lines copied, never retried; a NO-PATH after both were heard is a FAIL too. The member's own RF log must
+   gain an RX line and at least 3 TX lines: the announce's 2 and the exchange. Then the Zero's node stops.
+4. The member stops: the node keeps its pid, the member's interface is gone. One more message from the PC over the owner,
+   without an announce: the PC takes the box's path from its shared rnsd, answered locally (absent: the exchange fails, no
+   path request on air).
+5. The member joins again.
+6. The owner stops: no node process, no Reticulum instance left.
+
+A frame outside the row's worst case (an LXMF retry after a lost proof, MeshChat's auto-announce falling due, a local
+propagation node's third announce) that takes a radio above 10 ends the run FAIL at RS, after the TX. The member and the
+Zero are the row's third and fourth endpoints (`member=H:HMS,zero=Z:Z868` in the `ROWS` flags): one absent, the row is NOT
+RUN.
+
+### MeshCore and Meshtastic (rows 3, 4, 14, 15)
+
 Rows 3 and 4, peer -> box: the word must also show up inside the app on the box, not only in its radio log: a Meshtastic
 listener on the box, connected before the G2 sends (Meshtastic keeps no history to read later), and MeshCore's own message
 queue, read with meshcore-cli. That read takes the messages out of the queue, so a MeshCore client already running there
@@ -166,7 +201,7 @@ The report ends with a COVERAGE table: per supported model, stack and check, and
 release's decision.
 Last comes the result table for people, printed and kept as `RESULT.md`: the verdict on top (PASS, FAIL, NOT COMPLETE,
 a dry run's rehearsal, or STOPPED), then one line per row with each direction's PASS, FAIL or NOT RUN and its reason.
-Rows 1–5, 12 and 13 stop at a FAIL: their later directions are NOT RUN, naming that FAIL, and send nothing.
+Every stack row but row 6 stops at a FAIL: its later directions are NOT RUN, naming that FAIL, and send nothing.
 Row 2 needs the tracker's call-SSID (`TRACKER_CALL`) and either its power from its portal (`TRACKER_DBM`) or
 `TRACKER_ASIS=1`: the tracker runs as it is, with no power check. Meshtastic (row 3):
 a packet the node addresses to itself (a local API exchange) is never aired and not counted; the node's own API-sent text is not
@@ -185,7 +220,8 @@ every key with a placeholder and is what dry reads:
   RNode's also names the PC's shared rnsd, `instance=<name> port=<n> control=<n>` (no defaults, the two ports differ);
 - `OPERATOR_CALL`, the peer venvs, the shared rnsd config, the peer lock and `EVD_ROOT` (under `/home`, never `/tmp`).
 
-It holds no secret, and the runner refuses one that sets a variable named like `*PASS*`, `*PIN*` or `*SECRET*`. The box
+It holds no secret, and the runner refuses one that sets a variable with a name part `PASS`, `PASSWD`, `PASSWORD`, `PW`,
+`PIN` or `SECRET`. The box
 passwords come on stdin, one line each (box H, then the Zero; an empty line declares that box absent); the MeshCore PIN
 is the next line, read only when row 4 runs. Stdin is then closed.
 
@@ -224,8 +260,13 @@ is the next line, read only when row 4 runs. Stdin is then closed.
 
 ```sh
 bash testlab/hardware/rf-proof.sh dry               # the example bench; no box, peer or network
-LANE=fast bash testlab/hardware/rf-proof.sh live    # on the go: passwords (and the PIN) on stdin
+LANE=fast INTHEAD=<sha> INTCI=<run> FORMS_HEAD=<sha> FORMS_OK="<form> ..." \
+  bash testlab/hardware/rf-proof.sh live            # on the go: passwords (and the PIN) on stdin
 ```
+
+Live needs the boxes' installed commit (`INTHEAD`, 40 hex; `INTHEAD_H` when box H's differs), a green CI run of it (`INTCI`)
+and every command form of the chosen rows, confirmed at that commit (`FORMS_OK`, `FORMS_HEAD`); one missing is a STOP. The
+head of `rf-proof.sh` lists every input.
 
 Dry prints every command it would run (`[dry] <H|Z|PC> > <file>: <command>`), the `REPORT`, `COVERAGE`, `BUDGET` and
 `TX` lines and one `FRAME` line per frame a real run would send; it ends with its self-checks
