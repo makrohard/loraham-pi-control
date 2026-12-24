@@ -178,6 +178,16 @@ def test_the_question_asks_for_name_and_password_once(ask):
     assert list(_inputs(doc)) == ["allow_console"] and doc.by_id("network-cuts") is None
 
 
+def test_the_question_of_the_boxs_own_access_point_warns_in_red_too(panel, csrf, monkeypatch):
+    cut = {"network": "HomeWiFi", "joins": False}
+    monkeypatch.setattr(ControllerService, "network_ap_now", lambda self, apply=False, **kw: ActionResult(
+        True, "Switch?", data={"restart": False, "cuts": cut}))
+    panel(_view(**HOME, mode="client"))
+    warned = parse(panel.client.post("/network/ap", data={"_csrf": csrf(panel.client)}).get_data(as_text=True)).by_id("network-cuts")
+    assert "depnote-bad" in warned["class"] and "cuts HomeWiFi, the only connection" in " ".join(warned.text.split())
+    assert "stays without it" in " ".join(warned.text.split()) and "Pick another card" not in warned.text
+
+
 def test_the_answer_switches_with_the_given_name_and_password(ask):
     r = ask({"confirmed": "yes", "ssid": " Shack ", "psk": "a pass word", "allow_console": "1"})
     assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False,

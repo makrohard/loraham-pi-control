@@ -2183,7 +2183,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.post("/network/<op>")
     def network_action(op: str):
         # Wi-Fi Network panel: its networks and its access point. POST + CSRF; 404 for an action this box does not
-        # have (`ap_switch.actions`), whose button the panel does not show there. The connect flow is
+        # have (`ap_switch.actions`). The connect flow is
         # two-stage (dedicated confirm page — the AP drops with the session) and
         # respond-first: the detached finalize helper does the activation.
         if not _csrf_ok():

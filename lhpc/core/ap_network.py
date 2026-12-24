@@ -414,7 +414,8 @@ def _new_subnet_notes(svc) -> list[str]:
 
 
 def question(svc) -> ActionResult:
-    """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP."""
+    """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP.
+    `cuts`: the only connection a switch ends; the box does not join it again by itself."""
     restart = svc._nm_active().get("name") == _name(svc)
     act = svc._nm_active(only=net_devices.wifi_card(svc))       # a second card keeps its network
     preferred = svc._net_preferred().get("uuid")
@@ -429,8 +430,9 @@ def question(svc) -> ActionResult:
     details += _new_subnet_notes(svc)
     if warning := question_warning(svc):
         details.append(f"  [warn] {warning}")
+    cuts = {} if restart else net_devices.only_connection(svc.network_view()["devices"], net_devices.wifi_card(svc), set())
     return ActionResult(True, f"Restart the AP on {effective(svc)}?" if restart else "Switch the access point on?",
-                        details=details, data={"restart": restart})
+                        details=details, data={"restart": restart, "cuts": cuts})
 
 
 def firewall_refusal(svc) -> ActionResult | None:
@@ -510,9 +512,17 @@ def set_address(svc) -> str:
     return ap_subnet.ap_address(ap_subnet.validate(effective(svc)))
 
 
-def drop_profile(svc, uuid: str) -> str:
-    """Remove the access point's profile that was made for a start which did not come; "" or what to add to its message."""
-    gone = svc._nmcli(["connection", "delete", uuid])[0] == 0
+def unfinished(svc) -> Path:
+    """The mark of a panel-made profile whose first start has not worked yet, so it may have no password. It stays when
+    the box or LHPC stops in between."""
+    return svc._paths.under("state", "network-ap-unfinished")
+
+
+def drop_profile(svc, key: str) -> str:
+    """Remove the access point's profile (its uuid or name) that was made for a start which did not come; "" or what to add
+    to its message."""
+    if gone := svc._nmcli(["connection", "delete", key])[0] in (0, 10):       # 10: there is none
+        svc._safe_unlink(unfinished(svc))
     svc._net_cap_cache = None
     svc._net_view_invalidate()
     return "" if gone else " — but the access point's profile it made could not be removed"
@@ -535,7 +545,9 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, and NetworkManager
     joins the box's usual Wi-Fi by itself. `approved`: the subnet the gate let go on, from the pending record."""
     rc = _start(svc, uuid, approved, outcome, pwfile)
-    if rc and made:
+    if rc == 0:
+        svc._safe_unlink(unfinished(svc))
+    elif made:
         outcome["error"] += drop_profile(svc, uuid)
     return rc
 

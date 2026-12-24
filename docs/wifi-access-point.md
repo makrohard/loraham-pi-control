@@ -78,13 +78,15 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
 ## An access point on a PC or a Desktop box
 
 On a box without `lhpc-ap`, **Switch access point on** in the panel makes one (profile `lhpc-hotspot`). It asks for a
-name and a password of 8 to 63 characters. It is off after a restart, and the box's own networks keep their settings: a
-network that connects automatically still does. If the first start fails, the profile is removed again.
+name (up to 32 bytes; a letter with an accent takes two) and a password of 8 to 63 printable ASCII characters. It is off
+after a restart, and the box's own networks keep their settings: a network that connects automatically still does. If the
+first start fails, the profile is removed again.
 
 - It needs a Wi-Fi card that NetworkManager manages and that can be an access point, the package `dnsmasq-base` and the
   polkit rule. The panel says what is missing.
 - When the card carries the box's only connection, a red warning says so first. The switch cuts that connection, and
-  nothing switches back by itself. After a restart the box joins it again if that network connects automatically.
+  nothing switches back by itself. After a restart the box joins it again if that network connects automatically and
+  is in range.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
   the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
   names it, as for a **Join**; here the tick is on at first.

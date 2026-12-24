@@ -8,8 +8,9 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import time
 
-from . import ap_network, net_devices
+from . import ap_network, net_devices, runtime_fs
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
@@ -30,7 +31,7 @@ def question(svc) -> ActionResult:
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], set(_comes_back(view))))), {})
     return ActionResult(True, "Switch the access point on?", data={
-        "restart": False, "own": True, "make": not name, "ssid": view["ap_ssid"] or socket.gethostname(),
+        "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
         "without_login": ap_network.without_login(svc),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
@@ -45,39 +46,51 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
     if err:
         return ActionResult(False, f"Cannot switch to AP: {err}")
     with stack:
-        svc._net_cap_cache = None                           # a failed list may have hidden `lhpc-ap` from the panel
-        name = svc._ap_profile() or svc.HOTSPOT_PROFILE
+        if (conns := net_devices.connections(svc)) is None:             # a new one could stand beside a hidden `lhpc-ap`
+            return ActionResult(False, "Cannot switch the access point on: NetworkManager does not list this box's "
+                                       "networks; try again")
+        ap = net_devices.ap_profile(svc, conns)
+        svc._net_cap_cache = (ap.get("name", ""), time.monotonic())     # one answer for everything below
+        name = ap.get("name") or svc.HOTSPOT_PROFILE
         home = name == svc.AP_PROFILE
+        half_made = _half_made(svc, name)
+        if ap and not half_made and (ssid or psk):                            # two pages asked for a new one, and the other was first
+            return ActionResult(False, f"This box has an access point by now ('{ap_network.ssid(svc)}'), so no new one was made")
         if not home:
             here = net_devices.read(svc, card)
             card = here["card"]
             if (refused := _refusal(svc, allow_console, here["can"], without_login)) is not None:
                 return refused
-        ap = next((c for c in svc._nm_connections() if c["name"] == name and c["type"].startswith("802-11-wireless")), None)
-        if ap is not None:
+        if ap and not half_made:
             if not home and (why := _move(svc, ap["uuid"], card)):
                 return ActionResult(False, f"Cannot switch the access point on: {why}")
             return _start(svc, name, ap["uuid"], allow_console=allow_console and not home, without_login=without_login)
-        if home:
-            return ActionResult(False, "no AP profile found on this box")
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
+        if half_made and ap_network.drop_profile(svc, name):
+            return ActionResult(False, "Cannot switch the access point on: the profile of an earlier try could not be removed")
         uuid, why = _create(svc, ssid, card)
         if not uuid:
-            return ActionResult(False, f"Cannot create the access point: {why}")
+            return ActionResult(False, f"Cannot create the access point: {why}{ap_network.drop_profile(svc, name)}")
         res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
         return res
 
 
+def _half_made(svc, name: str) -> bool:
+    """Whether the panel's profile was left behind before its first start worked: it is made anew then."""
+    return (name == svc.HOTSPOT_PROFILE and ap_network.unfinished(svc).exists()
+            and svc._nm_active().get("name") != name)
+
+
 def form_problem(ssid: str, psk: str) -> str:
     """Why this name or password cannot be an access point's, "" when both can."""
     if not 1 <= len(ssid.encode("utf-8", "replace")) <= 32 or not ssid.isprintable() or ssid != ssid.strip():
-        return "The access point's name needs 1 to 32 characters, without a space at either end"
+        return "The access point's name needs 1 to 32 bytes (a letter with an accent takes two), without a space at either end"
     if not re.fullmatch(r"[!-~]([ -~]{6,61}[!-~])", psk):
-        return ("The access point's password needs 8 to 63 characters: letters without accents, digits and signs, "
-                "without a space at either end")
+        return ("The access point's password needs 8 to 63 printable ASCII characters: letters without accents, digits and "
+                "signs, without a space at either end")
     return ""
 
 
@@ -111,6 +124,10 @@ def _move(svc, uuid: str, card: str) -> str:
 def _create(svc, ssid: str, card: str) -> tuple[str, str]:
     """(uuid, "") of the new profile, else ("", why). The settings of the headless image's access point (WPA2 only: with
     WPA1 or WPA3 offered too, a Pi Zero 2 W refuses every device), without its password, which the first start stores."""
+    try:
+        runtime_fs.atomic_write(svc._paths, ap_network.unfinished(svc), "", 0o600)
+    except (OSError, PathContainmentError) as exc:
+        return "", f"its start could not be recorded ({exc})"
     rc, out, err = svc._nmcli([
         "connection", "add", "type", "wifi", "ifname", card, "con-name", svc.HOTSPOT_PROFILE,
         "ssid", ssid, "connection.autoconnect", "no", "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
@@ -125,7 +142,8 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
 
 def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login: bool = False,
            made: bool = False) -> ActionResult:
-    """The gates, then the hand-over to the detached helper, which also writes the subnet's address into the profile."""
+    """The gates, then the hand-over to the detached helper, which also writes the subnet's address into the profile. It
+    starts 1.5 s later and gives up while this call still holds the network lock: nothing is asked after the hand-over."""
     cidr = ap_network.effective(svc)                        # the subnet that the checks approve, for the helper
     refused = ap_network.ap_start_gate(svc)                 # the candidate subnet first
     if refused is None:                                     # a firewall change may have begun since: an AP its clients
@@ -141,6 +159,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         return ap_network.unread_refusal()
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
     preferred = svc._net_preferred().get("uuid")
+    url, joins = svc._console_url(ap_network.first_host(svc)), ap_network.ssid(svc) if home or restart else ""
     clears = home and not restart and (not preferred or net_devices.other_card(svc, preferred) == "")
     if clears:
         # Clear the preference FIRST (intent file + NM flags) so the watchdog never yanks the box back onto the WLAN
@@ -152,10 +171,9 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
                                    + ("; the preferred-network flag was already cleared" if clears else ""))
-    url = svc._console_url(ap_network.first_host(svc))
-    if home or restart:
+    if joins:
         return ActionResult(True, ("Restarting the access point" if restart else "Switching the access point on")
-                                  + f" NOW — reconnect your device to '{ap_network.ssid(svc)}' and open {url}")
+                                  + f" NOW — reconnect your device to '{joins}' and open {url}")
     return ActionResult(True, "Switching the access point on NOW — join its Wi-Fi"
                               + (f" and open {url}" if allow_console else ""))
 

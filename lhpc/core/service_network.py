@@ -117,21 +117,8 @@ class NetworkOpsMixin:
                 (getattr(r, "stderr", "") or ""))
 
     def _nm_connections(self) -> list[dict]:
-        """All NM profiles as {uuid, name, type, autoconnect, priority} — terse parse."""
-        rc, out, _err = self._nmcli(["-t", "-f",
-                                     "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY",
-                                     "connection", "show"])
-        rows = []
-        if rc != 0:
-            return rows
-        for line in out.splitlines():
-            parts = self._nm_split(line)
-            if len(parts) < 5:
-                continue
-            rows.append({"uuid": parts[0], "name": parts[1], "type": parts[2],
-                         "autoconnect": parts[3] == "yes",
-                         "priority": parts[4]})
-        return rows
+        """All NM profiles (`net_devices.connections`); [] also when NetworkManager does not list them."""
+        return net_devices.connections(self) or []
 
     def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "") -> dict:
         """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
@@ -184,8 +171,7 @@ class NetworkOpsMixin:
         cached = getattr(self, "_net_cap_cache", None)
         if cached is not None and now - cached[1] < self._NET_PROBE_TTL_S:
             return cached[0]
-        wifi = {c["name"] for c in self._nm_connections() if c["type"].startswith("802-11-wireless")}
-        name = next((n for n in (self.AP_PROFILE, self.HOTSPOT_PROFILE) if n in wifi), "")
+        name = net_devices.ap_profile(self, self._nm_connections()).get("name", "")
         self._net_cap_cache = (name, now)
         return name
 
@@ -1158,7 +1144,8 @@ class NetworkOpsMixin:
             if err:
                 return (False, f"skipped: {err}")
             with stack:
-                conns = self._nm_connections()
+                if (conns := net_devices.connections(self)) is None:     # not known, so no profile counts as gone
+                    return (not force, "NetworkManager does not list the stored networks; try again")
                 if pref.get("uuid") and not any(c["uuid"] == pref["uuid"] for c in conns):
                     self._safe_unlink(self._net_preferred_path())   # profile vanished
                     pref = {}

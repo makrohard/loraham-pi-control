@@ -44,6 +44,21 @@ def _addresses(svc) -> dict[str, str]:
     return out
 
 
+def connections(svc) -> list[dict] | None:
+    """All NetworkManager profiles as {uuid, name, type, autoconnect, priority}; None when it does not list them."""
+    rc, out, _err = svc._nmcli(["-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"])
+    if rc != 0:
+        return None
+    rows = (parts for parts in map(svc._nm_split, out.splitlines()) if len(parts) >= 5)
+    return [{"uuid": p[0], "name": p[1], "type": p[2], "autoconnect": p[3] == "yes", "priority": p[4]} for p in rows]
+
+
+def ap_profile(svc, conns: list) -> dict:
+    """The access point's profile among `conns`: the box's own `lhpc-ap`, else the panel's, else {}."""
+    wifi = {c["name"]: c for c in conns if c["type"].startswith("802-11-wireless")}
+    return wifi.get(svc.AP_PROFILE) or wifi.get(svc.HOTSPOT_PROFILE) or {}
+
+
 def _nm_devices(svc) -> dict[str, dict] | None:
     """{device: its NetworkManager fields}; None when NetworkManager is missing or does not run."""
     rc, text, _err = svc._nmcli(["-t", "-f", _NM_FIELDS, "device", "show"])

@@ -911,7 +911,7 @@ def test_service_construction_spawns_no_threads(tmp_path):
 # --- web ------------------------------------------------------------------------------------------
 
 
-VIEW = {"home": True, "ap": "lhpc-ap", "authorized": True, "mode": "ap", "active": {},
+VIEW = {"home": True, "ap": "lhpc-ap", "authorized": True, "mode": "ap", "active": {}, "devices": [],
         "stored": [{"uuid": "U1", "name": "HomeNet", "type": "802-11-wireless",
                     "autoconnect": False, "priority": "0", "preferred": False}],
         "preferred": {}, "hostname": "zero2w-ref", "outcome": {},
@@ -1084,7 +1084,7 @@ def test_the_question_names_a_wifi_to_leave_only_on_a_box_that_joined_one(tmp_pa
         svc = _svc(tmp_path / str(leaves))
         _fake_nmcli(svc, _std_replies(active=active))
         asked = svc.network_ap_now()
-        assert asked.summary == "Switch the access point on?"
+        assert asked.ok and asked.data["restart"] is False
         assert ("leaves the Wi-Fi" in " ".join(asked.details)) is leaves
 
 
