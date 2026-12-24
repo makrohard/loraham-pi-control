@@ -36,7 +36,7 @@ and a linked document disagree, the linked document is right.
 |---|---|---|
 | [loraham-pi-control](https://github.com/makrohard/loraham-pi-control) | the controller; its manifest pins every source a box installs; the version everything is named after | [docs/maintenance.md](docs/maintenance.md), [docs/test-matrix.md](docs/test-matrix.md) |
 | [lhpc-binaries](https://github.com/makrohard/lhpc-binaries) | prebuilt builds of the long compiles (daemon, meshtastic, meshcom) for the Pi (aarch64) and the PC (amd64: Debian 13, Ubuntu 26.04), built from a controller commit | [README](https://github.com/makrohard/lhpc-binaries/blob/main/README.md#updating-a-binary) |
-| [loraham-images](https://github.com/makrohard/loraham-images) | Raspberry Pi OS images with the released controller preinstalled, built on a `v*` tag and refreshed monthly | [docs/maintenance.md](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md) |
+| [loraham-images](https://github.com/makrohard/loraham-images) | the Raspberry Pi OS images and the PC image with the released controller preinstalled, built on a `v*` tag; the Pi images are refreshed monthly | [docs/maintenance.md](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md) |
 | [lhpc-release-bot](https://github.com/makrohard/lhpc-release-bot) | the weekly pin patch: watch upstream, repin, rebuild binaries, prove, release, image | [README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md) |
 | [LoRaHAM_Daemon](https://github.com/makrohard/LoRaHAM_Daemon) | the radio daemon; its pins are moved by hand, never by the bot | [CONTRIBUTING](https://github.com/makrohard/LoRaHAM_Daemon/blob/main/CONTRIBUTING.md) |
 
@@ -44,35 +44,29 @@ One release: the controller release commit → the binaries its moved pins need,
 commit → the image tag with the same version. The Pages demo also publishes from this repository,
 on every `main` push ([demo/README](demo/README.md#deploy)).
 
-**Temporary forks** (TEMPORARY-PR: remove each item, and this paragraph with the last one, when its
-upstream has taken the change) carry upstream fixes until upstream merges them. Nobody syncs them
-by hand: a weekly workflow does, and an issue it opens is the only signal to act on.
+**Temporary fork** (TEMPORARY-PR: remove this paragraph when its upstream has taken the change):
 
-- **MeshCom firmware:** pinned on upstream icssw-org `dev`; the fork `makrohard/MeshCom-Firmware` is retired
-  once no open upstream PR of ours has its head there.
-- **QEMU.** `meshcom-qemu-raspi` builds Espressif's `esp-develop-9.2.2-20261109` tag plus the ESP32
-  cache-model fix, checked in as a patch; the fix is espressif/qemu PR
-  [#183](https://github.com/espressif/qemu/pull/183) (issue [#182](https://github.com/espressif/qemu/issues/182)), and `makrohard/qemu`
-  only carries it for review. A weekly check comments on its tracking issue
-  ([meshcom-qemu-raspi#1](https://github.com/makrohard/meshcom-qemu-raspi/issues/1)) when the pull
-  request or an Espressif release changes; once a release contains the fix, build that plain tag,
-  drop the patch and the check, and delete the `makrohard/qemu` fork.
+`meshcom-qemu-raspi` builds Espressif's `esp-develop-9.2.2-20261109` tag plus the ESP32
+cache-model fix, checked in as a patch; the fix is espressif/qemu PR
+[#183](https://github.com/espressif/qemu/pull/183) (issue [#182](https://github.com/espressif/qemu/issues/182)), and `makrohard/qemu`
+only carries it for review. A weekly check comments on its tracking issue
+([meshcom-qemu-raspi#1](https://github.com/makrohard/meshcom-qemu-raspi/issues/1)) when the pull
+request or an Espressif release changes; once a release contains the fix, build that plain tag,
+drop the patch and the check, and delete the `makrohard/qemu` fork.
 
 **Waiting on others** (TEMPORARY-PR: remove a row when its upstream has acted, the section with
 the last one). What LHPC carries or accepts meanwhile, and what retires it:
 
 | Upstream item | Meanwhile | Retires when |
 |---|---|---|
-| MeshCom `src/loop_functions.cpp`: `extern TinyGPSPlus gps` is declared only for GPS boards | our overlay also declares it under `QEMU_HEADLESS` ([patch](https://github.com/makrohard/meshcom-qemu-raspi/blob/b53b230c54732b39ea2b41f820c0b7b83f5d8914/overlay/patches/meshcom-qemu-headless.patch#L347-L356)); not yet offered upstream | upstream declares it for every build: drop the hunk |
-| [openhop-dev/openhop_core#133](https://github.com/openhop-dev/openhop_core/pull/133) (companion radio stats: noise floor) | MeshCore clients read the noise floor as 0 dBm | merged: give `loraham_radio.py` the `get_cached_noise_floor()` it probes |
 | [pine64/libch341-spi-userspace#12](https://github.com/pine64/libch341-spi-userspace/pull/12), [#13](https://github.com/pine64/libch341-spi-userspace/pull/13), [#14](https://github.com/pine64/libch341-spi-userspace/pull/14) (the USB stick fixes) | LHPC pins `makrohard/libch341-spi-userspace` | upstream takes them |
 
 LHPC maintains the forks `makrohard/LoRaHAM_Daemon` and `makrohard/LoRaHAM_Voice` itself; they are the
 pinned sources and wait for no upstream.
 
-The bot watches the other pinned sources (the MeshCom bridge and QEMU scripts, the Reticulum
-interface, the KISS TNC, Voice, the upstream projects); they need a maintainer only when the bot
-holds or refuses one.
+The bot moves the other pinned sources, except those its policy marks `manual` (among them the Meshtastic
+firmware and bridge): it reports these, and a maintainer moves them
+([bot README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md#what-it-moves)).
 
 ## House rules
 
@@ -139,7 +133,7 @@ Before step 1:
    ([branches and releases](docs/maintenance.md#branches-and-releases) says when and how).
 8. Publish the GitHub Release (same section: title, body, latest).
 9. Tag `loraham-images` `v0.X.0`: changelog entry, a commit named by the version, annotated tag;
-   watch both variants to the end
+   watch every variant to the end
    ([images](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md#routine-release)).
 10. Move the reference box to `main`, delete the release and merged topic branches, and rebase any
     open topic branch onto the new `dev`.
@@ -186,7 +180,7 @@ The bot never moves the daemon, the chat source (same repository) or RadioLib.
 | Mondays after 21:30 UTC, when the schedule is enabled | read the bot's run summary; no `attempt` or `auto-freeze` issue left open without a reason | [bot README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md#when-something-is-left-behind) |
 | the 1st of each month | the images' OS refresh ran and published or said why not | [images](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md#monthly-os-refresh-dated-releases) |
 | after ~60 days without repository activity | GitHub disables idle schedules: a manual dispatch re-enables the bot's and the images' | same two links |
-| when a fork's weekly workflow opens or comments on an issue (TEMPORARY-PR: remove this row with the forks) | red: fix the carry or the patch for the new upstream, re-run the workflow; retire: undo the fork as its issue lists | the issue; [Temporary forks](#the-repositories) |
+| when the weekly QEMU check comments on its issue (TEMPORARY-PR: remove this row with the fork) | drop the patch once a release contains the fix | [Temporary fork](#the-repositories) |
 | before each minor | the bot's `watch-only`; the list of held pins and why each is still held | [bot README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md#freeze-a-pin) |
 | as due | dependency audit findings, Python versions, OS drift, PKI expiry, upstream toolchains | [maintenance](docs/maintenance.md#dependencies-and-platform) |
 | when a new console feature ships | the demo simulates it too, or the demo shows a dead page | [demo/README](demo/README.md) |
