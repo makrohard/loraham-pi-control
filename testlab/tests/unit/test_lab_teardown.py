@@ -479,3 +479,69 @@ def test_a_lab_waits_for_a_fake_daemon_test_of_another_process_then_takes_its_tu
         if child.poll() is None:
             child.kill()
             child.wait(timeout=5)
+
+
+@pytest.mark.parametrize("ending", ["a-time-limit-ends-the-run", "the-lab-does-not-come-up"])
+def test_a_run_that_ends_early_leaves_no_fake_behind(tmp_path, ending):
+    """A session's lab outlives each single test, so its fakes stop with the run: also when a time limit ends the run
+    (`timeout` sends SIGTERM, a nested one twice) and when the lab fixture fails after the fakes were spawned. Left
+    behind, the APRS-IS sink keeps its fixed port and every later lab on the host goes without its own."""
+    import select
+    import subprocess
+    import sys
+    (tmp_path / "test_inner.py").write_text(
+        "import os, signal, time\n"
+        "import pytest\n"
+        "from lhpc.core.services import ControllerService\n"
+        "from lhpc_testlab import ops\n"
+        "from lhpc_testlab.testing import make_lab_root\n"
+        "@pytest.fixture(scope='session')\n"
+        "def lab(tmp_path_factory):\n"
+        "    mp = pytest.MonkeyPatch()\n"
+        "    paths = make_lab_root(tmp_path_factory.mktemp('lab') / 'runtime', mp, overlay=True)\n"
+        "    assert ops._respawn_gpsd(ControllerService(paths=paths), [])\n"
+        "    if os.environ['ENDING'] == 'the-lab-does-not-come-up':\n"
+        "        os.write(int(os.environ['READY_FD']), b'up')\n"
+        "        raise RuntimeError('the console did not come up')\n"
+        "    yield\n"
+        "    os.kill(os.getpid(), signal.SIGTERM)\n"             # a second one, amid the teardown
+        "def wait_for_the_signal():\n"                      # not pause(): a signal noted just before it would be slept over
+        "    while True:\n"
+        "        time.sleep(0.05)\n"
+        "def test_runs_until_it_is_ended(lab):\n"
+        "    up, theirs = os.pipe()\n"
+        "    forked = os.fork()\n"
+        "    if not forked:\n"
+        "        os.write(theirs, b'u')\n"                   # a signal before this one is lost in the fork
+        "        wait_for_the_signal()\n"
+        "    os.read(up, 1)\n"
+        "    os.kill(forked, signal.SIGTERM)\n"                  # a test's own child still dies of the signal
+        "    assert os.waitstatus_to_exitcode(os.waitpid(forked, 0)[1]) == -signal.SIGTERM\n"
+        "    os.write(int(os.environ['READY_FD']), b'up')\n"
+        "    wait_for_the_signal()\n")
+    run = f"LHPC_TEST_EARLY_END={tmp_path}"                 # every process of this run inherits it
+    key, _, value = run.partition("=")
+    here = Path(__file__).parent.parent                        # testlab/tests: its conftest is the subject
+    ready, theirs = os.pipe()
+    env = dict(os.environ, PYTHONPATH=f"{here}:{os.environ.get('PYTHONPATH', '')}", READY_FD=str(theirs), ENDING=ending,
+               **{key: value})
+    child = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "conftest",
+                              "--rootdir", str(tmp_path), f"--basetemp={tmp_path / 'bt'}", str(tmp_path / "test_inner.py")],
+                             env=env, cwd=tmp_path, pass_fds=(theirs,), stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    os.close(theirs)
+    try:
+        up = os.read(ready, 2) if select.select([ready], [], [], 60)[0] else b""     # b"" too: the child is gone
+        if ending == "a-time-limit-ends-the-run":
+            child.terminate()
+        out = child.communicate(timeout=60)[0]
+        assert up == b"up" and child.returncode != 0, out[-2000:]
+        assert _fakes_with(run) == [], f"the lab's fake gpsd outlived the run\n{out[-1500:]}"
+    finally:
+        os.close(ready)
+        for group in (child.pid, *_fakes_with(run)):              # nothing of the run is left when a check failed
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except OSError:
+                pass
+        child.wait(timeout=5)
