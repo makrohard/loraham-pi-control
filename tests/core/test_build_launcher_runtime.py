@@ -446,21 +446,30 @@ def _dead_or_zombie(pid: int) -> bool:
         return True
 
 
-@pytest.mark.wallclock("the rendered launcher kills a real step at its real 0.6 s timeout; the 10 s bound tells the "
-                       "kill from the step's 60 s sleep")
+# The launcher's clock stands still until the step has named its child, then it is the real one: the step timeout can
+# never end a step that is still starting.
+_CLOCK_FROM_CHILDPID = ("import os, runpy, sys, time\n_real, _t0 = time.monotonic, time.monotonic()\n"
+                        "time.monotonic = lambda: _real() if os.path.exists(sys.argv[2]) else _t0\n"
+                        "runpy.run_path(sys.argv[1], run_name='__main__')\n")
+
+
+@pytest.mark.wallclock("the rendered launcher kills a real step at its real 0.6 s timeout; the 50 s bound ends the run "
+                       "before the step's 60 s sleep does")
 def test_build_launcher_step_timeout_kills_child_group(tmp_path):
-    prog = ("import subprocess, sys, time\n"
+    prog = ("import os, subprocess, sys, time\n"
             "c = subprocess.Popen(['sleep', '60'])\n"
-            "open(sys.argv[1], 'w').write(str(c.pid))\n"
+            "open(sys.argv[1] + '.new', 'w').write(str(c.pid))\n"
+            "os.replace(sys.argv[1] + '.new', sys.argv[1])\n"
             "time.sleep(60)\n")
-    steps = [{"argv": [sys.executable, "-c", prog, str(tmp_path / "childpid")]}]
+    childpid = tmp_path / "childpid"
+    steps = [{"argv": [sys.executable, "-c", prog, str(childpid)]}]
     launcher = tmp_path / "l.py"
     launcher.write_text(commands.render_build_launcher(steps, str(tmp_path), str(tmp_path), []))
-    t0 = time.time()
-    r = _launch(launcher, LHPC_BUILD_STEP_TIMEOUT_S="0.6")
+    r = subprocess.run([sys.executable, "-c", _CLOCK_FROM_CHILDPID, str(launcher), str(childpid)],
+                       capture_output=True, text=True, timeout=50,
+                       env={**os.environ, "PYTHONPATH": str(REPO), "LHPC_BUILD_STEP_TIMEOUT_S": "0.6"})
     assert r.returncode == 124 and "step timed out" in r.stderr
-    assert time.time() - t0 < 10
-    child = int((tmp_path / "childpid").read_text())
+    child = int(childpid.read_text())
     try:
         fd = os.pidfd_open(child)                          # readable once it has exited (a zombie too)
     except ProcessLookupError:

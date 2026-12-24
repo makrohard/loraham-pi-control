@@ -1038,7 +1038,8 @@ def test_render_rejects_malformed_binding_and_nonstring_skip_values():
                        "listener")
 def test_tcp_send_spaces_successful_deliveries_by_interval(tmp_path):
     # Three SUCCESSFUL deliveries (listener accepts every attempt) are measurably spaced by the
-    # validated interval — the sleep applies after a success, not only after a failure.
+    # validated interval — the sleep applies after a success, not only after a failure. The schedule is a clock, so
+    # each send is measured from before the launcher's start, not from the send before it (test_schedule_spacing_measured).
     import socket, threading, subprocess, sys, tempfile, os
     from lhpc.core import commands
     class _C:
@@ -1060,13 +1061,14 @@ def test_tcp_send_spaces_successful_deliveries_by_interval(tmp_path):
     script = commands.render_post_launcher([step], _C(), {}, _Op(), "/rt", "/src", "")
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
         f.write(script); path = f.name
+    before = time.monotonic()
     try:
         subprocess.run([sys.executable, path], timeout=20)
     finally:
         t.join(3); os.unlink(path); srv.close()
     assert len(stamps) == 3                                     # every attempt delivered
-    assert stamps[1] - stamps[0] >= 0.8                        # spaced by ~interval
-    assert stamps[2] - stamps[1] >= 0.8
+    assert stamps[1] - before >= 1.0                           # never before its slot
+    assert stamps[2] - before >= 2.0
 
 
 @pytest.mark.needs_session

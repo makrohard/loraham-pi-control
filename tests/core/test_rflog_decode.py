@@ -179,9 +179,10 @@ def test_a_broken_decoder_is_one_typed_error_and_no_record(tmp_path, monkeypatch
 
 def test_the_run_is_bounded_in_time_and_output(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
-    monkeypatch.setattr(ControllerService, "RFLOG_DECODE_TIMEOUT_S", 0.5)
-    _use(monkeypatch, _fake(tmp_path, "import time; time.sleep(5)\n"))
-    assert svc.rflog_decode("meshtastic", "rf-meshtastic.log", _records(1))["error"] == "decoder timed out"
+    with monkeypatch.context() as short:               # for the hanging decoder only: 0.5 s is no time for one that answers
+        short.setattr(ControllerService, "RFLOG_DECODE_TIMEOUT_S", 0.5)
+        _use(short, _fake(tmp_path, "import time; time.sleep(5)\n"))
+        assert svc.rflog_decode("meshtastic", "rf-meshtastic.log", _records(1))["error"] == "decoder timed out"
     monkeypatch.setattr(ControllerService, "RFLOG_DECODE_MAX_OUT", 100)
     _use(monkeypatch, _fake(tmp_path, ECHO.replace("'hi ' + ", "'x' * 200 + ")))
     assert svc.rflog_decode("meshtastic", "rf-meshtastic.log", _records(1))["error"] == "decoder output too large"
