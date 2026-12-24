@@ -1465,7 +1465,7 @@ def test_back_to_ap_while_off_needs_no_save_when_its_rules_are_saved(box, monkey
     else:
         _unreadable(box)
     assert box.status()["candidate"] is None
-    assert ap_network.ap_start_gate(box.svc()) is None and [argv for argv in calls if "modify" in argv]
+    assert ap_network.ap_start_gate(box.svc()) is None and calls
 
 
 def test_off_waits_for_its_apply_like_any_change(quiet):

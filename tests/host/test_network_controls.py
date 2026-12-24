@@ -1555,6 +1555,9 @@ def test_rules_for_another_interface_or_subnet_do_not_cover_the_profile(tmp_path
     assert (gap["interface"], gap["cidr"], gap["live"]) == (iface, cidr, False)
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
     assert svc.network_ap_now(apply=True).ok is (iface == "wlan0")
+    if iface == "wlan0":                                     # the detached helper writes the profile
+        rec = json.loads(svc._net_pending_path().read_text())
+        svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0)
     assert any(argv[-2:] == ["ipv4.addresses", "10.42.0.1/24"] for argv in calls) is (iface == "wlan0")
 
 
@@ -1623,7 +1626,7 @@ def test_the_switch_to_the_ap_waits_while_a_firewall_change_is_unfinished(tmp_pa
                         lambda self, argv, log, cwd=None, env=None: spawned.append(argv) or 4242)
     r = svc.network_ap_now(apply=True)
     assert r.ok is goes_on and bool(spawned) is goes_on and svc._net_pending_path().exists() is goes_on, r.summary
-    assert any("modify" in argv for argv in calls) is goes_on and svc.config().firewall == before
+    assert not any("ipv4.addresses" in argv for argv in calls) and svc.config().firewall == before
     if not goes_on:
         assert r.data == {"reason": "firewall-partial"} and r.next_commands == svc._fw_apply_lines()
 
@@ -1657,7 +1660,7 @@ def test_both_checks_before_the_switch_to_the_ap_decide_alike(tmp_path, monkeypa
     r = svc.network_ap_now(apply=True)
     assert r.ok is (reason is None) and r.data.get("reason") == reason, r.summary
     assert bool(spawned) is r.ok and svc._net_pending_path().exists() is r.ok
-    assert any("modify" in argv for argv in calls) is (behind or r.ok)
+    assert not any("ipv4.addresses" in argv for argv in calls)           # the helper's part, never the page's
     assert r.ok or r.next_commands == svc._fw_apply_lines()
 
 

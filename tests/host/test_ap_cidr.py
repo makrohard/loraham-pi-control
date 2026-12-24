@@ -19,10 +19,12 @@ import os
 import random
 import subprocess
 import sys
+import types
 
 import pytest
 from repo_paths import REPO
 
+from lhpc.core import ap_network, service_network, webserver
 from lhpc.core import config as cfgmod
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.ap_network import AP_CIDR_CONFIRM
@@ -470,11 +472,14 @@ _PERMS = ("org.freedesktop.NetworkManager.network-control:yes\n"
 
 
 class _FakeNm:
-    """nmcli with one piece of state: the lhpc-ap profile's ipv4.addresses ("" = NM's shared
-    default). The box is a client of HomeNet (192.168.178.0/24) on wlan0."""
+    """nmcli with its state: the lhpc-ap profile's ipv4.addresses ("" = NM's shared default) and the address the
+    AP runs on. With `on` empty the box is a client of HomeNet (192.168.178.0/24) on wlan0. `ups` holds what the
+    next AP starts do: "ok" (also when it is empty), "fails", "no address"."""
 
-    def __init__(self, addr=""):
-        self.addr = addr
+    def __init__(self, addr="", on="", ups=()):
+        self.addr, self.on, self.ups = addr, on, list(ups)
+        self.waits = False                       # the AP is up without its address
+        self.modify_rcs: list = []               # exit codes of the next address writes, then 0
         self.calls: list = []
 
     def _fields(self):
@@ -488,6 +493,8 @@ class _FakeNm:
             rest = args[args.index("modify") + 1:]
             if rest[:1] in (["id"], ["uuid"]):
                 rest = rest[1:]
+            if "ipv4.addresses" in args and self.modify_rcs and (rc := self.modify_rcs.pop(0)):
+                return rc, "", "not authorized"
             if rest and rest[0] in ("lhpc-ap", AP_UUID):
                 props = rest[1:]
                 for key, value in zip(props[0::2], props[1::2], strict=False):
@@ -497,7 +504,8 @@ class _FakeNm:
         if "general permissions" in joined:
             return 0, _PERMS, ""
         if "connection show --active" in joined:
-            return 0, "CL-UUID-2:HomeNet:802-11-wireless:wlan0\n", ""
+            return 0, (f"{AP_UUID}:lhpc-ap:802-11-wireless:wlan0\n" if self.on or self.waits
+                       else "CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"), ""
         if "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY" in joined:
             return 0, _LISTING, ""
         if "connection show" in joined and ("lhpc-ap" in args or AP_UUID in args):
@@ -510,9 +518,13 @@ class _FakeNm:
                 return 0, "".join(f"{vals.get(n, '')}\n" for n in names), ""
             return 0, "".join(f"{n}:{vals.get(n, '')}\n" for n in names), ""
         if "IP4.ADDRESS" in joined and "device show" in joined:
-            return 0, "192.168.178.20/24\n", ""
+            return 0, "\n" if self.waits else f"{self.on or '192.168.178.20/24'}\n", ""
         if "station dump" in joined:
             return 0, "", ""
+        if "up" in args and AP_UUID in args:
+            does = self.ups.pop(0) if self.ups else "ok"
+            self.waits, self.on = does == "no address", (self.addr or "10.42.0.1/24") if does == "ok" else ""
+            return (4, "", "device busy") if does == "fails" else (0, "", "")
         if "reapply" in args or "up" in args:
             return 0, "", ""
         return 1, "", "no fake nmcli reply"
@@ -540,6 +552,13 @@ def _with_fake_nm(system, nm):
 
 def _modified(nm):
     return [c for c in nm.calls if "modify" in c and ("lhpc-ap" in c or AP_UUID in c)]
+
+
+def _helper(svc):
+    """Run the detached helper the AP start just spawned; its outcome."""
+    rec = json.loads(svc._net_pending_path().read_text())
+    svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0)
+    return json.loads(svc._net_outcome_path().read_text())
 
 
 def _ap_box(tmp_path, monkeypatch, *, local=None, profile_addr="", live_for):
@@ -579,9 +598,10 @@ def test_stored_setting_and_ap_apply_agree_on_the_candidate(tmp_path, monkeypatc
         cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=fw_saved)
         svc._invalidate_config()
     res = svc.network_ap_now(apply=True)
+    assert res.ok, res.summary
+    assert _helper(svc)["ok"]
     assert nm.addr == "10.43.0.1/24", "the AP profile's address is not in the candidate network"
     assert svc.firewall_candidate()["ap"]["cidr"] == "10.43.0.0/24"
-    assert res.ok, res.summary
     # C9 (OPEN-1 reading): the gate is evaluated after the operation's firewall apply step and holds when the
     # firewall's AP subnet is SAVED for the candidate and LIVE for it (the stub `live_for`); the saved half:
     svc._invalidate_config()
@@ -636,7 +656,7 @@ def test_one_setting_drives_the_profile_firewall_and_hint(tmp_path, monkeypatch,
     assert nm.addr == ""                                           # a dry run changes nothing
     res = svc.network_ap_now(apply=True)
     assert res.ok, res.summary
-    assert nm.addr == address
+    assert _helper(svc)["address"] == nm.addr == address
     assert svc.firewall_candidate()["ap"]["cidr"] == cidr
     svc._invalidate_config()                                       # C9's saved half, as T-NA4
     assert cfgmod.load_config(svc._paths).firewall.ap_cidr == cidr
@@ -662,7 +682,8 @@ def test_an_auto_saved_old_subnet_follows_the_apply_and_the_ap_start_proceeds(tm
     assert cfgmod.load_config(svc._paths).network.ap_cidr == "10.43.0.0/24"
     res = svc.network_ap_now(apply=True)
     assert res.ok, res.summary
-    assert nm.addr == "10.43.0.1/24" and spawned and AP_UUID in spawned[0]
+    assert spawned and AP_UUID in spawned[0]
+    assert _helper(svc)["ok"] and nm.addr == "10.43.0.1/24"
 
 
 def test_a_second_change_follows_again_and_the_ap_start_proceeds(tmp_path, monkeypatch):
@@ -673,18 +694,17 @@ def test_a_second_change_follows_again_and_the_ap_start_proceeds(tmp_path, monke
     live = {("wlan0", "10.43.0.0/24"), ("wlan0", "192.168.77.16/28")}     # the root apply made each live in turn
     monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: (iface, cidr) in live)
     assert svc.network_set_ap_cidr("10.43.0.0/24", _phrase(svc)).ok
-    assert svc.network_ap_now(apply=True).ok
+    assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"]
     svc._invalidate_config()
     assert cfgmod.load_config(svc._paths).firewall.ap_cidr == "10.43.0.0/24"
     spawned.clear()
-    svc._net_pending_path().unlink()      # the finalize helper (stubbed here) removes its record when it completes
     res = svc.network_set_ap_cidr("192.168.77.16/28", _phrase(svc))
     assert res.ok, res.summary
     svc._invalidate_config()
     assert cfgmod.load_config(svc._paths).firewall.ap_cidr == "192.168.77.16/28"
     res = svc.network_ap_now(apply=True)
     assert res.ok, res.summary
-    assert nm.addr == "192.168.77.17/28" and spawned
+    assert spawned and _helper(svc)["ok"] and nm.addr == "192.168.77.17/28"
 
 
 def test_a_firewall_subnet_apart_from_the_setting_is_kept_and_the_ap_start_refuses_naming_both(tmp_path,
@@ -710,6 +730,146 @@ def test_a_firewall_subnet_apart_from_the_setting_is_kept_and_the_ap_start_refus
     assert spawned == [] and not svc._net_pending_path().exists()
     svc._invalidate_config()
     assert cfgmod.load_config(svc._paths).firewall == fw_before
+
+
+# ==== the console stays in reach, and a start that fails goes back to the old subnet =====================
+
+NEW, OLD = "10.43.0.0/24", TODAY
+
+
+def _console(svc, saved, applied="same", bind="0.0.0.0"):
+    """A console on `bind` for the networks `saved`, that nginx runs with `applied` (None: no record)."""
+    cfgmod.save_webserver_config(svc._paths, bind=bind, remote_exposed=True, allowed_cidrs=list(saved))
+    if applied is not None:
+        cidrs = list(saved if applied == "same" else applied)
+        webserver.write_evidence(svc._paths, {"applied_snapshot": {
+            "console": {"bind": bind, "allowed_cidrs": cidrs}, "proxies": []}})
+    svc._invalidate_config()
+
+
+def _changed_box(tmp_path, monkeypatch, on="10.42.0.1/24", **nm_state):
+    """The set subnet is NEW, its firewall rules are live; the AP profile still has the old address. `on`: the
+    address the AP runs on, "" = the box is a client."""
+    svc, nm, spawned = _ap_box(tmp_path, monkeypatch, local=f'[network]\nap_cidr = "{NEW}"\n',
+                               profile_addr="10.42.0.1/24", live_for=NEW)
+    nm.on = on
+    for name, value in nm_state.items():
+        setattr(nm, name, value)
+    now = [1000.0]
+    monkeypatch.setattr(ap_network, "time", types.SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    return svc, nm, spawned, now
+
+
+@pytest.mark.parametrize("on", ["10.42.0.1/24", ""], ids=["ap-on", "client"])
+@pytest.mark.parametrize("saved, applied, bind", [
+    ([OLD], "same", "0.0.0.0"),
+    ([OLD], [OLD, NEW], "0.0.0.0"),                       # the next Apply shuts the new subnet out
+    ([OLD, NEW], [OLD], "0.0.0.0"),                       # saved, not applied
+    ([OLD, NEW], None, "0.0.0.0"),                        # what nginx runs is not known
+    ([OLD, NEW], "same", "10.42.0.1"),                    # an address that is gone after the start
+    (["10.42.0.50/32"], "same", "0.0.0.0"),               # one device of the old subnet only
+    ([OLD, "10.43.0.0/25"], "same", "0.0.0.0"),           # half of the new subnet
+], ids=["neither", "not-saved", "not-applied", "unknown", "bind", "one-device", "half"])
+def test_the_ap_does_not_start_on_a_subnet_the_console_shuts_out(tmp_path, monkeypatch, saved, applied, bind, on):
+    svc, nm, spawned, _ = _changed_box(tmp_path, monkeypatch, on=on)
+    _console(svc, saved, applied, bind)
+    before = cfgmod.load_config(svc._paths).firewall
+    res = svc.network_ap_now(apply=True)
+    assert not res.ok and res.data == {"reason": "console-not-reachable"}
+    assert NEW in res.summary
+    assert res.summary in " ".join(svc.network_ap_now().details)                 # the question says it before
+    assert _modified(nm) == [] and spawned == [] and not svc._net_pending_path().exists()
+    assert cfgmod.load_config(svc._paths).firewall == before
+
+
+@pytest.mark.parametrize("saved, applied", [
+    ([OLD, NEW], "same"), (["10.0.0.0/8"], "same"), (["192.168.178.0/24"], "same"), (None, None),
+], ids=["both", "wider", "old-not-let-in", "loopback"])
+def test_the_ap_starts_when_the_console_stays_as_reachable_as_it_is(tmp_path, monkeypatch, saved, applied):
+    svc, nm, spawned, _ = _changed_box(tmp_path, monkeypatch)                    # controls for the refusals above
+    if saved is not None:
+        _console(svc, saved, applied)
+    assert svc.network_ap_now(apply=True).ok and spawned
+    assert _helper(svc)["ok"] and (nm.addr, nm.on) == ("10.43.0.1/24", "10.43.0.1/24")
+
+
+def test_an_ap_start_on_the_same_subnet_asks_nothing_of_the_console_and_leaves_the_profile(tmp_path, monkeypatch):
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)                  # a control, as the row above
+    _console(svc, ["192.168.178.0/24", "10.42.0.50/32"], None)
+    assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"]
+    assert _modified(nm) == [] and nm.on == "10.42.0.1/24"
+
+
+@pytest.mark.parametrize("on", ["10.42.0.1/24", ""], ids=["ap-on", "client"])
+@pytest.mark.parametrize("fault", ["lock", "boot id", "uptime", "record", "spawn"])
+def test_no_refused_ap_start_changes_the_profile_and_the_next_press_checks_again(tmp_path, monkeypatch, fault, on):
+    svc, nm, spawned, _ = _changed_box(tmp_path, monkeypatch, on=on)
+    _console(svc, [OLD, NEW])
+    with monkeypatch.context() as broken:
+        if fault == "lock":
+            broken.setattr(svc, "_net_op_lock", lambda *a, **k: (None, "another network operation is running"))
+        elif fault == "boot id":
+            broken.setattr(lcmod, "current_boot_id", lambda: "")
+        elif fault == "uptime":
+            broken.setitem(svc._system.fs.files, "/proc/uptime", "")
+        elif fault == "record":
+            broken.setattr(service_network.runtime_fs, "atomic_write", _no_space)
+        else:
+            broken.setattr(lcmod.Lifecycle, "_real_spawn", _no_space)
+        assert not svc.network_ap_now(apply=True).ok
+    assert _modified(nm) == [] and (nm.addr, nm.on) == ("10.42.0.1/24", on)
+    _console(svc, [OLD])
+    assert svc.network_ap_now(apply=True).data == {"reason": "console-not-reachable"}
+
+
+def _no_space(*_args, **_kw):
+    raise OSError("no space left")
+
+
+@pytest.mark.parametrize("on, profile, back", [("10.42.0.1/24", "10.42.0.1/24", "10.42.0.1/24"),
+                                               ("", "10.42.0.1/24", "10.42.0.1/24"),
+                                               ("", "", "10.42.0.1/24"),
+                                               ("10.42.0.1/24", "10.43.0.1/24", "10.42.0.1/24")],
+                         ids=["ap-on", "client", "no-address-named", "profile-edited-by-hand"])
+@pytest.mark.parametrize("fault", ["fails", "no address"])
+def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, fault, on, profile, back):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on, addr=profile, ups=[fault])
+    assert svc.network_ap_now(apply=True).ok
+    out = _helper(svc)
+    assert not out["ok"] and f"back on {back}" in out["error"]
+    assert (nm.addr, nm.on) == (back, back)
+
+
+def test_a_way_back_that_fails_is_named_too(tmp_path, monkeypatch):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, ups=["no address", "fails"])
+    assert svc.network_ap_now(apply=True).ok
+    out = _helper(svc)
+    assert not out["ok"] and NEW in out["error"] and "10.42.0.1/24" in out["error"] and "device busy" in out["error"]
+    assert "back on" not in out["error"] and nm.addr == "10.42.0.1/24"
+
+
+def test_an_address_that_cannot_be_written_starts_nothing(tmp_path, monkeypatch):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, modify_rcs=[1])
+    assert svc.network_ap_now(apply=True).ok
+    assert "not authorized" in _helper(svc)["error"]
+    assert not [c for c in nm.calls if "up" in c] and (nm.addr, nm.on) == ("10.42.0.1/24", "10.42.0.1/24")
+
+
+@pytest.mark.parametrize("ups", [["fails", "fails"], ["no address", "no address"]], ids=["no-start", "no-address"])
+def test_the_longest_ap_start_ends_before_its_pending_record_expires(tmp_path, monkeypatch, ups):
+    """Every nmcli call takes its whole time limit."""
+    svc, _, spawned, now = _changed_box(tmp_path, monkeypatch, ups=ups)
+    assert svc.network_ap_now(apply=True).ok
+    fast = svc._system.runner.run
+
+    def slow(argv, timeout=None, *a, **k):
+        now[0] += timeout
+        return fast(argv, timeout, *a, **k)
+    svc._system.runner.run = slow
+    began = now[0] - float(spawned[0][spawned[0].index("--delay") + 1])
+    _helper(svc)
+    assert 100 < now[0] - began < svc.NET_PENDING_TTL_S
 
 
 def test_the_open_hint_follows_the_setting(tmp_path, monkeypatch):

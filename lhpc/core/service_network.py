@@ -130,10 +130,10 @@ class NetworkOpsMixin:
                          "priority": parts[4]})
         return rows
 
-    def _nm_active(self, listed=None) -> dict:
+    def _nm_active(self, listed=None, timeout: float = 15.0) -> dict:
         """The active wifi connection as {uuid, name} plus the device address, or {}; `listed`: the
         caller's (rc, out) of `_NM_ACTIVE`, so the Wi-Fi and the wired row come from one answer."""
-        rc, out = listed or self._nmcli(self._NM_ACTIVE)[:2]
+        rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
         act: dict = {}
         if rc == 0:
             for line in out.splitlines():
@@ -143,7 +143,7 @@ class NetworkOpsMixin:
                     break
         if act:
             rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show",
-                                         act.get("device", "wlan0")])
+                                         act.get("device", "wlan0")], timeout=timeout)
             act["address"] = self._nm_values(out)[0] if rc == 0 else ""
         return act
 
@@ -682,6 +682,8 @@ class NetworkOpsMixin:
             return 1
         outcome: dict = {"ok": False, "uuid": uuid, "console": "off"}
         try:
+            if op == "ap":
+                return ap_network.start(self, uuid, outcome)
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
             args = ["connection", "up", uuid, "ifname", "wlan0"]
@@ -694,8 +696,7 @@ class NetworkOpsMixin:
                     from pathlib import Path as _P
                     self._safe_unlink(_P(pwfile))
             if rc != 0:
-                outcome["error"] = (f"activation failed: {err.strip()[:300]} — the box "
-                                    "returns as its own AP")
+                outcome["error"] = f"activation failed: {err.strip()[:300]} — the box returns as its own AP"
                 return 1
             # Lease: poll until the active connection is OUR uuid with an address.
             addr = ""
@@ -894,8 +895,7 @@ class NetworkOpsMixin:
         """Switch back to the box's own AP (operator ruling: client mode needs a way home).
         Clears the preferred flag first — otherwise the watchdog would re-join the WLAN
         within the retry interval and the button would look broken. Respond-first via the
-        SAME finalize helper (no secrets, no console step): activation, outcome, pending-
-        record cleanup all ride the proven path."""
+        SAME finalize helper (no secrets, no console step), which writes the profile too."""
         ap = next((c for c in self._nm_connections()
                    if c["name"] == self.AP_PROFILE
                    and c["type"].startswith("802-11-wireless")), None)
