@@ -9,9 +9,11 @@ from __future__ import annotations
 import re
 import time
 
-from lhpc.core import commands, known_bands, utcstamp
+from lhpc.core import ap_subnet, commands, known_bands, utcstamp
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
+
+from .network_sim import NetworkSim
 
 
 class _DaemonSocket:
@@ -89,9 +91,11 @@ class _DemoProcfs:
 class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
     daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), and the Time page's two
-    stored times read as on a Pi 5: its hardware clock, and fake-hwclock's hourly save. Everything else: the stock fake."""
+    stored times read as on a Pi 5: its hardware clock, and fake-hwclock's hourly save. nmcli is installed
+    (network_sim.py answers it). Everything else: the stock fake."""
 
     _SAVED = "/etc/fake-hwclock.data"
+    _FILES = (_SAVED, "/usr/bin/nmcli")
 
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner
@@ -101,7 +105,7 @@ class _DemoFs:
         return any(k == "unix" and str(root / a) == path for p in self._svc._projection() for k, a in p[6])
 
     def exists(self, path):
-        return path == self._SAVED or self._sock(path) or self._inner.exists(path)
+        return path in self._FILES or self._sock(path) or self._inner.exists(path)
 
     def is_socket(self, path):
         return self._sock(path) or self._inner.is_socket(path)
@@ -126,6 +130,8 @@ class DemoService(ControllerService):
         self._system.unix = _DaemonSocket(self, self._system.unix)    # the cards read the daemon on its socket
         self._system.procfs = _DemoProcfs(self, self._system.procfs)  # ... its instances' processes + listeners
         self._system.fs = _DemoFs(self, self._system.fs)              # ... and their unix sockets
+        self._nm = NetworkSim(self._system.runner, self.box_name(), self._NET_ACTIONS)
+        self._system.runner = self._nm                                # ... and nmcli
         self._demo: dict[str, dict] = {}
         self._comp2stack: dict[str, str] | None = None
         self._radio_sets: dict[str, dict[str, str]] = {}               # rid -> the radio params its daemon acked
@@ -515,14 +521,39 @@ class DemoService(ControllerService):
     def _time_daemons(self, fs):
         return ["systemd-timesyncd"]
 
-    # --- simulated Wi-Fi client: the dashboard's Network row (and its signal pill) and the
-    #     Network panel render the way they do on a box joined to a home network. -------------
-    def network_view(self) -> dict:
-        return {"supported": True, "authorized": True, "mode": "client",
-                "active": {"uuid": "demo-wifi", "name": "demo-wifi", "device": "wlan0",
-                           "address": "192.168.1.50/24"},
-                "ethernet": {}, "stored": [], "preferred": {}, "hostname": "loraham-demo", "outcome": {},
-                "scan": [], "pending": False}
+    # --- the Network panel: the real console on a simulated NetworkManager (network_sim.py). A join and the way back to
+    #     the AP are a detached helper's work on a box; here the simulated box switches at once. -----------------------
+    def _net_switch(self, profile: dict, text: str):
+        self._nm.up(profile)
+        self._net_view_invalidate()
+        return ActionResult(True, f"{text} (simulated) — the demo page stays reachable.")
+
+    def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
+                        apply: bool = False):
+        if not apply:
+            return super().network_connect(ssid=ssid, uuid=uuid, allow_console=allow_console)
+        profile = self._nm.find(uuid) if uuid else self._nm.add(ssid) if ssid else None
+        if profile is None:
+            return ActionResult(False, "Cannot join: no stored network with that id — rescan and pick again" if uuid
+                                else "Cannot join: no network given")
+        return self._net_switch(profile, f"Joined '{profile['connection.id']}'")
+
+    def network_ap_now(self, apply: bool = False):
+        if not apply:
+            return super().network_ap_now()
+        ap = self._nm.find(self.AP_PROFILE)
+        ap["ipv4.addresses"] = ap_subnet.ap_address(ap_subnet.validate(self.ap_cidr()))      # the set AP subnet
+        self._safe_unlink(self._net_preferred_path())                # as a box: it stays on its AP
+        self._net_apply_preference(self._nm_connections(), "")
+        return self._net_switch(ap, "Switched to AP mode")
+
+    def reset_network(self) -> None:
+        """The Network panel of a first visit (the demo's Reset)."""
+        self._nm.reset()
+        self._safe_unlink(self._net_preferred_path())
+        self.network_set_ap_cidr("default", self.AP_CIDR_CONFIRM)
+        self._net_scan_cache = ((), 0.0)
+        self._net_view_invalidate()
 
     # --- simulated host metrics: make the System box LIVE. Feed synthetic RAW /proc text
     #     through the REAL parsers so the shape can never drift from the product; the browser

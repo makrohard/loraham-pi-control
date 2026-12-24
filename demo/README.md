@@ -80,6 +80,8 @@ simulated:
   position, nine satellites, seven used). Its synthetic NMEA goes through the real parser
   (`gps.NmeaSnapshot`), which fills the fields, Skyview and NMEA stream. The GPS Settings form
   is the real one.
+- **Network** — `lhpc_demo/network_sim.py` answers the `nmcli` commands of the real Network panel for a box joined to a
+  home Wi-Fi: scan, join, prefer, forget, back to the AP and its subnet. The switch itself is simulated.
 - **Log windows** — a fixed, anonymized copy of real box logs (`lhpc_demo/fixtures/`, its README
   names the rules and what is kept). A stack started in the demo writes its own start and RF logs.
 
@@ -89,6 +91,5 @@ a live radio — but not the stacks' own software or web UIs; for those use the
 
 ## Other limitations
 
-- An auto-install run does not start (a browser has no processes), and stack web UIs (graywolf
-  8080, etc.) cannot open.
-- Fault scenarios and network-join flows are not simulated.
+- Stack web UIs (graywolf 8080, etc.) cannot open.
+- Fault scenarios are not simulated.

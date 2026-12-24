@@ -466,6 +466,28 @@ try:
     _no = [st.name for st in svc.stacks() if st.id != "loraham-pi-control" and f"{st.name} yes" not in _ait]
     assert not _no, ("auto-install: INSTALLED yes for every stack", _no)
     R["parity"] = f"{len(PARITY)} box-H rows hold"
+    # The Network panel's buttons answer in the sandbox too.
+    _wifi = {n["name"]: n["uuid"] for n in svc.network_view()["stored"]}
+
+    def _answers(url, want, **form):
+        r = c.post(url, data={"_csrf": _csrf(), "confirmed": "yes", **form}, follow_redirects=True)
+        v = svc.network_view()
+        got = (r.status_code, v["mode"], v["active"].get("name"), (v["preferred"] or {}).get("ssid", ""))
+        assert got == (200, *want), (url, got)
+        return r.get_data(as_text=True)
+    _net = c.get("/stacks/controller/menu/controller-row").get_data(as_text=True)
+    assert all(f'action="/network/{op}"' in _net for op in ("ap-cidr", "ap", "connect", "forget")), "network: a form is hidden"
+    assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", "")) + c.get(
+        "/stacks/controller/menu/controller-row").get_data(as_text=True), "network: the scan shows no network"
+    _answers("/network/connect", ("client", "demo-workshop", ""), uuid=_wifi["demo-workshop"])
+    _answers("/network/ap-cidr", ("client", "demo-workshop", ""), ap_cidr="10.55.0.0/24", confirm_phrase=svc.AP_CIDR_CONFIRM)
+    _answers("/network/ap", ("ap", "lhpc-ap", ""))
+    _answers("/network/prefer", ("ap", "lhpc-ap", "demo-wifi"), uuid=_wifi["demo-wifi"], on="1")
+    _answers("/network/retry", ("client", "demo-wifi", "demo-wifi"))
+    _answers("/network/forget", ("client", "demo-wifi", "demo-wifi"), uuid=_wifi["demo-workshop"])
+    svc.reset_network()
+    svc.seed_all_installed()
+    R["answers"] = "7 network buttons"
     # A restored state (a returning visitor's localStorage) shows its running instances' logs as their starts left them.
     import shutil as _sh
 

@@ -47,7 +47,7 @@ def _seed_identities(svc) -> None:
 def boot(state_json: str = "") -> str:
     global _svc, _client  # noqa: PLW0603  (module-level singletons for the browser session)
     import os
-    root = "/tmp/lhpcroot"
+    root = os.environ.setdefault("LHPC_RUNTIME_ROOT", "/tmp/lhpcroot")      # a test names its own
     os.makedirs(root, exist_ok=True)
     # A stable simulated boot id clears the "boot identity unavailable" warning (lhpc reads
     # LHPC_BOOT_ID_FILE when set — the documented sandbox override).
@@ -57,7 +57,6 @@ def boot(state_json: str = "") -> str:
             fh.write("00000000-0000-4000-8000-0000000000d1\n")
     os.environ["LHPC_BOOT_ID_FILE"] = bid
     os.environ.setdefault("LHPC_SYSTEM_PROVIDER", "lhpc_demo.provider:build")
-    os.environ.setdefault("LHPC_RUNTIME_ROOT", root)
     app, _svc = build_app()
     _client = app.test_client()
     _seed(_svc)
@@ -129,5 +128,6 @@ def reset_state() -> str:
         except OSError:
             pass
         _svc._invalidate_config()
+        _svc.reset_network()
         _svc.seed_all_installed()       # Reset -> the clean fully-installed baseline
     return "ok"

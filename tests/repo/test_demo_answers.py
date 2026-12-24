@@ -1,0 +1,164 @@
+"""The browser demo answers: its buttons show their result, and what a demo class makes by hand has the shape of what lhpc
+makes.
+
+Each child interpreter boots the demo as the browser page does (demo/lhpc_demo/bridge.py) in its own runtime root and refuses
+processes, signals and threads as the browser does, so the test process changes no sys.path, os.environ or sys.modules."""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+import repo_paths
+
+REPO = repo_paths.REPO
+
+_BOOT = r'''
+import json, os, subprocess, threading
+
+_real_kill = os.kill
+def _refuse(*_a, **_k):
+    raise OSError(138, "Not supported")
+def _kill(pid, sig):                                         # a process may ask after itself, and no more
+    return _real_kill(pid, 0) if (pid, sig) == (os.getpid(), 0) else _refuse()
+def _no_thread(self):
+    raise RuntimeError("can't start new thread")
+subprocess.Popen.__init__ = os.fork = os.killpg = _refuse
+os.kill = _kill
+threading.Thread.start = _no_thread
+
+import htmlq
+import lhpc_demo.app as demo_app
+from lhpc_demo import bridge
+
+errors, _build = [], demo_app.build_app
+def _built(service=None):
+    app, svc = _build(service)
+    app.config["SESSION_COOKIE_SECURE"] = False
+    app.log_exception = lambda info: errors.append(f"{info[0].__name__}: {info[1]}")
+    return app, svc
+bridge.build_app = _built
+bridge.boot()
+svc = bridge._svc
+
+def ask(method, path, form=None):
+    """One page or button as the browser asks it: (status, page or None)."""
+    try:
+        r = json.loads(bridge.handle(method, path, json.dumps(form) if form else ""))
+    except Exception as e:                                   # the page gets no answer at all
+        errors.append(f"bridge.handle: {type(e).__name__}: {e}")
+        return 500, None
+    return r["status"], htmlq.parse(r["body"]) if "html" in r["ctype"] else None
+
+def fields(doc, form):
+    """What the browser sends of `form` without a button: its controls, and those elsewhere that name it."""
+    here, out = doc.within(form), {}
+    named = [e for t in ("input", "select", "textarea") for e in doc.find(t, form=form["id"])] if form["id"] else []
+    for e in [e for t in ("input", "select", "textarea") for e in here.find(t)] + named:
+        if not e["name"] or e.has_attr("disabled") or e["type"] in ("submit", "button", "file"):
+            continue
+        if e["type"] in ("checkbox", "radio") and not e.has_attr("checked") and not e.has_attr("required"):
+            continue
+        out[e["name"]] = (e.text if e.tag == "textarea" else e["value"] if e.tag == "input"
+                          else doc.within(e).field_default(e["name"])) or ("on" if e["type"] == "checkbox" else "")
+    return out
+
+def buttons(doc):
+    """Every button a visitor can press on a page: (action, what it sends)."""
+    out = []
+    for form in doc.find("form"):
+        if (form["method"] or "get").lower() != "post":
+            continue
+        named = doc.find("button", form=form["id"]) if form["id"] else []
+        for b in doc.within(form).find("button") + named:
+            if not b.has_attr("disabled") and (b["type"] or "submit") == "submit":
+                out.append((b["formaction"] or form["action"] or "", {**fields(doc, form),
+                                                                     **({b["name"]: b["value"] or ""} if b["name"] else {})}))
+    return out
+'''
+
+_VIEWS = _BOOT + r'''
+
+out = {}
+def part(fn):
+    # Each part answers alone: what one cannot do is its own answer, and the others still run.
+    try:
+        out[fn.__name__] = fn()
+    except Exception as e:
+        out[fn.__name__] = {"error": f"{type(e).__name__}: {e}"}
+
+def press(action, page="/stacks/controller/menu/controller-row", typed=None, **choose):
+    # The button of `page` that sends `choose` to `action`, with what a visitor types, and the one of its confirm page.
+    def on(doc):
+        return [s for a, s in buttons(doc) if a.partition("?")[0] == action and all(s.get(k) == v for k, v in choose.items())]
+    sent = next(iter(on(ask("GET", page)[1])), None)
+    if sent is None:
+        return "no such button", None
+    status, doc = ask("POST", action, {**sent, **(typed or {})})
+    again = [s for s in (on(doc) if doc else ()) if "confirmed" in s and "confirmed" not in sent]
+    return ask("POST", action, again[0]) if again else (status, doc)
+
+def panel():
+    doc = ask("GET", "/stacks/controller/menu/controller-row")[1]
+    return doc.within(doc.by_id("controller-network"))
+
+def forms():
+    return sorted({a.partition("?")[0] for a, _s in buttons(panel())})
+
+def network():
+    def seen():
+        v = svc.network_view()
+        return [v["mode"], v["active"].get("name"), v["active"].get("address"), (v["preferred"] or {}).get("ssid", ""),
+                sorted(c["name"] for c in v["stored"])]
+    first = svc.network_view()
+    uuid = {c["name"]: c["uuid"] for c in first["stored"]}
+    did = {"scan": [press("/network/scan")[0], panel().text]}
+    did["connect"] = [press("/network/connect", uuid=uuid["demo-workshop"])[0], seen()]
+    did["prefer"] = [press("/network/prefer", uuid=uuid["demo-workshop"])[0], seen()]
+    did["ap-cidr"] = [press("/network/ap-cidr", typed={"ap_cidr": "10.55.0.0/24", "confirm_phrase": svc.AP_CIDR_CONFIRM})[0],
+                      svc.ap_cidr()]
+    did["ap"] = [press("/network/ap")[0], seen()]
+    press("/network/prefer", uuid=uuid["demo-wifi"])         # preferred, and the box is on its AP: it can be retried
+    did["retry"] = [press("/network/retry")[0], seen()]
+    did["forget"] = [press("/network/forget", uuid=uuid["demo-workshop"])[0], seen()]
+    bridge.reset_state()
+    did["reset"] = svc.network_view() == first
+    return did
+
+part(forms)
+part(network)
+print(json.dumps(out, default=str))
+'''
+
+
+def _child(tmp, *argv):
+    """The last line a child interpreter prints, as JSON; it runs in its own folders."""
+    for d in ("fw", "root", "home", "tmp"):
+        (tmp / d).mkdir()
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(p) for p in (REPO, REPO / "demo", REPO / "tests")),
+           "LHPC_FW_PATH_PREFIX": str(tmp / "fw"), "LHPC_RUNTIME_ROOT": str(tmp / "root"), "HOME": str(tmp / "home"),
+           "TMPDIR": str(tmp / "tmp")}
+    r = subprocess.run([sys.executable, "-B", "-c", *argv], env=env, cwd=tmp, capture_output=True, text=True, check=False,
+                       timeout=600)
+    assert r.returncode == 0, f"demo child failed (rc {r.returncode}):\n{r.stderr[-3000:]}"
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def views(tmp_path_factory):
+    return _child(tmp_path_factory.mktemp("demo_views"), _VIEWS)
+
+
+def test_every_network_button_shows_its_result(views):
+    assert views["forms"] == [f"/network/{op}" for op in ("ap", "ap-cidr", "connect", "forget", "prefer", "scan")]
+    steps = dict(views["network"])
+    assert steps.pop("reset", None) is True
+    assert {op: s[0] for op, s in steps.items()} == dict.fromkeys(("scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr"), 200)
+    assert "demo-guest" in steps["scan"][1]                      # only in range, never stored
+    both = ["demo-wifi", "demo-workshop"]
+    assert steps["connect"][1] == ["client", "demo-workshop", "192.168.1.50/24", "", both]
+    assert steps["prefer"][1] == ["client", "demo-workshop", "192.168.1.50/24", "demo-workshop", both]
+    assert steps["ap-cidr"][1] == "10.55.0.0/24"
+    assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", "", both]         # the set subnet, no preferred network
+    assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
+    assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]

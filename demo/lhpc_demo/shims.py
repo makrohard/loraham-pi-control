@@ -43,6 +43,9 @@ def install() -> None:
         p = types.ModuleType("pwd")
         p.getpwuid = lambda uid: types.SimpleNamespace(pw_name="loraham", pw_uid=uid, pw_gid=uid)
         sys.modules["pwd"] = p
+    # The host name in every text and archive: the simulated box's, not the browser's or the test host's.
+    from .system_sim import info
+    socket.gethostname = lambda: info()["hostname"]
     # IPv6 addresses as text: Pyodide is built without IPv6, so its socket refuses them, and with them the default
     # firewall settings. On a Python with IPv6 the real functions stay.
     if not socket.has_ipv6:
