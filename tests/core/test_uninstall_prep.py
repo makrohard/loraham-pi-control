@@ -173,8 +173,8 @@ def test_prep_contended_admission_returns_busy(tmp_path, monkeypatch):
 
     def hold():
         with other._admission_guard("build", "daemon"):
-            held.set(); release.wait(3)
-    t = threading.Thread(target=hold); t.start()
+            held.set(); release.wait()
+    t = threading.Thread(target=hold, daemon=True); t.start()
     try:
         assert held.wait(3)
         r = svc.controller_uninstall_prep()                  # admission contended

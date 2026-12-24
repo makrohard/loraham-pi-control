@@ -116,31 +116,30 @@ def test_owner_bundle_includes_owner_lifecycle_key(tmp_path):
 # --- thread/request-safe lifecycle re-entrancy --------------------------
 
 def test_lifecycle_guard_is_thread_scoped(tmp_path):
-    # ONE shared service. Thread A holds the guard (delayed); thread B, an INDEPENDENT
-    # thread, must contend through reslock and NOT run the mutation — the re-entrancy skip is
+    # ONE shared service. Thread A holds the guard until the test lets it go; the test's own thread,
+    # an INDEPENDENT one, must contend through reslock and NOT run the mutation — the re-entrancy skip is
     # per-thread, never a process-wide set. Same-process contention SERIALIZES with a bounded wait
     # (kept short here) and then raises ResourceBusy while A still holds.
     import threading
     svc = _svc(tmp_path)
     svc._SELF_LOCK_WAIT_S = 0.3          # short same-process serialize window for the test
-    started, release, results = threading.Event(), threading.Event(), {}
+    started, release = threading.Event(), threading.Event()
 
     def holder():
         with svc._lifecycle_guard("start", "meshtastic", ""):
             started.set()
-            release.wait(2)
+            release.wait()
 
-    def contender():
-        started.wait(2)
-        try:
+    t = threading.Thread(target=holder, daemon=True)
+    t.start()
+    try:
+        assert started.wait(5)
+        with pytest.raises(reslock.ResourceBusy):
             with svc._lifecycle_guard("start", "meshtastic", ""):
-                results["mutated"] = True            # MUST NOT happen
-        except reslock.ResourceBusy:
-            results["busy"] = True
-
-    ta, tb = threading.Thread(target=holder), threading.Thread(target=contender)
-    ta.start(); tb.start(); tb.join(3); release.set(); ta.join(3)
-    assert results.get("busy") is True and "mutated" not in results
+                pass                                 # MUST NOT be reached
+    finally:
+        release.set()
+        t.join(5)
 
 
 def test_nested_same_thread_reenters_without_self_deadlock(tmp_path):
@@ -183,22 +182,21 @@ def test_a_busy_source_operation_names_what_it_is_working_on(tmp_path):
     svc = _svc(tmp_path)
     assert svc.bootstrap(apply=True).ok
     svc._SELF_LOCK_WAIT_S = 0.3
-    started, release, results = threading.Event(), threading.Event(), {}
+    started, release = threading.Event(), threading.Event()
 
     def holder():
         with svc._source_operation_guard(["src/meshtastic-firmware"], op="build"):
             started.set()
-            release.wait(2)
+            release.wait()
 
-    def contender():
-        started.wait(2)
-        try:
+    t = threading.Thread(target=holder, daemon=True)
+    t.start()
+    try:
+        assert started.wait(5)
+        with pytest.raises(reslock.ResourceBusy) as busy:
             with svc._lifecycle_guard("start", "kiss", ""):
-                results["mutated"] = True
-        except reslock.ResourceBusy as e:
-            results["msg"] = str(e)
-
-    ta, tb = threading.Thread(target=holder), threading.Thread(target=contender)
-    ta.start(); tb.start(); tb.join(3); release.set(); ta.join(3)
-    assert "mutated" not in results
-    assert "build on 'src/meshtastic-firmware'" in results.get("msg", ""), results
+                pass                                 # MUST NOT be reached
+    finally:
+        release.set()
+        t.join(5)
+    assert "build on 'src/meshtastic-firmware'" in str(busy.value)

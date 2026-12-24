@@ -98,9 +98,9 @@ def test_second_service_contends_on_the_admission_lock(tmp_path, monkeypatch):
     def hold_admission():
         with a._admission_guard("build", "daemon"):    # instance A holds the flock
             held.set()
-            release.wait(3)
+            release.wait()
 
-    t = threading.Thread(target=hold_admission)
+    t = threading.Thread(target=hold_admission, daemon=True)
     t.start()
     try:
         assert held.wait(3)
@@ -194,8 +194,8 @@ def test_second_thread_start_and_config_do_not_invert(tmp_path):
 
     def hold():
         with svc._admission_guard("holder"):
-            held.set(); release.wait(3)
-    t = threading.Thread(target=hold); t.start()
+            held.set(); release.wait()
+    t = threading.Thread(target=hold, daemon=True); t.start()
     try:
         assert held.wait(3)
         r = other.start("daemon", apply=True)            # completes (no deadlock), typed refusal
@@ -216,13 +216,15 @@ def held_admission(tmp_path, monkeypatch):
     def hold():
         with a._admission_guard("holder"):
             held.set()
-            release.wait(5)
-    t = threading.Thread(target=hold)
+            release.wait()
+    t = threading.Thread(target=hold, daemon=True)
     t.start()
-    assert held.wait(5)
-    yield b
-    release.set()
-    t.join(5)
+    try:
+        assert held.wait(5)
+        yield b
+    finally:
+        release.set()
+        t.join(5)
 
 
 @pytest.fixture
