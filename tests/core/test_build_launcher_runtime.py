@@ -453,8 +453,8 @@ _CLOCK_FROM_CHILDPID = ("import os, runpy, sys, time\n_real, _t0 = time.monotoni
                         "runpy.run_path(sys.argv[1], run_name='__main__')\n")
 
 
-@pytest.mark.wallclock("the rendered launcher kills a real step at its real 0.6 s timeout; the 50 s bound ends the run "
-                       "before the step's 60 s sleep does")
+@pytest.mark.wallclock("the rendered launcher kills a real step at its real 0.6 s timeout, less than 10 s after the "
+                       "step named its child; the 50 s bound is a hang guard, below the step's 60 s sleep")
 def test_build_launcher_step_timeout_kills_child_group(tmp_path):
     prog = ("import os, subprocess, sys, time\n"
             "c = subprocess.Popen(['sleep', '60'])\n"
@@ -469,6 +469,7 @@ def test_build_launcher_step_timeout_kills_child_group(tmp_path):
                        capture_output=True, text=True, timeout=50,
                        env={**os.environ, "PYTHONPATH": str(REPO), "LHPC_BUILD_STEP_TIMEOUT_S": "0.6"})
     assert r.returncode == 124 and "step timed out" in r.stderr
+    assert time.time() - childpid.stat().st_mtime < 10     # the 0.6 s ran from the moment the child was named
     child = int(childpid.read_text())
     try:
         fd = os.pidfd_open(child)                          # readable once it has exited (a zombie too)

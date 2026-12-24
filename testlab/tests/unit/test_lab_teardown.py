@@ -508,6 +508,7 @@ def test_a_run_that_ends_early_leaves_no_fake_behind(tmp_path, ending):
         "    assert ops._respawn_gpsd(ControllerService(paths=paths), [])\n"
         "    if os.environ['ENDING'] == 'the-lab-does-not-come-up':\n"
         "        os.write(int(os.environ['READY_FD']), b'up')\n"
+        "        os.read(int(os.environ['GO_FD']), 1)\n"             # until the test has seen the fake
         "        raise RuntimeError('the console did not come up')\n"
         "    yield\n"
         "    os.kill(os.getpid(), signal.SIGTERM)\n"             # a second one, amid the teardown
@@ -529,19 +530,24 @@ def test_a_run_that_ends_early_leaves_no_fake_behind(tmp_path, ending):
     key, _, value = run.partition("=")
     here = Path(__file__).parent.parent                        # testlab/tests: its conftest is the subject
     ready, theirs = os.pipe()
-    env = dict(os.environ, PYTHONPATH=f"{here}:{os.environ.get('PYTHONPATH', '')}", READY_FD=str(theirs), ENDING=ending,
-               **{key: value})
+    their_go, go = os.pipe()
+    env = dict(os.environ, PYTHONPATH=f"{here}:{os.environ.get('PYTHONPATH', '')}", READY_FD=str(theirs),
+               GO_FD=str(their_go), ENDING=ending, **{key: value})
     child = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "conftest",
                               "--rootdir", str(tmp_path), f"--basetemp={tmp_path / 'bt'}", str(tmp_path / "test_inner.py")],
-                             env=env, cwd=tmp_path, pass_fds=(theirs,), stdout=subprocess.PIPE,
+                             env=env, cwd=tmp_path, pass_fds=(theirs, their_go), stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, start_new_session=True)
     os.close(theirs)
+    os.close(their_go)
     try:
         up = os.read(ready, 2) if select.select([ready], [], [], 60)[0] else b""     # b"" too: the child is gone
+        fakes = _fakes_with(run)
         if ending == "a-time-limit-ends-the-run":
             child.terminate()
+        os.close(go)
         out = child.communicate(timeout=60)[0]
         assert up == b"up" and child.returncode != 0, out[-2000:]
+        assert fakes, f"the run's fake gpsd was not found while the run was up\n{out[-1500:]}"
         assert _fakes_with(run) == [], f"the lab's fake gpsd outlived the run\n{out[-1500:]}"
     finally:
         os.close(ready)

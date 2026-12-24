@@ -125,7 +125,7 @@ def test_lifecycle_guard_is_thread_scoped(tmp_path):
     import threading
     svc = _svc(tmp_path)
     svc._SELF_LOCK_WAIT_S = 0.3          # short same-process serialize window for the test
-    started, release = threading.Event(), threading.Event()
+    started, release, entered = threading.Event(), threading.Event(), []
 
     def holder():
         with svc._lifecycle_guard("start", "meshtastic", ""):
@@ -138,10 +138,11 @@ def test_lifecycle_guard_is_thread_scoped(tmp_path):
         assert started.wait(5)
         with pytest.raises(reslock.ResourceBusy):
             with svc._lifecycle_guard("start", "meshtastic", ""):
-                pass                                 # MUST NOT be reached
+                entered.append("start")
     finally:
         release.set()
         t.join(5)
+    assert not entered                                 # the contender's body never ran
 
 
 def test_nested_same_thread_reenters_without_self_deadlock(tmp_path):
@@ -184,7 +185,7 @@ def test_a_busy_source_operation_names_what_it_is_working_on(tmp_path):
     svc = _svc(tmp_path)
     assert svc.bootstrap(apply=True).ok
     svc._SELF_LOCK_WAIT_S = 0.3
-    started, release = threading.Event(), threading.Event()
+    started, release, entered = threading.Event(), threading.Event(), []
 
     def holder():
         with svc._source_operation_guard(["src/meshtastic-firmware"], op="build"):
@@ -197,8 +198,9 @@ def test_a_busy_source_operation_names_what_it_is_working_on(tmp_path):
         assert started.wait(5)
         with pytest.raises(reslock.ResourceBusy) as busy:
             with svc._lifecycle_guard("start", "kiss", ""):
-                pass                                 # MUST NOT be reached
+                entered.append("start")
     finally:
         release.set()
         t.join(5)
+    assert not entered                                 # the contender's body never ran
     assert "build on 'src/meshtastic-firmware'" in str(busy.value)

@@ -24,6 +24,7 @@ from lhpc.core.model import ControllerSpec
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, RealSystem
 from lhpc.core.services import ControllerService, _canon_git_url
+from htmlq import parse
 from seams import seed_installed
 
 _CANON_REMOTE = "https://github.com/makrohard/loraham-pi-control.git"
@@ -714,15 +715,15 @@ def test_all_get_pages_and_footer_are_cached_only(tmp_path, monkeypatch):
         resp = client.get(path)
         assert resp.status_code in (200, 302, 404), (path, resp.status_code)
         if resp.status_code == 200 and path != "/healthz":
-            assert '<a class="ver ver-' in resp.get_data(as_text=True)   # footer rendered (its version link)
+            assert parse(resp.get_data(as_text=True)).find("a", class_="ver")   # footer rendered (its version link)
 
 
 def test_dashboard_has_no_controller_card(tmp_path):
     """The controller lives on /stacks (with its embedded Update UI) — NOT on the dashboard."""
     r = _app(tmp_path).get("/")
-    page = r.get_data(as_text=True)
-    assert r.status_code == 200 and 'href="/stacks"' in page
-    assert "controller-row" not in page
+    doc = parse(r.get_data(as_text=True))
+    assert r.status_code == 200 and doc.find("a", href="/stacks")
+    assert not doc.present("controller-row")
 
 
 def test_stacks_controller_row_not_falsely_running(tmp_path):

@@ -121,7 +121,7 @@ def test_the_stacks_body_holds_the_views_and_no_button_row(tmp_path, web):
     assert len(doc.within(monitor).find("p", class_="dstate-down")) == len(_VIEWS)   # F8: no Monitor-level line
     assert not [a for a in doc.within(monitor).find("a") if "--monitor-" in a["href"]]   # no "page ›" (Q3)
     for gone in ("socketbtn", "txbtn", "liveclose", "socketclose", "txclose"):
-        assert gone not in body, gone
+        assert not doc.find("button", class_=gone), gone
     assert not re.search(r'id="(liveout|socketout|txout)-', body)
     assert not [b for b in doc.find("button", class_="livebtn") if b.has_attr("data-rid")]
 

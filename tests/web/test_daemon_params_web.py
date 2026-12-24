@@ -139,8 +139,9 @@ def test_save_rejects_out_of_range(web, csrf):
     r = c.post("/stacks/meshcom/daemon-params",
                data={"_csrf": tok, "radio": "r1", "dp_CADIDLE": "99999", "dp_CADWAIT": ""})
     assert r.status_code == 302
-    body = c.get("/stacks?open=meshcom").get_data(as_text=True)   # meshcom panel force-opened (lazy body)
-    assert 'name="dp_CADIDLE"' in body and 'value="99999"' not in body       # rejected, not stored
+    doc = parse(c.get("/stacks?open=meshcom").get_data(as_text=True))   # meshcom panel force-opened (lazy body)
+    panel = doc.within(doc.by_id("stack-daemon-params-meshcom"))
+    assert panel.field_default("dp_CADIDLE") == "28"                    # rejected, not stored: still the default
 
 
 @pytest.mark.contract

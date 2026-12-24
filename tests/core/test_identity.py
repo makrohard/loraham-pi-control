@@ -1032,13 +1032,11 @@ def test_an_identity_no_op_writes_no_restart_marker(tmp_path, monkeypatch):
     m = svc.restart_required("chat")
     assert m["mode"] == "build" and m["params"] == ["firmware env", "call"], m
     assert m["band"] == "433", m
-def test_save_only_rechecks_the_identity_inside_its_write(tmp_path, monkeypatch):
-    # REVIEW-FOUND: a raced blank must not persist through the start panel. The panel takes no per-launch values any
-    # more (a start runs the saved configuration), so nothing of this POST is saved; the in-transaction recheck that once
-    # guarded it (`_identity_guard`) had no caller left and is gone (G1-K8F-S4-2-RE N2). This pins the outcome.
+def test_the_start_panel_ignores_a_submitted_configuration(tmp_path, monkeypatch):
+    # The panel takes no per-launch values (a start runs the saved configuration): the blank call sent with this POST,
+    # and its "save only", change nothing.
     import re
     from lhpc.adapters.web.app import create_app
-    from lhpc.core import service_params as _sp
     svc = _svc(tmp_path)
     assert svc.set_operator_identity(callsign="XX0XXA").ok
     assert svc.save_config_bundle("chat", values={"file_call": "XX0XXA-3"}).ok
@@ -1049,17 +1047,10 @@ def test_save_only_rechecks_the_identity_inside_its_write(tmp_path, monkeypatch)
     client = create_app(lambda: svc).test_client()
     tok = re.search(r'name="_csrf" value="([^"]+)"',
                     client.get("/stacks").get_data(as_text=True)).group(1)
-    real_txn = _sp.apply_config_transaction
-    def clear_global_then_commit(paths, targets):
-        if svc.config().operator.callsign:
-            svc.set_operator_identity(callsign="")     # lands at the transaction boundary
-        return real_txn(paths, targets)
-    monkeypatch.setattr(_sp, "apply_config_transaction", clear_global_then_commit)
     r = client.post("/action", data={"_csrf": tok, "op": "start", "target": "chat", "confirmed": "yes",
-                                     "_params": "1", "_save": "stack", "pf_call": ""})   # SAVE-ONLY
+                                     "_params": "1", "_save": "stack", "pf_call": ""})
     assert (r.status_code, r.headers["Location"]) == (302, "/stacks?open=chat#stackrow-chat")
-    assert svc._stored_param_value("chat", "file", "loraham-chat", "call") == "XX0XXA-3", \
-        "Save-only must not persist a blank that can no longer inherit"
+    assert svc._stored_param_value("chat", "file", "loraham-chat", "call") == "XX0XXA-3"
 
 
 def test_settings_and_cli_may_clear_an_identity(tmp_path, monkeypatch):

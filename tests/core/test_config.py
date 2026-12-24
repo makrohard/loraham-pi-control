@@ -1548,7 +1548,7 @@ def test_competing_save_blocks_until_start_completes_then_succeeds(tmp_path, mon
 
 
 @pytest.mark.slow
-def test_restart_not_stopped_then_failed_by_concurrent_invalid_save(tmp_path, monkeypatch):
+def test_restart_reads_the_stable_call_while_a_competing_save_waits(tmp_path, monkeypatch):
     from lhpc.core.services import ActionResult
     svc = _guard_svc(tmp_path)
     assert svc.save_config_bundle("graywolf", values={"call": "XX0XXA-5"}).ok  # valid persisted call
@@ -1556,11 +1556,11 @@ def test_restart_not_stopped_then_failed_by_concurrent_invalid_save(tmp_path, mo
     stops = []
     monkeypatch.setattr(svc, "stop",
                         lambda *a, **k: (stops.append(1), ActionResult(True, "stopped"))[1])
-    saved = threading.Event()
+    saved, results = threading.Event(), []
     def spy(*a, **k):
-        # a competing save flipping the call to N0CALL must be BLOCKED for the whole restart, so the
-        # restart's start still sees the VALID call — it never stops then rejects the target.
-        threading.Thread(target=lambda: (svc.save_config_bundle("graywolf", values={"call": "XX0XXB-5"}),
+        # a competing save of another call must be BLOCKED for the whole restart, so the restart's start
+        # still sees the call its stop saw.
+        threading.Thread(target=lambda: (results.append(svc.save_config_bundle("graywolf", values={"call": "XX0XXB-5"})),
                                          saved.set())).start()
         assert refused.wait(5), "the competing save never met the guard"
         assert not saved.is_set()
@@ -1571,7 +1571,8 @@ def test_restart_not_stopped_then_failed_by_concurrent_invalid_save(tmp_path, mo
         svc.restart("graywolf", apply=True)
     assert stops == [1]                                           # stopped ONCE (reached the start)
     saved.wait(3)
-    assert saved.is_set()                                        # invalid save applied only AFTER restart
+    assert saved.is_set() and results[0].ok, results              # the save applied only AFTER the restart
+    assert svc.stack_config("graywolf").get("call") == "XX0XXB-5"
     assert not refused.unserved                                  # it went on with the lock, not without it
 
 

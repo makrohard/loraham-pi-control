@@ -41,7 +41,8 @@ def test_b4_a_running_instance_without_its_readiness_port_is_not_already_healthy
     run = box((R1, R2_868, R3), procs={4200: kiss_on("r3", tmp_path)})
     rc, out, launches = run("start", "kiss@r3")
     assert "already healthy" not in out, out
-    assert launches == [] and "lhpc stack stop kiss@r3" in out, (launches, out)
+    assert (rc, launches) == (1, []), (launches, out)
+    assert "lhpc stack stop kiss@r3".split() in [line.split() for line in out.splitlines()], out
 
 
 def test_b4_the_bare_stacks_degraded_state_is_kept(box, tmp_path):
