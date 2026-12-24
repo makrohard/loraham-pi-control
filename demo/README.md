@@ -85,6 +85,8 @@ simulated:
 - **Firewall and web server** — shown as set up: the pages, the checks and Apply are the real
   ones, over a simulated firewall and nginx. The certificates are real, made in the browser, but
   the demo hands out no files. No page opens on the ports they name.
+- **Doctor** — the real checks, on a simulated box with SPI, GPIO, systemd, the system packages and
+  the sources of the installed stacks.
 - **Log windows** — a fixed, anonymized copy of real box logs (`lhpc_demo/fixtures/`, its README
   names the rules and what is kept). A stack started in the demo writes its own start and RF logs.
 

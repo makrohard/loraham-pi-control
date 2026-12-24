@@ -6,6 +6,7 @@ post-processed so Start/Stop are actually visible. No git, gcc, processes, or ha
 everything else (rendering, config, CSRF, routing) is the unmodified lhpc app."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -116,9 +117,9 @@ class _BoxCommands:
 
 class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
-    daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), and the Time page's two
-    stored times read as on a Pi 5: its hardware clock, and fake-hwclock's hourly save. nmcli is installed
-    (network_sim.py answers it). Everything else: the stock fake."""
+    daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), an installed stack
+    has its source folders, and the Time page's two stored times read as on a Pi 5: its hardware clock, and
+    fake-hwclock's hourly save. nmcli is installed (network_sim.py answers it). Everything else: the stock fake."""
 
     _SAVED = "/etc/fake-hwclock.data"
     _FILES = (_SAVED, "/usr/bin/nmcli")
@@ -130,8 +131,12 @@ class _DemoFs:
         root = self._svc.paths.runtime_root
         return any(k == "unix" and str(root / a) == path for p in self._svc._projection() for k, a in p[6])
 
+    def _source(self, path) -> bool:                 # an installed component's source folder; a prebuilt binary has none
+        return any(self._svc.is_installed(cid) and not self._svc.binary_covers(cid)
+                   for cid in self._svc._source_folders().get(path, ()))
+
     def exists(self, path):
-        return path in self._FILES or path in self._svc._fw_files() or self._sock(path) \
+        return path in self._FILES or path in self._svc._fw_files() or self._sock(path) or self._source(path) \
             or self._inner.exists(path)
 
     def statvfs(self, path):
@@ -169,6 +174,7 @@ class DemoService(ControllerService):
         self._demo: dict[str, dict] = {}
         self._projected: tuple = (None, [])                            # _projection's last (state, processes)
         self._comp2stack: dict[str, str] | None = None
+        self._sources: dict[str, list] | None = None
         self._radio_sets: dict[str, dict[str, str]] = {}               # rid -> the radio params its daemon acked
 
     def box_name(self) -> str:
@@ -250,9 +256,9 @@ class DemoService(ControllerService):
     def system_deps(self, target: str, source: str = ""):
         return [self._satisfy(d) for d in super().system_deps(target, source=source)]
 
-    def dependency_section(self, stack_id: str) -> dict:          # a stack's panel and its overview fold
-        sec = super().dependency_section(stack_id)
-        return self._section({**sec, "deps": [self._satisfy(d) for d in sec["deps"]]})   # its fold counts again
+    def deps_report(self, stack_id: str) -> dict:                # a stack's panel, its overview fold and Doctor
+        return {kind: [dataclasses.replace(it, **self._satisfy(dataclasses.asdict(it))) for it in items]
+                for kind, items in super().deps_report(stack_id).items()}
 
     def controller_system_deps(self) -> list:                    # LHPC's own dependencies
         groups = super().controller_system_deps()
@@ -617,6 +623,19 @@ class DemoService(ControllerService):
         self.network_set_ap_cidr("default", self.AP_CIDR_CONFIRM)
         self._net_scan_cache = ((), 0.0)
         self._net_view_invalidate()
+
+    def _source_folders(self) -> dict:
+        """{path: the components whose source is there}, fixed by the manifest."""
+        if self._sources is None:
+            self._sources = {}
+            for st in self.stacks():
+                for comp in st.components:
+                    if comp.source is not None:
+                        self._sources.setdefault(str(self.paths.resolve_source(comp.source.path)), []).append(comp.id)
+        return self._sources
+
+    def _web_integration_proven(self) -> tuple[bool, str]:      # the core reads the console's systemd units
+        return True, ""
 
     # --- the firewall of a box whose apply command ran once: its root-owned files are there (_DemoFs.exists) and its helper
     #     has verified the saved settings, whatever they are. So each save is in force at once; the status, the page and

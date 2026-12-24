@@ -89,6 +89,17 @@ def save(**form):
 out["ui_local"] = save(mode="local", port="8500")
 out["ui_remote"] = save(mode="lan", port="8500", cidrs="192.168.1.0/24", confirm_phrase="enable-remote")
 out["ui_off"] = save(mode="local", port="0")
+
+
+def doctor():
+    return [[f["key"], f["severity"], f["text"]] for f in svc.doctor().data["findings"]
+            if f["severity"] in ("warn", "err") or f["key"] in ("systemctl", "char-device", "sources")]
+
+
+out["doctor"] = doctor()
+for sid in ("chat", "meshcom"):
+    svc.uninstall(sid, apply=True)
+out["doctor_less"] = doctor()
 bridge._svc = svc
 bridge.reset_state()
 out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall()]
@@ -132,6 +143,14 @@ def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
     assert box["ui_local"] == ["loopback", 1, True]
     assert box["ui_remote"] == ["exposed", 1, True]
     assert box["ui_off"] == ["absent", 0, False]
+
+
+def test_doctor_finds_a_set_up_box_and_names_a_missing_stack(box):
+    ok = [["systemctl", "ok"], ["char-device", "ok"], ["char-device", "ok"]]
+    assert [[key, severity] for key, severity, _text in box["doctor"]] == [*ok, ["sources", "ok"]]
+    assert [[key, severity] for key, severity, _text in box["doctor_less"]] == [*ok, ["sources", "warn"]]
+    assert "provided by a binary artifact" in box["doctor"][-1][2] and "missing" not in box["doctor"][-1][2]
+    assert "missing" in box["doctor_less"][-1][2]
 
 
 def test_reset_sets_the_box_up_again(box):
