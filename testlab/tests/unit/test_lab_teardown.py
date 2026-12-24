@@ -14,6 +14,12 @@ from lhpc_testlab.testing import LabServer
 pytestmark = pytest.mark.lab_serial         # resets labs (testlab/tests/conftest.py)
 
 
+# The end of a stand-in leader's program: it says that it is up (its child's pid `c.pid`), then leaves on SIGTERM. The signal
+# is blocked and waited for: a handler with signal.pause() sleeps over a SIGTERM that comes between the print and the pause.
+LEAVES_ON_TERM = ("signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM]); print(c.pid, flush=True); "
+                  "signal.sigwait([signal.SIGTERM]); os._exit(0)")
+
+
 def _fakes_with(entry: str) -> list:
     """The live fake processes (`lhpc_testlab _gpsd`, the APRS-IS sink) whose environment holds `entry` (`KEY=value`)."""
     out = []
@@ -243,7 +249,7 @@ def test_a_member_that_ignores_term_dies_after_its_leader_exits(tmp_path):
     prog = ("import os, signal, subprocess, sys; "
             "c = subprocess.Popen([sys.executable, '-c', 'import signal, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
             "print(1, flush=True); signal.pause()'], stdout=subprocess.PIPE, text=True); c.stdout.readline(); "
-            "signal.signal(signal.SIGTERM, lambda *a: os._exit(0)); print(c.pid, flush=True); signal.pause()")
+            + LEAVES_ON_TERM)
     fake, member = _stand_in_fake(tmp_path, tmp_path, prog)
     paths = Paths(runtime_root=tmp_path)
     try:
@@ -347,12 +353,12 @@ def test_every_member_gets_the_grace_not_only_the_leader(tmp_path):
     from lhpc.core.paths import Paths
     done = tmp_path / "member-finished"
     member = ("import os, pathlib, signal, sys, time\n"
-              "def bye(*a):\n    time.sleep(0.3); pathlib.Path(sys.argv[1]).touch(); os._exit(0)\n"  # rule-1 exception: the grace under test
-              "signal.signal(signal.SIGTERM, bye); print(1, flush=True); signal.pause()")
+              "signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM]); print(1, flush=True); "
+              "signal.sigwait([signal.SIGTERM])\n"
+              "time.sleep(0.3); pathlib.Path(sys.argv[1]).touch(); os._exit(0)\n")  # rule-1 exception: the grace under test
     prog = ("import os, signal, subprocess, sys; "
             f"c = subprocess.Popen([sys.executable, '-c', {member!r}, {str(done)!r}], stdout=subprocess.PIPE, text=True); "
-            "c.stdout.readline(); signal.signal(signal.SIGTERM, lambda *a: os._exit(0)); print(c.pid, flush=True); "
-            "signal.pause()")
+            "c.stdout.readline(); " + LEAVES_ON_TERM)
     fake, mpid = _stand_in_fake(tmp_path, tmp_path, prog)
     paths = Paths(runtime_root=tmp_path)
     try:
