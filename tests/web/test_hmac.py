@@ -813,8 +813,10 @@ def test_cli_hmac_status_and_gate(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.contract
 def test_cli_hmac_apply_flips_state_without_printing_the_secret(tmp_path, monkeypatch, capsys):
-    from lhpc.adapters.cli.main import main
+    from lhpc.adapters.cli import main as cli
+    main = cli.main
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
+    monkeypatch.setattr(cli, "ControllerService", lambda: ControllerService(system=FakeSystem().system))  # not this host
     monkeypatch.setattr(ControllerService, "build",
                         lambda self, t, **k: ActionResult(True, "built"))
     monkeypatch.setattr(ControllerService, "restart",

@@ -186,8 +186,9 @@ def _run_child(tmp_path, monkeypatch, target, rid, plan_hash):
     is the real planner with its launch stubbed: returns (exit code, launched (target, rid) list, the attempt's detail)."""
     import os
 
-    from lhpc.adapters.cli.main import main
+    from lhpc.adapters.cli import main as cli
     from lhpc.core import jobresult, jobs, procident
+    monkeypatch.setattr(cli, "ControllerService", lambda: _svc(tmp_path))          # the child's box, not this host
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     monkeypatch.setenv("LHPC_WEBJOB_GATE_TIMEOUT_S", "0.3")
     svc = _svc(tmp_path)
@@ -206,7 +207,7 @@ def _run_child(tmp_path, monkeypatch, target, rid, plan_hash):
             launched.append((t, inst.rid))
         return refused or ActionResult(True, "started (stub)")
     monkeypatch.setattr(ControllerService, "start", start)
-    rc = main(["_stack-start", target, "--web-result", log, "--attempt-id", aid, "--radio", rid,
+    rc = cli.main(["_stack-start", target, "--web-result", log, "--attempt-id", aid, "--radio", rid,
                "--plan-hash", plan_hash])
     return rc, launched, (jobresult.read_one(svc._paths, log) or {}).get("detail", "")
 

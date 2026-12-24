@@ -329,22 +329,22 @@ def test_a_page_saved_while_the_settings_are_read_is_not_served_past_the_firewal
     def checked(self, ports, *a, **kw):
         asked.append(set(ports))
         return gate(self, ports, *a, **kw)
-    monkeypatch.setattr(ControllerService, "firewall_gate_activation", checked)
-    if command == "switch":
-        follow = ControllerService.webserver_apply
+    with monkeypatch.context() as patch:
+        patch.setattr(ControllerService, "firewall_gate_activation", checked)
+        if command == "switch":
+            follow = ControllerService.webserver_apply
 
-        def armed(self, **kw):
-            monkeypatch.setattr(ControllerService, "_stack_web_proxies", saved_before)
-            return follow(self, **kw)
-        monkeypatch.setattr(ControllerService, "webserver_apply", armed)
-        two.switch("r3", False)
-    else:
-        monkeypatch.setattr(ControllerService, "_stack_web_proxies", saved_before)
-        assert getattr(two.svc(), command)().ok
+            def armed(self, **kw):
+                patch.setattr(ControllerService, "_stack_web_proxies", saved_before)
+                return follow(self, **kw)
+            patch.setattr(ControllerService, "webserver_apply", armed)
+            two.switch("r3", False)
+        else:
+            patch.setattr(ControllerService, "_stack_web_proxies", saved_before)
+            assert getattr(two.svc(), command)().ok
     assert "meshtastic@r2" in two.svc().config().stackweb                 # anchor: it was saved
     assert two.served() == ({8445: False} if command == "switch" else {8445: False, 8446: False})
     assert asked and all(set(two.served()) <= ports for ports in asked)
-    monkeypatch.undo()
     assert WAITS in two.switch("r3", command == "switch")
 
 
@@ -379,9 +379,9 @@ def test_a_page_saved_during_the_firewall_check_is_neither_served_nor_confirmed(
         two.save(R1, 8445, PUBLIC)
         self._invalidate_config()
         return allowed, "" if allowed else "the firewall does not cover it", []
-    monkeypatch.setattr(ControllerService, "firewall_gate_activation", gate)
-    message = two.switch("r3", False)
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(ControllerService, "firewall_gate_activation", gate)
+        message = two.switch("r3", False)
     assert ("follow once the firewall" in message) == (not allowed)
     assert two.served() == ({8445: False} if allowed else {8445: False, 8446: False})
     policy = two.record() if allowed else two.svc()._ws_apply_pending_policy()
@@ -420,11 +420,11 @@ def test_an_error_in_the_apply_is_a_note_and_no_error_page(two, monkeypatch):
 
 def test_an_apply_the_firewall_defers_confirms_what_it_would_have_served(two, monkeypatch):
     two.save(R1, 8447)
-    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports: (False, "not covered", []))
-    assert not two.svc().webserver_apply().ok                             # the operator's Apply waits for the firewall
-    assert "follow once the firewall" in two.remove("r4")                 # no page of its own: the Apply keeps waiting
-    assert "follow once the firewall" in two.switch("r3", False)
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports: (False, "not covered", []))
+        assert not two.svc().webserver_apply().ok                         # the operator's Apply waits for the firewall
+        assert "follow once the firewall" in two.remove("r4")             # no page of its own: the Apply keeps waiting
+        assert "follow once the firewall" in two.switch("r3", False)
     assert two.switch("r3", True) == "r3 enabled"
     assert two.served() == {8446: False, 8447: False}
 

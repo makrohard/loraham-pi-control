@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import sys
 
 import marker_fixture
 
@@ -17,6 +18,7 @@ from htmlq import parse
 from read_only_guard import ReadOnlyGuard
 from seams import every_stack
 from lhpc.adapters.web.app import _LOOPBACK_HOSTS, run_server
+from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService, _proc_start_time
@@ -727,14 +729,23 @@ def test_install_confirm_shows_missing_system_deps(web, csrf):
 
 
 @pytest.mark.needs_session  # spawns a real process; identity_complete needs sid>0 (skips under sid==0)
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_install_runs_as_live_logged_job(web, csrf):
+def test_install_runs_as_live_logged_job(web, csrf, monkeypatch, real_spawn):
+    launched = []
+
+    def spawn(self, argv, log_path, cwd=None, env=None):
+        launched.append(argv)                       # a stand-in: the real child would install, and clone from the net
+        return real_spawn(argv, log_path, cwd, env)
+    monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
+    monkeypatch.setattr(ControllerService, "_web_admit_handshake", lambda self, log, attempt_id: ("admitted", ""))
     c = web()
     token = csrf(c)
     r = c.post("/action", data={"_csrf": token, "op": "install",
                                 "target": "kiss", "confirmed": "yes"})
     assert r.status_code == 302 and "/logs/" in r.headers["Location"]
     assert "job=" in r.headers["Location"]
+    (argv,) = launched
+    assert argv[:-1] == [sys.executable, "-m", "lhpc", "install", "kiss", "--yes", "--source", "pinned",
+                         "--web-result", "install-kiss.log", "--attempt-id"]
 
 
 @pytest.mark.contract
@@ -2706,7 +2717,7 @@ def test_the_meshcore_mode_is_saved_in_settings_only(tmp_path, web, csrf):
     assert c.post("/stacks/meshcore/mode", data={"_csrf": tok, "mode": "repeater"}).status_code in (404, 405)
     body = c.get("/stacks/meshcore/body").get_data(as_text=True)
     assert 'id="stack-mode-meshcore"' not in body
-    svc = ControllerService(paths=Paths(runtime_root=tmp_path))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     refused = svc.save_config("meshcore", {"file_mode": "repeater"})         # the save-time rule, CLI too
     text = refused.summary + " " + " ".join(refused.details)
     assert not refused.ok and "`lhpc config meshcore@r2 repeater_name <name>`" in text     # its instance (W323)

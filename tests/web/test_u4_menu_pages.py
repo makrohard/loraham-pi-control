@@ -12,6 +12,7 @@ from htmlq import parse
 from lhpc.adapters.web import submenus
 from lhpc.core import config as cfgmod
 from lhpc.core import radio_start
+from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.model import ResourceConflict
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -598,10 +599,14 @@ _MATRIX = [
 
 
 @pytest.mark.parametrize("radios, page", _MATRIX, ids=[p.split("/menu/")[1] for _r, p in _MATRIX])
-def test_every_form_on_a_level_page_returns_to_it(tmp_path, web, radios, page):
+def test_every_form_on_a_level_page_returns_to_it(tmp_path, web, monkeypatch, real_spawn, radios, page):
     """Each POST form of the page, sent with the fields the page rendered (CSRF and `return`
     included): a redirect to the Stacks page comes back to this page, on success and on refusal; a
     confirm page it renders carries the `return` on; a log or job page is not the Stacks page."""
+    # a Start's job is a stand-in: the real child would look at this host
+    monkeypatch.setattr(Lifecycle, "_real_spawn",
+                        lambda self, argv, log_path, cwd=None, env=None: real_spawn(argv, log_path, cwd, env))
+    monkeypatch.setattr(ControllerService, "_web_admit_handshake", lambda self, log, attempt_id: ("admitted", ""))
     c, _svc = _client(web, tmp_path, radios)
     doc = parse(_html(c, page))
     forms = [f for f in doc.find("form") if (f.attrs.get("method") or "").lower() == "post"]
