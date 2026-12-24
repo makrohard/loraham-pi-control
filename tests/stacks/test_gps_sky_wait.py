@@ -8,9 +8,6 @@ now waits for the next one, bounded, and a list is remembered for 30 s.
 """
 
 import json
-import socket
-import threading
-import time
 import types
 
 import pytest
@@ -43,6 +40,29 @@ def _sky(*prns, device=A) -> bytes:
                                  for p in prns]})
 
 
+def _field_cadence(fake_clock, monkeypatch, list_every):
+    """`_gpsd_lines` at the field's cadence on `fake_clock`: a TPV and a DOP-only SKY every second, the list in every
+    `list_every`th. The field's wait and memo times are set. Returns the list of reads, one deadline each."""
+    monkeypatch.setattr(_gps, "SKY_WAIT_S", 6.0)
+    monkeypatch.setattr(_gps, "SKY_MEMO_S", 30.0)
+    monkeypatch.setattr(_gps, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic))
+    t0, reads = fake_clock.monotonic(), []
+
+    def lines(_host, _port, _request, deadline):
+        reads.append(deadline)
+        yield from (("json", json.loads(ln)) for ln in (VERSION, DEV_A))
+        while True:
+            k = int(fake_clock.monotonic() - t0) + 1            # the next whole second of gpsd's own cadence
+            if t0 + k > deadline:
+                break
+            fake_clock.advance(t0 + k - fake_clock.monotonic())
+            for ln in (_tpv(), _dop_sky(), *([_sky(1, 2, 3)] if k % list_every == 0 else [])):
+                yield "json", json.loads(ln)
+        fake_clock.advance(max(0.0, deadline - fake_clock.monotonic()))
+    monkeypatch.setattr(_gps, "_gpsd_lines", lines)
+    return reads
+
+
 # --- the bounded wait ----------------------------------------------------------------------------
 # The wait is a second connection to gpsd. `preloaded_gpsd` hands each connection its script already
 # written, so the budget's read never races a fake's thread; whether a read waited is its connection
@@ -69,15 +89,13 @@ def test_the_wait_takes_the_whole_burst_of_a_list(preloaded_gpsd, monkeypatch):
     assert srv.connects == 2
 
 
-@pytest.mark.wallclock("the wait's real end at SKY_WAIT_S is what is measured")
-def test_without_a_list_in_the_wait_the_read_ends_at_the_bound(preloaded_gpsd, monkeypatch):
-    monkeypatch.setattr(_gps, "SKY_WAIT_S", 0.8)
-    srv = preloaded_gpsd([VERSION, DEV_A, _tpv(), _dop_sky()])
-    t0 = time.monotonic()
-    r = _gps.gpsd_snapshot("127.0.0.1", srv.port, timeout=0.3)
-    took = time.monotonic() - t0
+def test_without_a_list_in_the_wait_the_read_ends_at_the_bound(fake_clock, monkeypatch):
+    # The wait counts from the read's start, not from the end of its budget.
+    reads = _field_cadence(fake_clock, monkeypatch, list_every=1000)
+    t0 = fake_clock.monotonic()
+    r = _gps.gpsd_snapshot("gpsd.test", 2947, timeout=2.5)
     assert r["state"] == "3d" and r["satellites"] == [] and r["sats_seen"] is None
-    assert srv.connects == 2 and 0.7 <= took < 1.5
+    assert len(reads) == 2 and fake_clock.monotonic() - t0 == pytest.approx(6.0)
 
 
 def test_a_remembered_list_ends_the_read_at_its_budget(preloaded_gpsd, monkeypatch):
@@ -172,69 +190,16 @@ def test_the_memo_covers_the_measured_worst_miss(monkeypatch):
     assert _gps.SKY_MEMO_S >= 30.0 and _gps.SKY_WAIT_S >= 6.0
 
 
-# --- the field cadence, scaled -------------------------------------------------------------------
+# --- the field cadence ---------------------------------------------------------------------------
 
-class _CadenceGpsd:
-    """gpsd at the measured cadence on one shared clock: every `period` a TPV and a DOP-only SKY,
-    every fifth period the satellite SKY. The clock runs independently of client connections, as
-    gpsd's receiver does."""
-
-    def __init__(self, period):
-        self.period = period
-        self.t0 = time.monotonic()    # wallclock: the receiver's own clock, as gpsd's runs
-        self._srv = socket.socket()
-        self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._srv.bind(("127.0.0.1", 0))
-        self._srv.listen(8)
-        self.port = self._srv.getsockname()[1]
-        self._stop = threading.Event()
-        threading.Thread(target=self._accept, daemon=True).start()
-
-    def _accept(self):
-        while not self._stop.is_set():
-            try:
-                self._srv.settimeout(0.2)
-                conn, _ = self._srv.accept()
-            except OSError:
-                continue
-            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
-
-    def _serve(self, conn):
-        with conn:
-            try:
-                conn.settimeout(1.0)
-                conn.recv(4096)
-                conn.sendall(VERSION + DEV_A)
-                k = int((time.monotonic() - self.t0) / self.period) + 1    # wallclock: the cadence
-                while not self._stop.is_set():
-                    delay = self.t0 + k * self.period - time.monotonic()    # wallclock: the cadence
-                    if delay > 0:
-                        time.sleep(delay)    # wallclock: the cadence's next period
-                    conn.sendall(_tpv() + _dop_sky() + (_sky(1, 2, 3) if k % 5 == 0 else b""))
-                    k += 1
-            except OSError:
-                return
-
-    def close(self):
-        self._stop.set()
-        self._srv.close()
-
-
-@pytest.mark.slow                   # ~25 s of real time: the field cadence at a fifth of its speed
-@pytest.mark.wallclock("the field cadence on a real clock: the poll cycle drifts against the list period")
-def test_the_console_poll_never_shows_an_empty_sky_at_the_field_cadence(monkeypatch):
-    scale = 0.2                     # scale field timings except the sky wait's absolute margin
-    monkeypatch.setattr(_gps, "SKY_MEMO_S", 30.0 * scale)
-    srv = _CadenceGpsd(period=1.0 * scale)
-    # one list period (5 cadence periods) plus the field's absolute 1 s margin (6 s vs 5 s): scaled, the margin
-    # would be 0.2 s for a thread wake, a send and a parse
-    monkeypatch.setattr(_gps, "SKY_WAIT_S", 5 * srv.period + 1.0)
-    try:
-        counts = []
-        for _ in range(20):        # the row: 20 polls, each 3 s after the previous answer
-            r = _gps.gpsd_snapshot("127.0.0.1", srv.port, timeout=2.5 * scale)
-            counts.append(len(r["satellites"]))
-            time.sleep(3.0 * scale)
-    finally:
-        srv.close()
-    assert counts.count(0) == 0, counts
+@pytest.mark.parametrize("phase", [0.2, 1.2, 2.2, 3.2, 4.2])     # s into the 5 s list period at the first poll
+def test_the_console_poll_never_shows_an_empty_sky_at_the_field_cadence(fake_clock, monkeypatch, phase):
+    """The row on a fake clock, with the field's own times: the list every 5 s; 20 polls, each reads 2.5 s and starts
+    3 s after the previous answer."""
+    _field_cadence(fake_clock, monkeypatch, list_every=5)
+    fake_clock.advance(phase)
+    counts = []
+    for _ in range(20):
+        counts.append(len(_gps.gpsd_snapshot("gpsd.test", 2947, timeout=2.5)["satellites"]))
+        fake_clock.advance(3.0)
+    assert counts == [3] * 20

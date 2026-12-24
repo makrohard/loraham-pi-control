@@ -508,13 +508,18 @@ def fake_daemon(tmp_path, short_tmp_path):
 @pytest.mark.slow
 def test_a_fake_daemon_that_never_opens_its_socket_is_stopped_and_reaped(fake_daemon, tmp_path, monkeypatch):
     """The leak of 2026-11-07: a fake that never served its socket (an older fake, without --id) failed the spawn's
-    wait before the test held it, and kept running. This one also ignores SIGTERM, so the stop must kill it."""
+    wait before the test held it, and kept running. This one also ignores SIGTERM, so the stop must kill it. It
+    inherits that from the test process: a stand-in that set it itself could meet the SIGTERM before it did."""
     import lhpc_testlab
     silent = tmp_path / "silent"
-    silent.write_text("import signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nsignal.pause()\n")
+    silent.write_text("import signal\nsignal.pause()\n")
     monkeypatch.setattr(lhpc_testlab, "data_path", lambda *parts: silent)
-    with pytest.raises(AssertionError, match=r"^fake daemon did not open its socket$"):
-        fake_daemon(rid="r1", wait_s=0.5)
+    was = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        with pytest.raises(AssertionError, match=r"^fake daemon did not open its socket$"):
+            fake_daemon(rid="r1", wait_s=0.5)
+    finally:
+        signal.signal(signal.SIGTERM, was)
     [proc] = fake_daemon.procs
     assert proc.returncode == -signal.SIGKILL
 

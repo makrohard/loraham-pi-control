@@ -3,18 +3,20 @@ parser on canned sentences, the bridge's best-effort monitor socket over a FIFO 
 console's three states with the lock sequence over a pty device. The safety property under test is
 "never a second reader on a serial port"."""
 
+import contextlib
 import json
 import os
 import socket
 import threading
 import time
+import types
 from contextlib import ExitStack
 
 import pytest
 import repo_paths
 
 from lhpc.core import gps as _gps
-from lhpc.core import reslock
+from lhpc.core import reslock, service_admission, service_gps
 from lhpc.core.config import save_gps
 from lhpc.core.gps import NmeaSnapshot
 from lhpc.core.model import RunState
@@ -696,47 +698,35 @@ def test_a_consumer_that_starts_during_the_check_is_seen_by_the_recheck(tmp_path
     assert m["state"] == "held" and "started while" in m["note"] and calls == []
 
 
-@pytest.mark.wallclock("a stalled probe and the claim's real hold time against the sample window are the claim")
-def test_a_stalled_source_probe_cannot_extend_the_claim(tmp_path, pty_device, monkeypatch):
-    """Audit P1: the re-check under the claim must not build a snapshot — a source probe
-    (git, 3 s per checkout) would hold the receiver claim past the lifecycle's 5 s wait. A
-    stalled probe and a stalled snapshot are both left running; the claim is held only for the
-    runtime check and the bounded read, and the snapshot is built exactly once, BEFORE it."""
+def test_a_source_probe_never_runs_under_the_claim(tmp_path, pty_device, monkeypatch, fake_clock):
+    """Audit P1: the re-check under the claim must not build a snapshot: a source probe (git, 3 s per checkout) would
+    hold the receiver claim past the lifecycle's 5 s wait. The one snapshot is built BEFORE the claim."""
     from lhpc.core import status as _status
     _master, dev = pty_device
     svc = _svc_nmea(tmp_path, dev, monkeypatch)
     svc._MONITOR_SAMPLE_S = 0.4
-    held: list = []
-    probes_before: list = []
-    real_probe = _status.probe_source
+    monkeypatch.setattr(service_gps, "time", fake_clock)      # only the monitor's own waits move it
+    events, held = [], []
+    real_probe, real_lock = _status.probe_source, reslock.operation_lock
 
     def probe(*a, **k):
-        if held and len(held[-1]) == 2:                     # inside the claim: stall, then fail
-            time.sleep(3.0)
-            raise AssertionError("a source probe ran under the receiver claim")
-        probes_before.append(time.monotonic())              # before it: the real (fast) probe
+        events.append("probe")
         return real_probe(*a, **k)
     monkeypatch.setattr(_status, "probe_source", probe)
-    real_lock = reslock.operation_lock
 
-    def timed_lock(paths, key, op, target, **kw):
-        cm = real_lock(paths, key, op, target, **kw)
-
-        class _Timed:
-            def __enter__(self):
-                held.append(["in", time.monotonic()])
-                return cm.__enter__()
-
-            def __exit__(self, *exc):
-                held[-1].append(time.monotonic())
-                return cm.__exit__(*exc)
-        return _Timed()
-    monkeypatch.setattr(reslock, "operation_lock", timed_lock)
+    @contextlib.contextmanager
+    def seen_lock(paths, key, op, target, **kw):
+        with real_lock(paths, key, op, target, **kw) as got:
+            events.append("claimed")
+            t0 = fake_clock.monotonic()
+            yield got
+            held.append(fake_clock.monotonic() - t0)
+        events.append("released")
+    monkeypatch.setattr(reslock, "operation_lock", seen_lock)
     m = svc.gps_monitor()                                   # unpinned: the real prober runs
     assert m["state"] == "no-data"                          # the sample ran (silent pty)
-    assert probes_before and len(held) == 1
-    assert max(probes_before) < held[0][1]                  # every source probe BEFORE the claim
-    assert held[0][2] - held[0][1] < svc._MONITOR_SAMPLE_S + 0.5   # claim = check + read only
+    assert events[0] == "probe" and events[-2:] == ["claimed", "released"] and events.count("claimed") == 1, events
+    assert held == [pytest.approx(svc._MONITOR_SAMPLE_S, abs=0.06)]     # the hold is the read's window, no more
 
 
 @pytest.mark.wallclock("a stalled unit probe against the hold budget; the real elapsed time is the claim")
@@ -790,36 +780,41 @@ def test_bytes_without_sentences_is_no_data_binary_hint(tmp_path, pty_device, mo
 # --- the lifecycle's narrow wait for the monitor's claim (separate processes) -----------------
 
 _HOLD_SCRIPT = """
-import fcntl, json, os, sys, time
-root, key, mode, hold = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+import fcntl, sys
+root, key, mode = sys.argv[1:]
 from lhpc.core import reslock, runtime_fs
 from pathlib import Path
 from lhpc.core.paths import Paths
 paths = Paths(runtime_root=Path(root))
 if mode == "published":
     with reslock.operation_lock(paths, key, "gps-monitor", "gps"):
-        print("held", flush=True); time.sleep(hold)
+        print("held", flush=True); sys.stdin.read()
 elif mode == "other":
     with reslock.operation_lock(paths, key, "build", "x"):
-        print("held", flush=True); time.sleep(hold)
+        print("held", flush=True); sys.stdin.read()
 else:  # "unpublished": the flock without an owner record (mid-publication / mid-release window)
     from pathlib import Path
     lockfile = paths.under("state", "locks", reslock.canonical_key(key) + ".lock")
     fh = runtime_fs.open_lock(paths, lockfile)
     fcntl.flock(fh, fcntl.LOCK_EX)
-    print("held", flush=True); time.sleep(hold)
+    print("held", flush=True); sys.stdin.read()
     fcntl.flock(fh, fcntl.LOCK_UN)
 """
 
 
-def _hold_in_child(tmp_path, key, mode, hold):
+@contextlib.contextmanager
+def _held_by_a_child(tmp_path, key, mode):
+    """A child process holds the claim until the yielded `release()`, at the latest until the block ends."""
     import subprocess
     import sys
     env = dict(os.environ, PYTHONPATH=str(repo_paths.REPO))
-    p = subprocess.Popen([sys.executable, "-c", _HOLD_SCRIPT, str(tmp_path), key, mode, str(hold)],
-                         stdout=subprocess.PIPE, text=True, env=env)
-    assert p.stdout.readline().strip() == "held"
-    return p
+    with subprocess.Popen([sys.executable, "-c", _HOLD_SCRIPT, str(tmp_path), key, mode],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env) as p:
+        def release():
+            p.stdin.close()
+            assert p.wait() == 0
+        assert p.stdout.readline().strip() == "held"
+        yield release
 
 
 def _acquire(svc, key, op):
@@ -828,67 +823,57 @@ def _acquire(svc, key, op):
         return True
 
 
-@pytest.mark.wallclock("a child process holds the claim for 1 s: the start's real wait for its release is the claim")
 @pytest.mark.parametrize("mode", ["published", "unpublished"])
-@pytest.mark.slow                   # timed wait (CPU share 0.06 of 1.07 s serial)
-def test_a_start_waits_for_the_monitors_bounded_claim(tmp_path, mode):
+def test_a_start_waits_for_the_monitors_bounded_claim(tmp_path, monkeypatch, fake_clock, mode):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     key = "claim.gps.serial.dev.4:64"
-    child = _hold_in_child(tmp_path, key, mode, 1.0)
-    try:
-        t0 = time.monotonic()
+    waits = []
+    with _held_by_a_child(tmp_path, key, mode) as release:
+        def sleep(s):                                       # the start waits: the third time, the claim is released
+            waits.append(s)
+            fake_clock.advance(s)
+            if len(waits) == 3:
+                release()
+        monkeypatch.setattr(service_admission, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic, sleep=sleep))
         assert _acquire(svc, key, "start")
-        assert 0.5 < time.monotonic() - t0 < 4.0
-    finally:
-        child.wait(5)
+    assert len(waits) == 3
 
 
-@pytest.mark.wallclock("a child process holds the claim: failing fast, not waiting, is the claim")
-@pytest.mark.slow                   # timed wait (CPU share 0.05 of 1.07 s serial)
-def test_a_start_still_fails_fast_on_another_external_operation(tmp_path):
+def test_a_start_still_fails_fast_on_another_external_operation(tmp_path, monkeypatch, fake_clock):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     key = "claim.gps.serial.dev.4:64"
-    child = _hold_in_child(tmp_path, key, "other", 1.0)
-    try:
-        t0 = time.monotonic()
+    with _held_by_a_child(tmp_path, key, "other"):
+        monkeypatch.setattr(service_admission, "time", fake_clock)
+        t0 = fake_clock.monotonic()
         with pytest.raises(reslock.ResourceBusy):
             _acquire(svc, key, "start")
-        assert time.monotonic() - t0 < 0.5
-    finally:
-        child.wait(5)
+        assert fake_clock.monotonic() == t0                 # not one wait
 
 
-@pytest.mark.wallclock("a child process never releases: failing within the real deadline is the claim")
-def test_a_holder_that_never_releases_still_fails_within_the_deadline(tmp_path):
+def test_a_holder_that_never_releases_still_fails_within_the_deadline(tmp_path, monkeypatch, fake_clock):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    svc._SELF_LOCK_WAIT_S = 0.6
     key = "claim.gps.serial.dev.4:64"
-    child = _hold_in_child(tmp_path, key, "published", 5.0)
-    try:
-        t0 = time.monotonic()
+    with _held_by_a_child(tmp_path, key, "published"):
+        t0 = fake_clock.monotonic()
+
+        def sleep(s):
+            fake_clock.advance(s)
+            assert fake_clock.monotonic() - t0 < 60, "the wait has no end"     # a red test, not a hung run
+        monkeypatch.setattr(service_admission, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic, sleep=sleep))
         with pytest.raises(reslock.ResourceBusy):
             _acquire(svc, key, "start")
-        assert time.monotonic() - t0 < 2.0
-    finally:
-        child.terminate()
-        child.wait(5)
+        assert svc._SELF_LOCK_WAIT_S <= round(fake_clock.monotonic() - t0, 6) < svc._SELF_LOCK_WAIT_S + 0.2
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_only_gps_keys_during_start_get_the_wait(tmp_path):
+@pytest.mark.parametrize("key, op", [("claim.loraham.radio.433", "start"), ("claim.gps.serial.dev.4:64", "stop")])
+def test_only_gps_keys_during_start_get_the_wait(tmp_path, monkeypatch, fake_clock, key, op):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    child = _hold_in_child(tmp_path, "claim.loraham.radio.433", "published", 1.0)
-    try:
+    with _held_by_a_child(tmp_path, key, "published"):
+        monkeypatch.setattr(service_admission, "time", fake_clock)
+        t0 = fake_clock.monotonic()
         with pytest.raises(reslock.ResourceBusy):
-            _acquire(svc, "claim.loraham.radio.433", "start")
-    finally:
-        child.wait(5)
-    child = _hold_in_child(tmp_path, "claim.gps.serial.dev.4:64", "published", 1.0)
-    try:
-        with pytest.raises(reslock.ResourceBusy):
-            _acquire(svc, "claim.gps.serial.dev.4:64", "stop")
-    finally:
-        child.wait(5)
+            _acquire(svc, key, op)
+        assert fake_clock.monotonic() == t0                 # not one wait
 
 
 def test_the_monitor_path_appears_only_once_it_accepts(short_tmp_path, monkeypatch):
