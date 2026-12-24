@@ -32,6 +32,7 @@
 - "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
 - Saving the +20 dBm permission stays on the radio it was saved for; on a box with two radios it went to the first one's
   switch, where the save looked undone
+- The Webserver Monitor names the box's address with `http://` when the console is served over plain `http`
 
 How to fix
 
