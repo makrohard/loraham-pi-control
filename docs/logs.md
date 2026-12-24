@@ -63,7 +63,7 @@ appends to, so lhpc rolls it when over the cap (keeping the last ~5 MB in `.1`) 
 when a page read finds it over, and at each console pass; a failed roll is retried at the next
 check. Between checks it grows by what the node writes.
 
-**The log page** (`/logs/<writer>?job=<file>[&radio=<rid>]`) serves every RF log. Each dashboard radio card
+**The log page** (`/logs/<writer>?job=<file>[&radio=<rid>]`) serves every RF log. Each radio card on Home
 links it under the daemon control: the radio's daemon log, then *RF log:* the radio's daemon file and
 the file of each registered stack on that radio. Under the header, a radio row lists every enabled
 radio (a pill opens that radio's own file); a stack row lists the shown radio's RF logs (its

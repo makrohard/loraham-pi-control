@@ -42,6 +42,7 @@ def _top(doc, main):
     ("/stacks/menus", ["Home", "Apps", "All menus"], None),
     ("/hardware", None, "‹ show in Stacks"),
     ("/stacks/chat/menu/stack-settings-chat?radio=r1", None, "‹ show in Stacks"),
+    ("/stacks/reticulum/menu/stack-settings-reticulum?radio=r1", None, "‹ show in Stacks"),
     ("/webserver/logs", None, "‹ show in Stacks"),
     ("/hardware/add", None, "‹ The radios"),
     ("/hardware/radio/r1", None, "‹ The radios"),
@@ -61,6 +62,10 @@ def test_the_nav_lines_come_first(client, path, crumbs, second):
         assert line.find("a", href="/"), path                                     # a Home link
     else:
         assert not line.find("a", href="/") and line.find("h2", class_="here")[0].text == "Home"
+    said = doc.text + " ".join(e["title"] or "" for e in doc.find("a"))
+    # the first page has one name, Home; the openHop repeater's own page is called dashboard
+    assert "dashboard" not in said.lower().replace("repeater dashboard", ""), path
+    assert path != "/" or doc.find("title")[0].text.startswith("Home ")
     nxt = top[1]
     if second:
         assert nxt.tag == "p" and nxt.has_class("pagebar") and doc.within(nxt).text.strip() == second, (path, nxt.classes)

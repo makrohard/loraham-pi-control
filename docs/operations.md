@@ -42,7 +42,7 @@ a `kill` hint instead ([safety model](architecture.md#safety-model)).
 - An optional service that was started on its own (e.g. the MeshCore web UI without its
   "auto-start with the stack" tick) is started again after its stack; one that was stopped stays
   stopped.
-- A failed restore is not retried: the dashboard banner and `lhpc autostart` give the number of
+- A failed restore is not retried: the banner on Home and `lhpc autostart` give the number of
   failed stacks and the command `lhpc stack start <stack>@<rid>`. Log: `logs/lhpc-boot-restore.log` (web: **Apps → LoRaHAM Pi Control → Logs**, boot-restore).
 
 ## Install channels
@@ -351,7 +351,7 @@ exposure: [webserver.md](webserver.md).
   you confirm the unit rewrite) runs the integration repair there without restarting the console while the console can
   reach systemd; otherwise it names the shell command ([repair](deployment.md#self-update)).
 - **Hardware** (`/hardware`, one radio: `/hardware/radio/<id>`) — the **Hardware** link at the bottom of a
-  dashboard radio card and the daemon row's **Hardware** level.
+  radio card on Home and the daemon row's **Hardware** level.
 
 Lifecycle actions, power, Wi-Fi changes and self-update show their plan and need an **explicit confirm**; a routine Start
 or Restart (below), a settings save and the *Apply* buttons of a running daemon's radio parameters (only `MODE=FSK`
@@ -398,8 +398,8 @@ asks for saved firewall changes that are not applied yet, finishes an Apply the 
 client-CA CRL when [it is due](webserver.md#revocation), normalises certificates minted under an unverified clock, cuts the run
 logs and the controller's own logs over their trigger and rolls the Meshtastic trace. Each task's last success and last failure (UTC
 time and message) are kept in `state/maintenance.json`; `lhpc doctor` lists every task, and a task
-whose last run failed is shown on the dashboard until a later run succeeds. A record that cannot be
-written is logged by the console at once and shown by `lhpc doctor` and the dashboard as *stale*
+whose last run failed is shown on Home until a later run succeeds. A record that cannot be
+written is logged by the console at once and shown by `lhpc doctor` and Home as *stale*
 once its newest pass is older than 900 s (three of the 300 s cadence). No file yet reads
 *never run*. **Log retention while the
 console is stopped:** no log is cut on a schedule — a run log is cut only when its component
@@ -410,7 +410,7 @@ not at all, until the console's next pass. The trigger sizes: [logs](logs.md).
 
 ## Restart console
 
-**Restart console** on the dashboard's system card, before Reboot… / Shut down…, restarts only the web console
+**Restart console** on Home's system card, before Reboot… / Shut down…, restarts only the web console
 (`lhpc-web.service`); the box, the running stacks and their build and test jobs keep running. It runs at once, with
 no confirm page, and shows the "Restarting" page; return to the console with its button. The self-update helper
 unit stops and starts the console ([deployment.md](deployment.md#self-update)). The button shows only on the
@@ -420,7 +420,7 @@ start: start the console again with the [restart-limit recovery](deployment.md#r
 
 ## Reboot / Shut down
 
-The dashboard's system card ends with **Reboot…** / **Shut down…** (each behind a confirm page).
+Home's system card ends with **Reboot…** / **Shut down…** (each behind a confirm page).
 They act through logind (`systemctl reboot|poweroff`), a graceful teardown; running stacks come
 back via boot restore. A button renders only when logind authorizes that action for the operator
 (`CanReboot` / `CanPowerOff`, probed per button), because the rule file

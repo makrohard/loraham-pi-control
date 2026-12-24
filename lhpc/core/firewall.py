@@ -329,7 +329,7 @@ def render_apply_script(candidate_json: str, uid: int | None = None) -> str:
         f"systemctl start {CHECKER_TIMER}",
         f"systemctl restart {REQUEST_SOCKET_UNIT}",
         f"{HELPER_DEST} check || true",
-        'echo "apply finished — dashboard shows the verified state after the next refresh"',
+        'echo "apply finished — the console shows the verified state after the next refresh"',
     ]
     return "\n".join(lines + body) + "\n"
 

@@ -153,7 +153,7 @@ after 60 s). Running fakes poll the scenario file and follow within a second.
   is down, without a reset;
   `lhpc-testlab status` shows scenario, simulated boot and recent lab events.
 
-The dashboard's **Reboot** is simulated: owned process groups are killed (their ownership records
+Home's **Reboot** is simulated: owned process groups are killed (their ownership records
 kept, as after a power cut), the boot identity advances and the production boot restore runs (its
 journal: `state/boot-restore.json`); its one gate that reads the host's systemd user units counts
 as passed, because the lab's console is not a user unit. The console stays up (the event log says
@@ -171,8 +171,8 @@ LHPC_SLOW_BUILD=1 SLOW_CPUS=0.25 SLOW_MEM=416m SLOW_WRITE_IOPS=120 SLOW_READ_IOP
 ```
 
 With `LHPC_OFFLINE_CONSOLE=1` (set in CI, needs the lab image) the acceptance lane also starts a second
-console whose binary-index fetch goes to a closed proxy and checks that meshtastic's Update confirmation and the
-dashboard answer within 15 s (commands run with the runner's own environment are not covered).
+console whose binary-index fetch goes to a closed proxy and checks that meshtastic's Update confirmation and
+Home answer within 15 s (commands run with the runner's own environment are not covered).
 
 **From a worktree, prefix these with `PYTHONPATH=$PWD:$PWD/testlab`** (or re-run
 `pip install -e . && pip install -e ./testlab` there): the lab lanes' console and CLI

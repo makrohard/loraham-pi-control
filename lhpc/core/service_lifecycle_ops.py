@@ -1048,7 +1048,7 @@ class LifecycleOpsMixin:
                 marked = self.mark_shown(stack.id, prep.inst, cfg_band)
                 blocker = self.install_blocker(comp)
                 marker_note = ("" if marked else
-                               " (note: the dashboard may not show the start command)")
+                               " (note: Home may not show the start command)")
                 if blocker:
                     _refuse(comp, stack, f"interactive but {blocker}")
                 else:
@@ -1185,7 +1185,7 @@ class LifecycleOpsMixin:
             summary = f"Run FAILED for '{target}': {', '.join(failed)} did not start/verify."
         elif required_manual:
             summary = (f"Run for '{target}': manual start required for "
-                       f"{', '.join(required_manual)} — see the dashboard.")
+                       f"{', '.join(required_manual)} — see the console's Home page.")
         else:
             summary = f"Run applied for '{target}'."
         if ok and prep.target_is_stack:

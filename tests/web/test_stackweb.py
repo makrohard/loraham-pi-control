@@ -667,6 +667,7 @@ def test_configure_discloses_the_bypass_in_its_details(tmp_path):
     assert res.ok
     assert any("bypassing this proxy" in d for d in res.details)
     assert any("managed firewall can close" in d for d in res.details)
+    assert "Apps -> LoRaHAM Pi Control -> Firewall" in "".join(res.details)         # a path the menu has
 
 
 def test_local_needs_no_confirmation_via_configure(tmp_path):

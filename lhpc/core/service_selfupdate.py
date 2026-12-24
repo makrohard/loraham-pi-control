@@ -299,7 +299,7 @@ class SelfUpdateOpsMixin:
                  "required": False, "bootstrap": False,
                  "satisfied": self.power_supported(),
                  "install": _deps_mod.power_rule_install_cmd(_getpass.getuser()),
-                 "purpose": "the dashboard's Reboot / Shut down buttons (logind authorization; "
+                 "purpose": "Home's Reboot / Shut down buttons (logind authorization; "
                             "buttons stay hidden until this is installed)"},
             ]},
             {"title": "Clock controls", "deps": [       # as the Power row above: polkit's verdict, cached

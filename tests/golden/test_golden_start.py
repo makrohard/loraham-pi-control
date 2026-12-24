@@ -224,7 +224,7 @@ def test_interactive_launch_is_manual_required(kiss_box, run_op):
     run = run_op(box.root, lambda: box.svc.start("chat", apply=True))
     assert run.fields == {
         "ok": False,
-        "summary": "Run for 'chat': manual start required for loraham-chat — see the dashboard.",
+        "summary": "Run for 'chat': manual start required for loraham-chat — see the console's Home page.",
         "data_keys": [],
         "next_commands": ["lhpc status chat", "lhpc logs chat", "lhpc stack stop chat@r1"],
         "heads": ["[ok] daemon", "[manual_required] loraham-chat"],
