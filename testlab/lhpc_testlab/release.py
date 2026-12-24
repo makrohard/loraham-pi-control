@@ -527,12 +527,12 @@ DEVELOP_SHA = Path(__file__).resolve().parents[1] / "meshtastic-develop.sha"    
 
 
 def unmarked_lhpc(env: dict, what: str, *args: str, timeout: float = 300.0):
-    """One `lhpc` command of the daemon leg. A failed TRANSFER is repeated with the backoff and leads
-    EXTERNAL-UNAVAILABLE; any other failure is an ordinary, unmarked one. Returns the result."""
+    """One `lhpc` command of the daemon leg or of the acceptance chain. A failed TRANSFER is repeated with the backoff
+    and leads EXTERNAL-UNAVAILABLE; any other failure is an ordinary, unmarked one. Returns the result."""
     r, ext = transfer(what, lambda: run_lhpc(env, *args, timeout=timeout), decisive_text=_step_text)
     assert r.returncode == 0, (
-        f"{ext}`lhpc {' '.join(args)}` failed (rc {r.returncode}) — UNMARKED: the daemon leg judges a recorded "
-        f"develop commit and the lab's fake daemon, not the candidate's pins: {r.stdout[-2000:]}\n{r.stderr[-800:]}")
+        f"{ext}`lhpc {' '.join(args)}` failed (rc {r.returncode}) — UNMARKED: this step names no stack to hold back: "
+        f"{r.stdout[-2000:]}\n{r.stderr[-800:]}")
     return r
 
 

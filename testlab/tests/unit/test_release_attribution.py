@@ -1914,6 +1914,29 @@ def test_a_daemon_leg_install_that_failed_on_a_transfer_is_external_and_never_ma
     assert "STACK-REGRESSION" not in msg and calls["install"] == 3      # 1 + 2 retries
 
 
+@pytest.mark.parametrize("stack, case", [("graywolf", "test_graywolf_shows_injected_station"),
+                                         ("meshcore", "test_meshcore_real_process_over_fake_868")])
+@pytest.mark.parametrize("verb", ["install", "build"])
+def test_the_acceptance_chain_repeats_a_step_that_failed_on_a_transfer(monkeypatch, stack, case, verb):
+    """The lane's own two cases, up to their start: a dropped transfer in either step is ridden out, a real failure of the
+    build ends the case on its first try."""
+    dropped, real = _Done(1, CLONE_DNS), _Done(1, "ERR   it did not build\n")
+    answers = {"install": [_Done(0)], "build": [real]}
+    answers[verb] = [dropped, *answers[verb]]
+    calls = _lhpc(monkeypatch, **answers)
+
+    def plain(env, *args, check=False, timeout=0):
+        r = rel.run_lhpc(env, *args)
+        assert r.returncode == 0, f"`lhpc {' '.join(args)}` is not repeated"
+    chain_case = _rv_function(case, _RV.parents[1] / "acceptance" / "test_chain_roundtrip.py", pytest=pytest,
+                              shutil=types.SimpleNamespace(which=lambda name: name), run_lhpc=plain,
+                              unmarked_lhpc=rel.unmarked_lhpc)
+    with pytest.raises(AssertionError) as exc, pytest.warns(UserWarning, match=f"{verb}:{stack}"):
+        chain_case(types.SimpleNamespace(env={"LHPC_RUNTIME_ROOT": "/nonexistent"}))
+    assert f"`lhpc build {stack} --yes` failed (rc 1)" in str(exc.value)
+    assert calls == {"install": 1, "build": 1, verb: 2}
+
+
 # --- the daemon leg asks the radio's own daemon socket, in the lab root ------------------------------------------
 import socketserver as _socketserver  # noqa: E402
 

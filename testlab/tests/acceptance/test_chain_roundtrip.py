@@ -15,6 +15,7 @@ from lhpc_testlab.release import (
     KISS_TCP,
     MESHCORE_COMPANION,
     plugin_manager_pids,
+    unmarked_lhpc,
     wait_http,
     wait_tcp,
 )
@@ -133,8 +134,8 @@ def test_graywolf_shows_injected_station(chain):
         pytest.skip("dpkg-deb not installed (graywolf fetch unpacks a .deb)")
     import urllib.error
     import urllib.request  # rule-4: lab-local server
-    run_lhpc(chain.env, "install", "graywolf", "--yes", check=True, timeout=900)
-    run_lhpc(chain.env, "build", "graywolf", "--yes", check=True, timeout=900)
+    unmarked_lhpc(chain.env, "install:graywolf", "install", "graywolf", "--yes", timeout=900)
+    unmarked_lhpc(chain.env, "build:graywolf", "build", "graywolf", "--yes", timeout=900)
     run_lhpc(chain.env, "stack", "start", named(chain.env, "graywolf"), "--yes", check=True, timeout=300)
     try:
         assert wait_http(f"http://127.0.0.1:{GRAYWOLF_UI}/", 120, accept=(200, 401, 403)), \
@@ -178,8 +179,8 @@ def test_meshcore_real_process_over_fake_868(chain):
     """The real MeshCore host (python venv) starts against the fake 868 daemon and serves its
     companion port, and stops verified — the second real stack family on the chain. The
     release lane proves the same start at release time; this runs on every push."""
-    run_lhpc(chain.env, "install", "meshcore", "--yes", check=True, timeout=900)
-    run_lhpc(chain.env, "build", "meshcore", "--yes", check=True, timeout=900)
+    unmarked_lhpc(chain.env, "install:meshcore", "install", "meshcore", "--yes", timeout=900)
+    unmarked_lhpc(chain.env, "build:meshcore", "build", "meshcore", "--yes", timeout=900)
     r = run_lhpc(chain.env, "stack", "start", named(chain.env, "meshcore"), "--yes", timeout=300)
     try:
         # DEC-W384aq: a failed start names itself: the whole `stack start` output and the gps feed's own log

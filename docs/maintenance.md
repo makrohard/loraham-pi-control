@@ -131,8 +131,9 @@ via `packageCacheDir`; acquisition steps in CI, testlab and Pages are retried.) 
 - **The demo's dependency closure.** `micropip.install()` resolves the lhpc wheel's `flask`,
   `werkzeug` and `waitress` from PyPI and `cryptography` with its dependencies from jsDelivr. The
   gate is not retried, so a failure stays visible; the deployed demo uses the same CDN at run time.
-- **The testlab acceptance clones.** The chain fixture's kiss and the graywolf, meshcore and
-  meshcom cases clone from live remotes; the product's `_clone` has no transport retry.
+- **The testlab acceptance lane's Graywolf and MeshCore steps.** Their clones read the mirrors; the
+  Graywolf release download and MeshCore's Python packages come live. A step that failed on a
+  transfer is repeated ([testlab](testlab.md#running-the-verification-lanes)).
 
 How each would be closed: [backlog](backlog.md#gates-that-still-fetch-at-test-time).
 

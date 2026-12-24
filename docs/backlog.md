@@ -51,6 +51,5 @@ Some test gates still reach the network while they run
 
 - **The demo's dependency closure:** vendoring about a dozen wheels, several the exact
   `cp312 pyodide_2024_0_wasm32` files in `pyodide-lock.json`, re-pinned with every Pyodide move.
-- **The testlab acceptance clones:** baking the checkouts into the devcontainer image and serving
-  them through the lab's `adopt_search_root`, not faking sources (`test_kiss_rx_and_tx_round_trip`
-  asserts real AX.25 bytes off a real TNC): an image plus a lab change.
+- **The testlab acceptance lane's Graywolf and MeshCore steps:** acquiring the Graywolf `.deb` and
+  MeshCore's wheels before the lane, as the `slow-build` job does for its timed builds.
