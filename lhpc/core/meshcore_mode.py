@@ -121,8 +121,10 @@ def _mode_now(svc, inst):
 
 def with_companion_lock(svc, comp, inst):
     """`comp` with the CLI lock of the radio whose Companion it connects to: that radio's Web UI waits on its own lock.
-    A node's port is its launch's while it runs, else its saved one. Two on the CLI's port: a launched one first, then
-    another radio's. None there, or the CLI on another host: the CLI's own radio's. Any other component unchanged."""
+    A node's port is its launch's while it runs, else its saved one. A node known to be repeater only does not count, one
+    whose running mode cannot be read does. Two on the CLI's port: a launched one first (of two, one whose mode is
+    known), then another radio's. None there, or the CLI on another host: the CLI's own radio's. Any other component
+    unchanged."""
     from . import commands, instances
     if comp.id != CLI_ID or not commands.own_rid(inst) or not _on_this_box(svc, CLI_ID, inst):
         return comp
@@ -135,10 +137,14 @@ def with_companion_lock(svc, comp, inst):
             return None
     base = svc._resolved_param_value(STACK_ID, "run", CLI_ID, "port", inst=inst)
     target = port(commands.Instance(inst.rid, bases={COMPANION_PORT: int(base)} if base.isdecimal() else None))
-    rids = [i.rid for i in instances.saved_insts(svc, STACK_ID) if i is not None and target is not None
-            and port(launched.get(i.rid) or instances._based(svc, STACK_ID, i)) == target
-            and (mode := _mode_now(svc, i)) is not None and clients_available(mode)]
-    rid = min(rids, key=lambda r: (r not in launched, r == inst.rid), default=inst.rid)
+    order = {}
+    for i in instances.saved_insts(svc, STACK_ID):
+        if i is None or target is None or port(launched.get(i.rid) or instances._based(svc, STACK_ID, i)) != target:
+            continue
+        mode = _mode_now(svc, i)
+        if mode is None or clients_available(mode):
+            order[i.rid] = (i.rid not in launched, i.rid in launched and mode is None, i.rid == inst.rid)
+    rid = min(order, key=order.get, default=inst.rid)
     return dataclasses.replace(comp, run_argv=tuple(t.replace("{instance_dir}", f"{rid}/") for t in comp.run_argv))
 
 

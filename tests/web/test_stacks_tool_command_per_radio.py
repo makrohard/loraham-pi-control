@@ -174,34 +174,106 @@ def test_a_cli_set_to_another_nodes_port_keeps_its_command(tmp_path, web, port, 
     assert not shown or box.text == _expected(tmp_path, "r3/", shown)      # r3's Web UI waits on r3's lock
 
 
-@pytest.mark.parametrize("rid, values, lock, shown", [
-    ("r2", {"port": "5133"}, "r3/", "127.0.0.1 -p 5266"),                              # r3's Companion
-    ("r3", {"port": "4867"}, "r2/", "127.0.0.1 -p 5133"),                              # r2's, a base below the default
-    ("r3", {"port": "5000"}, "r3/", "127.0.0.1 -p 5266"),                              # its own, saved as the default
-    ("r2", {"port": "5266"}, "r2/", "127.0.0.1 -p 5399"),                              # r4's port, but there is no r4
-    ("r2", {"port": "5100"}, "r2/", "127.0.0.1 -p 5233"),                              # no radio's port
-    ("r2", {"port": "5133", "host": "192.0.2.7"}, "r2/", "192.0.2.7 -p 5266")])        # another box's
-def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_path, rid, values, lock, shown):
-    # one client at a time: each radio's Web UI waits on its own radio's lock (red before: always the CLI's own radio's,
-    # so the other radio's Web UI reconnected and put the CLI out)
-    svc = _repeater_on_r2(tmp_path, live=True, saved="chat", launched="chat")
+CHAT, REPEATER, UNREADABLE = "chat", "repeater", None
+AT_DEFAULT = (CHAT, None, {})                       # runs on its default port, as its launch recorded
+CLI_ON_R3 = ("r2", "5133", "127.0.0.1", 5266)       # r2's CLI, the port saved for it, its host, the port it connects to
+CLI_ON_5366 = ("r2", "5233", "127.0.0.1", 5366)     # ... where r3's node listens with its port moved to 5100
+
+
+def _fits(port):
+    return "5999" if int(port) > 65000 else port
+
+
+def _by_hand(tmp_path, rid, port):
+    """A port out of range on `rid`, put into its file for the 5999 saved there: a save of it is refused."""
+    file = tmp_path / "config" / "stacks" / f"meshcore@{rid}.toml"
+    assert file.read_text().count("5999") == 1
+    file.write_text(file.read_text().replace("5999", port))
+
+
+def _node(tmp_path, svc, rid, mode, saved, launch):
+    """`rid`'s MeshCore node in `mode`, its port saved as `saved` (None: the default). `launch`: "stopped"; "running", with
+    no port recorded; or the ports its launch recorded, running too. While it runs, its saved mode is another one."""
+    runs = launch != "stopped"
+    other = CHAT if mode == REPEATER else REPEATER
+    values = {"file_mode": other if runs else mode, "file_repeater_name": "Relay 1", **({"port": _fits(saved)} if saved else {})}
     assert svc.save_config("meshcore", values, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
-    want = _expected(tmp_path, lock, 0).replace("127.0.0.1 -p 0", shown)
-    assert _cli_command(svc, rid) == want
-
-
-@pytest.mark.parametrize("mode, records", [("repeater", None), ("chat", {"r2": {}, "r3": {"5000": 5100}}),
-                                           ("chat", {"r3": {"5000": 5100}})])
-def test_the_lock_goes_by_the_port_each_node_listens_on(tmp_path, monkeypatch, mode, records):
-    # r3's node listens on 5366 (its saved base 5100), and r2's CLI is set there. r2 as a repeater has no Companion; r2 as
-    # chat still runs on the 5133 it was launched on, or is stopped and saved on 5366 too.
-    # Red before: r2's own lock, as only the default ports were compared.
-    svc = _repeater_on_r2(tmp_path, live=records is None or "r2" in records, saved=mode, launched=mode)
-    for rid, port in (("r3", "5100"), ("r2", "5233")):
-        assert svc.save_config("meshcore", {"port": port}, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
-    for pid, (rid, bases) in enumerate((records or {}).items(), 500):
-        radios_fixture.launch_record(tmp_path, "meshcore", "meshcore-node", rid, "868", pid)
+    if runs:
+        _launched(tmp_path, rid, mode)
+    if isinstance(launch, dict):
+        radios_fixture.launch_record(tmp_path, "meshcore", "meshcore-node", rid, "868", 600 + int(rid[1:]))
         (file,) = (tmp_path / "state" / "owned").glob(f"*__{rid}.json")
-        file.write_text(json.dumps({**json.loads(file.read_text()), "bases": bases}))
-    radios_fixture.live_records(monkeypatch, (500, 501) if records else ())
-    assert [_cli_command(svc, rid) for rid in ("r2", "r3")] == [_expected(tmp_path, "r3/", 5366)] * 2
+        file.write_text(json.dumps({**json.loads(file.read_text()), "bases": launch}))
+
+
+@pytest.mark.parametrize("cli, r2, r3, lock", [
+    # r3's node on its default port
+    (CLI_ON_R3, AT_DEFAULT, (CHAT, None, "running"), "r3"),
+    (CLI_ON_R3, AT_DEFAULT, (REPEATER, None, "running"), "r2"),
+    (CLI_ON_R3, AT_DEFAULT, (UNREADABLE, None, "running"), "r3"),
+    (CLI_ON_R3, AT_DEFAULT, (CHAT, None, "stopped"), "r3"),
+    (CLI_ON_R3, AT_DEFAULT, (REPEATER, None, "stopped"), "r2"),
+    # ... on its saved port
+    (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", "running"), "r3"),
+    (CLI_ON_5366, AT_DEFAULT, (REPEATER, "5100", "running"), "r2"),
+    (CLI_ON_5366, AT_DEFAULT, (UNREADABLE, "5100", "running"), "r3"),
+    (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", "stopped"), "r3"),
+    (CLI_ON_5366, AT_DEFAULT, (REPEATER, "5100", "stopped"), "r2"),
+    # ... on the port it was launched on, another one saved since
+    (CLI_ON_5366, AT_DEFAULT, (CHAT, "5150", {"5000": 5100}), "r3"),
+    (CLI_ON_5366, AT_DEFAULT, (REPEATER, "5150", {"5000": 5100}), "r2"),
+    (CLI_ON_5366, AT_DEFAULT, (UNREADABLE, "5150", {"5000": 5100}), "r3"),
+    (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", {}), "r2"),                             # not there yet: it still runs on 5266
+    # r2's own node counts as on the CLI's port too (the CLI's saved port is its node's): r3's goes first ...
+    (CLI_ON_R3, (CHAT, None, "running"), (CHAT, None, "running"), "r3"),
+    (CLI_ON_R3, (CHAT, None, "running"), (UNREADABLE, None, "running"), "r3"),
+    (CLI_ON_R3, (REPEATER, None, "running"), (CHAT, None, "running"), "r3"),
+    (CLI_ON_R3, (UNREADABLE, None, "running"), (CHAT, None, "running"), "r3"),
+    (CLI_ON_5366, (CHAT, None, "stopped"), (CHAT, "5100", "stopped"), "r3"),
+    (CLI_ON_5366, (CHAT, None, "stopped"), (CHAT, "5100", {"5000": 5100}), "r3"),
+    # ... unless only r2's was launched there
+    (CLI_ON_5366, (CHAT, None, {"5000": 5233}), (CHAT, "5100", "stopped"), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", "stopped"), "r2"),
+    # both launched there: only one can listen, the one known as chat; with neither known, r3's
+    (CLI_ON_5366, (CHAT, None, {"5000": 5233}), (UNREADABLE, "5100", {"5000": 5100}), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", {"5000": 5100}), "r3"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (UNREADABLE, "5100", {"5000": 5100}), "r3"),
+    # the CLI on its own node, on r2's from r3 (a port below the default), on no node's port, on r4's without an r4
+    (("r2", None, "127.0.0.1", 5133), AT_DEFAULT, AT_DEFAULT, "r2"),
+    (("r3", "5000", "127.0.0.1", 5266), AT_DEFAULT, AT_DEFAULT, "r3"),
+    (("r3", "5100", "127.0.0.1", 5366), AT_DEFAULT, (CHAT, "5100", {"5000": 5100}), "r3"),
+    (("r3", "4867", "127.0.0.1", 5133), AT_DEFAULT, AT_DEFAULT, "r2"),
+    (("r3", "4867", "127.0.0.1", 5133), (UNREADABLE, None, {}), AT_DEFAULT, "r2"),
+    (("r2", "5100", "127.0.0.1", 5233), AT_DEFAULT, AT_DEFAULT, "r2"),
+    (("r2", "5266", "127.0.0.1", 5399), AT_DEFAULT, AT_DEFAULT, "r2"),
+    # the CLI on another box, whatever listens on that port here
+    (("r2", "5133", "192.0.2.7", 5266), AT_DEFAULT, AT_DEFAULT, "r2"),
+    (("r2", "5133", "192.0.2.7", 5266), AT_DEFAULT, (UNREADABLE, None, {}), "r2"),
+    # a port out of range on its radio: r3's node's; the CLI's too (then there is no command to show)
+    (("r2", "65500", "127.0.0.1", None), AT_DEFAULT, (CHAT, "65400", "running"), "r2"),
+    (CLI_ON_R3, AT_DEFAULT, (CHAT, "65400", "running"), "r2")])
+def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_path, monkeypatch, cli, r2, r3, lock):
+    # one client at a time: each radio's Web UI waits on its own radio's lock, so a CLI under another lock is put out by
+    # that Web UI. Red before: the rows with an unreadable r3 gave r2's lock.
+    rid, port, host, shown = cli
+    radios_fixture.write(tmp_path, (radios_fixture.R3, radios_fixture.R2_868))
+    nodes = {"r2": r2, "r3": r3}
+    table = {500 + n: ["python", "-m", "meshcore_host", f"{tmp_path}/config/files/{r}/meshcore.toml"]
+             for n, r in enumerate(nodes) if nodes[r][2] != "stopped"}
+    system = FakeSystem(cmdlines_data=table).system
+    svc = ControllerService(system=system, paths=Paths(runtime_root=tmp_path))
+    for r, node in nodes.items():
+        _node(tmp_path, svc, r, *node)
+    radios_fixture.live_records(monkeypatch, (602, 603))
+    inst = instances.copy_of(svc, "meshcore", rid)[0]
+    assert svc.save_config("meshcore", {"host": host, **({"port": _fits(port)} if port else {})}, inst=inst).ok
+    for r, saved in ((rid, port), ("r2", r2[1]), ("r3", r3[1])):
+        if saved and _fits(saved) != saved:
+            _by_hand(tmp_path, r, saved)
+    svc = ControllerService(system=system, paths=Paths(runtime_root=tmp_path))      # reads the files anew
+    comp = svc.stack("meshcore").component("meshcore-cli")
+    argv = meshcore_mode.with_companion_lock(svc, comp, inst).run_argv
+    argv = [a.replace("{instance_dir}", f"{rid}/") for a in argv]        # left in for the CLI's own radio
+    assert [a for a in argv if a.endswith("meshcore-cli.lock")] == [f"{{runtime}}/state/{lock}/meshcore-cli.lock"]
+    want = "(no run command)" if shown is None else _expected(tmp_path, f"{lock}/", shown).replace("127.0.0.1", host)
+    assert svc.manual_start_command(comp, inst) == want
