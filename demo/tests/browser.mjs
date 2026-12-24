@@ -472,6 +472,15 @@ try {
   { timeout: 30000 });
   if (await boots(page) !== "1") throw new Error("a frame navigation booted Pyodide again");
   ok("location.href = /auto-install in the page renders it through the bridge, no new boot");
+  // (f3) a button with its own address (formaction) sends the form there: Daemon defaults beside Save.
+  const reset = 'button[formaction="/stacks/daemon/daemon-params/reset"]';
+  await render(page, "/stacks?open=daemon&cfg=daemon", reset);
+  await page.evaluate((sel) => { doc().documentElement.dataset.old = "1"; doc().querySelector(sel).click(); }, reset);
+  await page.waitForFunction(() => { const d = doc(), e = d && d.documentElement;
+    return !!e && !e.dataset.old && d.readyState === "complete"; }, { timeout: 30000 });
+  const said = await page.evaluate(() => [...doc().querySelectorAll(".panel-result")].map((e) => e.innerText).join(" | "));
+  if (!/Cleared the values saved/.test(said)) throw new Error("Daemon defaults answered: " + said + " on " + await page.evaluate(() => doc().title));
+  ok("Daemon defaults clears the radio's values, it does not save the form");
   // (j) a fragment: /#sysbox scrolls the System box into view, as a box's page load does (Chrome's fragment navigation
   // opens the <details> AROUND a target, never a target that is itself a <details>: on a box it stays closed, "(open it)").
   await page.setViewport({ width: 1280, height: 400 });

@@ -154,9 +154,10 @@ function wire(doc) {
     const f = e.target;
     if (!f || f.tagName !== "FORM") return;
     e.preventDefault();
-    const fd = new FormData(f);
-    if (e.submitter && e.submitter.name) fd.append(e.submitter.name, e.submitter.value);
-    go((f.getAttribute("method") || "GET").toUpperCase(), f.getAttribute("action") || current, fd);
+    const fd = new FormData(f), by = e.submitter;
+    if (by && by.name) fd.append(by.name, by.value);
+    const to = (by && by.getAttribute("formaction")) || f.getAttribute("action") || current;   // Detect beside Add
+    go((f.getAttribute("method") || "GET").toUpperCase(), to, fd);
   });
 }
 
