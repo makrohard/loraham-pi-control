@@ -67,8 +67,8 @@ values.
 
 Remote exposure needs a bind of `0.0.0.0`, at least one allowed source CIDR and a confirm
 phrase: `enable-remote` for a private range with a cert-requiring mode, `enable-remote-danger`
-for a public range (`0.0.0.0/0`) or `no-auth` (the Monitor then warns in red for `no-auth`, in yellow when it
-is https and the verified firewall limits it to the allowed range, and in yellow for a public range). `lhpc webserver configure`
+for a public range (`0.0.0.0/0`), `no-auth` or plain `http` (the Monitor then
+warns in red for `no-auth`, in yellow when it is https and the verified firewall limits it to the allowed range, and in yellow for a public range). `lhpc webserver configure`
 asks for the second phrase when its change,
 of the access mode or of the bind, newly opens the console to the network with `no-auth`. IPv6 CIDRs are rejected; `::1`
 counts for local access only.

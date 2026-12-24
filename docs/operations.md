@@ -300,7 +300,8 @@ exposure: [webserver.md](webserver.md).
 - **Home** — one card per enabled radio (`<name> (<rid>, <band> MHz)`). Newly added radios appear first; existing
   radios retain their order. A card has a USB radio's stick (green when its stick is plugged in, its port on hover;
   red when a start would be refused for its stick, the reason on hover), the
-  daemon monitor (RSSI/stats/CAD) and its state, Stop daemon, Radio config, Daemon log and its RF logs, each
+  daemon monitor (RSSI/stats/CAD) with a *Radio settings* link, the daemon's state, Stop, config,
+  logs and RF logs, each
   running stack's heading linking its RF log and each component with a working web UI linking to it, a start
   control for the installed stacks ("No stacks installed" when there is none); a daemon running without a listed
   radio gets its own card with Stop. In the monitor, **Last RX** is the RSSI and SNR of the last packet the radio
@@ -393,9 +394,9 @@ install. Swap is not counted. The page still returns at once.
 
 **Maintenance pass.** While the console runs, it does the box's housekeeping every 60 s (300 s on
 a box without the access point and with no web-server Apply or PKI normalisation pending): it
-asks for saved firewall changes that are not applied yet, finishes an Apply the firewall gate deferred, rebuilds an
-expired client-CA CRL, normalises certificates minted under an unverified clock, cuts the run logs and the controller's own logs
-over their trigger and rolls the Meshtastic trace. Each task's last success and last failure (UTC
+asks for saved firewall changes that are not applied yet, finishes an Apply the firewall gate deferred, rebuilds the
+client-CA CRL when [it is due](webserver.md#revocation), normalises certificates minted under an unverified clock, cuts the run
+logs and the controller's own logs over their trigger and rolls the Meshtastic trace. Each task's last success and last failure (UTC
 time and message) are kept in `state/maintenance.json`; `lhpc doctor` lists every task, and a task
 whose last run failed is shown on the dashboard until a later run succeeds. A record that cannot be
 written is logged by the console at once and shown by `lhpc doctor` and the dashboard as *stale*

@@ -75,8 +75,9 @@ These five live only in openHop's file, so LHPC and openHop never show different
   refuses a save with "the repeater is running: change it in openHop".
 - **Repeater stopped:** LHPC Settings writes them into the file (exactly the changed key).
 - **Before the first repeater-mode start** they stay in LHPC's settings and secret files; that
-  start moves them into the file and removes the old copies only once the file is safely on
-  disk. A restart of a running chat node cannot be that first start: stop the stack, then start it.
+  start copies them into the file and, once the file is on disk and openHop can run with it, removes
+  the copies in LHPC's settings; the secret files stay. A restart of a running chat
+  node cannot be that first start: stop the stack, then start it.
 
 LHPC's own rules apply to its writes: the name is required and should not be your callsign, the
 password is 15-128 printable ASCII characters without spaces.

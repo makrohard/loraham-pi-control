@@ -38,7 +38,8 @@ command when it is missing.
   records the outcome the panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
 - **Allow console from that network** (checkbox, default on): the helper adds the joined subnet
-  to the console allow-list and the joined address and names to the server certificate
+  to the allow-list of the console and of every enabled remote stack proxy, and the joined
+  address and names to the server certificate
   (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
   firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
   for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
@@ -54,8 +55,8 @@ command when it is missing.
   `https://10.42.0.1:8443`).
 - **Prefer** (exactly one stored network): its profile gets `autoconnect yes`, priority 10,
   so NM picks it at boot when visible; while the box sits on the AP a watchdog retries it
-  every 10 minutes, but only while no client is associated with the AP (`iw` station table),
-  and **Retry now** forces an attempt. **Stop preferring** clears it.
+  every 10 minutes, but not while a client is associated with the AP (`iw` station table) or within
+  3 minutes after, and **Retry … now** forces an attempt. **Stop preferring** clears it.
 - **Reconnect** and **Forget** for stored networks; **Back to AP mode** switches now and
   clears the preference so the watchdog does not re-join.
 
