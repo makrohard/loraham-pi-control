@@ -10,6 +10,7 @@ between the two, with the AP as the automatic way home. The AP's subnet is a set
 - [The managed AP](#the-managed-ap)
 - [The Network panel](#the-network-panel)
 - [An access point on a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box)
+- [Two Wi-Fi cards](#two-wi-fi-cards)
 - [Creating `lhpc-ap` by hand](#creating-lhpc-ap-by-hand)
 - [Reaching the console over the AP](#reaching-the-console-over-the-ap)
 - [Troubleshooting](#troubleshooting)

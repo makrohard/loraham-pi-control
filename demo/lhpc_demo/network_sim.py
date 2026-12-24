@@ -59,12 +59,12 @@ class NetworkSim:
     def reset(self, box: str = FIRST_BOX) -> None:
         """The chosen box as a visitor first sees it, with two stored networks where it has Wi-Fi."""
         self.box, spec = box, BOXES[box]
-        self.own_ap = spec.get("own_ap", False)
+        own_ap = spec.get("own_ap", False)
         self._cable, self._allowed = spec["cable"], spec.get("allowed", True)
         self._profiles = [_profile(_AP, self._hostname, "yes", _DEVICE, **{"ipv4.method": "shared",
-                                   "ipv4.addresses": "10.42.0.1/24"})] if self.own_ap else []
+                                   "ipv4.addresses": "10.42.0.1/24"})] if own_ap else []
         if spec["cards"]:
-            self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not self.own_ap else "no")
+            self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not own_ap else "no")
                                for name in ("demo-wifi", "demo-workshop")]
         self._on = {card: self.find(name)["connection.uuid"] if name else "" for card, name in spec["cards"].items()}
 
