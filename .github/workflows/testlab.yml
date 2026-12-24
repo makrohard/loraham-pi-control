@@ -45,10 +45,11 @@ on:
 permissions:
   contents: read
 
-# As in ci.yml: on a topic branch (`cons/*`, run by dispatch only) a newer run cancels the older one. A PC check
+# As in ci.yml: on a topic branch (`cons/*`, run by dispatch only) a newer run cancels the older one; elsewhere each
+# run has a group of its own, so none waits and none is dropped. A PC check
 # (`pc_verify`) has a group of its own, so it neither cancels nor waits behind a release run on the same ref.
 concurrency:
-  group: testlab-${{ github.ref }}${{ inputs.pc_verify && '-pc' || '' }}
+  group: testlab-${{ github.ref }}${{ inputs.pc_verify && '-pc' || '' }}${{ !startsWith(github.ref, 'refs/heads/cons/') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/cons/') }}
 
 jobs:

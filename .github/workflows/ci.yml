@@ -13,9 +13,10 @@ permissions:
   contents: read
 
 # On a topic branch (`cons/*`, run by dispatch only) a newer run cancels the older one. Never on main, dev, a
-# release or bot branch, or a pull request: every commit there keeps its own complete result.
+# release or bot branch, or a pull request: every commit there keeps its own complete result. Each run there has a
+# group of its own: GitHub keeps one waiting run per group and drops it when a third push comes.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ !startsWith(github.ref, 'refs/heads/cons/') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/cons/') }}
 
 jobs:
