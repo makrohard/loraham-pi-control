@@ -363,6 +363,7 @@ class NetworkOpsMixin:
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
         view["ap_cidr_confirm"] = ap_network.AP_CIDR_CONFIRM
+        view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
         if view["mode"] == "ap":
@@ -680,7 +681,7 @@ class NetworkOpsMixin:
         except _reslock.ResourceBusy:
             _lockstack.close()
             return 1
-        outcome: dict = {"ok": False, "uuid": uuid, "console": "off"}
+        outcome: dict = {"ok": False, "op": op, "uuid": uuid, "console": "off"}
         try:
             if op == "ap":
                 return ap_network.start(self, uuid, outcome)
@@ -892,26 +893,15 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_ap_now(self, apply: bool = False) -> ActionResult:
-        """Switch back to the box's own AP (operator ruling: client mode needs a way home).
-        Clears the preferred flag first — otherwise the watchdog would re-join the WLAN
-        within the retry interval and the button would look broken. Respond-first via the
+        """Switch back to the box's own AP (operator ruling: client mode needs a way home), or restart the running
+        one on the set subnet. A switch clears the preferred flag first — otherwise the watchdog would re-join the
+        WLAN within the retry interval and the button would look broken; a restart keeps it. Respond-first via the
         SAME finalize helper (no secrets, no console step), which writes the profile too."""
         ap = next((c for c in self._nm_connections()
                    if c["name"] == self.AP_PROFILE
                    and c["type"].startswith("802-11-wireless")), None)
         if not apply:
-            details = [
-                "  [warn] this box leaves the Wi-Fi NOW — your session on this network "
-                "ends",
-                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi "
-                f"('{socket.gethostname()}') and open {self._console_url(ap_network.first_host(self))}",
-            ]
-            if self._net_preferred().get("uuid"):
-                details.append("  [note] the preferred-network flag is CLEARED — the box "
-                               "stays on its AP until you join a network again")
-            if ap is not None and (warning := ap_network.question_warning(self)):
-                details.append(f"  [warn] {warning}")
-            return ActionResult(True, "Switch back to AP mode?", details=details)
+            return ap_network.question(self, ap is not None)
         if not (self.network_supported() and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
         if ap is None:
@@ -929,10 +919,12 @@ class NetworkOpsMixin:
         if err:
             return ActionResult(False, f"Cannot switch to AP: {err}")
         with stack:
-            # Clear the preference FIRST (intent file + NM flags) so the watchdog never
-            # yanks the box back onto the WLAN after this deliberate switch.
-            self._safe_unlink(self._net_preferred_path())
-            self._net_apply_preference(self._nm_connections(), "")
+            restart = self._nm_active().get("name") == self.AP_PROFILE
+            if not restart:
+                # Clear the preference FIRST (intent file + NM flags) so the watchdog never
+                # yanks the box back onto the WLAN after this deliberate switch.
+                self._safe_unlink(self._net_preferred_path())
+                self._net_apply_preference(self._nm_connections(), "")
             try:
                 up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "")
                             .split()[0])
@@ -958,10 +950,11 @@ class NetworkOpsMixin:
             if pid is None:
                 self._safe_unlink(self._net_pending_path())
                 return ActionResult(False, "Cannot switch: the helper could not be spawned "
-                                           "— the box stays on its current network; the "
-                                           "preferred-network flag was already cleared")
+                                           "— the box stays on its current network"
+                                           + ("" if restart else "; the preferred-network flag was already cleared"))
             self._net_view_invalidate()
-            return ActionResult(True, "Switching to AP mode NOW — reconnect your device "
+            return ActionResult(True, ("Restarting the AP" if restart else "Switching to AP mode")
+                                      + " NOW — reconnect your device "
                                       f"to '{socket.gethostname()}' and open "
                                       f"{self._console_url(ap_network.first_host(self))}")
 

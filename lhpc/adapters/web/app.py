@@ -2170,7 +2170,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 plan = service.network_ap_now(apply=False)
                 return render_template("network_confirm.html", op_target="ap",
                                        ssid="", uuid="", psk="", allow_console=False,
-                                       question=plan.summary, details=plan.details)
+                                       restart=plan.data.get("restart"), question=plan.summary, details=plan.details)
             res = service.network_ap_now(apply=True)
             flash(res.summary, "ok" if res.ok else "warn")
             return back

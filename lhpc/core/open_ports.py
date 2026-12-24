@@ -218,6 +218,18 @@ def ssh_ports(fwcfg, etc_root) -> set[int]:
     return ports
 
 
+def ssh_left_out(fwcfg, etc_root, old, new) -> list[int]:
+    """The SSH ports the open-port rows open to (some of) the network `old` but not to all of `new`."""
+    if not (fwcfg.enabled and fwcfg.mode == "secure-default"):
+        return []
+    rows, out = rows_of(fwcfg, etc_root), []
+    for port in sorted(ssh_ports(fwcfg, etc_root)):
+        nets = [n for n in _ssh_sources(rows, port) if n.version == old.version]
+        if any(n.overlaps(old) for n in nets) and not any(new.subnet_of(n) for n in nets):
+            out.append(port)
+    return out
+
+
 def write_once(paths, cfg, etc_root) -> bool:
     """The rows' first write (after an update): True when written; best effort, the next start retries."""
     fwcfg = cfg.firewall

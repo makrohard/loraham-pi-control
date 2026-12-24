@@ -42,10 +42,13 @@
       </form>
       {{ result_slot('slot-net-apcidr') }}
     {% endif %}
-    {% if nv.authorized and nv.mode == 'client' %}
+    {% if nv.ap_restart %}
+      <p id="network-ap-restart">The box's Wi-Fi still runs on <code>{{ nv.ap_restart.old }}</code>.</p>
+    {% endif %}
+    {% if nv.authorized and (nv.mode == 'client' or nv.ap_restart) %}
       <form method="post" action="{{ url_for('network_action', op='ap') }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-        <button type="submit" class="act" name="_slot" value="slot-net-ap">Back to AP mode…</button>
+        <button type="submit" class="act" name="_slot" value="slot-net-ap">{% if nv.ap_restart %}Restart the AP on {{ nv.ap_restart.new }}…{% else %}Back to AP mode…{% endif %}</button>
       </form>
       {{ result_slot('slot-net-ap') }}
     {% endif %}
@@ -60,8 +63,11 @@
 
       {% if nv.outcome and nv.outcome.uuid %}
         <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' else '' }}">
-          <strong>Last join:</strong>
-          {% if nv.outcome.ok %}
+          {% set ap_start = nv.outcome.op == 'ap' %}
+          <strong>{{ 'Last AP start:' if ap_start else 'Last join:' }}</strong>
+          {% if nv.outcome.ok and ap_start %}
+            the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).
+          {% elif nv.outcome.ok %}
             joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).
             {% if nv.outcome.fqdn %}
               Phone-friendly address: <code>{{ ws_scheme }}://{{ nv.outcome.fqdn }}:{{ ws_port }}</code> (your

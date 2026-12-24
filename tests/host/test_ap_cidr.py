@@ -872,6 +872,59 @@ def test_the_longest_ap_start_ends_before_its_pending_record_expires(tmp_path, m
     assert 100 < now[0] - began < svc.NET_PENDING_TTL_S
 
 
+def _asks(svc):
+    """The question before the AP start: its title and its lines as one text."""
+    asked = svc.network_ap_now()
+    return asked.summary, "\n".join(asked.details)
+
+
+@pytest.mark.parametrize("on, kept", [("10.42.0.1/24", True), ("", False)], ids=["ap-on", "client"])
+def test_a_restart_of_the_ap_keeps_the_preferred_network_a_switch_clears_it(tmp_path, monkeypatch, on, kept):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on)
+    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
+    title, lines = _asks(svc)
+    assert ("CLEARED" not in lines) is kept and (NEW in title) is kept and "10.43.0.1:8443" in lines
+    assert ("leaves the Wi-Fi" not in lines) is kept
+    res = svc.network_ap_now(apply=True)
+    assert res.ok and ("Restarting" in res.summary) is kept
+    out = _helper(svc)
+    assert out["ok"] and out["op"] == "ap"
+    assert svc._net_preferred_path().exists() is kept
+    assert any("CL-UUID-2" in c and "modify" in c for c in nm.calls) is not kept
+
+
+@pytest.mark.parametrize("on, local, due", [
+    ("10.42.0.1/24", NEW, {"old": OLD, "new": NEW}), ("10.43.0.1/24", NEW, {}), ("", NEW, {}),
+], ids=["another-subnet", "the-set-one", "client"])
+def test_the_network_view_says_when_the_ap_runs_on_another_subnet(tmp_path, monkeypatch, on, local, due):
+    svc, _, _, _ = _changed_box(tmp_path, monkeypatch, on=on)
+    assert svc.network_view()["ap_restart"] == due
+
+
+@pytest.mark.parametrize("enabled, source, named", [
+    (True, OLD, True), (True, "10.42.0.7/32", True), (True, f"{OLD},10.43.0.0/25", True),
+    (True, f"{OLD},{NEW}", False), (True, "home", False), (True, "192.168.178.0/24", False), (False, OLD, False),
+], ids=["old-only", "one-device", "half-of-the-new", "both", "home", "never-let-in", "firewall-off"])
+def test_the_question_names_ssh_that_stays_with_the_old_subnet(tmp_path, monkeypatch, enabled, source, named):
+    svc, _, _, _ = _changed_box(tmp_path, monkeypatch)
+    cfgmod.save_firewall_config(svc._paths, enabled=enabled, mode="secure-default", open_ports=[
+        {"name": "SSH", "port": "2222", "proto": "tcp", "from": source, "on": True},
+        {"name": "SSH 22", "port": "22", "proto": "tcp", "from": "anywhere", "on": True}])
+    svc._invalidate_config()
+    said = [line for line in _asks(svc)[1].splitlines() if "SSH" in line]
+    assert [("2222" in line, "22," in line, OLD in line, NEW in line) for line in said] == (
+        [(True, False, True, True)] if named else [])
+
+
+def test_the_question_names_the_way_back_and_what_stays_behind_only_for_another_subnet(tmp_path, monkeypatch):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch)
+    lines = _asks(svc)[1]
+    assert f"goes back to {OLD}" in lines and "Allowed CIDRs" in lines and "certificate" in lines
+    nm.on = "10.43.0.1/24"
+    lines = _asks(svc)[1]
+    assert "goes back" not in lines and "Allowed CIDRs" not in lines and "certificate" not in lines
+
+
 def test_the_open_hint_follows_the_setting(tmp_path, monkeypatch):
     """C14: the user-visible 10.42.0.1 literals of the AP switch
     (dev:service_network.py:909/:977 at 6c69faa2) read the setting."""

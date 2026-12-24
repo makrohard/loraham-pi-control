@@ -11,7 +11,7 @@ import pytest
 from lhpc.core import config as cfgmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
 
 @pytest.fixture
@@ -57,6 +57,48 @@ def test_the_panel_shows_the_effective_subnet(box):
     form = doc.by_id("network-ap-cidr")
     assert form is not None, "no AP subnet form on the Network panel"
     assert doc.within(form).find("input", name="ap_cidr")[0]["value"] == "192.168.77.16/28"
+
+
+def _panel(c, view, **changed):
+    with patch.object(ControllerService, "network_view", lambda self: {**view, "authorized": True, **changed}):
+        return htmlq.parse(c.get("/stacks").get_data(as_text=True))
+
+
+def _ap_buttons(doc):
+    return [b.text.strip() for b in doc.find("button", value="slot-net-ap")]
+
+
+@pytest.mark.parametrize("mode, due, button", [
+    ("ap", {"old": "10.42.0.0/24", "new": "10.43.0.0/24"}, "Restart the AP on 10.43.0.0/24…"),
+    ("ap", {}, None), ("client", {}, "Back to AP mode…")], ids=["ap-elsewhere", "ap-in-place", "client"])
+def test_the_ap_restarts_from_the_panel_only_while_it_runs_on_another_subnet(box, mode, due, button):
+    svc, c = box
+    doc = _panel(c, svc.network_view(), mode=mode, ap_restart=due, active={"name": "HomeNet"})
+    assert _ap_buttons(doc) == ([button] if button else [])
+    note = doc.by_id("network-ap-restart")
+    assert (due["old"] in note.text) if due else note is None
+
+
+@pytest.mark.parametrize("restart, says", [(True, "restart the AP"), (False, "back to AP mode")])
+def test_the_question_page_names_a_restart_or_a_switch(box, csrf, restart, says):
+    _, c = box
+    asked = ActionResult(True, "Sure?", data={"restart": restart})
+    with patch.object(ControllerService, "network_ap_now", lambda self, apply=False: asked):
+        doc = htmlq.parse(c.post("/network/ap", data={"_csrf": csrf(c)}).get_data(as_text=True))
+    assert [says in b.text for b in doc.find("button", class_="warnbtn")] == [True]
+
+
+@pytest.mark.parametrize("op, says, never", [("ap", "Last AP start", "Last join"), ("connect", "Last join", "Last AP start"),
+                                             (None, "Last join", "Last AP start")], ids=["ap", "join", "older-record"])
+def test_the_last_ap_start_is_not_shown_as_a_join(box, op, says, never):
+    svc, c = box
+    out = {"ok": True, "uuid": "U", "address": "10.43.0.1/24", "cidr": "10.43.0.0/24", "ssid": "X", "console": "off",
+           **({"op": op} if op else {})}
+    for outcome in (out, {**out, "ok": False, "error": "device busy"}):
+        text = _panel(c, svc.network_view(), outcome=outcome).text
+        assert says in text and never not in text
+        assert "device busy" in text if not outcome["ok"] else "10.43.0.1/24" in text
+        assert not (op == "ap" and "router" in text)
 
 
 def test_the_panel_post_of_default_recovers_from_a_bad_stored_value(box, csrf):

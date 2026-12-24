@@ -11,9 +11,10 @@ goes back to the old address when the new one does not come up.
 from __future__ import annotations
 
 import ipaddress
+import socket
 import time
 
-from . import ap_subnet, webserver
+from . import ap_subnet, open_ports, webserver
 from . import config as cfgmod
 from .service_base import ActionResult
 
@@ -164,6 +165,14 @@ def old_address(svc, profile: str) -> str:
     return running or profile.split(",")[0].strip() or NM_ADDRESS
 
 
+def restart_due(svc, act: dict) -> dict:
+    """The subnet the box's Wi-Fi still runs on and the set one, {} unless the AP is on (`act`) and they differ."""
+    if act.get("name") != svc.AP_PROFILE or not act.get("address") or not svc.config().network.valid:
+        return {}
+    on, net = ipaddress.ip_interface(act["address"]).network, ap_subnet.validate(effective(svc))
+    return {} if on == net else {"old": str(on), "new": str(net)}
+
+
 def _console_gap(bind, cidrs, old: ipaddress.IPv4Interface, net: ipaddress.IPv4Network) -> str:
     """Why a console on `bind` for `cidrs` that the old AP subnet reaches is out of reach from `net`, else ""."""
     if webserver._is_loopback_bind(bind):
@@ -259,6 +268,42 @@ def question_warning(svc) -> str:
         return refusal.summary
     return "" if svc._fw_ap_live(iface, cand) else ("the firewall's AP rules are not live: the switch saves them and "
                                                     "goes on only if they are live then")
+
+
+def _new_subnet_notes(svc) -> list[str]:
+    """What the question adds when the AP start moves the box's Wi-Fi to another subnet."""
+    if not svc.config().network.valid:
+        return []
+    net = ap_subnet.validate(effective(svc))
+    old = ipaddress.ip_interface(old_address(svc, (_profile(svc) or ("", ""))[1])).network
+    if old == net:
+        return []
+    notes = [f"  [note] if the start on {net} fails, the box's Wi-Fi goes back to {old}",
+             "  [note] web pages of stacks have their own Allowed CIDRs, and the console's certificate may not name the "
+             "new address"]
+    ports = open_ports.ssh_left_out(svc.config().firewall, svc._system.etc_root, old, net)
+    if ports:
+        notes.append(f"  [warn] SSH on port {', '.join(map(str, ports))} is open to {old} but not to all of {net}: "
+                     "change its open port in the firewall first if you need it")
+    return notes
+
+
+def question(svc, profile_known: bool) -> ActionResult:
+    """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP."""
+    restart = svc._nm_active().get("name") == svc.AP_PROFILE
+    details = ["  [warn] the box's own Wi-Fi goes off for up to a minute — your session on it ends" if restart else
+               "  [warn] this box leaves the Wi-Fi NOW — your session on this network ends",
+               f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{socket.gethostname()}') and open "
+               f"{svc._console_url(first_host(svc))}"]
+    if not restart and svc._net_preferred().get("uuid"):
+        details.append("  [note] the preferred-network flag is CLEARED — the box stays on its AP until you join a network "
+                       "again")
+    if profile_known:
+        details += _new_subnet_notes(svc)
+        if warning := question_warning(svc):
+            details.append(f"  [warn] {warning}")
+    return ActionResult(True, f"Restart the AP on {effective(svc)}?" if restart else "Switch back to AP mode?",
+                        details=details, data={"restart": restart})
 
 
 def firewall_refusal(svc) -> ActionResult | None:
