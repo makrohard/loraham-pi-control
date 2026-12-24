@@ -43,7 +43,7 @@
       {% elif loop.first or loop.previtem.kind != 'wifi' %}{% for c in cards %}
         <tr><th>{{ c.label }}{% if cards|length > 1 %} card {{ loop.index }}{% endif %}</th><td>
           {% if ap_card == c.device %}used by the access point
-          {% elif c.address %}<strong>{{ c.network or 'connected' }}</strong> · {{ c.address }}
+          {% elif c.address or c.network %}<strong>{{ c.network or 'connected' }}</strong>{{ ' · ' ~ c.address if c.address else ', no address' }}
           {% else %}not connected{% endif %} · {{ c.device }}</td></tr>
       {% endfor %}{% endif %}{% endfor %}
       {% if not cards %}<tr><th>Wi-Fi</th><td>no Wi-Fi card found</td></tr>{% endif %}
@@ -187,7 +187,8 @@
         <section class="cfgsec">
           <h3>Stored networks</h3>
           {% if nv.home %}<p class="muted">A <strong>preferred</strong> network is joined again whenever it is back; each try switches the
-            access point off for up to a minute, and waits while it is in use and for three minutes after.</p>{% endif %}
+            access point off for up to a minute, and waits while it is in use and for three minutes after. <strong>Retry</strong>
+            does not wait.</p>{% endif %}
           <ul class="nets">
             {% for c in nv.stored %}
               <li>

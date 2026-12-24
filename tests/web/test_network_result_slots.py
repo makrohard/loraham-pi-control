@@ -1,6 +1,5 @@
 """A Stored-networks action result is addressed by its connection, never by its place in the list: after forgetting
 network A the list is [B], and A's result must not show up in B's row (a position-numbered slot did that)."""
-import re
 from unittest.mock import patch
 
 from htmlq import parse
@@ -22,16 +21,13 @@ def _view(stored):
 
 
 def _row(body, name):
-    """The list entry of stored network `name`, with its own result, if any."""
-    m = re.search(r"<li>\s*<span class=\"n\"><strong>" + re.escape(name) + r"</strong>.*?</li>", body, re.S)
-    assert m, name
-    return m.group(0)
+    """The text of the list entry of stored network `name`, with its own result, if any."""
+    doc = parse(body)
+    return next(e.text for e in doc.find("li") if [n for n in doc.within(e).find("strong") if n.text == name])
 
 
 def _slot(body, label):
-    m = re.search(r'name="_slot" value="([^"]+)" aria-label="' + re.escape(label) + '"', body)
-    assert m, label
-    return m.group(1)
+    return parse(body).find("button", **{"aria-label": label})[0]["value"]
 
 
 def _client(web, tmp_path, state):
@@ -55,8 +51,9 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
         r = c.post("/network/forget", data={"_csrf": csrf(c), "uuid": "aaaa-1111",
                                              "_slot": _slot(page, "Forget NetA")}, follow_redirects=True)
         body = r.get_data(as_text=True)
-    stored = body[body.index("<h3>Stored networks</h3>"):]
-    assert "Forgot NetA" in stored[stored.index("</ul>"):stored.index("</section>")]   # right under the list
+    doc = parse(body)
+    stored = next(doc.within(s) for s in doc.find("section") if doc.within(s).find("h3")[0].text == "Stored networks")
+    assert "Forgot NetA" in stored.text and "Forgot NetA" not in stored.find("ul")[0].text       # right under the list
     assert "Forgot NetA" not in _row(body, "NetB")                 # never under the network that took its place
 
 
@@ -86,8 +83,9 @@ def test_a_scanned_networks_join_slot_names_the_network_not_its_place(web, tmp_p
                 "scan": scan}
         with patch.object(ControllerService, "network_view", lambda self: dict(view)), \
                 patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
-            body = c.get("/stacks").get_data(as_text=True)
-        return re.findall(r'name="ssid" value="([^"]+)">.*?name="_slot" value="([^"]+)">Join', body, re.S)
+            doc = parse(c.get("/stacks").get_data(as_text=True))
+        forms = [doc.within(f) for f in doc.find("form") if doc.within(f).find("input", name="ssid", type="hidden")]
+        return [(f.find("input", name="ssid")[0]["value"], f.find("button", name="_slot")[0]["value"]) for f in forms]
     c = _client(web, tmp_path, [])
     first = dict(join_slots([{"ssid": "Cafe", "signal": 70, "security": "WPA2"},
                              {"ssid": "Other", "signal": 60, "security": "WPA2"}]))

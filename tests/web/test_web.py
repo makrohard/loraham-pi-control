@@ -849,6 +849,7 @@ def test_dashboard_gnss_row_follows_the_network_row(tmp_path, web, monkeypatch):
 
 
 _CLIENT = {"name": "Suche...", "address": "192.168.178.106/24", "device": "wlan0"}
+_UNMANAGED_CABLE = {"kind": "cable", "device": "eth0", "network": "", "address": "192.0.2.9/24"}
 
 
 @pytest.mark.parametrize("view, pill, pill_class, text", [
@@ -871,6 +872,14 @@ _CLIENT = {"name": "Suche...", "address": "192.168.178.106/24", "device": "wlan0
     ({"mode": "off", "active": {}, "ethernet": {}, "uplink": None,
       "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
      "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
+    # the order holds for the ones NetworkManager does not manage too
+    ({"mode": "client", "active": _CLIENT, "ethernet": {}, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "ap", "active": _CLIENT, "ethernet": {}, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "modem", "device": "wwan0"},
+      "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
+     "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
+    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "bluetooth", "device": "bnep0"}},
+     "Bluetooth", "pill pill-ok", "bnep0 (192.0.2.9/24)"),
 ])
 def test_dashboard_network_row_pill_and_text(tmp_path, web, monkeypatch, view, pill, pill_class, text):
     # The Network row sits in the metrics table in the Time row's layout (label | pill | text),

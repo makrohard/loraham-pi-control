@@ -24,6 +24,12 @@ def _nm(*cards):
                      for d, s, n, ap in cards)
 
 
+def _reads(argv):
+    """Whether this nmcli call only reads: options, then an object with `show`, or one of its two status words."""
+    words = [w for i, w in enumerate(argv[1:]) if not w.startswith("-") and argv[i] not in ("-f", "-g")]
+    return words[:2] in (["connection", "show"], ["device", "show"]) or words in (["radio"], ["general", "permissions"])
+
+
 def _box(tmp_path, devices, addresses=(), nm=None, links=(), home=None, radio="enabled:enabled"):
     """A box with these /sys/class/net entries ({device: {file: text}}); `nm` None = no NetworkManager; `home` = the
     card its `lhpc-ap` profile names (None: no such profile)."""
@@ -65,10 +71,19 @@ def test_a_cable_port_inside_a_bridge_shows_the_bridges_address(tmp_path):
     assert got["uplink"] == got["devices"][0]
 
 
+def test_an_unplugged_port_inside_a_bridge_does_not_carry_the_bridges_address(tmp_path):
+    svc, _ = _box(tmp_path, {"eth0": {**PORT, "carrier": "0"}, "eth1": {**PORT, "carrier": "1"}, "br0": {"type": "1", "bridge": ""}},
+                  addresses=[("br0", "192.168.1.9/24")], links={"eth0/master": "../br0", "eth1/master": "../br0"})
+    got = net_devices.read(svc)
+    assert [(r["device"], r["address"]) for r in got["devices"]] == [("eth0", ""), ("eth1", "192.168.1.9/24")]
+    assert got["uplink"]["device"] == "eth1"
+
+
 @pytest.mark.parametrize("devices, addresses, uplink", [
     ({"eth0": PORT, "wwan0": PORT, "tun0": {"type": "65534"}}, [("wwan0", "10.64.3.7/30"), ("tun0", "10.8.0.2/24")], "wwan0"),
     ({"eth0": PORT, "tun0": {"type": "65534"}, "wlan0": WLAN}, [("tun0", "10.8.0.2/24"), ("wlan0", "192.168.1.5/24")], None),
-], ids=["modem", "a VPN and Wi-Fi do not count"])
+    ({"eth0": PORT, "bnep0": {"type": "1"}}, [("bnep0", "10.9.0.2/24")], "bnep0"),
+], ids=["modem", "a VPN and Wi-Fi do not count", "Bluetooth"])
 def test_the_uplink_is_the_connection_besides_wifi(tmp_path, devices, addresses, uplink):
     got = net_devices.read(_box(tmp_path, devices, addresses)[0])["uplink"]
     assert (got and got["device"]) == uplink
@@ -77,21 +92,19 @@ def test_the_uplink_is_the_connection_besides_wifi(tmp_path, devices, addresses,
 FREE = "30 (disconnected)"
 
 
-@pytest.mark.parametrize("devices, nm, radio, can", [
-    ({"eth0": PORT}, "", "enabled:enabled", "none"),
-    ({"wlan0": WLAN}, None, "", "unmanaged"),
-    ({"wlan0": WLAN}, _nm(("wlan0", "10 (unmanaged)", "", "yes")), "enabled:enabled", "unmanaged"),
-    ({"wlan0": WLAN}, _nm(("wlan0", "20 (unavailable)", "", "yes")), "enabled:disabled", "blocked"),
-    ({"wlan0": WLAN}, _nm(("wlan0", "20 (unavailable)", "", "yes")), "disabled:enabled", "blocked"),
-    ({"wlan0": WLAN}, _nm(("wlan0", "20 (unavailable)", "", "yes")), "enabled:enabled", "ok"),
-    ({"wlan0": WLAN}, _nm(("wlan0", FREE, "", "no")), "enabled:enabled", "no-ap"),
-    ({"wlan0": WLAN}, _nm(("wlan0", "100 (connected)", "Home\\:Net", "yes")), "enabled:enabled", "ok"),
+@pytest.mark.parametrize("devices, nm, radio, can, network", [
+    ({"eth0": PORT}, "", "enabled:enabled", "none", ""),
+    ({"wlan0": WLAN}, None, "", "unmanaged", ""),
+    ({"wlan0": WLAN}, _nm(("wlan0", "10 (unmanaged)", "", "yes")), "enabled:enabled", "unmanaged", ""),
+    ({"wlan0": WLAN}, _nm(("wlan0", "20 (unavailable)", "", "yes")), "enabled:disabled", "blocked", ""),
+    ({"wlan0": WLAN}, _nm(("wlan0", "20 (unavailable)", "", "yes")), "disabled:enabled", "blocked", ""),
+    ({"wlan0": WLAN}, _nm(("wlan0", "20 (unavailable)", "", "yes")), "enabled:enabled", "ok", ""),
+    ({"wlan0": WLAN}, _nm(("wlan0", FREE, "", "no")), "enabled:enabled", "no-ap", ""),
+    ({"wlan0": WLAN}, _nm(("wlan0", "100 (connected)", "Home\\:Net", "yes")), "enabled:enabled", "ok", "Home:Net"),
 ], ids=["no card", "no NetworkManager", "not managed", "switched off", "switched off by a key", "not ready", "cannot", "can"])
-def test_what_stands_in_the_way_of_an_access_point(tmp_path, devices, nm, radio, can):
+def test_what_stands_in_the_way_of_an_access_point(tmp_path, devices, nm, radio, can, network):
     got = net_devices.read(_box(tmp_path, devices, nm=nm, radio=radio)[0])
-    assert got["can"] == can
-    if can == "ok" and got["devices"][0]["network"]:
-        assert got["devices"][0]["network"] == "Home:Net"
+    assert (got["can"], got["devices"][0]["network"]) == (can, network)
 
 
 @pytest.mark.parametrize("home, card", [(None, "wlx7"), ("wlan1", "wlan1"), ("", "wlan0")],
@@ -114,6 +127,5 @@ def test_opening_the_panel_changes_nothing_in_networkmanager(tmp_path, home):
     svc, fake = _box(tmp_path, {"wlan0": WLAN, "eth0": PORT}, nm=_nm(("wlan0", FREE, "", "yes")), home=home)
     view = svc.network_view()
     assert (view["home"], view["can"], view["card"]) == (home is not None, "ok", "wlan0")
-    asked = [c for c in fake.calls if c[0] == "nmcli"]
-    assert asked and not {w for c in asked for w in c} & {"add", "modify", "up", "down", "delete", "connect", "disconnect",
-                                                          "set", "on", "off", "--rescan"}
+    asked = {tuple(c) for c in fake.calls if c[0] == "nmcli"}
+    assert SHOW in asked and not {c for c in asked if not _reads(c)}

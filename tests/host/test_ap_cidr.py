@@ -478,14 +478,14 @@ class _FakeNm:
 
     def __init__(self, addr="", on="", ups=()):
         self.addr, self.on, self.ups = addr, on, list(ups)
-        self.waits = False                       # the AP is up without its address
+        self.waits, self.card = False, "wlan0"   # the AP is up without its address; the card its profile names
         self.modify_rcs: list = []               # exit codes of the next address writes, then 0
         self.automatic = "10.42.0.1/24"          # what NetworkManager gives a profile that names no address
         self.unread = ""                         # the query that gets no answer: "active" or "address"
         self.calls: list = []
 
     def _fields(self):
-        return {"connection.interface-name": "wlan0", "ipv4.method": "shared",
+        return {"connection.interface-name": self.card, "ipv4.method": "shared",
                 "ipv4.addresses": self.addr, "connection.id": "lhpc-ap",
                 "connection.uuid": AP_UUID}
 
@@ -571,7 +571,7 @@ def _helper(svc):
 
 def _ap_box(tmp_path, monkeypatch, *, local=None, profile_addr="", live_for):
     """An AP-managed box on HomeNet with the managed firewall installed. The AP rules count as
-    live only for (wlan0, `live_for`) — the stubs below stand in for the root helper's receipt,
+    live only for (its card, `live_for`) — the stubs below stand in for the root helper's receipt,
     as the CO-16 tests in tests/host do; the finalize helper is not spawned."""
     if local is not None:
         _local(tmp_path, local)
@@ -583,7 +583,7 @@ def _ap_box(tmp_path, monkeypatch, *, local=None, profile_addr="", live_for):
     # collaborators of the root firewall helper (its receipt), stubbed as in tests/host
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(svc, "firewall_status", lambda: {"config_ok": False, "live_ok": False})
-    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: (iface, cidr) == ("wlan0", live_for))
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: (iface, cidr) == (nm.card, live_for))
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     spawned: list = []
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
@@ -920,11 +920,12 @@ def _no_space(*_args, **_kw):
                          ids=["ap-on", "client", "no-address-named", "profile-edited-by-hand"])
 @pytest.mark.parametrize("fault", ["fails", "no address", "old address"])
 def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, fault, on, profile, back):
-    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on, addr=profile, ups=[fault])
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on, addr=profile, ups=[fault], card="wlp2s0")
     assert svc.network_ap_now(apply=True).ok
     out = _helper(svc)
     assert not out["ok"] and f"back on {back}" in out["error"]
     assert (nm.addr, nm.on) == (back, back)
+    assert [c[c.index("ifname") + 1] for c in nm.calls if "up" in c] == ["wlp2s0", "wlp2s0"]         # there and back
 
 
 def test_a_failed_restart_on_the_same_subnet_says_only_why(tmp_path, monkeypatch):

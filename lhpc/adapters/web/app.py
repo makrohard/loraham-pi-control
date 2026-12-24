@@ -1573,26 +1573,28 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _network_row_safe(svc):
         """The System card's Network row.
-        One connection is shown: wired > Wi-Fi client > own AP > modem or USB network > none; a cable or Wi-Fi that
+        One connection is shown: cable > Wi-Fi > own AP > modem, USB or Bluetooth network > none; one that
         NetworkManager does not manage counts too. `kind` picks the pill: `wifi` is filled with the
         signal by system.js (/api/system `wifi`); `eth` and `ap` are fixed green pills; `none` is a plain one. Fail-safe: never break the
         dashboard over the network."""
         try:
             nv = svc.network_view()
-            eth, act = nv.get("ethernet") or {}, nv.get("active") or {}
+            eth, act, up = nv.get("ethernet") or {}, nv.get("active") or {}, nv.get("uplink") or {}
+            cable = up.get("kind") == "cable"
             if eth:
                 return {"kind": "eth", "pill": "Eth",
                         "text": f"{eth.get('name', '?')} ({eth.get('address', '?')})"}
-            if nv.get("mode") == "client":
+            if nv.get("mode") == "client" and not cable:
                 return {"kind": "wifi", "pill": "Wi-Fi", "dev": act.get("device", ""),
                         "text": f"{act.get('name', '?')} ({act.get('address', '?')})"}
-            if nv.get("mode") == "ap":
+            if nv.get("mode") == "ap" and not cable:
                 return {"kind": "ap", "pill": "AP",
                         "text": f"{nv.get('ap_ssid') or act.get('name', '?')} ({act.get('address', '?')})"}
-            wifi = [d for d in nv.get("devices", ()) if d["kind"] == "wifi" and d["address"]]
-            if d := nv.get("uplink") or next(iter(wifi), None):
+            wifi = next((d for d in nv.get("devices", ()) if d["kind"] == "wifi" and d["address"]), None)
+            if d := up if cable else wifi or up:
                 return {"kind": "wifi" if d["kind"] == "wifi" else "eth", "dev": d["device"],
-                        "pill": {"cable": "Eth", "modem": "Modem", "usb": "USB"}.get(d["kind"], "Wi-Fi"),
+                        "pill": {"cable": "Eth", "wifi": "Wi-Fi", "modem": "Modem", "usb": "USB",
+                                 "bluetooth": "Bluetooth"}.get(d["kind"], "Other"),
                         "text": f"{d['network'] or d['device']} ({d['address']})"}
             return {"kind": "none", "pill": "none", "text": "no active network"}
         except Exception:

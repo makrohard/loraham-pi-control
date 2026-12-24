@@ -197,14 +197,14 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
     c = web(service_factory=lambda: svc)
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
          patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
-        body = c.get("/stacks").get_data(as_text=True)
-        assert 'id="network-join-ssid"' in body                # manual entry always there
-        assert "Scan for networks" not in body                 # no dead button in AP mode
+        doc = htmlq.parse(c.get("/stacks").get_data(as_text=True))
+        assert doc.by_id("network-join-ssid")["name"] == "ssid"                         # manual entry always there
+        assert not doc.find("button", value="slot-net-scan")                            # no dead button in AP mode
         client = {**VIEW, "mode": "client",
                   "active": {"uuid": "U1", "name": "HomeNet", "address": "10.0.0.2/24"}}
         with patch.object(ControllerService, "network_view", lambda self: dict(client)):
-            body2 = c.get("/stacks").get_data(as_text=True)
-            assert "Scan for networks" in body2                # client mode keeps the scan
+            doc = htmlq.parse(c.get("/stacks").get_data(as_text=True))
+            assert doc.find("button", value="slot-net-scan")                            # client mode keeps the scan
 
 
 def test_connect_dry_run_text(tmp_path):

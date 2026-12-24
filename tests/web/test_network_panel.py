@@ -57,6 +57,11 @@ def test_the_devices_show_with_state_and_address(panel):
     assert "no cable plugged in · enp3s0" in " ".join(seg.text.split())
 
 
+def test_a_joined_wifi_without_an_address_is_not_called_disconnected(panel):
+    table = _table(panel(_view(devices=[_row("wifi", "wlan0", network="HomeWiFi")])))
+    assert table["Wi-Fi"] == "HomeWiFi , no address · wlan0"
+
+
 def test_two_cards_have_a_row_each_and_the_access_points_card_says_so(panel):
     table = _table(panel(_view(home=True, mode="ap", active={"name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"},
                                devices=[_row("wifi", "wlan0", "10.42.0.1/24", network="lhpc-ap"), _row("wifi", "wlan1")])))
@@ -73,9 +78,11 @@ def test_a_console_that_listens_only_on_the_box_shows_that_address(panel):
 @pytest.mark.parametrize("devices, pills", [
     ([], ["offline", "AP off"]), ([_row("wifi", "wlan0")], ["offline", "AP off"]),
     ([_row("wifi", "wlan0", "192.168.1.7/24")], ["Wi-Fi", "AP off"]),
-], ids=["nothing", "a card without a network", "a network NetworkManager does not manage"])
+    ([_row("wifi", "wlan0"), {**_row("cable", "bnep0", "10.9.0.2/24"), "kind": "bluetooth", "label": "Bluetooth"}],
+     ["Bluetooth", "AP off"]),
+], ids=["nothing", "a card without a network", "a network NetworkManager does not manage", "Bluetooth"])
 def test_the_summary_says_offline_only_without_any_address(panel, devices, pills):
-    seg = panel(_view(can="unmanaged", devices=devices))
+    seg = panel(_view(can="unmanaged", devices=devices, uplink=next((d for d in devices if d["address"] and d["kind"] != "wifi"), None)))
     assert [p.text for p in seg.within(seg.find("summary")[0]).find("span")] == pills
 
 
@@ -272,6 +279,8 @@ def test_a_box_with_its_own_access_point_keeps_every_action(panel, mode, only_he
                             *STORED, *STORED, *only_here])
     joins = [b for b in seg.find("button") if b.has_attr("form")]
     assert [(b["form"], b.text) for b in joins] == [("network-join", "Join…")]        # its button stands beside Scan
+    assert seg.by_id("network-join")["action"].endswith("/connect")
+    assert all(seg.within(f).find("input", name="_csrf")[0]["value"] for f in seg.find("form"))
 
 
 def test_without_the_authorization_a_box_with_its_own_access_point_shows_the_command(panel):

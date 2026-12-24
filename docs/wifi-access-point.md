@@ -66,7 +66,7 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
   so NM picks it at boot when visible; while the box sits on the AP a watchdog retries it
   every 10 minutes. It looks once a minute whether the AP is idle (`iw` station table): automatic retries wait
   until three minutes after the last check that found a client or could not establish that the AP was idle.
-  **Retry … now** forces an attempt. **Stop preferring** clears it.
+  **Retry … now** tries at once, also while a device is on the AP. **Stop preferring** clears it.
 - **Reconnect** and **Forget** for stored networks; **Forget** asks first for the network in use. **Switch access point
   on** switches now and clears the preference so the watchdog does not re-join, unless that network joins on a
   [second card](#two-wi-fi-cards).
