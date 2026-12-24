@@ -24,7 +24,8 @@ def _fstype(path: Path) -> str:
 
 def _run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True,
-                          timeout=600, check=False)
+                          timeout=600, check=False,
+                          env={**os.environ, "LC_ALL": "C"})      # a decimal point, whatever the machine's locale
 
 
 def test_a_tmpfs_work_dir_is_refused():
