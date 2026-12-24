@@ -164,6 +164,13 @@ def ask(panel, csrf, monkeypatch):
     return post
 
 
+def _press(client, doc, **typed):
+    """Send the confirm page's own form, as a browser does: its hidden fields, its ticked boxes and what was `typed`."""
+    form = next(f for f in doc.find("form") if doc.within(f).find("input", name="confirmed"))
+    sent = {i["name"]: i["value"] or "" for i in doc.within(form).find("input") if i["type"] != "checkbox" or i.has_attr("checked")}
+    return client.post(form["action"], data={**sent, **typed})
+
+
 def _inputs(doc):
     return {i["name"]: i for i in doc.find("input") if i["name"] in ("ssid", "psk", "allow_console")}
 
@@ -188,8 +195,8 @@ def test_the_question_of_the_boxs_own_access_point_warns_in_red_too(panel, csrf,
     assert "stays without it" in " ".join(warned.text.split()) and "Pick another card" not in warned.text
 
 
-def test_the_answer_switches_with_the_given_name_and_password(ask):
-    r = ask({"confirmed": "yes", "ssid": " Shack ", "psk": "a pass word", "allow_console": "1"})
+def test_the_answer_switches_with_the_given_name_and_password(panel, ask):
+    r = _press(panel.client, parse(ask().get_data(as_text=True)), ssid=" Shack ", psk="a pass word")
     assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False,
                                                               "card": ""}]
 
@@ -239,7 +246,7 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     assert asks == [[], ["card"], ["card"]], "a stored network keeps its card; a typed and a scanned one ask for it"
     assert [s["aria-label"] for s in off.find("select")] == ["Wi-Fi card", "Wi-Fi card for Club"]
     own = {**on, "home": False, "ap": "lhpc-hotspot", "stored": [{**NET, "uuid": "U2", "name": "Club", "autoconnect": True}]}
-    assert ["Switching off takes" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
+    assert ["After switching off" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
     one = panel(_view(**on, **preferred, devices=devices[:1], join_cards=CARDS[1:]))
     alone = panel(_view(home=True, mode="client", **preferred, devices=devices[:1], join_cards=CARDS[1:], scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
     assert not alone.find("select") and "comes back while that network is away" in " ".join(alone.text.split())
@@ -247,7 +254,7 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     form = {"_csrf": csrf(panel.client), "ssid": "Club"}
     page = panel.client.post("/network/connect", data={**form, "card": "wlan1"}).get_data(as_text=True)
     assert [i["value"] for i in parse(page).find("input") if i["name"] == "card"] == ["wlan1"] and "the AP goes down" not in page
-    panel.client.post("/network/connect", data={**form, "card": "wlan1", "confirmed": "yes"})
+    _press(panel.client, parse(page))
     assert panel.client.post("/network/connect", data={**form, "card": "wlan9"}).status_code in (302, 303)
     assert calls == [(False, "wlan1"), (True, "wlan1"), (False, "wlan9")]
 
@@ -325,7 +332,7 @@ def test_off_and_remove_ask_first_and_know_who_is_at_the_box(panel, csrf, monkey
     monkeypatch.setitem(c.environ_base, "HTTP_X_LHPC_PEER", peer)
     doc = parse(c.post(f"/network/{op}", data=form).get_data(as_text=True))
     assert "devices are cut off" in doc.text and button in [b.text for b in doc.find("button")]
-    assert c.post(f"/network/{op}", data={**form, "confirmed": "yes"}).status_code in (302, 303)
+    assert _press(c, doc).status_code in (302, 303)
     assert calls == [(op == "ap-remove", False, at_box), (op == "ap-remove", True, at_box)]
 
 
@@ -342,7 +349,7 @@ def test_forgetting_the_network_in_use_asks_first(panel, csrf, monkeypatch):
     form = {"_csrf": csrf(panel.client), "uuid": "U1"}
     doc = parse(panel.client.post("/network/forget", data=form).get_data(as_text=True))
     assert "the connection ends" in doc.text and [i["value"] for i in doc.find("input") if i["name"] == "uuid"] == ["U1"]
-    assert panel.client.post("/network/forget", data={**form, "confirmed": "yes"}).status_code in (302, 303)
+    assert _press(panel.client, doc).status_code in (302, 303)
     assert calls == [("U1", True), ("U1", False)]
 
 
@@ -354,3 +361,10 @@ def test_forgetting_the_network_in_use_asks_first(panel, csrf, monkeypatch):
 def test_the_panel_shows_how_off_and_remove_ended(panel, outcome, says):
     text = " ".join(panel(_view(devices=[_row("wifi", "wlan0")], outcome={"uuid": "U1", "console": "off", **outcome})).text.split())
     assert says in text and "Last join" not in text and "checkbox was off" not in text
+
+
+def test_the_panel_says_what_a_join_left_to_do(panel):
+    outcome = {"uuid": "U1", "op": "connect", "ok": True, "console": "off", "ssid": "Club", "address": "192.168.7.5/24"}
+    seg = panel(_view(devices=[_row("wifi", "wlan0")], outcome={**outcome, "note": "join it again"}))
+    assert "joined Club (192.168.7.5/24). Still to do: join it again." in " ".join(seg.text.split())
+    assert "Still to do" not in panel(_view(devices=[_row("wifi", "wlan0")], outcome=outcome)).text

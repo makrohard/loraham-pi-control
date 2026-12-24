@@ -90,16 +90,18 @@ first start fails, the profile is removed again.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
   the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
   names it, as for a **Join**; here the tick is on at first.
-- **Switch access point off** ends it, and the box joins its usual Wi-Fi by itself if that connects automatically.
+- **Switch access point off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
-  and of the stack pages, and switches the firewall's AP rules for it off. A page that let only this network in goes
-  back to the box itself.
-- **Join** keeps a new network only when the join worked. From then on the box joins it by itself.
+  and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
+  network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box
+  itself.
+- **Join** keeps a new network only when the join worked. From then on the box joins it by itself when it is in range.
 
-**Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart. The panel
-refuses it when you would lose the box: it needs a cable, a modem, a USB network or a second Wi-Fi card, on a network the
-console lets in, or a stored Wi-Fi that a box without `lhpc-ap` joins by itself. A VPN does not count. In a browser on the
-box itself, or with `lhpc network --ap off`, it always works.
+**Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless the
+preferred network is in range. The panel refuses it when you would lose the box: it needs a cable, a modem, a USB network
+or a second Wi-Fi card, connected to a network the console lets in, or a stored Wi-Fi that a box without `lhpc-ap` joins by
+itself. A VPN does not count. In a browser on the box itself the panel does not refuse it, and `lhpc network --ap off` asks
+instead.
 
 ## Two Wi-Fi cards
 

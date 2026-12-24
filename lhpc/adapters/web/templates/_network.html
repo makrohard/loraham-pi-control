@@ -67,7 +67,7 @@
         {% elif nv.outcome.ok and ap_start %}
           the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).
         {% elif nv.outcome.ok %}
-          joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).
+          joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
           {% if nv.outcome.fqdn %}
             Phone-friendly address: <code>{{ ws_scheme }}://{{ nv.outcome.fqdn }}:{{ ws_port }}</code> (your
             router's DNS name — works where .local does not).
@@ -122,8 +122,8 @@
         <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
       {% elif nv.ap %}
         <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% else %}Off{% endif %}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{% endif %}<br>
-          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% if not wifi_on and nv.stored|selectattr('autoconnect')|list %} Switching off takes
-            this box back to its usual Wi-Fi.{% endif %}{% else %}Stays off until you switch it on.{% endif %}</span></p>
+          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% if not wifi_on and nv.stored|selectattr('autoconnect')|list %} After switching
+            off, this box joins its usual Wi-Fi if it is in range.{% endif %}{% else %}Stays off until you switch it on.{% endif %}</span></p>
       {% else %}
         <p>Off · not set up yet</p>
       {% endif %}
@@ -193,7 +193,7 @@
             {% for c in nv.stored %}
               <li>
                 <span class="n"><strong>{{ c.name }}</strong>{% if c.preferred %} <span class="pill pill-ok">preferred</span>{% endif %}
-                  <small>{% if c.active %}connected now{% elif c.preferred or (c.autoconnect and not nv.home) %}joined again whenever it is in range{% else %}kept for one-click reconnect{% endif %}</small></span>
+                  <small>{% if c.active %}connected now{% elif c.preferred or (c.autoconnect and not nv.home) %}connects automatically when in range{% else %}kept for one-click reconnect{% endif %}</small></span>
                 <div class="btnrow">
                   <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}

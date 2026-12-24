@@ -28,7 +28,7 @@ ACTIONS = ControllerService._NET_ACTIONS
 class _Pc:
     """The NetworkManager of a PC on HomeWiFi, one Wi-Fi card; `where` = the profile on each card, `on` the first card's.
     `ups`: what the next starts of the access point do ("ok" when it is empty); `secrets`: the passwords it stores, without
-    which a protected network does not start; `mute`: whether it answers what it lists, "profiles" or "active"."""
+    which a protected network does not start; `mute`: whether it answers for its lists, "profiles" and "active", and for one "profile"."""
 
     @property
     def on(self):
@@ -81,6 +81,8 @@ class _Pc:
                                   for c, u in self.where.items() if u)
             case ["-g", "connection.interface-name", "connection", "show", key] if self.silent and self._name(key) == self.silent:
                 return 1, ""
+            case ["-g", _, "connection", "show", _] if "profile" in self.mute:
+                return 8, ""
             case ["-g", fields, "connection", "show", key]:
                 p = self.profiles.get(self._name(key))
                 return (0, "".join(p.get(f, "").replace(":", "\\:") + "\n" for f in fields.split(","))) if p else (10, "")
@@ -132,6 +134,8 @@ class _Pc:
                 return 0, ""
             case ["-t", "-f", "SSID,SIGNAL,SECURITY", *_]:
                 return 0, "shack-pc:90:WPA2\n" + ("" if self.on == HOTSPOT else "Club:70:WPA2\n")
+            case ["connection", "modify", *_] if self.stuck:
+                return 4, ""
             case ["connection", "modify", key, *pairs]:
                 self.profiles[self._name(key)].update(zip(pairs[::2], pairs[1::2], strict=True))
                 return 0, ""
@@ -526,7 +530,8 @@ def _console(svc, *cidrs):
         "console": {"bind": "0.0.0.0", "port": 8443, "allowed_cidrs": list(cidrs)}, "proxies": []}})
 
 
-def test_off_needs_only_one_of_two_other_connections_let_in(pc):
+@pytest.mark.parametrize("lets_in", ["192.168.7.0/24", "10.64.3.4/30"], ids=["the first", "the second"])
+def test_off_needs_only_one_of_two_other_connections_let_in(pc, lets_in):
     svc, nm, _ = pc
     _made(svc, nm)
     nm.profiles[HOME]["connection.autoconnect"], nm.cable = "no", "192.168.7.2/24"
@@ -534,7 +539,7 @@ def test_off_needs_only_one_of_two_other_connections_let_in(pc):
     run = nm.run
     svc._system.runner.run = lambda argv, *a, **kw: nm._res(0, run(argv).stdout + "9: wwan0    inet 10.64.3.7/30 scope global wwan0\n") \
         if argv[0] == "ip" else run(argv)
-    _console(svc, "192.168.7.0/24")
+    _console(svc, lets_in)
     assert [d["device"] for d in _fresh(svc)["devices"] if net_devices.connects(d) and d["device"] != CARD] == ["enp3s0", "wwan0"]
     assert svc.network_ap_off().ok
 
@@ -585,13 +590,12 @@ def test_the_off_question_warns_when_only_a_cable_is_left(pc):
     assert "stays connected: Cable 192.168.7.2/24" in asked and "leave the cable plugged in" in asked
 
 
-@pytest.mark.parametrize("bind, lets_in", [("0.0.0.0", True), ("192.168.7.2", False), ("127.0.0.1", False)])
+@pytest.mark.parametrize("bind, lets_in", [("0.0.0.0", True), ("192.168.7.2", True), ("192.168.7.9", False), ("127.0.0.1", False)])
 def test_a_cable_is_a_way_only_where_the_console_listens(pc, bind, lets_in):
     svc, _, _ = pc
     webserver.write_evidence(svc._paths, {"applied_snapshot": {
         "console": {"bind": bind, "port": 8443, "allowed_cidrs": ["0.0.0.0/0"]}, "proxies": []}})
-    assert ap_network.console_open_to(svc, "192.168.8.0/24") is lets_in
-    assert ap_network.console_open_to(svc, "192.168.7.0/24") is (bind != "127.0.0.1")
+    assert ap_network.console_open_to(svc, "192.168.7.2/24") is lets_in
 
 
 @pytest.mark.parametrize("change", [{"allow_console": True}, {"pwfile": "psk"}, {"op": "remove", "own": False}],
@@ -635,10 +639,11 @@ def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypat
     assert applied == [1] and not cfg.firewall.ap_enabled and svc.network_view()["ap"] == ""
 
 
-def test_remove_leaves_the_firewall_rules_of_another_access_point_on(pc):
+@pytest.mark.parametrize("card, net", [("wlan5", "10.42.0.0/24"), (CARD, "10.77.0.0/24")], ids=["its card", "its network"])
+def test_remove_leaves_the_firewall_rules_of_another_access_point_on(pc, card, net):
     svc, nm, _ = pc
     _made(svc, nm)
-    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan5", ap_cidr="10.77.0.0/24").ok
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=card, ap_cidr=net).ok
     assert svc.network_ap_off(remove=True, apply=True).ok and _helper(svc)["ok"]
     assert svc.config().firewall.ap_enabled
 
@@ -710,6 +715,37 @@ def test_a_page_open_only_to_the_removed_access_point_goes_back_to_the_box_itsel
     assert cfg.stackweb["meshcom"].mode == "local"
 
 
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_remove_keeps_the_network_open_while_the_cable_is_in_it_too(pc, monkeypatch, on):
+    # Without it the console would close to the devices on the cable, for good.
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.cable = HOTSPOT if on else HOME, "10.42.0.77/24"
+    _shared_with(svc, "10.42.0.0/24", page=["10.42.0.0/24"])
+    monkeypatch.setattr(svc, "webserver_apply", lambda **kw: pytest.fail("nothing changed for the web pages"))
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    assert svc.network_ap_off(remove=True, apply=True, at_box=True).ok
+    out, cfg = _helper(svc), svc.config()
+    assert out["ok"] and "enp3s0" in out["note"] and HOTSPOT not in nm.profiles
+    assert (cfg.webserver.allowed_cidrs, cfg.webserver.remote_exposed) == (("10.42.0.0/24",), True)
+    assert cfg.stackweb["meshcom"].remote and not cfg.firewall.ap_enabled
+
+
+@pytest.mark.parametrize("address", ["not an address", None], ids=["odd", "no answer"])
+def test_remove_deletes_nothing_when_the_network_to_close_is_not_known(pc, address):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _shared_with(svc, "10.42.0.0/24", page=["10.42.0.0/24"])
+    assert svc.network_ap_off(remove=True, apply=True).ok
+    if address:
+        nm.profiles[HOTSPOT]["ipv4.addresses"] = address
+    else:
+        nm.mute = {"profile"}
+    out = _helper(svc)
+    assert not out["ok"] and "was not removed" in out["error"] and HOTSPOT in nm.profiles and nm.on == HOTSPOT
+    assert svc.config().webserver.allowed_cidrs == ("10.42.0.0/24",)
+
+
 def test_a_failed_remove_keeps_profile_and_settings(pc):
     svc, nm, _ = pc
     _made(svc, nm)
@@ -732,7 +768,11 @@ def test_the_boxs_own_access_point_goes_off_but_is_never_removed(pc):
     _console(svc, "192.168.7.0/24")
     refused = svc.network_ap_off(remove=True, apply=True, at_box=True)
     assert not refused.ok and "cannot be removed" in refused.summary
-    assert "comes back after a restart" in "\n".join(svc.network_ap_off().details)
+    asked = "\n".join(svc.network_ap_off().details)
+    assert "comes back after a restart" in asked and "unless" not in asked
+    svc._net_preferred_path().write_text(json.dumps({"uuid": HOME, "ssid": "HomeWiFi"}))
+    svc._net_view_invalidate()
+    assert "comes back after a restart, unless 'HomeWiFi' is in range" in "\n".join(svc.network_ap_off().details)
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and nm.on != HOTSPOT
 
 
@@ -821,6 +861,35 @@ def test_a_join_on_a_pc_is_kept_only_when_it_worked(pc, monkeypatch, fault):
     assert out["ok"] is not bool(fault) and "own AP" not in out.get("error", "")
     assert [p["connection.autoconnect"] for u, p in nm.profiles.items() if u != HOME] == ([] if fault else ["yes"])
     assert nm.profiles[HOME]["connection.autoconnect"] == "yes" and PSK not in json.dumps(nm.calls)
+
+
+@pytest.mark.parametrize("fault", ["fails", "no address"])
+def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fault):
+    svc, nm, _ = pc
+    monkeypatch.setattr(service_network, "time", ap_network.time)
+    nm.ups = [fault]
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+    nm.stuck = True
+    out = _helper(svc)
+    assert not out["ok"] and ("activation failed" if fault == "fails" else "no IP address") in out["error"]
+    assert "could not be removed: forget it" in out["error"]
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_a_join_that_cannot_start_removes_the_network_it_stored(pc, monkeypatch, stuck):
+    svc, nm, _ = pc
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda *a, **kw: setattr(nm, "stuck", stuck))
+    res = svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True)
+    assert not res.ok and ("could not be removed" in res.summary) is stuck
+    assert (list(nm.profiles) == [HOME]) is not stuck and nm.on == HOME
+
+
+def test_a_join_that_worked_says_when_it_will_not_come_back_by_itself(pc):
+    svc, nm, _ = pc
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+    nm.stuck = True
+    out = _helper(svc)
+    assert out["ok"] and nm.on == HOTSPOT and "join it again" in out["note"]
 
 
 def test_a_stored_network_that_does_not_answer_is_kept(pc):
@@ -1062,7 +1131,8 @@ def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):
     _home_box(nm)
     nm.where[STICK] = HOME
     assert svc.network_forget(HOME, ask=True).data["ask"]
-    assert "own AP" not in "\n".join(svc.network_forget(HOME, ask=True).details)
+    asked = "\n".join(svc.network_forget(HOME, ask=True).details)
+    assert "the connection ends" in asked and "own AP" not in asked
     nm.where = {CARD: HOME, STICK: ""}
     assert "own AP" in "\n".join(svc.network_forget(HOME, ask=True).details)
 
@@ -1072,7 +1142,9 @@ def test_a_switched_off_access_point_can_be_removed_with_only_a_cable(pc):
     _made(svc, nm)
     nm.on, nm.cable = "", "192.168.1.9/24"
     assert not _fresh(svc)["active"]
-    assert svc.network_ap_off(remove=True).summary == "Remove the access point?"
+    asked = svc.network_ap_off(remove=True)
+    assert asked.ok and "password are deleted" in "\n".join(asked.details) and HOTSPOT in nm.profiles
+    assert svc.network_ap_off(remove=True, apply=True).ok and _helper(svc)["ok"] and HOTSPOT not in nm.profiles
 
 
 def test_forget_warns_of_the_only_connection_only_when_it_is_one(two):

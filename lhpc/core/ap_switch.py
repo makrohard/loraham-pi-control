@@ -216,7 +216,7 @@ def off_refusal(svc, view: dict) -> str:
     if not others:
         return "it is the only way to this box right now. Plug in a cable, or join a network"
     nets = [str(ipaddress.ip_interface(d["address"]).network) for d in others]
-    if any(ap_network.console_open_to(svc, net) for net in nets):
+    if any(ap_network.console_open_to(svc, d["address"]) for d in others):
         return ""
     return (f"the console does not let {' or '.join(nets)} in, so you could not open it again. Add that network to its "
             "Allowed CIDRs on the Webserver page and press Apply")
@@ -265,31 +265,52 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
                            + " this box cannot be reached over a network"
                            + (" until you restart it" if view["home"] else ""))
     if remove:
-        details.append("  [remove] its name and password are deleted, the console and the pages of the stacks no longer let "
-                       "its network in, and the firewall's AP rules for it are switched off")
+        details.append("  [remove] its name and password are deleted, its network is taken out of the Allowed CIDRs of the "
+                       "console and of the stack pages (a wider entry stays), and the firewall's AP rules for it are switched off")
     else:
-        details.append("  [note] it comes back after a restart" if view["home"] else
+        kept = view["preferred"].get("ssid")
+        details.append(("  [note] it comes back after a restart" + (f", unless '{kept}' is in range" if kept else "")) if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details)
 
 
 def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
     """The detached helper's part of `switch_off`, under its network lock."""
-    iface, address = ap_network.profile(svc) or ("", "")
+    if remove:                                              # what the clean-up needs is gone with the profile
+        read = ap_network.profile(svc)
+        try:
+            iface, own = (read or ("", ""))[0], ipaddress.ip_interface((read or ("", ""))[1].split(",")[0])
+        except ValueError:
+            outcome["error"] = "the access point was not removed: NetworkManager does not say its network; try again"
+            return 1
     rc, _out, err = svc._nmcli(["connection", "delete" if remove else "down", uuid], timeout=30.0)
     svc._net_cap_cache = None
     if rc != 0:
         outcome["error"] = f"the access point could not be {'removed' if remove else 'switched off'}: {err.strip()[:300]}"
         return 1
     outcome["ok"] = True
-    if remove and address and (left := _close_to(svc, iface, str(ipaddress.ip_interface(address.split(",")[0]).network))):
+    if remove and (left := _close_to(svc, iface, own)):
         outcome["note"] = left
     return 0
 
 
-def _close_to(svc, iface: str, net: str) -> str:
-    """Take a removed access point's network out of the console's and the stack pages' Allowed CIDRs and its firewall rules
-    off; "" or what is left to do by hand. A page that let only this network in goes back to the box itself."""
+def _close_to(svc, iface: str, own: ipaddress.IPv4Interface) -> str:
+    """Close what was open to the network of a removed access point (`own`: its address): the web pages, unless another
+    connection of the box is in that network, whose devices they let in too, and its firewall rules. "" or what is left to
+    do by hand."""
+    net = str(own.network)
+    shared = next((d for d in net_devices.read(svc)["devices"] if d["address"] not in ("", str(own))
+                   and ipaddress.ip_interface(d["address"]).ip in own.network), None)
+    problems = ([f"check the Allowed CIDRs on the Webserver page: {net} was not taken out of them, because "
+                 f"{shared['label']} ({shared['device']}) is in it too"] if shared else _close_pages(svc, net))
+    if (left_on := ap_network.ap_rules_follow(svc, False, iface, net)) is not None:
+        problems.append(left_on.summary)
+    return "; ".join(problems)
+
+
+def _close_pages(svc, net: str) -> list[str]:
+    """Take `net` out of the console's and the stack pages' Allowed CIDRs; what is left to do by hand. A page that let only
+    this network in goes back to the box itself."""
     from . import config
     problems, changed = [], False
     try:
@@ -309,6 +330,4 @@ def _close_to(svc, iface: str, net: str) -> str:
     svc._invalidate_config()
     if changed and not (res := svc.webserver_apply()).ok:
         problems.append(f"the web pages still let {net} in ({res.summary}): press Apply on the Webserver page")
-    if (left_on := ap_network.ap_rules_follow(svc, False, iface, net)) is not None:
-        problems.append(left_on.summary)
-    return "; ".join(problems)
+    return problems

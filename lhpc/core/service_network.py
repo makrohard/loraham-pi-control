@@ -552,24 +552,21 @@ class NetworkOpsMixin:
                     return ActionResult(False, "Cannot join: no stored network with that "
                                                "id — rescan and pick again")
 
-            def _fail(msg: str) -> ActionResult:
-                # A profile THIS call created goes again on any later failure: no stray stored
-                # network behind the refusal. A profile the operator had stored stays.
-                if created and self._nmcli(["connection", "delete", uuid])[0] != 0:
-                    msg += (" — but the Wi-Fi profile it created could not be removed: forget "
-                            "it on the Network panel")
-                return ActionResult(False, msg)
-
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
                                        "without_login": bool(allow_console and without_login), "made": created, "card": card}, psk)
-            if why:
-                return _fail(f"Cannot join: {why} — nothing was changed")
+            if why:     # A profile THIS call created goes again. A profile the operator had stored stays.
+                return ActionResult(False, f"Cannot join: {why} — nothing was changed{self._net_drop_made(uuid) if created else ''}")
             self._net_view_invalidate()
             return ActionResult(True,
                                 f"Joining '{label}' — " + ("this box's AP goes down NOW; " if home else "") + "find "
                                 f"the console at {self._console_url(host + '.local')} on that "
                                 "network (outcome appears on the Network panel).",
                                 details=[f"  [log] {self._paths.under('logs', 'network-connect.log')}"])
+
+    def _net_drop_made(self, uuid: str) -> str:
+        """Remove the profile a failed join created: no stray stored network behind it. "" or what to add to its message."""
+        return "" if self._nmcli(["connection", "delete", uuid])[0] == 0 else (
+            " — but the Wi-Fi profile it created could not be removed: forget it on the Network panel")
 
     def _net_hand_over(self, rec: dict, psk: str) -> str:
         """Leave a join or an AP start to the detached finalize helper: the password file, the pending record, the spawn.
@@ -708,9 +705,7 @@ class NetworkOpsMixin:
                     from pathlib import Path as _P
                     self._safe_unlink(_P(pwfile))
             if rc != 0:
-                outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}"
-                if made:
-                    self._nmcli(["connection", "delete", uuid])
+                outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}{self._net_drop_made(uuid) if made else ''}"
                 return 1
             # Lease: poll until the active connection is OUR uuid with an address.
             addr = ""
@@ -720,12 +715,11 @@ class NetworkOpsMixin:
                     break
                 time.sleep(2.0)
             if not addr:
-                outcome["error"] = "no IP address received in time"
-                if made:
-                    self._nmcli(["connection", "delete", uuid])
+                outcome["error"] = f"no IP address received in time{self._net_drop_made(uuid) if made else ''}"
                 return 1
-            if made:        # only now: a new profile that connects automatically starts at once, without its password
-                self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])
+            # only now: a new profile that connects automatically starts at once, without its password
+            if made and self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])[0] != 0:
+                outcome["note"] = "forget this network and join it again, else the box does not join it by itself: that could not be stored"
             outcome["ok"] = True
             outcome["address"] = addr
             outcome["ssid"] = next((c["name"] for c in self._nm_connections()
