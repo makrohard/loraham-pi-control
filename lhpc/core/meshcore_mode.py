@@ -113,18 +113,32 @@ def _on_this_box(svc, cid: str, inst) -> bool:
     return svc._resolved_param_value(STACK_ID, "run", cid, "host", inst=inst) in ("", "127.0.0.1", "localhost", "::1")
 
 
+def _mode_now(svc, inst):
+    """The running mode of `inst`'s node while it runs (its generated config outlives a stop), None when that cannot be
+    read; else the saved one."""
+    return svc._meshcore_running_role(inst) if _node_live(svc, inst) else svc.meshcore_mode_display(inst)
+
+
 def with_companion_lock(svc, comp, inst):
     """`comp` with the CLI lock of the radio whose Companion it connects to: that radio's Web UI waits on its own lock.
-    Another radio's only when the CLI is set to that radio's port on this box; any other component unchanged."""
+    A node's port is its launch's while it runs, else its saved one. Two on the CLI's port: a launched one first, then
+    another radio's. None there, or the CLI on another host: the CLI's own radio's. Any other component unchanged."""
     from . import commands, instances
     if comp.id != CLI_ID or not commands.own_rid(inst) or not _on_this_box(svc, CLI_ID, inst):
         return comp
+    launched = {i.rid: i for i in instances.launched_insts(svc, STACK_ID)}
+
+    def port(i):
+        try:
+            return i.port(COMPANION_PORT)
+        except commands.CommandError:                     # outside the range: nothing listens there
+            return None
     base = svc._resolved_param_value(STACK_ID, "run", CLI_ID, "port", inst=inst)
-    if not base.isdecimal():                              # the default: the CLI's own radio
-        return comp
-    steps, off = divmod(int(base) - COMPANION_PORT, commands.PORT_STEP)      # rN's Companion: 5000 + 133 x (N - 1)
-    served = f"r{commands.rid_number(inst.rid) + steps}"
-    rid = served if not off and served in {commands.own_rid(i) for i in instances.saved_insts(svc, STACK_ID)} else inst.rid
+    target = port(commands.Instance(inst.rid, bases={COMPANION_PORT: int(base)} if base.isdecimal() else None))
+    rids = [i.rid for i in instances.saved_insts(svc, STACK_ID) if i is not None and target is not None
+            and port(launched.get(i.rid) or instances._based(svc, STACK_ID, i)) == target
+            and (mode := _mode_now(svc, i)) is not None and clients_available(mode)]
+    rid = min(rids, key=lambda r: (r not in launched, r == inst.rid), default=inst.rid)
     return dataclasses.replace(comp, run_argv=tuple(t.replace("{instance_dir}", f"{rid}/") for t in comp.run_argv))
 
 
@@ -137,7 +151,7 @@ def no_client_command(svc, cid: str, inst) -> str:
     own = svc._resolved_param_value(STACK_ID, "file", NODE_ID, "companion_port", inst=inst)
     if svc._resolved_param_value(STACK_ID, "run", cid, "port", inst=inst) not in ("", own):
         return ""
-    mode = svc._meshcore_running_role(inst) if _node_live(svc, inst) else svc.meshcore_mode_display(inst)
+    mode = _mode_now(svc, inst)
     if mode is None:                                      # never assumed to serve TCP 5000 (start_refusal)
         return "the running MeshCore mode on this radio cannot be read; restart MeshCore"
     return "" if clients_available(mode) else \

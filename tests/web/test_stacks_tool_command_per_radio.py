@@ -2,6 +2,7 @@
 radio's own instance, as the stack's own command does: meshcore-cli on r2 connects to r2's Companion port and takes
 r2's lock, never the template's port 5000. A radio's page lists the tools only while the stack runs on that radio,
 never while it runs only on another one. Through the rendered page, the command box's exact text."""
+import json
 import pathlib
 
 import pytest
@@ -187,3 +188,20 @@ def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_
     assert svc.save_config("meshcore", values, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
     want = _expected(tmp_path, lock, 0).replace("127.0.0.1 -p 0", shown)
     assert _cli_command(svc, rid) == want
+
+
+@pytest.mark.parametrize("mode, records", [("repeater", None), ("chat", {"r2": {}, "r3": {"5000": 5100}}),
+                                           ("chat", {"r3": {"5000": 5100}})])
+def test_the_lock_goes_by_the_port_each_node_listens_on(tmp_path, monkeypatch, mode, records):
+    # r3's node listens on 5366 (its saved base 5100), and r2's CLI is set there. r2 as a repeater has no Companion; r2 as
+    # chat still runs on the 5133 it was launched on, or is stopped and saved on 5366 too.
+    # Red before: r2's own lock, as only the default ports were compared.
+    svc = _repeater_on_r2(tmp_path, live=records is None or "r2" in records, saved=mode, launched=mode)
+    for rid, port in (("r3", "5100"), ("r2", "5233")):
+        assert svc.save_config("meshcore", {"port": port}, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
+    for pid, (rid, bases) in enumerate((records or {}).items(), 500):
+        radios_fixture.launch_record(tmp_path, "meshcore", "meshcore-node", rid, "868", pid)
+        (file,) = (tmp_path / "state" / "owned").glob(f"*__{rid}.json")
+        file.write_text(json.dumps({**json.loads(file.read_text()), "bases": bases}))
+    radios_fixture.live_records(monkeypatch, (500, 501) if records else ())
+    assert [_cli_command(svc, rid) for rid in ("r2", "r3")] == [_expected(tmp_path, "r3/", 5366)] * 2

@@ -4785,7 +4785,9 @@ def test_a_refusal_names_the_kept_changes_and_the_command_that_moves_them(
     holder.communicate("\n", timeout=10)
     _svc, refused = _refusals(monkeypatch, inst, comp)
     for op, text in refused.items():
-        assert "prior-dirty" in text and f"mv {prev} {inst.paths.runtime_root.parent / 'app.prev.saved'}" in text, (op, text)
+        assert "prior-dirty" in text, (op, text)
+        assert text[text.index("mv "):].split() == ["mv", str(prev), str(inst.paths.runtime_root.parent / "app.prev.saved")], \
+            (op, text)                                     # the whole command, which ends the text
         assert "state/source-txn" not in text, (op, text)
 
 
