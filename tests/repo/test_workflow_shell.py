@@ -260,6 +260,32 @@ def test_a_test_schedule_without_a_last_wait_stops_after_the_list():
     assert "attempts=3 status=3" in r.stdout
 
 
+# --- a transfer the helper can carry goes through it -------------------------------------------------------------------
+
+def _bare_transfers(script: str) -> list:
+    """The `git clone` and `docker push` lines of a run block that neither `retry` nor `backoff` runs."""
+    return [ln.strip() for ln in script.splitlines()
+            if (m := re.search(r"\b(?:git clone|docker push)\b", ln)) and not ln.strip().startswith("#")
+            and not re.search(r"\b(?:retry\s+\d+|backoff)\s", ln[:m.start()])]
+
+
+def test_every_workflow_clone_and_push_goes_through_the_retry_helper():
+    bare = [f"{w.name}: {ln}" for w in WORKFLOWS for _, script in _run_blocks(w.read_text()) for ln in _bare_transfers(script)]
+    assert not bare, "one dropped transfer fails these steps:\n" + "\n".join(bare)
+
+
+@pytest.mark.parametrize("line, bare", [
+    ('git clone -q "$REMOTE" /tmp/x', True),
+    ('mkdir x && docker push "$IMAGE:$t"', True),
+    ('retry 3 git clone -q "$REMOTE" /tmp/x', False),
+    ('backoff sh -c \'rm -rf "$1" && git clone --quiet --mirror "$2" "$1"\' _ "$dir" "$remote"', False),
+    ('backoff docker push "$IMAGE:$t"', False),
+    ("# git clone is retried above", False),
+])
+def test_a_bare_transfer_is_told_from_a_retried_one(line, bare):
+    assert _bare_transfers(line) == ([line] if bare else [])
+
+
 # --- the pip-audit step: a verdict is final, only a missing one is asked for again -----------------------------------
 
 _FAKE_PIP_AUDIT = """#!/bin/bash

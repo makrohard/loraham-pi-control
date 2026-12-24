@@ -78,10 +78,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          . .github/scripts/retry.sh
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for t in $TAGS; do
             docker tag lab "$IMAGE:$t"
-            docker push "$IMAGE:$t"
+            backoff docker push "$IMAGE:$t"
           done
           echo "pushed $IMAGE ($TAGS): $(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${GITHUB_REF_NAME#v}")" >> "$GITHUB_STEP_SUMMARY"
 
