@@ -447,7 +447,8 @@ time it wrote, and every log line, certificate and receipt is wrong until someth
 What the PKI does with an unverified clock: [the clock gate](webserver.md#the-clock-gate).
 
 `bootstrap-deps.sh` installs, by default on a Pi and on a PC without a hardware clock (`/dev/rtc0`;
-`--no-time-source` skips it):
+`--no-time-source` skips it). Install › Dependencies and `lhpc doctor` list it on the same machines, and on a PC
+that already has LHPC's chrony file:
 
 - **chrony** to discipline the clock. It **replaces systemd-timesyncd** (on Trixie both are
   `time-daemon` packages), which is why the opt-out exists.

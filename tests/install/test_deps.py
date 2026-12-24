@@ -1249,6 +1249,23 @@ def test_the_dependency_panel_carries_the_time_source_entry(tmp_path):
     assert "apt install -y chrony gpsd" in dep["install"]
 
 
+@pytest.mark.parametrize("arch, rtc, dropin, listed", [
+    ("x86_64", True, False, False),
+    ("x86_64", False, False, True),
+    ("x86_64", True, True, True),         # set up by hand: its state and its repair stay in reach
+    ("aarch64", True, False, True),       # a Pi 5 has a clock too
+    ("", True, False, True),              # a machine that can't be read
+], ids=["pc", "pc-no-clock", "pc-set-up", "pi5", "unknown"])
+def test_the_time_source_is_not_listed_on_a_pc_with_a_hardware_clock(tmp_path, arch, rtc, dropin, listed):
+    from lhpc.core import deps, platforms
+    fake = FakeSystem(files={platforms.KERNEL_ARCH: arch},
+                      paths={p for p, there in ((deps.RTC_DEV_PATH, rtc), (deps.CHRONY_DROPIN_PATH, dropin)) if there})
+    svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    in_doctor = any("clock discipline" in ln for ln in svc.doctor().details)
+    in_console = any("clock discipline" in d["label"] for s in svc.dependency_overview()["sections"] for d in s["deps"])
+    assert (in_doctor, in_console) == (listed, listed)
+
+
 def test_an_unreadable_gps_config_refuses_the_copybox():
     """Uncertainty about receiver ownership fails safe here exactly as it does in the bootstrap
     pre-flight. The previous version returned "" for a failed read, which is the same value as an

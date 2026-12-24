@@ -266,13 +266,13 @@ class SelfUpdateOpsMixin:
                  "purpose": "the Apps page's Network panel (join Wi-Fi with AP fallback; "
                             "actions stay refused until this is installed)"},
             ]}] if self.network_supported() else []),
-            # Time source: the copybox for an existing box. `bootstrap: False` for the same
+            # Time source: the copybox for an existing box (not on every PC). `bootstrap: False` for the same
             # reason as the rules below — it has its own (default-on) scaffold in
             # bootstrap-deps.sh and must never be folded into the generated script twice.
             # The NMEA refusal lives in `deps.time_source_offer`, not here, so every surface
             # that renders this inherits it; the controller already knows its own GPS source,
             # so nothing re-parses the config.
-            {"title": "Time source", "deps": [
+            *([{"title": "Time source", "deps": [
                 {"what": "clock discipline (chrony + gpsd)",
                  "required": False, "bootstrap": False,
                  "satisfied": self._time_source_present(),
@@ -285,7 +285,7 @@ class SelfUpdateOpsMixin:
                  "purpose": "a Pi has no battery-backed clock; chrony sets it from NTP, or from "
                             "GPS when nothing better is reachable. Re-running the command below "
                             "is also the repair when setup failed partway"},
-            ]},
+            ]}] if _deps_mod.time_source_wanted(self._system.fs) else []),
             {"title": "Power controls", "deps": [
                 # `bootstrap: False` — this copybox embeds THIS box's username and has its own
                 # dedicated (opt-out) scaffold in bootstrap-deps.sh, so `_declared_dep_scopes`

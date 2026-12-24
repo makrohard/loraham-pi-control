@@ -23,7 +23,7 @@ from .lifecycle import (
     GROUP_RESTART_HINT,
     GUI_MISSING_HINT,
 )
-from .platforms import PI_ONLY_PACKAGES, platform_sh
+from .platforms import PI_ONLY_PACKAGES, X86_MACHINES, kernel_arch, platform_sh
 
 NOT_EXECUTED_NOTE = "not executed by LHPC — run it yourself"
 
@@ -434,6 +434,7 @@ def user_bus_installed(fs) -> bool:
 CHRONY_DROPIN_PATH = "/etc/chrony/conf.d/10-lhpc-gps.conf"
 CHRONY_CONF_PATH = "/etc/chrony/chrony.conf"
 CHRONY_SOURCES_DIR = "/etc/chrony/sources.d"
+RTC_DEV_PATH = "/dev/rtc0"                 # a PC's battery-backed clock
 GPSD_DEFAULT_PATH = "/etc/default/gpsd"
 # fake-hwclock keeps the last known time across a reboot: saved hourly (its systemd timer) and at
 # shutdown, restored early at boot (before fsck, long before chrony). Without it a box that
@@ -929,6 +930,13 @@ def time_source_offer(gps_source: str, user: str = "") -> tuple[bool, str]:
     return True, time_source_install_cmd(user)
 
 
+def time_source_wanted(fs) -> bool:
+    """Is the time source listed on this machine? Not on an x86 PC with a hardware clock, where the bootstrap script
+    skips it too, unless LHPC's chrony file is there: then its state and its repair stay in reach."""
+    return (kernel_arch(fs) not in X86_MACHINES or not fs.exists(RTC_DEV_PATH)
+            or fs.exists(CHRONY_DROPIN_PATH))
+
+
 def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=()) -> str:
     """Render every declared dependency-remediation command into ONE hardened, executable bootstrap
     script. Standalone `apt install` commands merge into a single deduplicated `apt-get install`
@@ -1268,7 +1276,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\tfi',
         "fi",
         "# A PC keeps time in its battery-backed clock: off a Pi the time source runs only without one.",
-        'RTC_DEV="${RTC_DEV:-/dev/rtc0}"',
+        'RTC_DEV="${RTC_DEV:-' + RTC_DEV_PATH + '}"',
         'if [ -z "$NO_TIME_SOURCE" ] && [ "$PLATFORM" != pi ] && [ -e "$RTC_DEV" ]; then',
         '\tNO_TIME_SOURCE=1',
         '\techo "[bootstrap-deps] time source SKIPPED: this machine has a hardware clock ($RTC_DEV)."',
