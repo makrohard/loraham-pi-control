@@ -15,7 +15,8 @@ import re
 _DECISIVE = re.compile(r"^\s*(?:\[failed\]|ERR\b|ERROR:|error:|fatal:|curl: \(\d+\)"
                        r"|PackageException:)|download failed")
 # A decisive line that says WHY a transfer failed, and the why is the network or the server: a
-# name that does not resolve, a connection refused, reset or timed out, an HTTP 5xx (PlatformIO's
+# name that does not resolve, a connection refused, reset or timed out, a download cut off midway
+# (curl 18; 92 over HTTP/2), an HTTP 5xx (PlatformIO's
 # own line form only: `PackageException: Got the unrecognized status code '504' …`). An HTTP 4xx
 # (a binary not yet published, a repository that is gone) is NOT a transfer: it is never retried.
 _TRANSPORT = re.compile(
@@ -24,7 +25,7 @@ _TRANSPORT = re.compile(
     r"|ConnectionError|ReadTimeoutError|ConnectTimeoutError|urlopen error \[Errno"
     r"|(?:returned error|HTTP [Ee]rror):? 5\d\d"
     r"|PackageException: Got the unrecognized status code '5\d\d'"
-    r"|curl: \((?:5|6|7|28|35|52|56)\)")
+    r"|curl: \((?:5|6|7|18|28|35|52|56|92)\)")
 _CURL = re.compile(r"curl: \(\d+\)")
 # pip's outage shape: its retries ran out on a connection error, and only then it reports that
 # no version satisfies the requirement (pip 25 and 26 end on the second of these two lines) and

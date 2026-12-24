@@ -595,7 +595,11 @@ def test_a_step_that_failed_otherwise_has_no_external_line():
      "https://github.com/x.deb\n", True),
     ("curl: (22) The requested URL returned error: 404\n[graywolf-fetch] download failed: "
      "https://github.com/x.deb\n", False),
-], ids=["curl-dns", "curl-404"])
+    ("curl: (18) end of response with 1048576 bytes missing\n[graywolf-fetch] download failed: "
+     "https://github.com/x.deb\n", True),
+    ("curl: (92) HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)\n[graywolf-fetch] download failed: "
+     "https://github.com/x.deb\n", True),
+], ids=["curl-dns", "curl-404", "curl-cut-off", "curl-cut-off-http2"])
 def test_the_fetch_scripts_bare_download_failed_is_judged_by_curls_own_line(stderr, external):
     with pytest.raises(pytest.fail.Exception) as red:
         lane._judged("the upstream fetch of 0.14.14", _done(rc=1, stderr=stderr))
