@@ -4,6 +4,7 @@ deny/simulate/passthrough dispatch, scenario-driven simulators, the LabFs overla
 spawn guard, and the simulated boot identity."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -30,7 +31,8 @@ from lhpc_testlab.testing import make_lab_root
 
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, FileSystem, RealSystem
-from lhpc.core.service_base import ActionResult
+from lhpc.core.reslock import ResourceBusy
+from lhpc.core.service_base import ActionResult, AdmissionRefused
 from lhpc.core.services import ControllerService
 
 pytestmark = pytest.mark.lab_serial         # resets and fake daemons (testlab/tests/conftest.py)
@@ -1360,14 +1362,16 @@ def test_power_reboot_does_not_tombstone(tmp_path, monkeypatch):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("admission", ["free", "held-by-the-console"])
-@pytest.mark.wallclock("real process groups die and another process holds the admission for a real 2 s")
+@pytest.mark.wallclock("real process groups die, the descendant 0.3 s late; another process holds the admission")
 def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_path, monkeypatch,
                                                                     admission):
     """A reboot is a power cut, then a boot: the owned process group dies of SIGKILL with its
     ownership record kept, and the PRODUCTION boot restore consumes that record into its journal
     under the new boot id. (It stopped and restarted the stacks by hand, so boot restore never ran
     in the lab.) The console request that triggered the reboot may still hold its admission for a
-    moment; the restore then runs once it is released, as the unit does after a real boot. The
+    moment; the restore then runs once it is released, as the unit does after a real boot: another
+    process holds it here until the reboot has been refused once. It is a fresh interpreter, not
+    `os.fork()`: an xdist worker has threads, and a fork can deadlock there. The
     group holds a descendant too, and the kill reaches it 0.3 s after the leader (members of a
     group end at different moments): the leader AND the descendant are proven gone before the new
     boot id is written — a reboot that waits for the leader only (the code before this fix)
@@ -1411,19 +1415,25 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
     monkeypatch.setattr(ops.os, "killpg", staggered_killpg)
     # Observes the collaborator, the process spawn: each spawned pid and its process group.
     monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
+    holder, refused, real_guard = None, [], ControllerService._admission_guard
+
+    @contextlib.contextmanager
+    def guard(self, op, target=""):               # the real one; its first refusal ends the console request
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(real_guard(self, op, target))
+            except (ResourceBusy, AdmissionRefused):
+                refused.append(op)
+                holder.stdin.close()
+                raise
+            yield
     try:
-        holder = 0
-        if admission != "free":
-            r, w = os.pipe()
-            holder = os.fork()
-            if holder == 0:                       # the console request, still admitted
-                try:
-                    with ControllerService(paths=paths)._admission_guard("power", "reboot"):
-                        os.write(w, b"held")
-                        time.sleep(2)
-                finally:
-                    os._exit(0)
-            assert os.read(r, 4) == b"held"
+        if admission != "free":                   # the console request, still admitted
+            holder = subprocess.Popen([sys.executable, "-c", _HOLDS_ADMISSION, str(short_tmp_path)], text=True,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))))
+            assert holder.stdout.readline() == "held\n"
+            monkeypatch.setattr(ControllerService, "_admission_guard", guard)
         assert ops.power(ControllerService(paths=paths), "reboot") == 0
         assert events[0] == ("advance", True, True), events     # the old group gone first
         spawned = [(pid, pgid) for kind, pid, pgid in events[1:] if kind == "spawn"]
@@ -1431,13 +1441,30 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
                                for pid, pgid in spawned), events   # a new process, own group
         assert proc.wait(timeout=10) == -signal.SIGKILL
         if holder:
-            assert os.waitpid(holder, 0)[1] == 0
+            assert "boot-restore" in refused, refused     # the reboot met the held admission, and waited
+            assert holder.wait(timeout=10) == 0
     finally:
+        if holder:
+            holder.kill()
+            holder.wait()
+            holder.stdin.close()
+            holder.stdout.close()
         _reap_group(proc)
     journal = json.loads((short_tmp_path / "state" / "boot-restore.json").read_text())
     assert journal["boot_id"] == supervisor.boot_file(paths).read_text().strip() != boot1
     item = next(i for i in journal["items"] if i.get("target") == "kiss@r1")       # K4b: the instance's key
     assert item["state"] in ("succeeded", "failed") and item["evidence_ids"] == [launch_id]
+
+
+_HOLDS_ADMISSION = """
+import sys
+from pathlib import Path
+from lhpc.core.paths import Paths
+from lhpc.core.services import ControllerService
+with ControllerService(paths=Paths(runtime_root=Path(sys.argv[1])))._admission_guard("power", "reboot"):
+    print("held", flush=True)
+    sys.stdin.read()
+"""
 
 
 def _owned_group_with_descendant(tmp_path, boot1):
@@ -1451,7 +1478,7 @@ def _owned_group_with_descendant(tmp_path, boot1):
     cfg.mkdir(parents=True, exist_ok=True)
     if not (cfg / "radios.toml").exists():
         (cfg / "radios.toml").write_text(radios.render((radios.Radio("r1", "low", "loraham", "433"),)))
-    proc = subprocess.Popen(["sh", "-c", "sleep 300 & echo $!; wait"], preexec_fn=os.setsid,  # wallclock: a real group leader with a descendant
+    proc = subprocess.Popen(["sh", "-c", "sleep 300 & echo $!; wait"], start_new_session=True,  # wallclock: a real group leader with a descendant
                             stdout=subprocess.PIPE, text=True)
     child = int(proc.stdout.readline())
     assert os.getpgid(child) == proc.pid
