@@ -25,12 +25,19 @@ from pathlib import Path
 MARKER_KEY = "lhpc_managed"
 FILE_NAME = "config.yaml"
 
-# The keys LHPC owns: replaced at every start, a change refused by the guards. Whole sections are
-# replaced, so a field upstream adds to one of them is covered too.
-OWNED_SECTIONS = ("radio_type", "radio", "http", "storage")
+# The keys LHPC owns: replaced at every start, a change refused by the guards. The radio section is
+# replaced whole, so a radio field upstream adds is covered too; of every other section LHPC owns
+# only the named keys, and the rest of it is the user's.
+OWNED_SECTIONS = ("radio_type", "radio")
 REMOVED_SECTIONS = ("radios", "kiss", "modem_usb", "modem_tcp")
-OWNED_KEYS = ("glass.cert_store_dir", "setup_completed", "repeater.security.jwt_secret",
+OWNED_KEYS = ("http.enabled", "http.host", "http.port", "storage.storage_dir", "glass.cert_store_dir", "setup_completed", "repeater.security.jwt_secret",
               "repeater.security.jwt_expiry_minutes")
+# While LHPC feeds the position (`use_gps`), the keys that make openHop read LHPC's file.
+GPS_KEYS = ("gps.enabled", "gps.source", "gps.source_path", "gps.poll_interval_seconds",
+            "gps.stale_after_seconds", "gps.time_sync_enabled", "gps.persist_gps_fix_to_config")
+# LHPC's chat node among `identities.companions`: the keys of its entry LHPC sets.
+CHAT_KEYS = ("name", "identity_key", "settings.node_name", "settings.bind_address", "settings.tcp_port",
+             "settings.tcp_timeout")
 # The dashboard judges its token's expiry by the browser's clock and rejects it 30 s early, so a 12 h lifetime
 # tolerates almost 12 h of box-clock lag; openHop's default is 60.
 JWT_EXPIRY_MINUTES = 720
@@ -60,10 +67,14 @@ def key_id(key_hex: str) -> str:
     return hashlib.sha256(key_hex.strip().lower().encode()).hexdigest()[:16] if key_hex else ""
 
 
+def owned_keys(use_gps: bool) -> tuple:
+    """Every key LHPC sets at a start (the chat node's entry is separate, `CHAT_KEYS`)."""
+    return OWNED_SECTIONS + OWNED_KEYS + (GPS_KEYS if use_gps else ("gps.time_sync_enabled",))
+
+
 def marker(use_gps: bool) -> dict:
-    keys = list(OWNED_SECTIONS) + list(REMOVED_SECTIONS) + list(OWNED_KEYS)
-    keys += ["identities.companions[LHPC chat node, by identity key]"]
-    keys += ["gps"] if use_gps else ["gps.time_sync_enabled"]
+    keys = [*owned_keys(use_gps), *REMOVED_SECTIONS]
+    keys += ["identities.companions[LHPC chat node, by identity key]." + k for k in CHAT_KEYS]
     return {"note": MARKER_NOTE, "keys": keys, "lhpc_one_store": list(ONE_STORE)}
 
 

@@ -88,10 +88,9 @@ def self_check() -> None:
 
 def owned_view(conf: dict, use_gps: bool, chat_key: str) -> dict:
     """Everything LHPC owns in `conf`, for an equality check before and after a write."""
-    view = {s: copy.deepcopy(conf.get(s)) for s in ofile.OWNED_SECTIONS + ofile.REMOVED_SECTIONS}
-    view.update({k: ofile.get(conf, k) for k in ofile.OWNED_KEYS})
-    view["gps"] = copy.deepcopy(conf.get("gps")) if use_gps else ofile.get(conf, "gps.time_sync_enabled")
-    view["chat_node"] = copy.deepcopy(chat_entry(conf, chat_key))
+    view = {k: copy.deepcopy(ofile.get(conf, k)) for k in ofile.owned_keys(use_gps) + ofile.REMOVED_SECTIONS}
+    entry = chat_entry(conf, chat_key)
+    view["chat_node"] = entry and {k: ofile.get(entry, k) for k in ofile.CHAT_KEYS}
     view[ofile.MARKER_KEY] = copy.deepcopy(conf.get(ofile.MARKER_KEY))   # LHPC's own block
     return view
 

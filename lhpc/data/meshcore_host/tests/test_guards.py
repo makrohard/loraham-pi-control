@@ -34,6 +34,16 @@ def _conf():
     ({"repeater": {"security": {"jwt_secret": "x"}}}, "patch", True),
     ({"glass": {"cert_store_dir": "/tmp/elsewhere"}}, "patch", True),
     ({"gps": {"time_sync_enabled": True}}, "patch", True),
+    ({"gps": {"source": "serial"}}, "patch", True),
+    ({"gps": {"location_precision_digits": 2, "advertise_gps_location": True}}, "patch", False),
+    ({"storage": {"retention": {"sqlite_cleanup_days": 90}}}, "patch", False),
+    ({"storage": {"storage_dir": "/tmp/elsewhere"}}, "patch", True),
+    ({"http": {"thread_pool": 12}}, "patch", False),
+    ({"http": {"host": "0.0.0.0"}}, "patch", True),
+    ({"radio": {"implicit_header": True}}, "patch", True),              # the radio is LHPC's whole
+    ({"identities": {"companions": [{"name": "Chat 1", "identity_key": KEY, "settings": {"max_contacts": 9}}]}},
+     "patch", False),
+    ({"identities": {"companions": []}}, "patch", True),                # the chat node dropped
     ({"identities": {"companions": [{"name": "Chat 1", "identity_key": KEY, "settings": {"tcp_port": 1}}]}},
      "patch", True),
     ({"identities": {"companions": [{"name": "Chat 1", "identity_key": KEY}],

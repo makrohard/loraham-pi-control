@@ -51,6 +51,46 @@ def test_lhpcs_values_replace_its_keys_and_the_users_stay():
     assert conf["identities"]["room_servers"] == [{"name": "Room"}]
 
 
+# What a user can set in openHop inside a section LHPC writes to, as dotted key: value.
+USERS = {"http.thread_pool": 12, "http.sse_keepalive_sec": 30, "storage.retention": {"sqlite_cleanup_days": 90},
+         "gps.advertise_gps_location": True, "gps.location_precision_digits": 2, "gps.device": "/dev/ttyAMA9",
+         "glass.base_url": "https://glass.example", "repeater.security.allow_read_only": True}
+
+
+@pytest.mark.parametrize("use_gps", [True, False])
+def test_what_openhop_saved_beside_lhpcs_keys_survives_every_start(use_gps):
+    """The first start, a second one, and one after a radio change in LHPC."""
+    conf = _user_file()
+    for key, value in USERS.items():
+        rep.ofile.put(conf, key, value)
+    for frequency in (869618000, 869618000, 868100000):
+        conf = rep.apply_overlay(conf, _cfg(use_gps=use_gps, frequency=frequency))
+        assert {k: rep.ofile.get(conf, k) for k in USERS} == USERS
+        assert conf["radio"]["frequency"] == frequency
+
+
+@pytest.mark.parametrize("use_gps", [True, False])
+def test_a_start_writes_exactly_the_keys_the_guards_protect(use_gps):
+    assert set(rep.lhpc_values(_cfg(use_gps=use_gps))) == set(rep.ofile.owned_keys(use_gps))
+
+
+def test_a_radio_field_lhpc_does_not_know_does_not_stay():
+    """The radio is LHPC's whole: a field of another tool or of a later openHop does not run beside its values."""
+    user = _user_file()
+    user["radio"]["implicit_header"] = True
+    assert "implicit_header" not in rep.apply_overlay(user, _cfg())["radio"]
+
+
+def test_the_chat_nodes_other_settings_stay():
+    user = _user_file()
+    user["identities"]["companions"].append(
+        {"name": "Old chat", "identity_key": SEED, "settings": {"tcp_port": 1, "max_contacts": 500}})
+    mine = rep.apply_overlay(user, _cfg())["identities"]["companions"][-1]
+    assert mine["name"] == "Chat 1"
+    assert mine["settings"] == {"max_contacts": 500, "node_name": "Chat 1", "bind_address": "127.0.0.1",
+                                "tcp_port": 5000, "tcp_timeout": 0}
+
+
 def test_gps_is_lhpcs_only_while_use_gps_is_on():
     on = rep.apply_overlay(_user_file(), _cfg())["gps"]
     assert on["source"] == "file" and on["source_path"] == "/run/lhpc/meshcore-gps.nmea"

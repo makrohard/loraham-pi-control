@@ -126,7 +126,7 @@ With a feed running no `lat`/`lon` are written, so no start-time position surviv
 The node drops its position when the feed delivers no valid fix for the stale interval and
 resumes by itself. Neither side logs coordinates. Model: [GPS](../gps.md).
 
-In the repeater modes `use_gps on` makes openHop's `gps` section LHPC's: openHop reads a file
+In the repeater modes `use_gps on` makes the source of openHop's position LHPC's: openHop reads a file
 of NMEA sentences on tmpfs (`/dev/shm/lhpc-meshcore-gps-<rid>.nmea`) that the host rewrites every 2 s
 with the current fix (live) or the coordinates (fixed), and empties while there is none. A file
 at that path that another account created refuses the repeater start. openHop

@@ -19,6 +19,7 @@ Exit codes mirror `__main__`: 2 unusable configuration, 3 identity unusable, 1 a
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
 from pathlib import Path
@@ -72,9 +73,10 @@ CHAT_NAME_TAKEN = ("An openHop companion already uses this name with a different
 
 
 def lhpc_values(cfg: HostConfig) -> dict:
-    """The sections LHPC owns, in upstream's names and units (Hz, dBm), the dashboard on loopback,
-    storage under the runtime root."""
-    return {
+    """LHPC's value for every key it owns (`openhop_file.owned_keys`), in upstream's names and units
+    (Hz, dBm): the radio, the dashboard on loopback, storage under the runtime root, the position
+    file while LHPC feeds it."""
+    values = {
         # A non-disabled marker: upstream never builds a radio (ours is injected), but its setup
         # wizard reads `radio_type` and would flag a missing one as "setup needed". "external" is
         # the type proposed upstream for a radio passed to RepeaterDaemon(radio=...).
@@ -88,46 +90,49 @@ def lhpc_values(cfg: HostConfig) -> dict:
             "tx_power": cfg.txpower,
             "sync_word": cfg.syncword,
         },
-        "http": {"enabled": True, "host": "127.0.0.1", "port": cfg.dashboard_port},
-        "storage": {"storage_dir": cfg.repeater_state_dir},
+        "http.enabled": True, "http.host": "127.0.0.1", "http.port": cfg.dashboard_port,
+        "storage.storage_dir": cfg.repeater_state_dir,
+        "glass.cert_store_dir": str(Path(cfg.repeater_state_dir) / "glass"),
+        "setup_completed": True,
+        "repeater.security.jwt_secret": cfg.jwt_secret,
+        "repeater.security.jwt_expiry_minutes": ofile.JWT_EXPIRY_MINUTES,
+        "gps.time_sync_enabled": False,
     }
+    if cfg.use_gps:
+        values.update({"gps.enabled": True, "gps.source": "file", "gps.source_path": cfg.gps_file,
+                       "gps.poll_interval_seconds": 2.0, "gps.stale_after_seconds": 10.0,
+                       "gps.persist_gps_fix_to_config": False})
+    return values
 
 
-def chat_companion(cfg: HostConfig) -> dict:
-    """The hosted companion IS the chat role's node: same fail-closed identity rules as HostApp
+def chat_companion(cfg: HostConfig, saved: dict) -> dict:
+    """The chat node's entry: LHPC's `CHAT_KEYS` put over the `saved` one, whose other settings stay.
+    The hosted companion IS the chat role's node: same fail-closed identity rules as HostApp
     (upstream would merely log and skip a bad companion key, leaving no companion at all)."""
     if cfg.key_file:
         raise ConfigError("[identity] key_file is not supported in the repeater roles — "
                           "LHPC injects the key inline")
     load_identity_hex(cfg.key)                       # raises IdentityError, never limps
-    return {
+    entry = copy.deepcopy(saved)
+    for key, value in {
         "name": cfg.name,
         "identity_key": cfg.key,                     # hex: upstream decodes companion keys itself
-        "settings": {
-            "node_name": cfg.name,
-            "bind_address": cfg.bind,
-            "tcp_port": cfg.port,
-            "tcp_timeout": 0,                        # firmware behaviour: no idle disconnect
-        },
-    }
+        "settings.node_name": cfg.name,
+        "settings.bind_address": cfg.bind,
+        "settings.tcp_port": cfg.port,
+        "settings.tcp_timeout": 0,                   # firmware behaviour: no idle disconnect
+    }.items():
+        ofile.put(entry, key, value)
+    return entry
 
 
 def apply_overlay(conf: dict, cfg: HostConfig) -> dict:
     """Put LHPC's values over the keys LHPC owns, in place; the user's keys stay as they are.
     Returns `conf` with the marker block as its first key."""
-    conf.update(lhpc_values(cfg))
+    for key, value in lhpc_values(cfg).items():
+        ofile.put(conf, key, value)
     for section in ofile.REMOVED_SECTIONS:
         conf.pop(section, None)
-    ofile.put(conf, "glass.cert_store_dir", str(Path(cfg.repeater_state_dir) / "glass"))
-    conf["setup_completed"] = True
-    ofile.put(conf, "repeater.security.jwt_secret", cfg.jwt_secret)
-    ofile.put(conf, "repeater.security.jwt_expiry_minutes", ofile.JWT_EXPIRY_MINUTES)
-    if cfg.use_gps:
-        conf["gps"] = {"enabled": True, "source": "file", "source_path": cfg.gps_file,
-                       "poll_interval_seconds": 2.0, "stale_after_seconds": 10.0,
-                       "time_sync_enabled": False, "persist_gps_fix_to_config": False}
-    else:
-        ofile.put(conf, "gps.time_sync_enabled", False)
     _place_chat_node(conf, cfg)
     return ofile.with_marker_first(conf, cfg.use_gps)
 
@@ -147,7 +152,7 @@ def _place_chat_node(conf: dict, cfg: HostConfig) -> None:
     if cfg.companion_on:
         if any(c.get("name") == cfg.name for c in others):
             raise ConfigError(CHAT_NAME_TAKEN)
-        companions = [*others, chat_companion(cfg)]
+        companions = [*others, chat_companion(cfg, mine[0] if mine else {})]
     else:
         companions = others
     identities["companions"] = companions
