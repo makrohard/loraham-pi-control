@@ -82,11 +82,17 @@ class StableRef(NamedTuple):
         return ((self.sha, self.label), "") if self.sha else ((None, None), self.why)
 
 
-def remote_tip(run, remote: str, ref: str, timeout: float) -> str:
+def remote_tip(run, remote: str, ref: str, timeout: float, *, again: bool = False) -> str:
     """The commit `ref` names on `remote`, "" when it cannot be read: `HEAD` or the branch `refs/heads/<ref>` by its
-    EXACT name. `git ls-remote` matches name tails, so `main` also lists `refs/heads/feature/main` (sorted first)."""
+    EXACT name. `git ls-remote` matches name tails, so `main` also lists `refs/heads/feature/main` (sorted first).
+    `again` as for `resolve`."""
     full = ref if ref == "HEAD" else f"refs/heads/{ref}"
-    out = netbudget.run(run, ["git", "ls-remote", remote, full], timeout)
+
+    def ask():
+        return netbudget.run(run, ["git", "ls-remote", remote, full], timeout)
+    out = ask()
+    if again and out.returncode != 0 and netbudget.wait_to_try_again():
+        out = ask()
     rows = [ln.split() for ln in out.stdout.splitlines()] if out.returncode == 0 else []
     return next((r[0] for r in rows if r[1:] == [full] and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", r[0])), "")
 
@@ -113,22 +119,27 @@ def _git(run, mirror, *argv, timeout=10.0):
     return run(["git", "-C", str(mirror), *argv], timeout=timeout, env=_NO_LAZY)
 
 
-def fetch_history(run, remote: str, branch: str, paths) -> tuple:
+def fetch_history(run, remote: str, branch: str, paths, *, again: bool = False) -> tuple:
     """`(mirror, "")` with the mirror up to the remote's branch and tags (deleted ones pruned, no trees or blobs,
-    never shallow), or `(None, why)`: the branch is not on the remote (final), or the remote could not be read."""
+    never shallow), or `(None, why)`: the branch is not on the remote (final), or the remote could not be read
+    (`again`: a fetch that broke off is tried once more)."""
     mirror = history_dir(paths, remote, branch)
     if not (mirror / "HEAD").exists():
         mirror.parent.mkdir(parents=True, exist_ok=True)
         if run(["git", "init", "--quiet", "--bare", str(mirror)], timeout=10.0).returncode != 0:
             return None, f"could not list tags on {remote}"
-    out = _git(netbudget.bounded(run), mirror, "fetch", "--quiet", "--filter=tree:0", "--prune", "--prune-tags",
-               "--no-write-fetch-head", "--end-of-options", remote, f"+{f'refs/heads/{branch}' if branch else 'HEAD'}:{lane_ref(branch)}",
-               "+refs/tags/*:refs/tags/*", timeout=120.0)
+    def fetch():
+        return _git(netbudget.bounded(run), mirror, "fetch", "--quiet", "--filter=tree:0", "--prune", "--prune-tags",
+                    "--no-write-fetch-head", "--end-of-options", remote,
+                    f"+{f'refs/heads/{branch}' if branch else 'HEAD'}:{lane_ref(branch)}",
+                    "+refs/tags/*:refs/tags/*", timeout=120.0)
+    out = fetch()
     if out.returncode != 0:
         if branch and netbudget.run(run, ["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"],
                                     15.0).returncode == 2 and _forget_gone(run, mirror, remote, branch):
             return None, f"branch {branch!r} is not on {remote}: refused; {FINAL_HINT}"
-        return None, f"could not list tags on {remote}"
+        if not again or out.timed_out or not netbudget.wait_to_try_again() or fetch().returncode != 0:
+            return None, f"could not list tags on {remote}"
     shallow = _git(run, mirror, "rev-parse", "--is-shallow-repository")
     if shallow.returncode != 0 or shallow.stdout.strip() != "false":
         return None, f"could not list tags on {remote}"
@@ -168,10 +179,11 @@ def _published(run, mirror, commit: str) -> bool | None:
     return bool(out.stdout.strip()) if out.returncode == 0 else None
 
 
-def resolve(run, remote: str, branch: str, paths, history=None) -> StableRef:
+def resolve(run, remote: str, branch: str, paths, history=None, *, again: bool = False) -> StableRef:
     """The stable target on `remote`'s `branch` (the remote validated here first), through `run(argv, timeout=)`: the
     mirror's fetch (`history(remote, branch)` when given: the operation's one fetch, `resolver`) and, on GitHub, the
-    releases API (curl, 10 s, no retry; on a 404 the repository's own page)."""
+    releases API (curl, 10 s; on a 404 the repository's own page). `again` (an install or update, not a check): a call
+    that got no answer is tried once more."""
     from . import validators
     try:
         remote = validators.remote_url(remote or "", field="remote")
@@ -179,7 +191,7 @@ def resolve(run, remote: str, branch: str, paths, history=None) -> StableRef:
         return StableRef(why=f"invalid remote ({exc})")
     if not remote:
         return StableRef(why="no remote configured")
-    mirror, why = history(remote, branch) if history is not None else fetch_history(run, remote, branch, paths)
+    mirror, why = history(remote, branch) if history is not None else fetch_history(run, remote, branch, paths, again=again)
     if mirror is None:
         return StableRef(why=why)
     refs = _git(run, mirror, "for-each-ref", "refs/tags", "--format=%(refname:strip=2) %(objectname) %(*objectname)")
@@ -192,7 +204,7 @@ def resolve(run, remote: str, branch: str, paths, history=None) -> StableRef:
             commits[parts[0]] = parts[-1]                    # an annotated tag: its peeled commit
     release, verified = "", True
     if gh := _GITHUB_REMOTE_RE.match(remote):
-        code, body = _api(run, f"https://api.github.com/repos/{gh[1]}/{gh[2]}/releases/latest")
+        code, body = _api(run, f"https://api.github.com/repos/{gh[1]}/{gh[2]}/releases/latest", again)
         if code == "200":
             try:
                 tag = json.loads(body).get("tag_name")
@@ -201,7 +213,7 @@ def resolve(run, remote: str, branch: str, paths, history=None) -> StableRef:
             release = tag if isinstance(tag, str) else ""        # any name: the upstream's statement (MeshCom)
             verified = release in commits                         # unparseable, or not in the tag list yet: no answer
         else:                                                     # 404 is "no release" only from a repo the API shows
-            code = _api(run, f"https://api.github.com/repos/{gh[1]}/{gh[2]}")[0] if code == "404" else code
+            code = _api(run, f"https://api.github.com/repos/{gh[1]}/{gh[2]}", again)[0] if code == "404" else code
             verified = code == "200"
     if not verified:                                              # the deciding answer, unless the API said 200
         said = "" if code == "200" else f" (GitHub API: {f'HTTP {code}' if code else 'no answer'})"
@@ -239,27 +251,32 @@ def api_run(run, url: str, max_time: int, timeout: float, *flags: str):
     return netbudget.run(run, api_argv(url, max_time, *flags), timeout)
 
 
-def _api(run, url: str) -> tuple[str, str]:
-    """One GitHub API GET: (HTTP code, "" when the call itself failed; body)."""
+def _api(run, url: str, again: bool = False) -> tuple[str, str]:
+    """One GitHub API GET: (HTTP code, "" when the call itself failed; body). `again`: no answer or a 5xx is asked for
+    once more."""
     out = api_run(run, url, 10, 12.0, "-sSL", "-w", "\n%{http_code}")
     body, _, code = (out.stdout or "").rpartition("\n")
-    return (code if out.returncode == 0 else ""), body
+    code = code if out.returncode == 0 else ""
+    if again and (not code or code.startswith("5")) and netbudget.wait_to_try_again():
+        return _api(run, url)
+    return code, body
 
 
-def resolver(run, paths):
+def resolver(run, paths, *, again: bool = False):
     """`get(remote, branch) -> StableRef`: ONE target per remote and branch for one operation (an update gate, a
-    source-check sweep); `get.history(remote, branch) -> (mirror, why)` the same for the other lanes' mirror reads."""
+    source-check sweep); `get.history(remote, branch) -> (mirror, why)` the same for the other lanes' mirror reads.
+    `again` as for `resolve`."""
     seen: dict = {}
     hist: dict = {}
 
     def get(remote: str, branch: str) -> StableRef:
         if (remote, branch) not in seen:
-            seen[remote, branch] = resolve(run, remote, branch, paths, history)
+            seen[remote, branch] = resolve(run, remote, branch, paths, history, again=again)
         return seen[remote, branch]
 
     def history(remote: str, branch: str) -> tuple:
         if (remote, branch) not in hist:
-            hist[remote, branch] = fetch_history(run, remote, branch, paths)
+            hist[remote, branch] = fetch_history(run, remote, branch, paths, again=again)
         return hist[remote, branch]
     get.history = history
     return get
@@ -379,7 +396,7 @@ def update_gate(run, paths, items, source: str, remote_of):
     it without locks; the apply runs it ONCE, under its locks."""
     from . import source_fs, source_registry
     sel = {c.source.path: source or source_registry.recorded_selector(paths, c.source.path) for _, c in items}
-    refs, refused, kept, warned, done, target = {}, [], {}, {}, set(), resolver(run, paths)
+    refs, refused, kept, warned, done, target = {}, [], {}, {}, set(), resolver(run, paths, again=True)
     for _, c in items:
         path, lane = c.source.path, sel[c.source.path]
         if path in done or c.source.artifact or not source_fs.source_present(paths, src := paths.resolve_source(path)):
@@ -395,7 +412,7 @@ def update_gate(run, paths, items, source: str, remote_of):
         elif not remote:
             continue                                       # a local source: nothing upstream to place it against
         else:
-            want = c.source.pin_commit if lane == "pinned" else remote_tip(run, remote, branch or "HEAD", 15.0)
+            want = c.source.pin_commit if lane == "pinned" else remote_tip(run, remote, branch or "HEAD", 15.0, again=True)
             gone = not want and lane == "dev" and branch and netbudget.run(
                 run, ["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"], 15.0).returncode == 2
             if gone and source:                                # a named dev: the selector is unavailable, never the pin
