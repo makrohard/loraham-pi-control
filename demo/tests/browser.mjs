@@ -62,6 +62,8 @@ const b = await puppeteer.launch({ executablePath: exe, headless: true,
 const page = await b.newPage();
 const errs = [];
 page.on("pageerror", (e) => errs.push(e.message.slice(0, 150)));
+const notices = [];
+page.on("dialog", (d) => { notices.push(d.message()); return d.dismiss(); });
 let rc = 0;
 try {
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60000 });
@@ -565,6 +567,30 @@ try {
     return !!down && !down.hidden && down.textContent === "Daemon not running" && !v.dvRunning
       && !/\(live\)/.test(v.querySelector(".daemonview-text").textContent); }), { timeout: 30000 }, VIEWS);
   ok("r1's daemon stopped: every Monitor view says Daemon not running");
+
+  // The notice of a failed set-up step, on the first load and on Reset: shown only when a step failed, and Home opens either
+  // way. A stand-in gives the bridge's answer and passes the pages through. The page keeps it, so this is the last check.
+  if (notices.length) throw new Error("a notice although every set-up step worked: " + JSON.stringify(notices));
+  await page.evaluate(() => {
+    const real = bridge, says = () => window.setUpSays;
+    bridge = { boot: says, reset_state: says, dump_state: () => real.dump_state(), handle: (...a) => real.handle(...a) };
+    const standIn = bridge;
+    window.loadPyodide = async () => ({ loadPackage() {}, pyimport: () => ({ install() {} }), runPythonAsync: () => standIn });
+  });
+  for (const how of ["first load", "Reset"]) for (const says of ["ok", "radio board: disk full"]) {
+    await render(page, "/stacks", "#stackrow-kiss");
+    notices.length = 0;
+    await page.evaluate((a) => {
+      window.setUpSays = a.says;
+      if (a.how === "Reset") document.getElementById("resetbtn").click(); else main();
+    }, { how, says });
+    await page.waitForFunction(() => { const d = doc();
+      return d.readyState === "complete" && !!d.querySelector('[data-card="card-ws"]'); }, { timeout: 30000 });
+    const want = says === "ok" ? [] : ["Parts of this demo box are not set up. " + says];
+    if (JSON.stringify(notices) !== JSON.stringify(want))
+      throw new Error(`${how}, set-up says "${says}": notices ${JSON.stringify(notices)}`);
+  }
+  ok("a failed set-up step is named on the first load and on Reset, and Home opens");
 } catch (e) {
   console.error("FAIL (the check after: " + last + "):", e.message, "| pageerrors:", JSON.stringify(errs.slice(0, 5)));
   rc = 1;
