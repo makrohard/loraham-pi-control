@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import cmdbox, webserver_pills, banner, daemon_badge %}
 {% from "_ws_hints.html" import ws_hints %}
-{% block title %}dashboard — LoRaHAM Pi Control{% endblock %}
+{% block title %}Home — LoRaHAM Pi Control{% endblock %}
 {# ONE component row for every instance's and orphan's rows: a box closed by default (dash.js remembers it by id),
    the web UI's working link as a pill in the header, the row's own action LAST in the body (never in the header). #}
 {% macro comp_row(c, s, rid, rf='', card_rid='', key='') %}{% set sid = s.sid if rid else s.id %}{% set ns = namespace(href='') %}

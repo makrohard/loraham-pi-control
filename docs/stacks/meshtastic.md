@@ -136,7 +136,7 @@ Position comes from the global setting ([GPS](../gps.md)); `use_gps` only opts t
 
 `lhpc meshtastic <args>` runs the managed Meshtastic CLI against this box's node — a guarded
 passthrough (`lhpc meshtastic --help` shows the upstream reference). With two instances running, name one:
-`lhpc meshtastic@r2 --info` talks to meshtastic@r2's node. The Home card lists it as the
+`lhpc meshtastic@r2 --info` talks to meshtastic@r2's node. Home lists it as the
 on-demand component *Meshtastic CLI*; it is never auto-started.
 
 ```text

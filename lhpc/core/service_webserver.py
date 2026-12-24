@@ -1183,7 +1183,7 @@ class WebserverOpsMixin:
             details.append(
                 f"  WARNING: {page_id}'s upstream port {view['upstream_port']} is listening on all "
                 f"interfaces — it is reachable directly, bypassing this proxy's authentication.")
-            details.append("  The managed firewall can close this port (Dashboard -> Webserver "
+            details.append("  The managed firewall can close this port (Apps -> LoRaHAM Pi Control "
                            "-> Firewall), or accept the exposure.")
         if saved.enabled:
             details += [f"  {u}" for u in _ws.stack_ui_urls(saved)]
