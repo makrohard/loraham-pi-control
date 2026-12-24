@@ -1135,9 +1135,9 @@ def test_component_log_absent_vs_unsafe_distinguished(tmp_path, web):
 
 def test_pages_use_auto_install_label(tmp_path, web):
     c, _ = _client(web, tmp_path)
-    body = c.get("/auto-install").data.decode()
-    assert "<title>Auto-install" in body                         # page title renamed
-    assert ">Auto-install</button>" in body                      # submit button renamed
+    doc = parse(c.get("/auto-install").data.decode())
+    assert "Auto-install" in doc.find("title")[0].text           # page title renamed
+    assert "Auto-install" in [b.text for b in doc.find("button")]        # submit button renamed
     stacks = c.get("/stacks").data.decode()
     assert "This can take several minutes" not in stacks         # deleted on the stacks page
 

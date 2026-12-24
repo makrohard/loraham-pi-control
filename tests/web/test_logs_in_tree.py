@@ -5,7 +5,6 @@ and the log pages get their breadcrumbs from the tree. Red on the base 70944217 
 
 from __future__ import annotations
 
-import html
 import re
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
@@ -278,12 +277,11 @@ def test_a_log_page_has_the_trees_crumbs_and_one_heading(tmp_path, web, url, wan
         svc.stack(want[0]).component(w[1:]).name if w.startswith("@") else w for w in want[1:]]
     body = _html(c, url)
     doc = parse(body)
-    assert doc.find("nav", class_="crumbs")[0].text == " › ".join(["Home", "Apps", *names])
-    h2 = re.findall(r"<h2[^>]*>(.*?)</h2>", body, re.S)
-    assert [html.unescape(h) for h in h2] == [names[-1]]
-    assert re.search(r'<h2 class="here">' + re.escape(h2[0]) + r"</h2></nav>", body)
-    assert re.search(r'<div class="crumbline"><a class="crumbs-all" href="/stacks/menus[^"]*">All menus</a>', body)
-    crumb_links = [a["href"] for a in doc.within(doc.find("nav", class_="crumbs")[0]).find("a")][2:]
+    line, nav = doc.find("div", class_="crumbline")[0], doc.find("nav", class_="crumbs")[0]
+    assert nav.text == " › ".join(["Home", "Apps", *names]) and line.text == f"All menus · {nav.text}"
+    assert [h.text for h in doc.find("h2")] == [names[-1]] == [h.text for h in doc.within(nav).find("h2")]
+    assert urlsplit(doc.within(line).find("a")[0]["href"]).path == "/stacks/menus"
+    crumb_links = [a["href"] for a in doc.within(nav).find("a")][2:]
     assert all(h.startswith(("/stacks/", "/logs/", "/controller/", "/webserver/", "/firewall/")) for h in crumb_links)
 
 

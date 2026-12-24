@@ -31,11 +31,12 @@ def _post(c, csrf, url, page="/hardware", **form):
 
 def test_the_list_is_one_row_per_radio_each_opening_its_detail(web, tmp_path, monkeypatch):
     page = _box(web, tmp_path, monkeypatch).get("/hardware").get_data(as_text=True)
+    doc = parse(page)
     for rid in ("r1", "r2", "r3"):
-        row = re.search(rf'<tr class="hwrow[^"]*" data-rid="{rid}">(.*?)</tr>', page, re.S)
-        assert row and f'class="idlink" href="/hardware/radio/{rid}"' in row.group(1), rid
-        assert f'name="rid" value="{rid}"' in row.group(1)                     # its own Disable/Enable
-    assert '<span class="state-on">enabled</span>' in page and 'href="/hardware/add"' in page
+        rows = doc.find("tr", class_="hwrow", **{"data-rid": rid})
+        assert len(rows) == 1 and doc.within(rows[0]).find("a", class_="idlink", href=f"/hardware/radio/{rid}"), rid
+        assert doc.within(rows[0]).find("input", name="rid", value=rid)        # its own Disable/Enable
+    assert "enabled" in [s.text for s in doc.find("span", class_="state-on")] and doc.find("a", href="/hardware/add")
 
 
 def test_the_row_button_reads_disable_or_enable(web, tmp_path, monkeypatch):
@@ -81,8 +82,8 @@ def test_a_menu_page_without_the_list_does_not_load_the_poll(web, tmp_path, monk
 
 
 def test_the_detail_page_keeps_its_offline_note(web, tmp_path, monkeypatch):
-    page = _text(_box(web, tmp_path, monkeypatch).get("/hardware/radio/r1").get_data(as_text=True))
-    assert '<p class="note-bad">⚠ daemon offline</p>' in page                         # it has no badge
+    doc = parse(_box(web, tmp_path, monkeypatch).get("/hardware/radio/r1").get_data(as_text=True))
+    assert "⚠ daemon offline" in [p.text for p in doc.find("p", class_="note-bad")]    # it has no badge
 
 
 def test_the_detail_page_has_its_facts_detect_and_remove(web, tmp_path, monkeypatch):
@@ -152,24 +153,23 @@ def test_each_hardware_page_says_where_it_sits(web, tmp_path, monkeypatch, url, 
     # W245: Home › Apps › <the daemon row> › Hardware [› here], each crumb but the last a link; U5: the daemon row
     # is named as the Stacks page crumbs name it (its stack's name, as on /stacks/daemon/menu/stackrow-daemon).
     c = _box(web, tmp_path, monkeypatch)
-    page = _text(c.get(url).get_data(as_text=True))
-    crumbs = re.search(r'<nav class="crumbs"[^>]*>(.*?)</nav>', page).group(1)
+    doc = parse(c.get(url).get_data(as_text=True))
+    nav = doc.find("nav", class_="crumbs")[0]
     row = parse(c.get("/stacks/daemon/menu/stackrow-daemon").get_data(as_text=True)).find("nav", class_="crumbs")[0]
     assert row.text == "Home › Apps › LoRaHAM daemon"
-    assert re.findall(r">([^<>›]+)</a>", crumbs)[:3] == ["Home", "Apps", "LoRaHAM daemon"]
-    assert crumbs.rstrip().endswith(f'<h2 class="here">{here}</h2>'), crumbs
+    assert [a.text for a in doc.within(nav).find("a")][:3] == ["Home", "Apps", "LoRaHAM daemon"]
+    assert [h.text for h in doc.within(nav).find("h2")] == [here] and nav.text.endswith(f"› {here}"), nav.text
 
 
-@pytest.mark.parametrize("url,gone", [("/hardware", "<h2>The radios</h2>"), ("/hardware/add", "<h2>Add Hardware</h2>"),
-                                      ("/hardware/radio/r2", "<h2>r2 — high</h2>"),
-                                      ("/hardware/remove/r2", "<h2>Hardware</h2>")])
-def test_each_hardware_page_has_one_heading_after_all_menus(web, tmp_path, monkeypatch, url, gone):
+@pytest.mark.parametrize("url", ["/hardware", "/hardware/add", "/hardware/radio/r2", "/hardware/remove/r2"])
+def test_each_hardware_page_has_one_heading_after_all_menus(web, tmp_path, monkeypatch, url):
     # STACKS-PAGE-HEADERS: the card's double heading is gone; the last crumb is the page's only h2, and
     # "All menus" stands right before the crumbs' <nav>
-    page = _box(web, tmp_path, monkeypatch).get(url).get_data(as_text=True)
-    assert gone not in page and len(re.findall(r"<h2[ >]", page)) == 1, re.findall(r"<h2[^>]*>.*?</h2>", page)
-    assert re.search(r'<div class="crumbline"><a class="crumbs-all" href="/stacks/menus">All menus</a>'
-                     r'<span class="crumbs-sep" aria-hidden="true"> · </span><nav class="crumbs"', page)
+    doc = parse(_box(web, tmp_path, monkeypatch).get(url).get_data(as_text=True))
+    line, nav = doc.find("div", class_="crumbline")[0], doc.find("nav", class_="crumbs")[0]
+    assert len(doc.find("h2")) == 1 and doc.within(nav).find("h2"), [h.text for h in doc.find("h2")]
+    assert line.text == f"All menus · {nav.text}"
+    assert [a["href"] for a in doc.within(line).find("a") if a.text == "All menus"] == ["/stacks/menus"]
 
 
 def test_the_daemon_entries_read_install_hardware_settings_info(web, tmp_path, monkeypatch):
@@ -181,8 +181,9 @@ def test_the_daemon_entries_read_install_hardware_settings_info(web, tmp_path, m
     assert all(i in page for i in ids) and [page.index(i) for i in ids] == sorted(page.index(i) for i in ids), ids
     kiss = c.get("/stacks?open=kiss").get_data(as_text=True)
     assert kiss.index('id="stack-info-kiss"') < kiss.index('id="stack-settings-kiss"')     # unchanged elsewhere
-    hw = page[page.index('id="stack-hardware-daemon"'):]
-    assert re.match(r'.*?</details>\s*<div class="row-actions"><a class="pagelink" href="/hardware"', hw, re.S)
+    doc = parse(page)
+    after = [d for d in doc.find("div", class_="row-actions") if d.index == doc.by_id("stack-hardware-daemon").end + 1]
+    assert after and doc.within(after[0]).find("a", class_="pagelink", href="/hardware")
 
 
 def _hp(monkeypatch, warn=(), mismatch=None):
@@ -332,8 +333,8 @@ def test_the_radios_link_is_the_line_under_the_breadcrumb(web, tmp_path, monkeyp
     # F5: "‹ The radios" moved from the card's end to a pagebar line right under the crumbline (as the menu pages'
     # "‹ show in Stacks"); the card has no second one
     page = _box(web, tmp_path, monkeypatch).get(url).get_data(as_text=True)
-    after = page[page.index('<div class="crumbline">'):]
-    after = after[after.index("</nav></div>") + len("</nav></div>"):].lstrip()
-    first = re.match(r"<p\b[^>]*>.*?</p>", after)                # the first element after the crumbline
-    assert first and first.group(0) == '<p class="pagebar"><a href="/hardware">‹ The radios</a></p>', after[:120]
+    doc = parse(page)
+    bar = doc.find("p", class_="pagebar")[0]
+    assert bar.index == doc.find("div", class_="crumbline")[0].end + 1        # the first element after the crumbline
+    assert [(a.text, a["href"]) for a in doc.within(bar).find("a")] == [("‹ The radios", "/hardware")]
     assert page.count("‹ The radios") == 1

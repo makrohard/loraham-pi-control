@@ -54,7 +54,7 @@ def test_the_auto_install_page_shows_all_menus_and_its_place_in_the_tree(tmp_pat
     line = doc.find("div", class_="crumbline")
     assert len(line) == 1
     # the first thing of the page's content: before the cards (and before an ack banner)
-    assert html.index('class="crumbline"') < html.index('class="card"')
+    assert line[0].index < min(e.index for tag in ("section", "div") for e in doc.find(tag, class_="card"))
     links = doc.within(line[0]).find("a")
     assert [(_text(a), a["href"]) for a in links] == [
         ("All menus", "/stacks/menus" + (f"?radio={radio}" if radio else "")), ("Home", "/"), ("Apps", "/stacks"),
@@ -75,7 +75,9 @@ def test_the_auto_install_crumb_line_stands_before_the_acknowledge_banner(tmp_pa
     c, _svc = _client(web, tmp_path)
     html = _html(c, "/auto-install")
     assert "unreadable or malformed" in html and "Acknowledge &amp; recover" in html
-    assert html.index('class="crumbline"') < html.index('class="depnote depnote-bad"')
+    doc = parse(html)
+    banner = [p for tag in ("p", "div", "section") for p in doc.find(tag, class_="depnote-bad")]
+    assert banner and doc.find("div", class_="crumbline")[0].index < min(p.index for p in banner)
 
 # ---- (1) a web proxy's Info page (was "Monitor") ----------------------------------------------------------------
 

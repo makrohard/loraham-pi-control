@@ -2,7 +2,6 @@
 job link cannot reach: /hardware, the controller / webserver / firewall logs, a program's log and an RF log opened
 as their tree level. None on a build-log page (current or older install log), a job log, a program the tree does
 not list, or a page outside the tree."""
-import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -32,15 +31,14 @@ def _log(svc, name):
 
 
 def _bar(c, url):
-    """The page's "‹ show in Stacks" links, and the element right after the crumbline."""
+    """The page's "‹ show in Stacks" links, and the (text, href) links of a pagebar right after the crumbline."""
     r = c.get(url)
     assert r.status_code == 200, (url, r.status_code)
-    body = r.get_data(as_text=True)
-    links = [a["href"] for a in parse(body).find("a") if a.text.strip() == "‹ show in Stacks"]
-    rest = body[body.index('<div class="crumbline">'):]
-    rest = rest[rest.index("</nav></div>") + len("</nav></div>"):].lstrip()
-    first = re.match(r"<p\b[^>]*>.*?</p>", rest)
-    return links, first.group(0) if first else ""
+    doc = parse(r.get_data(as_text=True))
+    links = [a["href"] for a in doc.find("a") if a.text == "‹ show in Stacks"]
+    line = doc.find("div", class_="crumbline")[0]
+    bar = [p for p in doc.find("p", class_="pagebar") if p.index == line.end + 1]
+    return links, [(a.text, a["href"]) for a in doc.within(bar[0]).find("a")] if bar else []
 
 
 _OWN = [("/hardware", "daemon", "stack-hardware-daemon"),
@@ -56,7 +54,7 @@ def test_each_own_tree_page_has_the_show_in_stacks_line_under_its_breadcrumb(tmp
     c, _svc = _client(web, tmp_path)
     links, first = _bar(c, url)
     assert len(links) == 1, links
-    assert first == f'<p class="pagebar"><a href="{links[0]}">‹ show in Stacks</a></p>', first
+    assert first == [("‹ show in Stacks", links[0])], first
     href = urlsplit(links[0].replace("&amp;", "&"))
     assert href.path == "/stacks" and href.fragment == mid, links
     assert parse_qs(href.query) == ({"open": [owner]} if owner else {}), links
@@ -90,4 +88,4 @@ def test_no_line_on_a_radios_page_and_add_hardware(tmp_path, web):
     c, _svc = _client(web, tmp_path, radios=True)
     for url in ("/hardware/radio/r1", "/hardware/add"):
         links, first = _bar(c, url)
-        assert links == [] and first == '<p class="pagebar"><a href="/hardware">‹ The radios</a></p>', (url, first)
+        assert links == [] and first == [("‹ The radios", "/hardware")], (url, first)

@@ -7,6 +7,7 @@ import tomllib
 
 import pytest
 import radios_fixture
+from htmlq import parse
 
 from lhpc.core.commands import Instance
 from lhpc.core import config as cfgmod
@@ -47,9 +48,11 @@ def test_the_chooser_names_each_radio_by_its_radio(box):
     # its band's instance (r1), whose form names it
     c, _post, _tmp = box
     s = _section(c.get("/stacks?cfg=chat").get_data(as_text=True))
-    assert 'href="/stacks?radio=r1&amp;cfg=chat#stack-settings-chat" aria-current="page">r1 · 433</a>' in s
-    assert 'href="/stacks?radio=r3&amp;cfg=chat#stack-settings-chat">r3 · 433</a>' in s
-    assert '<input type="hidden" name="radio" value="r1">' in s
+    doc = parse(s)
+    links = {a["href"]: (a.text, a["aria-current"]) for a in doc.find("a")}
+    assert links["/stacks?radio=r1&cfg=chat#stack-settings-chat"] == ("r1 · 433", "page")
+    assert links["/stacks?radio=r3&cfg=chat#stack-settings-chat"] == ("r3 · 433", None)
+    assert doc.find("input", type="hidden", name="radio", value="r1")
 
 
 def test_an_instances_settings_show_its_own_value_and_say_it_starts_from_defaults(box):
@@ -58,7 +61,7 @@ def test_an_instances_settings_show_its_own_value_and_say_it_starts_from_default
     s = _section(c.get("/stacks?cfg=chat&radio=r3").get_data(as_text=True))
     assert "chat@r3 starts from the defaults" in s
     assert 'value="DL1ABC"' in s and 'value="DL2XYZ"' not in s
-    assert '<input type="hidden" name="radio" value="r3">' in s
+    assert parse(s).find("input", type="hidden", name="radio", value="r3")
 
 
 def test_an_instances_save_writes_its_own_file_alone(box):

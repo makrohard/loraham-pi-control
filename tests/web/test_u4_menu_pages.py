@@ -456,27 +456,29 @@ def test_the_crumb_heading_keeps_the_crumbs_look_in_the_served_css(tmp_path, web
 
 
 def _one_crumb_heading(body):
-    crumbs = _crumbs(parse(body))
-    h2 = re.findall(r"<h2[^>]*>(.*?)</h2>", body, re.S)
-    assert len(h2) == 1 and re.search(r'<h2 class="here">' + re.escape(h2[0]) + r"</h2></nav>", body), h2
-    assert crumbs.text.endswith(h2[0]) and 'class="visually-hidden">' + h2[0] not in body
+    doc = parse(body)
+    crumbs = _crumbs(doc)
+    h2 = [h.text for h in doc.find("h2")]
+    assert len(h2) == 1 and [h.text for h in doc.within(crumbs).find("h2")] == h2, h2
+    assert crumbs.text.endswith(h2[0]) and not doc.find("h1", class_="visually-hidden")
 
 
 @pytest.mark.parametrize("url", [u for u in _HEADERS_PAGES if u != "/stacks/menus"])
 def test_all_menus_stands_right_before_the_crumbs(tmp_path, web, url):
     # STACKS-PAGE-HEADERS: "All menus" first in the crumbs' line, before their <nav> (a screen reader reaches it first)
     c, _svc = _client(web, tmp_path)
-    body = _html(c, url + "?radio=r2" if "/menu/" in url else url)
-    line = re.search(r'<div class="crumbline">(.*?)<nav class="crumbs"', body, re.S)
-    assert line and re.fullmatch(r'<a class="crumbs-all" href="/stacks/menus(\?radio=r2)?">All menus</a>'
-                                 r'<span class="crumbs-sep" aria-hidden="true"> · </span>', line.group(1)), line
+    doc = parse(_html(c, url + "?radio=r2" if "/menu/" in url else url))
+    line = doc.find("div", class_="crumbline")[0]
+    assert line.text == f"All menus · {_crumbs(doc).text}"
+    assert doc.within(line).find("a")[0]["href"] == "/stacks/menus" + ("?radio=r2" if "/menu/" in url else "")
+    assert [s["aria-hidden"] for s in doc.within(line).find("span", class_="crumbs-sep")] == ["true"]
 
 
 def test_the_tree_page_does_not_link_itself_before_its_crumbs(tmp_path, web):
     c, _svc = _client(web, tmp_path)
     body = _html(c, "/stacks/menus")
     main = body[body.index("<main"):]
-    assert 'class="crumbs-all"' not in body and main.count("All menus") == 1        # only its own heading
+    assert not parse(body).find("a", class_="crumbs-all") and main.count("All menus") == 1        # only its own heading
 
 
 def test_the_stacks_page_has_no_second_tree_line(tmp_path, web):

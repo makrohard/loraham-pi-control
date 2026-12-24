@@ -181,6 +181,7 @@ def test_web_proxies_all_stacks_is_a_display_name_only(tmp_path, web):
     r = c.get("/stacks/controller/menu/ws-stackwebs")
     assert r.status_code == 200
     html = r.get_data(as_text=True)
-    assert "Stacks Web Proxies" not in html and '<summary>Web Proxies All Stacks</summary>' in html
-    assert re.search(r'<h2 class="here">\s*Web Proxies All Stacks\s*</h2>', html)
-    assert 'id="ws-stackwebs"' in html
+    doc = parse(html)
+    assert "Stacks Web Proxies" not in html and "Web Proxies All Stacks" in [s.text for s in doc.find("summary")]
+    assert [h.text for h in doc.within(doc.find("nav", class_="crumbs")[0]).find("h2")] == ["Web Proxies All Stacks"]
+    assert doc.present("ws-stackwebs")

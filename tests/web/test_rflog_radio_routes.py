@@ -3,6 +3,7 @@ page shows the file with its radio and stack rows (W4), and the records API serv
 Found by the release run's browser lane (the page dropped the job and rendered empty)."""
 import pytest
 import radios_fixture
+from htmlq import parse
 
 LINE = "2026-09-12T16:01:00.000Z TX rssi=- snr=- len=3 outcome=ok hex=112233"
 
@@ -18,9 +19,9 @@ def test_a_radios_daemon_log_page_shows_the_file_and_its_radio_row(web, tmp_path
     page = web().get("/logs/loraham-daemon?job=r2/rf-daemon.log").get_data(as_text=True)
     assert 'data-job="r2/rf-daemon.log"' in page
     assert str(tmp_path / "logs" / "r2" / "rf-daemon.log") in page
-    assert 'aria-label="RF log radios"' in page        # UI-REORG c1: the shared radio switch (was nav.rfbands)
-    radio_row = page[page.index('aria-label="RF log radios"'):page.index('class="rfswitch"')]
-    assert radio_row.count('aria-current="page"') == 1 and '>r2 · 868</a>' in radio_row.split('aria-current="page"')[1][:20]
+    doc = parse(page)
+    row = doc.find("nav", **{"aria-label": "RF log radios"})        # UI-REORG c1: the shared radio switch (was nav.rfbands)
+    assert [a.text for a in doc.within(row[0]).find("a", **{"aria-current": "page"})] == ["r2 · 868"]
 
 
 def test_a_radios_daemon_log_records_come_from_its_file(web, tmp_path):
