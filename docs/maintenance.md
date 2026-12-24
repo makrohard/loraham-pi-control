@@ -315,8 +315,7 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
   Bootstrap (before the first row A, no measured entry in `tests/data/slow-target-builds.toml`):
   `test_coverage`, `test_slow_build_calibrated` and `test_slow_build_budget` skip with "bootstrap: no
   row A yet", the `slow-build` gate accepts those skips only then (every row-C case must still pass),
-  and the first entry ends it. L4
-  (`selfupdate-pip`) is waived up to and including `lhpc.core.slow_target.PIP_SYNC_SINCE` (0.12.0).
+  and the first entry ends it.
 - **A release reaches `main` only with its binaries findable.** `testlab.yml` with
   `release_verify=true` is dispatched on the candidate sha and must be green before the
   fast-forward to `main`; its release lane is red when a binary stack has no published entry

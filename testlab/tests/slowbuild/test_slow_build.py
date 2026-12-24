@@ -89,10 +89,6 @@ _CHECKOUT = re.compile(rf"^\[git\] checkout \S+ {_SECS}\s*$", re.MULTILINE)
 _VENV = re.compile(rf"^\[venv\] {_SECS}\s*$", re.MULTILINE)
 _PIP_SYNC_MARK = "[selfupdate] pip sync"
 _PIP_SYNC = re.compile(rf"^{re.escape(_PIP_SYNC_MARK)} {_SECS}\s*$", re.MULTILINE)
-# The rule for L4 on the release that introduces its timing line (docs/maintenance.md): the
-# previous tag's helper runs the pip sync and cannot print it.
-L4_INTRODUCING = ("lhpc-selfupdate selfupdate-pip (L4): no evidence on the introducing release — "
-                  "measured from the next release on")
 _CALIB = re.compile(r"^cpu=(\d+(?:\.\d+)?) io=(\d+(?:\.\d+)?) mem=(\d+(?:\.\d+)?) "
                     r"workload=(sha256:[0-9a-f]{64})\s*$", re.MULTILINE)
 
@@ -541,13 +537,6 @@ def _prev_tag() -> str:
     return _git("-C", str(REPO), "describe", "--tags", "--abbrev=0", "--match", "v*", f"{cand}^")
 
 
-def _introducing(prev: str) -> bool:
-    """True when `prev`'s helper has no pip sync line, so L4 cannot be measured on this release
-    (docs/maintenance.md). Read from the tag itself, never from a helper run."""
-    return _PIP_SYNC_MARK not in _git("-C", str(REPO), "show",
-                                      f"{prev}:lhpc/core/service_selfupdate.py")
-
-
 def _harden_box(root: Path, checkout: Path) -> None:
     """Owner-only 0700 on the runtime root, `src/` and the controller checkout, as a box's
     bootstrap leaves them (`Installer.plan_bootstrap`, its three `harden` actions). A clone made
@@ -593,9 +582,7 @@ def test_slow_build_selfupdate(tmp_path):
     helper's own post-update unit verification runs as on a box instead of failing on units no
     box lacks; an update that changes a unit ends *units-stale* under the previous helper, and the
     lane then runs the repair a box runs (`_units_after_helper`). The throttle (cpus <= 1) is
-    already tighter than the unit's CPUQuota=150%. On the
-    release that introduces the pip sync line the previous tag's helper cannot print it: L4 then
-    has no evidence, by name (L4_INTRODUCING), and the budget case says so."""
+    already tighter than the unit's CPUQuota=150%."""
     cand = _git("-C", str(REPO), "rev-parse", "HEAD")
     prev = _prev_tag()
     root, env, co, venv = _box_at(tmp_path, prev, cand)
@@ -607,9 +594,6 @@ def test_slow_build_selfupdate(tmp_path):
     _units_after_helper(venv / "bin" / "lhpc", root, env, changed)
     _record(stt.SELFUPDATE_COMPONENT, "selfupdate-helper", seconds)
     sync = _PIP_SYNC.findall(out)
-    if not sync and _introducing(prev):
-        print(f"{L4_INTRODUCING} ({prev} has no pip sync line)")
-        return
     assert sync, "no `[selfupdate] pip sync <n> s` line from the helper — not evidence"
     _record(stt.SELFUPDATE_COMPONENT, "selfupdate-pip", max(map(float, sync)))
 
@@ -790,23 +774,15 @@ def test_slow_build_calibrated():
     assert not fails, "\n".join(fails)
 
 
-def _waived(fails: list[str], measured, intro: bool) -> tuple[list[str], str]:
-    """(the failures that stand, the bootstrap skip reason or ""). On the release that introduces
-    the pip sync line (`intro`: the previous tag's helper has none AND `stt.waiver` holds for this
-    version) nobody can measure L4, here or on the Zero: its missing evidence and its missing Zero
-    baseline are waived, by name, in and past bootstrap — the same waiver the coverage test
-    applies. Bootstrap (no [[measured]] entry yet): every missing Zero baseline is waived too, by
-    name. The evidence and the twice-the-measurement rule still judge this run's own numbers."""
-    l4 = f"{stt.SELFUPDATE_COMPONENT} selfupdate-pip"
-    if intro:
-        fails = [f for f in fails if not f.startswith((f"no row C evidence for {l4}",
-                                                       f"no Zero baseline for {l4}"))]
+def _waived(fails: list[str], measured) -> tuple[list[str], str]:
+    """(the failures that stand, the bootstrap skip reason or ""). Bootstrap (no [[measured]] entry
+    yet) waives every missing Zero baseline, by name. The evidence and the twice-the-measurement
+    rule still judge this run's own numbers."""
     unmeasured = [f.removeprefix("no Zero baseline for ").removesuffix(": run row A")
                   for f in fails if f.startswith("no Zero baseline for ")]
     boot = stt.bootstrap_reason(measured, unmeasured)
     if boot:
         fails = [f for f in fails if not f.startswith("no Zero baseline for ")]
-        boot += f"; {L4_INTRODUCING}" if intro else ""
     return fails, boot
 
 
@@ -825,18 +801,13 @@ def test_slow_build_budget():
         f, line = stt.compare(component, op, lim, BASELINE.get("measured", []), ev, key)
         fails += f
         lines.append(line)
-    # The release introducing the pip sync line has no L4 evidence (docs/maintenance.md).
-    l4 = f"no row C evidence for {stt.SELFUPDATE_COMPONENT} selfupdate-pip"
-    intro = (_introducing(_prev_tag()) and any(f.startswith(l4) for f in fails)
-             and bool(stt.waiver(stt.SELFUPDATE_COMPONENT, "selfupdate-pip", __version__)))
     # The waiver first, then the verdict word: a waived failure never reads **FAIL**.
-    standing, boot = _waived(fails, BASELINE.get("measured", []), intro)
+    standing, boot = _waived(fails, BASELINE.get("measured", []))
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "slow-build-summary.md").write_text(
         "### slow-build: E (row C) vs Z (Zero baseline)\n\n"
         + "\n".join(f"- {s}" for s in lines
-                     + [f"**FAIL** {f}" if f in standing else f"**WAIVED** {f}" for f in fails]
-                     + ([f"**NO EVIDENCE** {L4_INTRODUCING}"] if intro else [])) + "\n")
+                     + [f"**FAIL** {f}" if f in standing else f"**WAIVED** {f}" for f in fails]) + "\n")
     assert LANE_OPS, "the lane measures nothing"
     fails = standing
     assert not fails, f"{len(fails)} budget failure(s):\n" + "\n".join(fails)

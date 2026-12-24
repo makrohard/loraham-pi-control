@@ -30,10 +30,6 @@ _KEY_RE = re.compile(r"(pin|deb|deps):\S+")
 # `<from tag> -> <to tag or ref> (sha7)`.
 _REL = r"(?:v\d+\.\d+\.\d+\S*|release/\S+)"
 _LHPC_RE = re.compile(rf"(?:v\d+\.\d+\.\d+\S* -> )?{_REL} \([0-9a-f]{{7,40}}\)")
-# The first release whose self-update helper prints `[selfupdate] pip sync <n> s` (L4). An update
-# TO it runs the previous release's helper, which cannot print the line, on the Zero and in the
-# lane alike: L4 is measurable from the next release on (docs/maintenance.md).
-PIP_SYNC_SINCE = "0.12.0"
 
 
 def _num(v) -> bool:
@@ -245,22 +241,6 @@ def entry_errors(entry: dict) -> list[str]:
         if not isinstance(entry.get(f), str) or not entry.get(f):
             errs.append(f"{f} missing")
     return errs
-
-
-def _release(version: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in re.findall(r"\d+", version)[:3])
-
-
-def waiver(component: str, op: str, version: str) -> str:
-    """Why (component, op) needs no measurement on a tree at `version`, or "". The one waiver:
-    L4 (`selfupdate-pip`) up to and including the release that introduces its timing line
-    (PIP_SYNC_SINCE) — nobody can measure it there. Excluded components never reach here:
-    `required` leaves them out."""
-    if (component, op) == (SELFUPDATE_COMPONENT, "selfupdate-pip") and \
-            _release(version) <= _release(PIP_SYNC_SINCE):
-        return (f"{component} {op} (L4): no evidence up to the introducing release "
-                f"{PIP_SYNC_SINCE} — measured from the next release on")
-    return ""
 
 
 # ---- the rule -------------------------------------------------------------------------------
