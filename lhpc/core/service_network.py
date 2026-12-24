@@ -1159,8 +1159,7 @@ class NetworkOpsMixin:
                 return (False, f"skipped: {err}")
             with stack:
                 conns = self._nm_connections()
-                if pref.get("uuid") and not any(c["uuid"] == pref["uuid"]
-                                                for c in conns):
+                if pref.get("uuid") and not any(c["uuid"] == pref["uuid"] for c in conns):
                     self._safe_unlink(self._net_preferred_path())   # profile vanished
                     pref = {}
                 problems = self._net_apply_preference(conns, pref.get("uuid", ""))
@@ -1174,6 +1173,8 @@ class NetworkOpsMixin:
                 if act.get("name") != self.AP_PROFILE:
                     return (True, "not on the AP — nothing to retry")
                 other = net_devices.other_card(self, pref["uuid"])
+                if not (card := net_devices.wifi_card(self) if other == "" else other):
+                    return (not force, f"cannot join '{pref.get('ssid', '')}': {net_devices.NOT_TOLD}")
                 if other and not force:
                     return (True, f"NetworkManager joins '{pref.get('ssid', '')}' by itself on {other} — the AP stays up")
                 try:
@@ -1216,7 +1217,7 @@ class NetworkOpsMixin:
                 # idle" and is named for that. Both branches want the same fail-safe outcome.
                 ap_idle = None
                 if not force:
-                    ap_idle = self._ap_idle(act.get("device") or net_devices.wifi_card(self))
+                    ap_idle = self._ap_idle(act.get("device") or card)
                     if not ap_idle:
                         self._net_stamp_nonidle(rec, cur_boot, now_up)
                     else:
@@ -1243,8 +1244,7 @@ class NetworkOpsMixin:
                                             0o600)
                 except (OSError, PathContainmentError):
                     pass
-                rc, _out, err2 = self._nmcli(["connection", "up", pref["uuid"],
-                                              "ifname", other or net_devices.wifi_card(self)], timeout=45.0)
+                rc, _out, err2 = self._nmcli(["connection", "up", pref["uuid"], "ifname", card], timeout=45.0)
                 self._net_view_invalidate()
                 if rc == 0:
                     return (True, f"reconnected to '{pref.get('ssid', '')}'")

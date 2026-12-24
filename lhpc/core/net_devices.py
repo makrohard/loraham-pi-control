@@ -9,6 +9,7 @@ _SYS = "/sys/class/net"
 _USB_DRIVERS = ("rndis_host", "cdc_ether", "ipheth")            # a phone or stick that brings its network over USB
 _UNMANAGED = ("", "0", "10")                                     # NetworkManager's states of a card it leaves alone
 _NM_FIELDS = "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,WIFI-PROPERTIES.AP"
+NOT_TOLD = "NetworkManager does not say which Wi-Fi card it is on; try again"
 _LABELS = {"cable": "Cable", "wifi": "Wi-Fi", "modem": "Mobile modem", "usb": "USB network",      # in the panel's order
            "bluetooth": "Bluetooth", "vpn": "VPN", "other": "Other"}
 
@@ -70,19 +71,24 @@ def _able(svc, card: dict | None) -> str:
     return "ok" if card["can_ap"] else "no-ap"
 
 
-def _profile_card(svc, key: str) -> str:
-    """The card a stored profile (its name or uuid) is bound to, "" for one that takes any card."""
+def _profile_card(svc, key: str) -> str | None:
+    """The card a stored profile (its name or uuid) is bound to, "" for one that takes any card, None when NetworkManager
+    does not say."""
     rc, out, _err = svc._nmcli(["-g", "connection.interface-name", "connection", "show", key])
-    return out.strip() if rc == 0 else ""
+    return out.strip() if rc == 0 else None
 
 
-def _ap_card(svc, cards: list) -> str:
-    """The card of the box's access point: `lhpc-ap` names its own ("wlan0" when it names none). The panel's takes the
-    best one there is: a card that can be one and carries no network, then the one its profile names."""
-    if (name := svc._ap_profile()) == svc.AP_PROFILE:
-        return _profile_card(svc, name) or "wlan0"
+def _ap_card(svc, rows: list) -> str:
+    """The card of the box's access point: `lhpc-ap` names its own ("wlan0" when it names none; "" when NetworkManager
+    does not say and the box has more than one). The panel's takes the best one there is: a card that can be one and
+    carries no network, then the one its profile names."""
+    name = svc._ap_profile()
     own = _profile_card(svc, name) if name else ""
-    best = min(cards, default=None, key=lambda r: (r["state"] in _UNMANAGED, not r["can_ap"],
+    if name == svc.AP_PROFILE:
+        if own is None:
+            return "" if len(found := cards(svc)) > 1 else (*found, "wlan0")[0]
+        return own or "wlan0"
+    best = min(rows, default=None, key=lambda r: (r["state"] in _UNMANAGED, not r["can_ap"],
                                                    r["network"] not in ("", name), r["device"] != own))
     return best["device"] if best else ""
 
@@ -156,16 +162,22 @@ def join_card(svc, asked: str, uuid: str) -> tuple[str, str]:
     else the asked card, else the first of `choice`. With one card and none asked for it is "": the access point's."""
     if not asked and len(cards(svc)) < 2:
         return "", ""
-    names = [c["device"] for c in choice(svc.network_view(), for_ap=False)]
-    card = (_profile_card(svc, uuid) if uuid else "") or asked or (names[0] if names else "")
+    bound, view = _profile_card(svc, uuid) if uuid else "", svc.network_view()
+    if bound is None or (view["home"] and not view["card"]):
+        return "", NOT_TOLD
+    names = [c["device"] for c in choice(view, for_ap=False)]
+    card = bound or asked or (names[0] if names else "")
     return (card, "") if card in names else ("", f"NetworkManager has no Wi-Fi card {card} on this box")
 
 
-def other_card(svc, uuid: str) -> str:
-    """The card a stored network joins on beside the access point's, "" when it needs that one, as with one card."""
+def other_card(svc, uuid: str) -> str | None:
+    """The card a stored network joins on beside the access point's, "" when it needs that one, as with one card; None
+    when NetworkManager does not say which card one of the two is bound to."""
     if len(cards(svc)) < 2:
         return ""
     ap, bound = wifi_card(svc), _profile_card(svc, uuid)
+    if not ap or bound is None:
+        return None
     others = [r["device"] for r in read(svc)["devices"]
               if r["kind"] == "wifi" and r["device"] != ap and r["state"] not in _UNMANAGED]
     return next((d for d in others if bound in ("", d)), "")

@@ -41,6 +41,7 @@ class _Pc:
         self.stuck = False
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
+        self.silent = ""                                 # the profile whose card NetworkManager does not tell
 
     def _of(self, card, what):
         return self.stick.get(what, getattr(self, what)) if card == STICK else getattr(self, what)
@@ -70,6 +71,8 @@ class _Pc:
             case ["-t", "-f", _, "connection", "show", "--active"]:
                 return 0, "".join(f"{u}:{self.profiles[u]['connection.id']}:802-11-wireless:{c}\n"
                                   for c, u in self.where.items() if u)
+            case ["-g", "connection.interface-name", "connection", "show", key] if self.silent and self._name(key) == self.silent:
+                return 1, ""
             case ["-g", fields, "connection", "show", key]:
                 p = self.profiles.get(self._name(key))
                 return (0, "".join(p.get(f, "").replace(":", "\\:") + "\n" for f in fields.split(","))) if p else (10, "")
@@ -883,6 +886,44 @@ def test_switching_on_keeps_a_preferred_network_on_the_other_card(two, bound, ke
     assert ("leaves the Wi-Fi" in asked, "CLEARED" in asked) == (not kept, not kept)
     assert svc.network_ap_now(apply=True).ok
     assert (svc._net_preferred().get("uuid") == HOME) is kept
+
+
+@pytest.mark.parametrize("silent", [HOTSPOT, HOME], ids=["the access point's card", "the network's card"])
+def test_a_card_networkmanager_does_not_tell_is_never_guessed(two, silent):
+    """The access point runs on the stick, a network is preferred: with the wrong guess the first card loses its network."""
+    svc, nm, spawned = two
+    _home_box(nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = STICK, {CARD: "", STICK: HOTSPOT}
+    nm.profiles[HOME]["connection.interface-name"] = STICK
+    assert svc.network_prefer(HOME, True).ok
+    nm.silent = silent
+    svc._net_view_invalidate()
+    nm.calls.clear()
+    for again in (svc._network_watch_tick()[1], svc.network_retry_now().summary):
+        assert "does not say which Wi-Fi card" in again
+    for apply in (False, True):
+        res = svc.network_connect(uuid=HOME, allow_console=False, apply=apply)
+        assert not res.ok and "does not say which Wi-Fi card" in res.summary
+    assert not nm.did("up", "add") and not spawned
+    nm.silent = ""
+    svc._net_view_invalidate()
+    assert svc.network_retry_now().ok and nm.did("up")[0][-1] == STICK
+
+
+def test_with_one_card_a_failed_answer_leaves_no_doubt_which_it_is(pc):
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.silent = HOTSPOT
+    assert _fresh(svc)["card"] == net_devices.wifi_card(svc) == CARD
+
+
+def test_switching_on_keeps_a_preferred_network_whose_card_is_not_told(two):
+    svc, nm, _ = two
+    _home_box(nm)
+    assert svc.network_prefer(HOME, True).ok
+    nm.where, nm.silent = {CARD: "", STICK: ""}, HOME
+    assert "CLEARED" not in "\n".join(svc.network_ap_now().details)
+    assert svc.network_ap_now(apply=True).ok and svc._net_preferred().get("uuid") == HOME
 
 
 def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):

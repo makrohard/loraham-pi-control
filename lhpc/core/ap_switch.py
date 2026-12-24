@@ -140,7 +140,8 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     if (act := ap_network.active(svc)) is None:             # no answer is not "the AP is off"
         return ap_network.unread_refusal()
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
-    clears = home and not restart and not net_devices.other_card(svc, svc._net_preferred().get("uuid", ""))
+    preferred = svc._net_preferred().get("uuid")
+    clears = home and not restart and (not preferred or net_devices.other_card(svc, preferred) == "")
     if clears:
         # Clear the preference FIRST (intent file + NM flags) so the watchdog never yanks the box back onto the WLAN
         # after this deliberate switch.

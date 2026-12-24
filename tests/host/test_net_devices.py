@@ -102,6 +102,13 @@ def test_the_wifi_card_lhpc_uses(tmp_path, home, card):
     assert net_devices.wifi_card(svc) == net_devices.read(svc)["card"] == card
 
 
+def test_a_card_networkmanager_manages_goes_before_one_it_leaves_alone(tmp_path):
+    svc, _ = _box(tmp_path, {"wlan0": WLAN, "wlan1": WLAN},
+                  nm=_nm(("wlan0", "10 (unmanaged)", "", "yes"), ("wlan1", FREE, "", "yes")))
+    got = net_devices.read(svc)
+    assert (got["card"], got["can"]) == ("wlan1", "ok")
+
+
 @pytest.mark.parametrize("home", [None, "wlan0"], ids=["PC", "box with its own access point"])
 def test_opening_the_panel_changes_nothing_in_networkmanager(tmp_path, home):
     svc, fake = _box(tmp_path, {"wlan0": WLAN, "eth0": PORT}, nm=_nm(("wlan0", FREE, "", "yes")), home=home)

@@ -423,7 +423,7 @@ def question(svc) -> ActionResult:
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
                f"{svc._console_url(first_host(svc))}"]
-    if not restart and preferred and not net_devices.other_card(svc, preferred):
+    if not restart and preferred and net_devices.other_card(svc, preferred) == "":
         details.append("  [note] the preferred-network flag is CLEARED — the box stays on its AP until you join a network "
                        "again")
     details += _new_subnet_notes(svc)
