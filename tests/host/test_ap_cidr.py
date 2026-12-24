@@ -480,6 +480,7 @@ class _FakeNm:
         self.addr, self.on, self.ups = addr, on, list(ups)
         self.waits = False                       # the AP is up without its address
         self.modify_rcs: list = []               # exit codes of the next address writes, then 0
+        self.unread = ""                         # the query that gets no answer: "active" or "address"
         self.calls: list = []
 
     def _fields(self):
@@ -503,6 +504,8 @@ class _FakeNm:
             return 0, "", ""
         if "general permissions" in joined:
             return 0, _PERMS, ""
+        if self.unread and {"active": "connection show --active", "address": "IP4.ADDRESS"}[self.unread] in joined:
+            return 8, "", "NetworkManager is not running"
         if "connection show --active" in joined:
             return 0, (f"{AP_UUID}:lhpc-ap:802-11-wireless:wlan0\n" if self.on or self.waits
                        else "CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"), ""
@@ -845,6 +848,34 @@ def test_the_helper_starts_only_what_the_gate_approved(tmp_path, monkeypatch, me
     out = _helper(svc)
     assert not out["ok"] and named in out["error"] and "was not started" in out["error"]
     assert _modified(nm) == [] and (nm.addr, nm.on) == ("10.42.0.1/24", on)
+
+
+@pytest.mark.parametrize("when", ["press", "after the checks", "helper", "after the helper's checks"])
+@pytest.mark.parametrize("query", ["active", "address"])
+def test_an_unread_wifi_state_changes_nothing(tmp_path, monkeypatch, query, when):
+    """No answer about the running Wi-Fi looked like "the AP is off": the restart cleared the preferred network, and the
+    way back would have led to the profile's address instead of the running one."""
+    svc, nm, spawned, _ = _changed_box(tmp_path, monkeypatch, addr="10.44.0.1/24")            # edited by hand
+    preferred = svc._net_preferred_path()
+    preferred.write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
+    if when == "press":
+        nm.unread = query
+    elif when == "after the checks":
+        lock = svc._net_op_lock
+        monkeypatch.setattr(svc, "_net_op_lock", lambda *a, **k: setattr(nm, "unread", query) or lock(*a, **k))
+    res = svc.network_ap_now(apply=True)
+    if "helper" in when:
+        assert res.ok
+        if when == "helper":
+            nm.unread = query
+        else:
+            last = ap_network.firewall_refusal
+            monkeypatch.setattr(ap_network, "firewall_refusal", lambda svc: (last(svc), setattr(nm, "unread", query))[0])
+        assert "did not say which Wi-Fi is on" in _helper(svc)["error"]
+    else:
+        assert not res.ok and res.data == {"reason": "wifi-state-unread"} and spawned == []
+        assert not svc._net_pending_path().exists()
+    assert preferred.exists() and not [c for c in nm.calls if "modify" in c or "up" in c]
 
 
 def _no_space(*_args, **_kw):

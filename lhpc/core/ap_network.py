@@ -22,6 +22,7 @@ from .service_base import ActionResult
 AP_CIDR_CONFIRM = "change-ap-subnet"
 REASON_DIFFERS = "ap-firewall-subnet-differs"
 REASON_CONSOLE = "console-not-reachable"
+REASON_UNREAD = "wifi-state-unread"
 NM_ADDRESS = "10.42.0.1/24"         # NetworkManager's own for a shared profile that names none
 # The limits of the start's nmcli calls and of its wait for the address, on the way back too. Their sum stays below the
 # pending record's NET_PENDING_TTL_S.
@@ -122,7 +123,7 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     elif fw.ap_cidr:
         details.append(f"  [firewall] the AP subnet {fw.ap_cidr} was chosen apart from the setting and is kept; the "
                        "AP start refuses until they agree")
-    if (refused := console_refusal(svc)) is not None:
+    if (refused := console_refusal(svc)) is not None and refused.data["reason"] == REASON_CONSOLE:
         details.append(f"  [console] {refused.summary}")
     return ActionResult(True, f"AP subnet set to {stored}; {_way_to_the_ap(svc)}",
                         details=details, next_commands=[] if live else svc._fw_apply_lines())
@@ -176,11 +177,22 @@ def _ap_interface(svc) -> str:
     return (profile(svc) or ("", ""))[0]
 
 
-def old_address(svc, profile: str, act: dict | None = None) -> str:
-    """The address the box's Wi-Fi has now, the one to come back to: the one the AP runs on, else its profile's."""
-    act = svc._nm_active(timeout=READ_S) if act is None else act
+def active(svc) -> dict | None:
+    """`_nm_active`; None when NetworkManager does not say which Wi-Fi is on, or its address."""
+    listed = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2]
+    act = svc._nm_active(listed, timeout=READ_S)
+    return act if listed[0] == 0 and act.get("address_read", True) else None
+
+
+def unread_refusal() -> ActionResult:
+    return ActionResult(False, "Cannot start the AP: NetworkManager did not say which Wi-Fi is on now. Try again in a minute",
+                        data={"reason": REASON_UNREAD})
+
+
+def old_address(svc, stored: str, act: dict) -> str:
+    """The address to come back to: the one the AP runs on (`act`, from `active`), else its profile's `stored` one."""
     running = act.get("address") if act.get("name") == _name(svc) else ""
-    return running or profile.split(",")[0].strip() or NM_ADDRESS
+    return running or stored.split(",")[0].strip() or NM_ADDRESS
 
 
 def restart_due(svc, act: dict) -> dict:
@@ -226,12 +238,15 @@ def console_open_to(svc, net: str) -> bool:
 
 def console_refusal(svc) -> ActionResult | None:
     """None when a start of the AP on the set subnet leaves the console as reachable from the AP as it is, else the
-    refusal. Both the saved settings and what nginx was last proven to run count; nothing is opened by itself. The panel's
-    own access point is no way to the box before it is on: its question asks whether to open the console to it."""
-    if _name(svc) != svc.AP_PROFILE and svc._nm_active().get("name") != _name(svc):
+    refusal, also when what runs now cannot be read. Both the saved settings and what nginx was last proven to run count;
+    nothing is opened by itself. The panel's own access point is no way to the box before it is on: its question asks
+    whether to open the console to it."""
+    if (act := active(svc)) is None:
+        return unread_refusal()
+    if _name(svc) != svc.AP_PROFILE and act.get("name") != _name(svc):
         return None
     ws, net = svc.config().webserver, ap_subnet.validate(effective(svc))
-    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1]))
+    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1], act))
     if old.network == net:
         return None
     bind = ws.bind if ws.remote_exposed else "127.0.0.1"
@@ -313,7 +328,9 @@ def _new_subnet_notes(svc) -> list[str]:
     if not svc.config().network.valid:
         return []
     net = ap_subnet.validate(effective(svc))
-    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1])).network
+    if (act := active(svc)) is None:
+        return []
+    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1], act)).network
     if old == net:
         return []
     notes = [f"  [note] if the start on {net} fails, the box's Wi-Fi goes back to {old}",
@@ -461,8 +478,10 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
     if read is None:
         outcome["error"] = "the AP profile could not be read — the AP was not started"
         return 1
-    name, act = _name(svc), svc._nm_active(timeout=READ_S)
-    card, stored, old = read[0] or "wlan0", read[1], old_address(svc, read[1], act)
+    if (act := active(svc)) is None:
+        outcome["error"] = f"{unread_refusal().summary} — the AP was not started"
+        return 1
+    name, card, stored, old = _name(svc), read[0] or "wlan0", read[1], old_address(svc, read[1], act)
     home, was_on = name == svc.AP_PROFILE, act.get("name") == name
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
     if (stored or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):

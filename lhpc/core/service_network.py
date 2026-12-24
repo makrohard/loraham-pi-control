@@ -136,7 +136,8 @@ class NetworkOpsMixin:
     def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "") -> dict:
         """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
         when it is on, or the one with the uuid or on the card `only`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
-        so the Wi-Fi and the wired row come from one answer."""
+        so the Wi-Fi and the wired row come from one answer. {} and an empty address can also mean that NetworkManager
+        gave no answer: `ap_network.active` tells the two apart."""
         rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
         rows = [p for p in map(self._nm_split, out.splitlines() if rc == 0 else ())
                 if len(p) >= 4 and p[2].startswith("802-11-wireless") and only in ("", p[0], p[3])]
@@ -145,6 +146,7 @@ class NetworkOpsMixin:
         if act:
             rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show", act["device"]], timeout=timeout)
             act["address"] = self._nm_values(out)[0] if rc == 0 else ""
+            act["address_read"] = rc == 0
         return act
 
     def _nm_ethernet(self, listed=None) -> dict:
