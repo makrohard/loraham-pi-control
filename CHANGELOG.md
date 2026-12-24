@@ -12,8 +12,8 @@
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
 - Changing the AP subnet while the box's own Wi-Fi is on: the Network panel restarts it on the new one, and tries to go
   back to the old one if that fails
-- An install or update tries a source download again when it breaks off or stalls; a build does so for Graywolf and
-  the Meshtastic web page
+- An install or update tries a source download again when it breaks off or no data comes for a while; a build does so
+  for Graywolf and the Meshtastic web page
 - The installer says when the web console did not start, and what to do, instead of calling it running
 - A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
   earlier no longer makes Home and the stack page fail with an error 500

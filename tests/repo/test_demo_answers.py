@@ -253,7 +253,8 @@ def network():
     did["warned"] = [svc.ap_firewall_gap()]
     press("/network/ap-cidr", typed={"ap_cidr": "10.66.0.0/24", "confirm_phrase": svc.AP_CIDR_CONFIRM})      # the AP is on
     due = panel().by_id("network-ap-restart")
-    did["ap-restart"] = [press("/network/ap")[0], due and due.text, seen()[2], panel().by_id("network-ap-restart") is None]
+    did["ap-restart"] = [press("/network/ap")[0], due and due.text, seen()[2],
+                         [i for i in ("network-ap-cidr", "network-ap-restart") if panel().by_id(i)]]
     press("/network/prefer", uuid=uuid["demo-wifi"])         # preferred, and the box is on its AP: it can be retried
     did["retry"] = [press("/network/retry")[0], seen()]
     did["forget"] = [press("/network/forget", uuid=uuid["demo-workshop"])[0], seen()]
@@ -463,7 +464,7 @@ def test_every_network_button_shows_its_result(views):
     assert steps["ap-cidr"][1] == "10.55.0.0/24"
     assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", "", both]         # the set subnet, no preferred network
     # a subnet changed while the AP is on: the panel says so and restarts it there
-    assert steps["ap-restart"][1:] == ["The box's Wi-Fi still runs on 10.55.0.0/24 .", "10.66.0.1/24", True]
+    assert "10.55.0.0/24" in steps["ap-restart"][1] and steps["ap-restart"][2:] == ["10.66.0.1/24", ["network-ap-cidr"]]
     assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
     assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]
 

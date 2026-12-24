@@ -184,6 +184,10 @@ def broken(box, monkeypatch):
 BROKE = CommandResult(128, "", "fatal: early EOF")
 
 
+# git itself ends a clone that brought no byte for two minutes, well inside its whole time: a hanging one is tried again too
+STALL = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": "120"}
+
+
 def _is_clone(argv):
     return argv[:2] == ["git", "clone"]
 
@@ -193,9 +197,7 @@ def test_an_install_whose_clone_breaks_off_clones_once_more(box, broken, lane):
     clones = broken(_is_clone, [BROKE])
     assert box.cli("install", "s", "--source", lane, "--yes") == 0
     assert len(clones) == 2 and clones[1][2] is None and (box.dest / "f").exists()
-    # git itself ends a clone that hangs, on both tries, so a hanging one is tried again too
-    assert all(int(env["GIT_HTTP_LOW_SPEED_LIMIT"]) >= 1 and int(env["GIT_HTTP_LOW_SPEED_TIME"]) >= 60
-               for _argv, env, _r in clones), clones
+    assert [env for _argv, env, _r in clones] == [STALL] * 2
     log = (box.rt / "logs" / "adopt-app.log").read_text()
     assert "exit 128" in log and "once more" in log, log
 
@@ -213,7 +215,7 @@ def test_the_clone_without_a_log_gets_the_same_stall_limit_and_second_try(box, b
     svc = box.svc()
     comp = svc.stack("s").components[0]
     assert svc._installer()._clone(comp.source, tmp_path / "c", "dev")
-    assert [bool(env and env["GIT_HTTP_LOW_SPEED_TIME"]) for _a, env, _r in clones] == [True, True]
+    assert [env for _argv, env, _r in clones] == [STALL] * 2
 
 
 def _is_fetch(argv):
@@ -240,16 +242,16 @@ def test_an_install_and_an_update_ask_once_more_what_got_no_answer(box, broken, 
     lane, match, lost = LOST[what]
     box.release = "v2.8.0.7239fe8"
     at = {"stable": box.c[1], "dev": box.c[2]}[lane]
-    seen = broken(match, [lost])
+    seen = broken(match, [lost] if lane == "stable" else [])           # a dev install only clones
     assert box.cli("install", "s", "--source", lane, "--yes") == 0 and box.head() == at and box.selector() == lane
-    if lane == "stable":                             # a dev install only clones
+    if lane == "stable":
         assert len(seen) >= 2 and seen[0][0] == seen[1][0], seen
     tip = box.advance()
     box.push_tag("v3.0", tip)
     box.release = "v3.0"
     seen = broken(match, [lost])
     assert box.cli("update", "s", "--source", lane, "--yes") == 0 and box.head() == tip
-    assert len(seen) >= 2 and seen[0][0] == seen[1][0], seen
+    assert len(seen) >= 2 and seen[0][0] == seen[1][0] and seen[1][2] is None, seen
 
 
 @pytest.mark.parametrize("what, tries", [("fetch", 2), ("api", 2), ("api 503", 2), ("fetch, out of time", 1),
