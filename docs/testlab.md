@@ -10,6 +10,7 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 - [Launch](#launch)
 - [Scenarios and the Test Lab panel](#scenarios-and-the-test-lab-panel)
 - [Running the verification lanes](#running-the-verification-lanes)
+- [Builds that wait for the lab](#builds-that-wait-for-the-lab)
 - [The x86 leg](#the-x86-leg)
 - [Lighthouse release check](#lighthouse-release-check)
 - [Codespaces costs](#codespaces-costs)
@@ -186,8 +187,9 @@ then every 10 min until the waits would pass 30 min): the lab image (built from 
 Dockerfile) and, each proved complete with no network, the upstream git sources as mirrors
 (`.github/scripts/mirror-sources.py`, which the product's own `git clone` reaches through the lab
 user's `~/.gitconfig`); the lhpc-binaries artifacts of the job's `BIN_STACKS`
-(`.github/scripts/mirror-binaries.py`, read through the lab-only
-`LHPC_BINARY_MIRROR`, which fails closed); the testlab lane's Python packages, Chromium and the
+(`.github/scripts/acquire-binaries.sh`, read through the lab-only
+`LHPC_BINARY_MIRROR`, which fails closed; the release lane only with
+[`waiting`](#builds-that-wait-for-the-lab)); the testlab lane's Python packages, Chromium and the
 Meshtastic web client's `build.tar` (`.github/scripts/lab-lane-install.sh`). Release-verify's
 Python packages are fetched at the start of its lane's step, and its dev lane clones the commit
 in `testlab/meshtastic-develop.sha` (`mirror-sources.py pin-dev`; a commit the mirror lacks stops
@@ -219,8 +221,8 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
   commit), the bridge stays at the candidate's pin and talks to the fake daemon; nothing it runs
   is marked as a stack regression. Before
   any install it checks that every binary stack of the packaged manifest (the daemon too, a lab
-  fixture in the later cases) has a published entry compatible with the candidate (built for the
-  candidate's pins and inputs).
+  fixture in the later cases) has an entry compatible with the candidate (built for the
+  candidate's pins and inputs), published or [waiting](#builds-that-wait-for-the-lab).
   - Case names are the contract (`test_release_<stack>`); the required ones are listed in
     `testlab/lhpc_testlab/data/required-release-cases.json`, so an automated release requires
     the stack it moved to have PASSED (a skip or a count is not proof). The first case fails if
@@ -272,6 +274,24 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
     E/Z summary, which is also the job summary. The upload is a transfer after the verdict: it
     is tried twice, two minutes apart, and never fails the job; a run whose upload failed twice
     says so in a warning and in its summary, and has no evidence artifact (re-run the job for one).
+
+## Builds that wait for the lab
+
+A new program build of lhpc-binaries is not public until the lab has passed it: its index entry waits in a file no
+box reads ([lhpc-binaries README](https://github.com/makrohard/lhpc-binaries#waiting-builds-public-only-after-the-test-lab)).
+The input `waiting` takes the build-binary run ids, separated by blanks, on the LHPC commit the builds were made from:
+
+```sh
+gh workflow run testlab.yml --ref <ref> -f release_verify=true -f waiting="<run id> <run id>"
+gh workflow run testlab.yml --ref <ref> -f pc_verify=true -f waiting="<run id> <run id>"
+```
+
+- Every job that installs binaries then takes these builds before any public one, the release lane too. A build for
+  another machine than the job's is left out.
+- A run id with neither a waiting file nor a public entry stops the job: a public build is never tested in its place.
+- Without `waiting` the release lane installs from the public release, as a box does.
+- Green: make them public with **publish-waiting** in lhpc-binaries. The daemon's build is only checked for its entry
+  here (the lab simulates the daemon).
 
 ## The x86 leg
 

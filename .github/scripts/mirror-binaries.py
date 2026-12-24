@@ -3,6 +3,9 @@
 
     mirror-binaries.py list <index-v3.json> <target> <stack>...    the file name of every entry of those stacks
                                                                    for <target>, one per line; exit 1 if a stack has none
+    mirror-binaries.py public <index-v3.json> <run id>             exit 0 if an entry of that build-binary run is listed
+    mirror-binaries.py add <index-v3.json> <run id> <waiting.json> put that run's waiting entry into the index as its
+                                                                   newest; exit 1 if the file holds anything else
     mirror-binaries.py verify <dir> <target> <stack>...            <dir>/index-v3.json and every listed file are
                                                                    there with the index's sha256 and size; exit 1
                                                                    if not
@@ -19,13 +22,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 
 
 def entries(index_path, target: str, stacks) -> list[dict]:
-    idx = json.loads(Path(index_path).read_text(encoding="utf-8"))
-    if idx.get("schema") != 3 or not isinstance(idx.get("stacks"), dict):
-        raise SystemExit(f"{index_path}: not an index-v3 (schema 3 with a stacks table)")
+    idx = _index(index_path)
     out = []
     for s in stacks:                     # each stack needs its own entry: one cannot cover for another's absence
         mine = [e for e in idx["stacks"].get(s, []) if e.get("target") == target]
@@ -33,6 +35,33 @@ def entries(index_path, target: str, stacks) -> list[dict]:
             raise SystemExit(f"{index_path}: no entry of {s} for {target}: nothing to mirror")
         out += mine
     return out
+
+
+def _index(path) -> dict:
+    idx = json.loads(Path(path).read_text(encoding="utf-8"))
+    if idx.get("schema") != 3 or not isinstance(idx.get("stacks"), dict):
+        raise SystemExit(f"{path}: not an index-v3 (schema 3 with a stacks table)")
+    return idx
+
+
+def _of_run(idx: dict, run: str) -> list[tuple[str, dict]]:
+    """The (stack, entry) pairs that build-binary run published (`build_run` is <run id>.<attempt>)."""
+    return [(s, e) for s, es in idx["stacks"].items() for e in es
+            if str(e.get("build_run", "")).partition(".")[0] == run]
+
+
+def add(index_path, run: str, waiting_path) -> None:
+    """The product installs the entry with the latest `published_at`, so the added one gets the present time: a build
+    that went public after this one was made must not be tested in its place."""
+    idx, waiting = _index(index_path), _index(waiting_path)
+    found = _of_run(waiting, run)
+    if len(found) != 1 or sum(map(len, waiting["stacks"].values())) != 1:
+        raise SystemExit(f"{waiting_path}: not exactly one entry, of build-binary run {run}")
+    stack, entry = found[0]
+    entry["published_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    idx["stacks"][stack] = [entry, *idx["stacks"].get(stack, [])]
+    Path(index_path).write_text(json.dumps(idx), encoding="utf-8")
+    print(f"waiting build of run {run} added: {entry['filename']}")
 
 
 def _sha256(p: Path) -> str:
@@ -57,6 +86,11 @@ def verify(d: Path, target: str, stacks) -> list[str]:
 def main(argv) -> int:
     if len(argv) >= 4 and argv[0] == "list":
         print("\n".join(e["filename"] for e in entries(argv[1], argv[2], argv[3:])))
+        return 0
+    if len(argv) == 3 and argv[0] == "public":
+        return 0 if _of_run(_index(argv[1]), argv[2]) else 1
+    if len(argv) == 4 and argv[0] == "add":
+        add(*argv[1:])
         return 0
     if len(argv) >= 4 and argv[0] == "verify":
         bad = verify(Path(argv[1]), argv[2], argv[3:])

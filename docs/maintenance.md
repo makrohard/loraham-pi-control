@@ -318,8 +318,8 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
   and the first entry ends it.
 - **A release reaches `main` only with its binaries findable.** `testlab.yml` with
   `release_verify=true` is dispatched on the candidate sha and must be green before the
-  fast-forward to `main`; its release lane is red when a binary stack has no published entry
-  compatible with the candidate ([testlab.md](testlab.md#running-the-verification-lanes)).
+  fast-forward to `main`; its release lane is red when a binary stack has no entry, published or
+  given as `waiting`, compatible with the candidate ([testlab.md](testlab.md#running-the-verification-lanes)).
 - **Every release is followed by an image** of the same version ([Moving a pin](#moving-a-pin), step 5).
 - **The release bot** runs the pin patch (watch, repin, binaries, proof, release, image) and opens
   an issue instead of releasing when anything is red. When the release lane blames one stack, the
@@ -352,7 +352,9 @@ predating pin).
 3. **Commit + push**; note the SHA.
 4. **Binary-covered stack** (`daemon`, `meshtastic`, `meshcom`): `lhpc-binaries` → Actions →
    **build-binary** → `stack`, `lhpc_ref = <that SHA>`, `source_commit` blank, `smoke_test = true`,
-   once per `target` (`aarch64-trixie`, `amd64-trixie`, `amd64-resolute`). The release bot builds every
+   once per `target` (`aarch64-trixie`, `amd64-trixie`, `amd64-resolute`). The builds wait: run the test
+   lab with their run ids, then **publish-waiting** ([testlab.md](testlab.md#builds-that-wait-for-the-lab)).
+   The release bot builds every
    target the stack already has; a failed PC target does not stop its release (the bot reports it in a
    "degraded binary:" issue). No image is built on a missing binary: its gate withholds that image, or
    the index check of step 5 stops the images run. After the bot's run the release train checks all
@@ -365,7 +367,7 @@ predating pin).
    full pass, the [release test matrix](test-matrix.md).
 
 A pin move whose binary is unpublished does not land on `dev` alone: it arrives with the release
-commit's push, once the binary is published and testlab is green on the release commit. A
+commit's push, once testlab is green on the release commit and the binary is published. A
 CHANGELOG line about a moved source pin names both commands an installed box needs:
 
 ```

@@ -19,6 +19,7 @@
   earlier no longer makes Home and the stack page fail with an error 500
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
+- A new prebuilt binary of a stack is offered to boxes only after the test lab passed it; before, as soon as it was built
 
 How to fix
 

@@ -37,6 +37,10 @@ on:
         description: "with release_verify: the Lighthouse check records the runner's scores (lighthouse-record artifact) instead of comparing"
         type: boolean
         default: false
+      waiting:
+        description: "lhpc-binaries build-binary run ids, separated by blanks: install these builds although they are not public yet (docs/testlab.md)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -95,36 +99,12 @@ jobs:
             -v "$PWD/.github/scripts":/scripts:ro "$IMG" python3 /scripts/mirror-sources.py verify /srcmirror
 
       - name: Acquire the binaries the lanes install (mirror, transfer backoff)
-        # Class A as above, for the lhpc-binaries artifacts the reset installs ($BIN_STACKS of the job,
-        # `_install_binary_stacks` in testlab/lhpc_testlab/ops.py): every candidate entry for the image's
-        # target (the runner's machine and the image's Debian release), through the API asset URL with the
-        # job's token (`gh release download`; the browser download URLs answered 504 on 2026-11-08). The lanes
-        # read them through LHPC_BINARY_MIRROR and never fetch live; the product fails closed on a file the
-        # mirror lacks.
+        # Class A as above, for the lhpc-binaries artifacts of the job's $BIN_STACKS (the reset installs them,
+        # `_install_binary_stacks` in testlab/lhpc_testlab/ops.py).
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          . .github/scripts/retry.sh
-          # Outside the checkout: the lane copies /repo, and 178 MiB more there could fill the disk first.
-          # The Debian release of the image is the one its base image names (FROM ...-<codename>): no container.
-          codename=$(sed -n 's/^FROM [^ ]*-\([a-z]*\)$/\1/p' .devcontainer/Dockerfile)
-          [ -n "$codename" ] || { echo "::error::STOP: .devcontainer/Dockerfile's FROM names no Debian release"; exit 1; }
-          case "$(uname -m)" in
-            aarch64) arch=aarch64 ;;
-            x86_64) arch=amd64 ;;
-            *) echo "::error::STOP: no lhpc-binaries target for machine $(uname -m)"; exit 1 ;;
-          esac
-          target="$arch-$codename"
-          mirror="$RUNNER_TEMP/binmirror"
-          echo "BIN_TARGET=$target" >> "$GITHUB_ENV"
-          echo "BIN_MIRROR=$mirror" >> "$GITHUB_ENV"
-          mkdir -p "$mirror"
-          backoff gh release download binaries -R makrohard/lhpc-binaries -p index-v3.json -D "$mirror" --clobber
-          python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" $BIN_STACKS \
-            > "$RUNNER_TEMP/binmirror.txt"
-          while read -r f; do
-            backoff gh release download binaries -R makrohard/lhpc-binaries -p "$f" -D "$mirror" --clobber
-          done < "$RUNNER_TEMP/binmirror.txt"
+          WAITING_RUNS: ${{ inputs.waiting }}
+        run: bash .github/scripts/acquire-binaries.sh
 
       - name: Prove the binary mirror is complete (no network)
         run: |
@@ -293,6 +273,8 @@ jobs:
     if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.release_verify }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    env:
+      BIN_STACKS: daemon meshcom meshtastic   # every stack with a binary channel (the lane checks each one's entry)
     steps: &release-steps
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -331,6 +313,23 @@ jobs:
           crun --network none -v "$PWD/srcmirror":/srcmirror:ro \
             -v "$PWD/.github/scripts":/scripts:ro "$IMG" python3 /scripts/mirror-sources.py verify /srcmirror
 
+      # Only for builds that wait for this lane's verdict: then the lane reads the mirror. Without `waiting` it
+      # installs from the public release, as a box does.
+      - name: Acquire the binaries the lanes install (mirror, transfer backoff)
+        if: ${{ inputs.waiting }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAITING_RUNS: ${{ inputs.waiting }}
+        run: bash .github/scripts/acquire-binaries.sh
+
+      - name: Prove the binary mirror is complete (no network)
+        if: ${{ inputs.waiting }}
+        run: |
+          . .github/scripts/containers.sh   # crun: every container of this step is removed when it ends
+          crun --network none -v "$BIN_MIRROR":/binmirror:ro \
+            -v "$PWD/.github/scripts":/scripts:ro "$IMG" \
+            python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS
+
       # The lane's script is written to a FILE and run, never nested inside quoted strings.
       # It was nested twice before, and both times a quote in a COMMENT broke it: an apostrophe
       # ended the outer single-quoted string and the job died, and a double quote ended the
@@ -362,6 +361,7 @@ jobs:
           # Clones resolve to the mirrors. A file in HOME, because the product runner forwards
           # HOME to git and drops GIT_CONFIG_GLOBAL (mirror-sources.py).
           cp /srcmirror/gitconfig ~/.gitconfig
+          if [ -d /binmirror ]; then export LHPC_BINARY_MIRROR=/binmirror; fi   # only with `waiting` (step above)
           export PLATFORMIO_BUILD_CACHE_DIR=/piocache   # for the develop build of the daemon leg (step above)
           python3 -m venv /tmp/venv && . /tmp/venv/bin/activate
           . /tmp/repo/.github/scripts/retry.sh
@@ -381,7 +381,9 @@ jobs:
             python -m pytest testlab/tests/release -q -rs \
               --junitxml=/out/junit-release.xml
           LANE
-          crun --user root -v "$PWD":/repo:ro -v "$PWD/srcmirror":/srcmirror:ro \
+          binmirror=()
+          if [ -n "${BIN_MIRROR:-}" ]; then binmirror=(-v "$BIN_MIRROR":/binmirror:ro); fi
+          crun --user root -v "$PWD":/repo:ro -v "$PWD/srcmirror":/srcmirror:ro "${binmirror[@]}" \
             -v lhpc_release_tmp:/tmp -v "$PWD/releaseevidence":/out -v "$PWD/piocache":/piocache \
             "$IMG" bash -lc '
               set -e
@@ -447,6 +449,8 @@ jobs:
     if: ${{ inputs.pc_verify }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      BIN_STACKS: daemon meshcom meshtastic   # every stack with a binary channel (the lane checks each one's entry)
     steps: *release-steps
 
   lighthouse:
@@ -701,36 +705,12 @@ jobs:
       # The lab reset binary-installs $BIN_STACKS: from the same mirror as the testlab job, never live from the
       # throttled lane (testlab 50669873748: the live index fetch timed out for half an hour, every reset ran out).
       - name: Acquire the binaries the lanes install (mirror, transfer backoff)
-        # Class A as above, for the lhpc-binaries artifacts the reset installs ($BIN_STACKS of the job,
-        # `_install_binary_stacks` in testlab/lhpc_testlab/ops.py): every candidate entry for the image's
-        # target (the runner's machine and the image's Debian release), through the API asset URL with the
-        # job's token (`gh release download`; the browser download URLs answered 504 on 2026-11-08). The lanes
-        # read them through LHPC_BINARY_MIRROR and never fetch live; the product fails closed on a file the
-        # mirror lacks.
+        # Class A as above, for the lhpc-binaries artifacts of the job's $BIN_STACKS (the reset installs them,
+        # `_install_binary_stacks` in testlab/lhpc_testlab/ops.py).
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          . .github/scripts/retry.sh
-          # Outside the checkout: the lane copies /repo, and 178 MiB more there could fill the disk first.
-          # The Debian release of the image is the one its base image names (FROM ...-<codename>): no container.
-          codename=$(sed -n 's/^FROM [^ ]*-\([a-z]*\)$/\1/p' .devcontainer/Dockerfile)
-          [ -n "$codename" ] || { echo "::error::STOP: .devcontainer/Dockerfile's FROM names no Debian release"; exit 1; }
-          case "$(uname -m)" in
-            aarch64) arch=aarch64 ;;
-            x86_64) arch=amd64 ;;
-            *) echo "::error::STOP: no lhpc-binaries target for machine $(uname -m)"; exit 1 ;;
-          esac
-          target="$arch-$codename"
-          mirror="$RUNNER_TEMP/binmirror"
-          echo "BIN_TARGET=$target" >> "$GITHUB_ENV"
-          echo "BIN_MIRROR=$mirror" >> "$GITHUB_ENV"
-          mkdir -p "$mirror"
-          backoff gh release download binaries -R makrohard/lhpc-binaries -p index-v3.json -D "$mirror" --clobber
-          python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" $BIN_STACKS \
-            > "$RUNNER_TEMP/binmirror.txt"
-          while read -r f; do
-            backoff gh release download binaries -R makrohard/lhpc-binaries -p "$f" -D "$mirror" --clobber
-          done < "$RUNNER_TEMP/binmirror.txt"
+          WAITING_RUNS: ${{ inputs.waiting }}
+        run: bash .github/scripts/acquire-binaries.sh
 
       - name: Prove the binary mirror is complete (no network)
         run: |

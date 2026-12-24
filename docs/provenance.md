@@ -139,7 +139,8 @@ its own flash as soon as it boots, so a mismatch after a start means the node ra
 before starting; identify by commits after.
 
 Any failed check is a typed refusal that offers the source channel, never a silent fallback.
-Artifacts are built and published by [lhpc-binaries](https://github.com/makrohard/lhpc-binaries).
+Artifacts are built and published by [lhpc-binaries](https://github.com/makrohard/lhpc-binaries), a stack's artifact
+only after the test lab passed it ([testlab.md](testlab.md#builds-that-wait-for-the-lab)).
 Operating a binary install: [operations.md](operations.md#install-channels).
 
 ## The web client
