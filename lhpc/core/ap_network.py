@@ -46,6 +46,14 @@ def first_host(svc) -> str:
 
 
 def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
+    """`_set_ap_cidr`; the Network panel then reads the subnet anew, whatever came of it."""
+    try:
+        return _set_ap_cidr(svc, value, confirm)
+    finally:
+        svc._net_view_invalidate()
+
+
+def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     """The one apply both surfaces call (console and `lhpc network --ap-cidr`): the confirm phrase first, then
     the value; stores the setting and moves the firewall's AP subnet when it was following the setting."""
     if confirm != AP_CIDR_CONFIRM:

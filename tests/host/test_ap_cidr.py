@@ -28,6 +28,7 @@ from lhpc.core import lifecycle as lcmod
 from lhpc.core.ap_network import AP_CIDR_CONFIRM
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
 TODAY = "10.42.0.0/24"
@@ -763,6 +764,24 @@ def test_the_apply_refuses_a_wrong_confirm_phrase_and_changes_nothing(tmp_path, 
     assert not res.ok
     assert cfgmod.load_config(Paths(runtime_root=tmp_path)).network.ap_cidr == TODAY
     assert _modified(nm) == [] and nm.addr == ""
+
+
+@pytest.mark.parametrize("firewall_follows", [True, False], ids=["changed", "set-back"])
+def test_the_network_panel_shows_the_subnet_at_once_after_the_apply(tmp_path, monkeypatch, firewall_follows):
+    """The panel's cached view is read anew, also when the page was read while a change that is set back was stored."""
+    svc, _, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)
+    cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=TODAY)
+    svc._invalidate_config()
+    assert svc.network_view()["ap_cidr"] == TODAY
+
+    def refused(**kw):
+        svc._net_view_invalidate()                                     # a page load in between
+        assert svc.network_view()["ap_cidr"] == "10.43.0.0/24"
+        return ActionResult(False, "disk full")
+    if not firewall_follows:
+        monkeypatch.setattr(svc, "firewall_configure", refused)
+    assert svc.network_set_ap_cidr("10.43.0.0/24", _phrase(svc)).ok is firewall_follows
+    assert svc.network_view()["ap_cidr"] == ("10.43.0.0/24" if firewall_follows else TODAY)
 
 
 _CLI_NM: list = []
