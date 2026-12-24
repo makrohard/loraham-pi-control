@@ -994,8 +994,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="add: who may connect; home (default) = private networks")
     p_op.add_argument("--confirm-phrase", default=argparse.SUPPRESS, help=ssh_help)
 
-    # NA: the AP subnet setting, the console's Network panel field; the recovery path when a subnet change leaves
-    # the console unreachable. The one apply (network_set_ap_cidr) checks the phrase first, then the value.
+    # NA: the AP subnet setting, the console's Network panel field. It stores the setting (network_set_ap_cidr: the
+    # phrase first, then the value); the AP takes it at its next start from the panel.
     p_net = sub.add_parser("network", help="The access point's IPv4 subnet (network.ap_cidr)")
     p_net.add_argument("--ap-cidr", required=True, metavar="CIDR|default",
                        help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")

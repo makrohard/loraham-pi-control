@@ -116,8 +116,20 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     elif fw.ap_cidr:
         details.append(f"  [firewall] the AP subnet {fw.ap_cidr} was chosen apart from the setting and is kept; the "
                        "AP start refuses until they agree")
-    return ActionResult(True, f"AP subnet set to {stored}; switch to AP mode to apply it to the access point",
+    if (refused := console_refusal(svc)) is not None:
+        details.append(f"  [console] {refused.summary}")
+    return ActionResult(True, f"AP subnet set to {stored}; {_way_to_the_ap(svc)}",
                         details=details, next_commands=[] if live else svc._fw_apply_lines())
+
+
+def _way_to_the_ap(svc) -> str:
+    """What brings the stored subnet to the box's Wi-Fi, as it is now."""
+    act = svc._nm_active()
+    if due := restart_due(svc, act):
+        return f"the box's Wi-Fi stays on {due['old']} until you restart the AP in the Network panel"
+    if act.get("name") == svc.AP_PROFILE:
+        return "the box's Wi-Fi already runs on it"
+    return "switch to AP mode to apply it to the access point"
 
 
 def _recover(svc, value: str, exc: Exception) -> ActionResult:

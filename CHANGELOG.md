@@ -8,6 +8,8 @@
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
+- Changing the AP subnet while the box's own Wi-Fi is on: the Network panel restarts it on the new one, and goes back to
+  the old one if that fails
 
 ## 0.17.3
 

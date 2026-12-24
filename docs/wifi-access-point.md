@@ -60,6 +60,9 @@ command when it is missing.
   **Retry … now** forces an attempt. **Stop preferring** clears it.
 - **Reconnect** and **Forget** for stored networks; **Back to AP mode** switches now and
   clears the preference so the watchdog does not re-join.
+- **Change AP subnet** stores the new subnet. While the AP is on, **Restart the AP** then moves the box's Wi-Fi to it. If
+  the console lets the old subnet in, first add the new one to its Allowed CIDRs, keep the old one and press **Apply**:
+  the AP start is refused until then. If the start fails, the box's Wi-Fi goes back to the old subnet.
 
 ## Creating `lhpc-ap` by hand
 

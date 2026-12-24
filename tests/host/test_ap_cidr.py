@@ -925,6 +925,25 @@ def test_the_question_names_the_way_back_and_what_stays_behind_only_for_another_
     assert "goes back" not in lines and "Allowed CIDRs" not in lines and "certificate" not in lines
 
 
+@pytest.mark.parametrize("on, says, never", [
+    ("10.42.0.1/24", f"on {OLD} until you restart", "switch to AP"), ("10.43.0.1/24", "already runs", "restart"),
+    ("", "switch to AP mode", "restart")], ids=["ap-on", "ap-already-there", "client"])
+def test_the_apply_says_how_the_wifi_gets_the_new_subnet(tmp_path, monkeypatch, on, says, never):
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=NEW)
+    nm.on = on
+    res = svc.network_set_ap_cidr(NEW, _phrase(svc))
+    assert res.ok and says in res.summary and never not in res.summary
+
+
+@pytest.mark.parametrize("allowed, warned", [([OLD], True), ([OLD, NEW], False)], ids=["old-only", "both"])
+def test_the_apply_names_a_console_the_new_subnet_does_not_reach(tmp_path, monkeypatch, allowed, warned):
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=NEW)
+    nm.on = "10.42.0.1/24"
+    _console(svc, allowed)
+    res = svc.network_set_ap_cidr(NEW, _phrase(svc))
+    assert res.ok and any("[console]" in d and "Allowed CIDRs" in d for d in res.details) is warned
+
+
 def test_the_open_hint_follows_the_setting(tmp_path, monkeypatch):
     """C14: the user-visible 10.42.0.1 literals of the AP switch
     (dev:service_network.py:909/:977 at 6c69faa2) read the setting."""
