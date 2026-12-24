@@ -143,6 +143,19 @@ def test_a_waiting_file_that_holds_anything_else_is_refused(tmp_path, change):
     assert r.returncode == 1 and "not exactly one entry, of build-binary run 7" in r.stderr
 
 
+def test_a_build_run_again_after_its_first_try_went_public_is_the_one_tested(tmp_path):
+    """publish-waiting moves what the waiting file holds, so the lab takes the file first as well."""
+    lab = Lab(tmp_path)
+    lab.build(7)
+    entry_sha = lab.build(77, waiting=True)
+    p = lab.release / "waiting-77.json"
+    p.write_text(p.read_text().replace('"77.1"', '"7.2"'))
+    p.rename(lab.release / "waiting-7.json")
+    r = lab.acquire("7")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert lab.installs() == entry_sha
+
+
 # ---- the workflow around it ----
 ACQUIRE = "Acquire the binaries the lanes install (mirror, transfer backoff)"
 PROVE = "Prove the binary mirror is complete (no network)"

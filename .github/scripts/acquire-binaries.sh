@@ -26,14 +26,15 @@ echo "BIN_MIRROR=$mirror" >> "$GITHUB_ENV"
 mkdir -p "$mirror"
 backoff gh release download binaries -R makrohard/lhpc-binaries -p index-v3.json -D "$mirror" --clobber
 # A waiting build is in the release, but its entry only in waiting-<run id>.json: it becomes this mirror's newest. One
-# that went public since (a job run again) is in the index already.
+# that went public since (a job run again) has no file any more and is in the index already.
 for run in $WAITING_RUNS; do
-  if python3 .github/scripts/mirror-binaries.py public "$mirror/index-v3.json" "$run"; then continue; fi
   backoff gh release view binaries -R makrohard/lhpc-binaries --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets.txt"
-  grep -qx "waiting-$run.json" "$RUNNER_TEMP/assets.txt" \
-    || { echo "::error::STOP: build-binary run $run has neither a waiting file nor a public entry"; exit 1; }
-  backoff gh release download binaries -R makrohard/lhpc-binaries -p "waiting-$run.json" -D "$RUNNER_TEMP" --clobber
-  python3 .github/scripts/mirror-binaries.py add "$mirror/index-v3.json" "$run" "$RUNNER_TEMP/waiting-$run.json"
+  if grep -qx "waiting-$run.json" "$RUNNER_TEMP/assets.txt"; then
+    backoff gh release download binaries -R makrohard/lhpc-binaries -p "waiting-$run.json" -D "$RUNNER_TEMP" --clobber
+    python3 .github/scripts/mirror-binaries.py add "$mirror/index-v3.json" "$run" "$RUNNER_TEMP/waiting-$run.json"
+  elif ! python3 .github/scripts/mirror-binaries.py public "$mirror/index-v3.json" "$run"; then
+    echo "::error::STOP: build-binary run $run has neither a waiting file nor a public entry"; exit 1
+  fi
 done
 # shellcheck disable=SC2086   # one word per stack
 python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" $BIN_STACKS \
