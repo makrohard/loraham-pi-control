@@ -100,8 +100,8 @@ through `interrupts.py`: its module pins the operation's durable writes and fail
    interpreter, so their `conftest.py` inserts their package on `sys.path` — that insert only.
 8. **Autouse fixtures isolate the host, and say so.** They give the test a temporary runtime root,
    HOME, firewall state and an empty host process/socket table, refuse real binary-channel downloads,
-   real `pip install` and non-loopback TCP/IP connect and connect_ex calls in-process (D6), and reap
-   spawned helpers. The three that supply a product baseline — radio hardware,
+   real `pip install` and non-loopback TCP/IP connect and connect_ex calls in-process (D6), give commands no
+   way to the user's own systemd, and reap spawned helpers. The three that supply a product baseline — radio hardware,
    a graphical session and the user D-Bus package — are opt-out by marker (`no_default_hardware`,
    `no_default_display`, `no_default_user_bus`).
    Two sanctioned gaps, both in `host/test_deploy_scripts.py` and stated there: the `slow`

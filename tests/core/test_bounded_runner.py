@@ -564,6 +564,15 @@ def test_a_command_gets_the_runners_environment_plus_its_own_variables():
     assert got == {**_FIXED_ENV, "GIT_OPTIONAL_LOCKS": "0"}
 
 
+def test_a_command_in_a_test_cannot_reach_the_users_own_systemd():
+    # the suite's isolation (tests/conftest.py): else a self-update test restarts the developer's running console
+    r = RealCommandRunner().run(["env"], timeout=10)
+    got = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    assert "DBUS_SESSION_BUS_ADDRESS" not in got and "DBUS_SESSION_BUS_ADDRESS" not in os.environ
+    assert got.get("XDG_RUNTIME_DIR") == os.environ["XDG_RUNTIME_DIR"]
+    assert not os.path.exists(os.path.join(got["XDG_RUNTIME_DIR"], "systemd/private"))
+
+
 @pytest.mark.parametrize("cache", ["/srv/pio-build-cache", None])
 def test_platformios_build_cache_reaches_a_step_only_when_set(cache):
     """PlatformIO's own build cache: set in LHPC's environment, every runner child (a build step through the

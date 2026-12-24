@@ -811,6 +811,7 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     from pathlib import Path
 
     from lhpc.adapters.cli.main import main
+    from lhpc.core.probes import backends
     U = updater_units
     root = str(env["paths"].runtime_root)
     units, log, tools = Path(os.environ["HOME"]) / ".config/systemd/user", tmp_path / "systemctl.log", tmp_path / "tools"
@@ -820,6 +821,7 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
         (tools / name).write_text(_STAND_IN.format(log=log, units=units))
         (tools / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    monkeypatch.setitem(backends._FIXED_ENV, "PATH", f"{tools}:{backends._FIXED_ENV['PATH']}")   # the command runner's own
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", root)
     monkeypatch.delenv("INVOCATION_ID", raising=False)
     monkeypatch.setattr(selfupdate, "venv_sync", lambda *a, **k: CommandResult(0, "", ""))
@@ -848,6 +850,7 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     assert "systemd units installed again" in capsys.readouterr().out
     assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
     calls = log.read_text().splitlines()
+    assert calls[0] == "--user is-active --quiet lhpc-web.service", calls      # the shell's update itself asks the stand-in
     assert "--user daemon-reload" in calls and not [c for c in calls if " restart " in c]
 
 

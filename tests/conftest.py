@@ -373,14 +373,22 @@ def _hermetic_systemd_roots(monkeypatch, tmp_path_factory):
     The environment reaches a child interpreter, the module tuple does not: the post-update
     `python -m lhpc.core.updater_units verify-set` (a real NEW interpreter, by design) read the
     host's /etc/systemd/user again. That one argv is run as `python -c` with the same roots set
-    before `_main` — still a new interpreter running the same verify-set."""
+    before `_main` — still a new interpreter running the same verify-set.
+
+    The user's own systemd is out of reach too, else a self-update test restarts a console that runs
+    on the developer's machine: the command runner copies its environment at import, so that copy is
+    redirected as well, and the session bus address is dropped from both."""
     import subprocess as _sp
 
     from lhpc.core import updater_units as _uu
+    from lhpc.core.probes import backends as _backends
     base = tmp_path_factory.mktemp("systemd-iso")
     roots = (base / "etc/systemd/user", base / "run-system/systemd/user")
     monkeypatch.setattr(_uu, "_SYSTEM_ROOTS", roots)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(base / "run"))
+    monkeypatch.setitem(_backends._FIXED_ENV, "XDG_RUNTIME_DIR", str(base / "run"))
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.delitem(_backends._FIXED_ENV, "DBUS_SESSION_BUS_ADDRESS", raising=False)
     monkeypatch.setenv("XDG_DATA_DIRS", str(base / "usr/share"))
     monkeypatch.setenv("XDG_CONFIG_DIRS", str(base / "etc/xdg"))
     boot = ("import sys\nfrom pathlib import Path\nfrom lhpc.core import updater_units as U\n"
