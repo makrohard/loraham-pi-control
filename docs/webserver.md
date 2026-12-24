@@ -386,7 +386,7 @@ success only once the listeners match the desired exposure.
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
 - **Apply in the console** (LHPC Webserver, Web Proxies All Stacks, a stack's own proxy, Firewall): when nginx must
   restart, the console answers with the "Restarting" page first and restarts nginx about 1 s later. After three
-  such restarts within a minute, the next one waits until the minute is over; the old listener stays until then. The
+  such restarts within a minute, the next one waits; the old listener stays until then. The
   page does not reload itself; its button opens the console with the result of the Apply. When the console's scheme or
   port changes, or it closes to loopback while the browser is not on the box, the page links the new address, which
   shows the result too; it also does when the record of the last Apply is lost. Until the restart is done, the button

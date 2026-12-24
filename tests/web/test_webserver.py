@@ -4,13 +4,15 @@
 from __future__ import annotations
 import base64
 import dataclasses
+import fcntl
 import ipaddress
+import json
 import os
 import pytest
 import re
 import sys
 import threading
-from lhpc.core import webserver, pki, runtime_fs, validators, config
+from lhpc.core import webserver, pki, proxy_rerender, runtime_fs, validators, config, webserver_restart
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem, Listener, CommandResult as CR
 from lhpc.core.service_base import ActionResult
@@ -558,11 +560,11 @@ def _restart_limit():
 
 def _systemd(moving, monkeypatch, clock):
     """The restart units as systemd runs them: each request starts the real helper, then nginx listens as saved. A start
-    over the unit's limit fails its watcher, which serves no request any more. Returns the times of the starts."""
+    over the unit's limit fails its watcher, which serves no request any more. Returns the times of the starts. The limit
+    here counts the starts of any 60 s; systemd's own window begins at its first start, so it allows no fewer."""
     from lhpc.core import service_webserver as SW
-    from lhpc.core import webserver_restart
     monkeypatch.setattr(SW, "time", clock)
-    monkeypatch.setattr(webserver_restart, "time", clock, raising=False)
+    monkeypatch.setattr(webserver_restart, "time", clock)
     burst, interval = _restart_limit()
     starts, failed, real = [], [], runtime_fs.open_marker_excl
 
@@ -601,11 +603,12 @@ def test_a_restart_that_another_process_makes_during_the_wait_counts_too(moving,
     starts = _systemd(moving, monkeypatch, fake_clock)
     for at in (1000.0, 1040.0, 1050.0):
         fake_clock.now = at
-        runtime_fs.open_marker_excl(moving.paths, moving.req, "restart\n").close()
+        webserver_restart.leave_request(moving.paths)
 
     def sleep(s):
         fake_clock.advance(s - 0.5)
         if len(starts) == 3:                                       # the first start is over 60 s ago: systemd allows it
+            _note_starts(moving, [1040.0, 1050.0, fake_clock.now])
             runtime_fs.open_marker_excl(moving.paths, moving.req, "restart\n").close()
         fake_clock.advance(0.5)
     monkeypatch.setattr(fake_clock, "sleep", sleep)
@@ -626,6 +629,103 @@ def test_a_restart_waits_for_nothing_but_three_starts_of_the_last_minute(moving,
     moving.post("/webserver/apply")
     moving.deferred.pop()[1]()
     assert starts == [1000.0] and moving.fake.held[8444] == "0.0.0.0"
+
+
+def _note_starts(moving, times):
+    (moving.paths.runtime_root / "state" / "nginx-restart.times").write_text(json.dumps(times))
+
+
+def test_two_processes_that_ask_at_once_share_the_last_start_of_the_minute(moving, monkeypatch, fake_clock):
+    """The second one asks while the first has decided and not yet noted its start: it does not decide on the same
+    two starts."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    for at in (1000.0, 1010.0):
+        fake_clock.now = at
+        webserver_restart.leave_request(moving.paths)
+    moved_on = threading.Event()                                   # the second one waits for a lock, or is done
+    second = threading.Thread(target=lambda: (webserver_restart.leave_request(moving.paths), moved_on.set()), daemon=True)
+    flock, write = fcntl.flock, runtime_fs.atomic_write
+
+    def seen_flock(fh, how):
+        if threading.current_thread() is second:
+            moved_on.set()
+        return flock(fh, how)
+
+    def write_request(*a, **k):
+        if threading.current_thread() is not second:
+            second.start()
+            assert moved_on.wait(10)
+        return write(*a, **k)
+    monkeypatch.setattr(fcntl, "flock", seen_flock)
+    monkeypatch.setattr(runtime_fs, "atomic_write", write_request)
+    webserver_restart.leave_request(moving.paths)
+    second.join(10)
+    assert len(starts) == 4 and starts[3] - starts[0] >= 60
+
+
+def test_the_restart_that_a_console_start_asks_for_counts_and_does_not_wait(moving, monkeypatch, fake_clock):
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+    monkeypatch.setattr(svc, "self_update_incomplete", lambda: ("units-stale", ""))
+    webserver_restart.leave_request(moving.paths)
+    fake_clock.now = 1020.0
+    svc.self_update_request_repair()
+    fake_clock.now = 1030.0
+    webserver_restart.leave_request(moving.paths)
+    webserver_restart.leave_request(moving.paths)                  # the fourth waits for the first to be a minute old
+    assert starts[:3] == [1000.0, 1020.0, 1030.0] and starts[3] >= 1060.0
+    asked = fake_clock.now
+    svc.self_update_request_repair()                               # a pause is due: it asks all the same
+    assert moving.req.exists() and fake_clock.now == asked
+
+
+def test_a_start_that_cannot_be_noted_is_not_asked_for(moving, monkeypatch, fake_clock):
+    """A start nobody counts lets a later one trip the limit. The helper's own note may fail: the first one counts."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    real = runtime_fs.atomic_write
+    failing = [True]
+
+    def write(paths, path, *a, **k):
+        if failing and path.name == "nginx-restart.times":
+            raise OSError("no space left")
+        return real(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "atomic_write", write)
+    _seed_meshcom_public(moving.paths)
+    moving.post("/webserver/apply")
+    result = moving.deferred.pop()[1]
+    result()
+    assert starts == [] and not moving.req.exists() and moving.fake.held[8444] == "127.0.0.1"
+
+    failing.clear()
+    note = ControllerService.webserver_run_restart_service
+
+    def helper_without_space(self):
+        failing.append(True)
+        try:
+            return note(self)
+        finally:
+            failing.clear()
+    monkeypatch.setattr(ControllerService, "webserver_run_restart_service", helper_without_space)
+    for _ in range(4):
+        webserver_restart.leave_request(moving.paths)
+    assert len(starts) == 4 and starts[3] - starts[0] >= 60
+
+
+def test_a_switched_radio_does_not_wait_when_another_restart_takes_the_last_start_meanwhile(moving, monkeypatch, fake_clock):
+    """The page follows the radio inside a web request, which nginx cuts off after a minute."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    _note_starts(moving, [990.0, 995.0])
+    _seed_meshcom_public(moving.paths)
+    svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+    webserver.record_applied(moving.paths, svc._ws_policy(svc._stack_web_proxies(), svc.config()))
+    promote = webserver.promote_config
+
+    def another_restart(paths):
+        _note_starts(moving, [990.0, 995.0, 1000.0])
+        return promote(paths)
+    monkeypatch.setattr(webserver, "promote_config", another_restart)
+    assert proxy_rerender.follow(svc) == proxy_rerender.PRESS_APPLY_LATER
+    assert starts == [] and not moving.req.exists() and fake_clock.now < 1002
 
 
 def _press(moving, mode, **settings):

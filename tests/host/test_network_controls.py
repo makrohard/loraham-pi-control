@@ -834,7 +834,8 @@ def test_watchdog_reads_preference_fresh_and_skips_without_one(tmp_path, monkeyp
     assert ok and "reconnected" in msg
 
 
-def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monkeypatch):
+@pytest.mark.parametrize("by, waits", [("_network_watch_tick", True), ("network_retry_now", False)], ids=["watchdog", "retry-now"])
+def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monkeypatch, by, waits):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
@@ -850,13 +851,13 @@ def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monk
                         lambda self: {"config_ok": True, "live_ok": True})
     done = []
 
-    def fake_apply(self, automatic=False):
+    def fake_apply(self, automatic=False, wait=True):
         from lhpc.core.services import ActionResult
-        done.append(automatic)
+        done.append((automatic, wait))
         return ActionResult(True, "applied")
     monkeypatch.setattr(ControllerService, "webserver_apply", fake_apply)
-    svc._network_watch_tick()
-    assert done == [True]                                  # an automatic one
+    getattr(svc, by)()
+    assert done == [(True, waits)]                         # an automatic one; "Retry now" is a web request
     out = json.loads(svc._net_outcome_path().read_text())
     assert out["console"] == "applied" and "firewall_cmd" not in out
 

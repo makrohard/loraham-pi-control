@@ -9,7 +9,7 @@ import dataclasses
 import json
 import time
 
-from . import runtime_fs, updater_units
+from . import proxy_rerender, reslock, runtime_fs, updater_units
 from . import webserver as _ws
 from .paths import Paths
 from .service_base import ActionResult
@@ -21,7 +21,7 @@ _TIMES_REL = ("state", "nginx-restart.times")
 
 
 def _recent_starts(paths: Paths) -> list:
-    """The helper's noted starts of the last `WINDOW_S`, oldest first: `time.monotonic()`, one clock for every process
+    """The noted starts of the last `WINDOW_S`, oldest first: `time.monotonic()`, one clock for every process
     of a boot. A time from an earlier boot can lie in the future and is left out. No readable note: []."""
     try:
         noted = json.loads(runtime_fs.read_text_regular(paths, paths.under(*_TIMES_REL)))
@@ -31,11 +31,15 @@ def _recent_starts(paths: Paths) -> list:
         return []
 
 
+def _note(paths: Paths, starts: list) -> None:
+    runtime_fs.atomic_write(paths, paths.under(*_TIMES_REL), json.dumps(starts[-STARTS:]), 0o600)
+
+
 def note_start(paths: Paths) -> None:
-    """The restart helper notes that it started. A failed write does not stop the restart."""
+    """The restart helper started: its own time replaces the one `leave_request` noted for it. When that cannot be
+    written, the noted one stays and still counts."""
     try:
-        runtime_fs.atomic_write(paths, paths.under(*_TIMES_REL),
-                                json.dumps([*_recent_starts(paths), time.monotonic()][-STARTS:]), 0o600)
+        _note(paths, [*_recent_starts(paths)[:-1], time.monotonic()])
     except (OSError, ValueError):
         pass
 
@@ -46,14 +50,29 @@ def pause_s(paths: Paths) -> float:
     return max(0.0, starts[-STARTS] + WINDOW_S - time.monotonic()) if len(starts) >= STARTS else 0.0
 
 
-def leave_request(paths: Paths) -> None:
-    """Ask the restart watcher for a restart, after the pause that the restarts of the last minute demand."""
-    while pause := pause_s(paths):                         # again after a wait: another process can restart nginx too
-        time.sleep(pause)
-    try:
-        runtime_fs.open_marker_excl(paths, paths.under(*updater_units.NGINX_RESTART_REQUEST_REL), "restart\n").close()
-    except FileExistsError:
-        pass                                               # a restart is already queued: ride it
+def leave_request(paths: Paths, wait: bool = True, at_once: bool = False) -> bool:
+    """Ask the restart watcher for a restart, after the pause that the restarts of the last minute demand. False: that
+    pause is due and the caller does not `wait`. `at_once`: without a pause, but noted all the same. The lock
+    makes the look at the noted starts and the new request one step for every process. The start is noted before the
+    request: without the note there is no request."""
+    request = paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
+    while True:
+        with reslock.operation_lock(paths, "nginx-restart", "nginx-restart-request", blocking=True):
+            if request.exists():                           # a restart is already queued: ride it
+                return True
+            pause = 0.0 if at_once else pause_s(paths)
+            if not pause:
+                _note(paths, [*_recent_starts(paths), time.monotonic()])
+                runtime_fs.open_marker_excl(paths, request, "restart\n").close()
+                return True
+        if not wait:
+            return False
+        time.sleep(pause)                                  # then look again: another process can restart nginx too
+
+
+def pause_refusal() -> ActionResult:
+    """The result of an Apply in a web request when a restart would have to wait."""
+    return ActionResult(False, proxy_rerender.PRESS_APPLY_LATER, data={"reason": "restart-pause"})
 
 
 def later(svc, restart, evidence: dict) -> ActionResult:

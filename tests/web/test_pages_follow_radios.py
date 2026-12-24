@@ -100,7 +100,8 @@ def test_a_radio_change_right_after_three_nginx_restarts_leaves_nginx_to_the_app
     monkeypatch.setattr(webserver_restart, "time", fake_clock, raising=False)
     (two.paths.runtime_root / "state" / "nginx-restart.times").write_text("[990, 995, 1000]")
     message = two.switch("r3", False) if change == "switch" else two.remove("r3")
-    assert "Wait a minute, then press Apply" in message and message.count("ress Apply") == 1
+    assert "r3" not in {row.id for row in radios.load(two.paths).radios if row.enabled}      # the change itself is done
+    assert proxy_rerender.PRESS_APPLY_LATER in message and message.lower().count("press apply") == 1
     assert two.served() == {8445: False, 8446: False}
     if change == "switch":
         fake_clock.advance(61)                                            # the pause is over

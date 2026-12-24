@@ -316,7 +316,7 @@ def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, m
     out = json.loads(svc._net_outcome_path().read_text())
     svc._net_outcome_path().write_text(json.dumps({**out, "console": "pending", "firewall_cmd": "sudo x"}))
     monkeypatch.setattr(svc, "_fw_nginx_decision", lambda: None)
-    monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False: types.SimpleNamespace(ok=True, data={}, summary=""))
+    monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False, wait=True: types.SimpleNamespace(ok=True, data={}, summary=""))
     svc._network_watch_tick()
     assert json.loads(svc._net_outcome_path().read_text())["console"] == "applied"
 
@@ -610,7 +610,7 @@ def test_the_minute_watch_ends_a_joined_networks_console_step_on_a_box_without_a
     assert svc._network_watch_tick() == (False, "no access point on this box")
     svc._net_outcome_path().write_text(json.dumps({"ok": True, "op": "connect", "console": "pending", "firewall_cmd": "sudo x"}))
     monkeypatch.setattr(svc, "_fw_nginx_decision", lambda: None)
-    monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False: types.SimpleNamespace(ok=True, data={}, summary=""))
+    monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False, wait=True: types.SimpleNamespace(ok=True, data={}, summary=""))
     assert svc._network_watch_tick()[0]
     assert json.loads(svc._net_outcome_path().read_text())["console"] == "applied"
 

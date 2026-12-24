@@ -1923,7 +1923,7 @@ class WebserverOpsMixin:
         return webserver_restart.wrap(ar, result)
 
     @invalidates_snapshot
-    def webserver_apply(self, automatic: bool = False, restart_later: bool = False) -> ActionResult:
+    def webserver_apply(self, automatic: bool = False, restart_later: bool = False, wait: bool = True) -> ActionResult:
         """Activate the saved config: render and validate it, promote it, reload the running nginx, verify. An invalid
         config is not promoted. Without a running nginx it starts none and says that the service needs a repair.
 
@@ -1933,7 +1933,10 @@ class WebserverOpsMixin:
 
         `restart_later`: the caller's own connection goes through nginx, so a restart would cut its answer off. When one
         is needed, the result is ok and `data["restart"]` holds the call that restarts, checks and returns the final
-        result; the caller runs it once it has answered."""
+        result; the caller runs it once it has answered.
+
+        `wait` False, for a web request that needs the result: a restart that would have to wait for the restarts of the
+        last minute is refused (`webserver_restart.pause_refusal`)."""
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
@@ -1955,10 +1958,12 @@ class WebserverOpsMixin:
                                 data={"firewall_gate": "pending"})
         self._ws_apply_pending_clear()                # gate passed: the deferral is discharged
         # An allowed gate can still carry a warning: added here once, it is on every outcome.
-        return webserver_restart.wrap(self._webserver_apply_after_gate(config.webserver, proxies, policy, restart_later),
+        return webserver_restart.wrap(self._webserver_apply_after_gate(config.webserver, proxies, policy, restart_later,
+                                                                       wait),
                                       lambda res: self._with_gate_note(res, gate_msg, gate_cmds))
 
-    def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False) -> ActionResult:
+    def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False,
+                                    wait: bool = True) -> ActionResult:
         """What `webserver_apply` does once the firewall gate allowed it. `policy`: what the record says of the two."""
         # Stage + validate BEFORE touching the live config; promote atomically only on success
         # (a failed nginx -t leaves the previous proven live config byte-for-byte intact).
@@ -2016,19 +2021,20 @@ class WebserverOpsMixin:
         if os.environ.get("INVOCATION_ID"):
             if (refused := webserver_restart.watcher_refusal(self)) is not None:
                 return refused
-            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, record, _listeners_ok)
+            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, record, _listeners_ok, wait)
         else:
             restart = functools.partial(webserver_restart.by_unit, self, cfg, proxies, record, _listeners_ok)
         return webserver_restart.later(self, restart, ev) if restart_later else restart()
 
-    def _apply_via_restart_watcher(self, cfg, proxies, record, listeners_ok) -> ActionResult:
+    def _apply_via_restart_watcher(self, cfg, proxies, record, listeners_ok, wait: bool = True) -> ActionResult:
         """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
         service claimed it and a verify shows that the listeners match. A timeout with the request still there means that
         the watcher does not run; with the request claimed, the problem is in nginx. After three restarts within a minute
-        the request waits first."""
+        the request waits first, or is refused without `wait`."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         try:
-            webserver_restart.leave_request(self._paths)
+            if not webserver_restart.leave_request(self._paths, wait):
+                return webserver_restart.pause_refusal()
         except Exception as exc:
             return ActionResult(False, f"could not queue the front-end restart request: {exc}")
         deadline = time.monotonic() + _RESTART_WATCH_WAIT_S

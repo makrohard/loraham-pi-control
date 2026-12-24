@@ -197,13 +197,14 @@ def confirmed(policy: dict, old: dict | None) -> bool:
 PRESS_APPLY = ("Press Apply on the Webserver page: other web server settings are saved and not applied, so nginx was not "
                "changed.")
 PRESS_APPLY_LATER = ("Wait a minute, then press Apply on the Webserver page: nginx was restarted three times in the last "
-                     "minute and was not changed now.")
+                     "minute.")
 
 
 def follow(svc) -> str:
     """After a radio was switched or removed: nginx follows, by an automatic Apply. A note for the operator, "" when
     there is nothing to say. It never raises: the radio change itself is done. It runs in a web request, so it does not
-    sit out a pause between restarts (`webserver_restart.pause_s`)."""
+    sit out a pause between restarts: nothing is changed when one is due already, and the Apply refuses a restart for
+    which another process made one due meanwhile."""
     from . import webserver as _ws
     from . import webserver_restart
     try:
@@ -214,13 +215,15 @@ def follow(svc) -> str:
             return ""
         if webserver_restart.pause_s(svc._paths):
             return PRESS_APPLY_LATER
-        res = svc.webserver_apply(automatic=True)
+        res = svc.webserver_apply(automatic=True, wait=False)
     except Exception as exc:
         return f"Its web pages were not changed: {type(exc).__name__}: {exc}"
     if res.ok:                                         # an allowed gate can carry a warning and its command
         return " ".join([*res.details, *(f"Run: {c}" for c in res.next_commands)])
     if res.data.get("reason") == "waits":
         return PRESS_APPLY
+    if res.data.get("reason") == "restart-pause":
+        return PRESS_APPLY_LATER
     if res.data.get("firewall_gate"):
         return "Its web pages follow once the firewall covers them."
     return f"Its web pages were not changed: {res.summary}"

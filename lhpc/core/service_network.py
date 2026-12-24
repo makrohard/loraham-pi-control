@@ -54,7 +54,8 @@ class NetworkOpsMixin:
     # Pending record TTL recovers ABANDONED/CRASHED helpers only (the helper removes the
     # record in `finally` on every completion path); the helper's own budget stays
     # strictly below it so the record can never expire under a live helper. One exception: its last step, an Apply, may
-    # wait up to a minute more (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out then.
+    # wait for earlier nginx restarts (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out
+    # then.
     NET_PENDING_TTL_S: ClassVar[float] = 180.0
     NET_HELPER_BUDGET_S: ClassVar[float] = 120.0
     # Preferred-network retry cadence: each attempt costs a bounded AP outage while the
@@ -1137,7 +1138,9 @@ class NetworkOpsMixin:
             try:
                 outcome = (view or {}).get("outcome") or {}
                 if outcome.get("console") == "pending" and not self._fw_nginx_decision():
-                    res = self.webserver_apply(automatic=True)
+                    # "Retry now" is a web request: it waits for no restart, and the console stays "pending" for the
+                    # watchdog's own pass.
+                    res = self.webserver_apply(automatic=True, wait=not force)
                     waits = res.data.get("reason") == "waits"       # stays "pending": the pass after that Apply ends it
                     if res.ok or (waits and "firewall_cmd" in outcome):
                         outcome["console"] = "applied" if res.ok else "pending"

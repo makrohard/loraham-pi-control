@@ -1600,10 +1600,8 @@ class SelfUpdateOpsMixin:
         so nginx's pre-start starts the unit repair. The line to print, "" without the record; a failed write raises."""
         if self.self_update_incomplete()[0] != "units-stale":
             return ""
-        from . import runtime_fs, updater_units
-        with contextlib.suppress(FileExistsError):
-            runtime_fs.open_marker_excl(self._paths, self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL),
-                                        "restart\n").close()
+        from . import webserver_restart
+        webserver_restart.leave_request(self._paths, at_once=True)          # the console's start sits out no pause
         return "units-stale is recorded: asked for one nginx restart, which starts the unit repair"
 
     @invalidates_snapshot
