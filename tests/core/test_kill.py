@@ -2,6 +2,7 @@
 that ignore SIGTERM stand in for a stuck stack; /proc's argv for them comes from the fake procfs,
 their identity from the real /proc. The 5 s grace runs on the injected clock (H3)."""
 import contextlib
+import errno
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from pathlib import Path
 import pytest
 import radios_fixture
 
-from lhpc.core import commands, instances, jobs, kill, procident, radio_start, radios, reslock
+from lhpc.core import commands, instances, jobs, kill, procident, radio_start, radios, reslock, runtime_fs
 from lhpc.core.config import Config
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -133,6 +134,20 @@ def test_k1_a_process_ignoring_sigterm_is_gone_after_the_5s_grace(tmp_path, cloc
     assert res.ok, res.summary
     assert _gone(p) and p.returncode == -signal.SIGKILL      # SIGTERM was ignored: SIGKILL ended it
     assert round(clock.t, 6) >= kill.GRACE_S      # only after the grace, on the clock
+
+
+def test_a_kill_on_a_full_disk_ends_the_process(tmp_path, clock, procs, monkeypatch):
+    # No owner record of the task lock can be written: the kill holds the lock without one and goes on.
+    p = procs()
+    svc = _svc(tmp_path, {})
+    svc = _svc(tmp_path, {p.pid: _argv(svc, "loraham-kiss-tnc", svc._config_band("kiss", ""))})
+
+    def full(paths, path, data, mode=0o600):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(runtime_fs, "atomic_write_bytes", full)
+    res = kill.kill(svc, "kiss", apply=True)
+    assert res.ok, res.summary
+    assert _gone(p) and p.returncode == -signal.SIGKILL
 
 
 def test_k3_a_kill_of_one_copy_never_touches_the_other_nor_the_daemon(tmp_path, clock, procs):
