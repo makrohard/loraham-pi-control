@@ -238,6 +238,22 @@ def test_websocket_map_appears_exactly_once_for_many_blocks():
     assert conf.count("upstream lhpc_ui_") == 2
 
 
+def test_a_stack_page_takes_an_upload_of_any_size_and_nginx_keeps_no_copy_of_it():
+    """nginx's own limit of 1 MiB refused a MeshChat message with a photo, which the app itself takes. With the limit
+    off the body must go straight to the app, or nginx writes an upload of any size to the box's disk first."""
+    conf = webserver.render_nginx_config(_paths(), WebserverConfig(), [
+        _proxy("meshcom", mode="lan", port=8444, allowed_cidrs=("10.0.0.0/8",)),
+        _proxy("meshtastic", "127.0.0.1:9443", "https", mode="local", port=8445),
+    ])
+    pages = conf.split(" web UI -> ")[1:]
+    assert len(pages) == 2
+    for page in pages:
+        words = [ln.split() for ln in page.split("        location / {\n", 1)[1].split("\n        }\n", 1)[0].splitlines()]
+        assert any(w[:1] == ["proxy_pass"] for w in words)                  # the page's own location
+        assert [w for w in words if w[:1] == ["client_max_body_size"]] == [["client_max_body_size", "0;"]]
+        assert ["proxy_request_buffering", "off;"] in words
+
+
 def test_local_mode_listens_on_loopback_only():
     conf = webserver.render_nginx_config(_paths(), WebserverConfig(),
                                          [_proxy("meshcom", mode="local", port=8444)])

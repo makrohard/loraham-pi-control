@@ -7,6 +7,8 @@
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - An address typed with `http://` leads to `https://` instead of an nginx error page
+- A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
+  is sent instead of refused
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised

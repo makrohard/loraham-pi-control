@@ -808,6 +808,10 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
             # failed request itself.
             error_log {_abs(paths, _ERR_LOG)} crit;
             if ($lhpc_need_auth_{tok}) {{ return 403; }}
+            # The app decides how large an upload may be: nginx's own limit of 1 MiB refuses a MeshChat message with a
+            # photo. The body goes to the app as it arrives, nginx writes no copy of it to the box's disk.
+            client_max_body_size 0;
+            proxy_request_buffering off;
 
             proxy_pass {s.upstream_scheme}://lhpc_ui_{tok};
 {proxy_ssl}            proxy_http_version 1.1;
