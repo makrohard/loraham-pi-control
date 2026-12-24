@@ -27,10 +27,10 @@ one.
 
 ## The Network panel
 
-The panel (Apps page, **Network**) appears wherever `nmcli` and a Wi-Fi profile `lhpc-ap` exist
-(any box, after [creating the profile](#creating-lhpc-ap-by-hand)). Acting on it needs the polkit
-rule `bootstrap-deps.sh` installs (opt-out `--no-network-controls`); the panel shows the install
-command when it is missing.
+The panel (Apps page, **Network**) shows the box's cable, Wi-Fi cards, modem, USB network and VPN with state and
+address, on every box. Its actions below need `nmcli` and a Wi-Fi profile `lhpc-ap`
+([creating the profile](#creating-lhpc-ap-by-hand)), and the polkit rule `bootstrap-deps.sh` installs (opt-out
+`--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Join** (SSID + password). **Scan** shows only while the box is not hosting its AP (the radio
   cannot survey other channels then). A confirm page comes first, because your AP session ends
@@ -60,9 +60,10 @@ command when it is missing.
   **Retry … now** forces an attempt. **Stop preferring** clears it.
 - **Reconnect** and **Forget** for stored networks; **Back to AP mode** switches now and
   clears the preference so the watchdog does not re-join.
-- **Change AP subnet** stores the new subnet. While the AP is on, **Restart the AP** then moves the box's Wi-Fi to it. If
-  the console lets the old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the old one
-  and press **Apply**: the AP start is refused until then. If the start fails, the box's Wi-Fi goes back to the old subnet.
+- **Change address range** stores the new AP subnet. While the AP is on, **Restart the AP** then moves the box's Wi-Fi to
+  it. If the console lets the old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the
+  old one and press **Apply**: the AP start is refused until then. If the start fails, the box's Wi-Fi goes back to the
+  old subnet.
 
 ## Creating `lhpc-ap` by hand
 

@@ -1,7 +1,7 @@
 """The Network panel (Wi-Fi client mode with AP fallback): capability + authorization
 gates, UUID-only addressing, PSK hygiene, the network-op lock + op_id pending record,
 the detached finalize helper, the console-CIDR extension, prefer/forget/retry, the
-watchdog tick, and the web flow (hidden-unless-supported + dedicated confirm)."""
+watchdog tick, and the web flow (404-unless-supported + dedicated confirm)."""
 
 from __future__ import annotations
 
@@ -116,7 +116,18 @@ def test_authorization_verdict_cached_both_ways(tmp_path):
     assert svc._network_authorized() is True
 
 
-def test_dependency_entry_only_on_ap_boxes(tmp_path):
+@pytest.mark.parametrize("card, entry", [("yes", True), (None, False)], ids=["a Wi-Fi card", "no Wi-Fi card"])
+def test_dependency_entry_on_a_box_without_an_access_point_follows_its_wifi_card(tmp_path, card, entry):
+    svc = _svc(tmp_path)
+    if card:
+        svc._system.fs.dirs["/sys/class/net"] = ["wlp2s0"]
+        svc._system.fs.files["/sys/class/net/wlp2s0/phy80211"] = ""
+    _fake_nmcli(svc, {**_std_replies(conns=CL_ROW), "WIFI-PROPERTIES.AP device show":
+                      (0, "GENERAL.DEVICE:wlp2s0\nGENERAL.STATE:30 (disconnected)\nWIFI-PROPERTIES.AP:yes\n", "")})
+    assert ("Network controls" in [g["title"] for g in svc.controller_system_deps()]) is entry
+
+
+def test_dependency_entry_on_ap_boxes(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
     titles = [g["title"] for g in svc.controller_system_deps()]
@@ -127,9 +138,6 @@ def test_dependency_entry_only_on_ap_boxes(tmp_path):
     assert "49-lhpc-network.rules" in d["install"]
     core, gui, gps = svc._declared_dep_scopes()
     assert not any("49-lhpc-network" in c for c in core + gui + gps)   # never in bootstrap
-    svc2 = _svc(tmp_path / "b")
-    _fake_nmcli(svc2, _std_replies(conns=CL_ROW))         # no lhpc-ap
-    assert "Network controls" not in [g["title"] for g in svc2.controller_system_deps()]
 
 
 def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
@@ -182,7 +190,7 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
          patch.object(ControllerService, "network_supported", lambda self: True):
         body = c.get("/stacks").get_data(as_text=True)
-        assert 'placeholder="network name (SSID)"' in body     # manual entry always there
+        assert 'id="network-join-ssid"' in body                # manual entry always there
         assert "Scan for networks" not in body                 # no dead button in AP mode
         client = {**VIEW, "mode": "client",
                   "active": {"uuid": "U1", "name": "HomeNet", "address": "10.0.0.2/24"}}
@@ -562,6 +570,22 @@ def test_watchdog_tick_retries_preferred_on_ap_and_respects_interval(tmp_path,
     assert len([c for c in calls if "up" in c and "CL-UUID-2" in c]) == 2
 
 
+def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, monkeypatch):
+    svc = _svc(tmp_path)
+    calls = _fake_nmcli(svc, {"-g connection.interface-name connection show lhpc-ap": (0, "wlp2s0\n", ""),
+                              **_std_replies(), "connection modify": (0, "", ""), "connection up": (0, "", ""),
+                              "connection add": (0, "Connection 'New' (12345678-1234-1234-1234-123456789abc) added.\n", "")})
+    _prefer_homenet(svc, monkeypatch)
+    monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: type("L", (), {"_spawn": staticmethod(lambda *a: 4711)}))
+    assert svc._network_watch_tick()[0]                                         # the retry of the preferred network
+    assert svc.network_connect(ssid="New", allow_console=False, apply=True).ok  # the new profile
+    _pend(svc, uuid="AP-UUID-1")
+    assert svc.network_finalize(uuid="AP-UUID-1", op_id="tok1", delay=0.0) == 0         # activation, router name
+    named = [c[c.index("ifname") + 1] for c in calls if "ifname" in c]
+    assert named == ["wlp2s0"] * 3
+    assert [c[-1] for c in calls if "DHCP4.OPTION" in c] == ["wlp2s0"]
+
+
 def _prefer_homenet(svc, monkeypatch):
     svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
                                                      "ssid": "HomeNet"}))
@@ -877,7 +901,7 @@ def test_service_construction_spawns_no_threads(tmp_path):
 # --- web ------------------------------------------------------------------------------------------
 
 
-VIEW = {"supported": True, "authorized": True, "mode": "ap", "active": {},
+VIEW = {"home": True, "authorized": True, "mode": "ap", "active": {},
         "stored": [{"uuid": "U1", "name": "HomeNet", "type": "802-11-wireless",
                     "autoconnect": False, "priority": "0", "preferred": False}],
         "preferred": {}, "hostname": "zero2w-ref", "outcome": {},
@@ -889,10 +913,8 @@ def _web(web, tmp_path):
     return svc, web(service_factory=lambda: svc)
 
 
-def test_web_hidden_and_404_when_unsupported(web, csrf, tmp_path):
+def test_web_404_when_unsupported(web, csrf, tmp_path):
     _, c = _web(web, tmp_path)
-    body = c.get("/stacks").get_data(as_text=True)
-    assert "controller-network" not in body
     assert c.post("/network/scan", data={"_csrf": csrf(c)}).status_code == 404
     assert c.post("/network/scan").status_code == 400      # CSRF first
 
@@ -1387,7 +1409,7 @@ def test_network_view_without_a_wired_link(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"))
     nv = svc.network_view()
-    assert nv["mode"] == "client" and nv["ethernet"] == {} and "ap_ssid" not in nv
+    assert nv["mode"] == "client" and nv["ethernet"] == {} and nv["ap_ssid"] == ""
 
 
 def test_the_network_view_lists_the_active_connections_once(tmp_path):

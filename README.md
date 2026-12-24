@@ -140,8 +140,8 @@ Full reference: [`docs/cli.md`](docs/cli.md); the RF rules: [TX safety](docs/ope
 
 ### Wi-Fi access point
 
-A box with an `lhpc-ap` NetworkManager profile gets the WebGUI's **Network** panel: join a WLAN
-from the browser, with the box's own access point as fallback. Creating the profile:
+The WebGUI's **Network** panel shows the box's network devices. With an `lhpc-ap` NetworkManager profile
+it also joins a WLAN from the browser, with the box's own access point as fallback. Creating the profile:
 [`docs/wifi-access-point.md`](docs/wifi-access-point.md).
 
 ### Autostart

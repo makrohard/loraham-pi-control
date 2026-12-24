@@ -601,10 +601,10 @@
           <tr class="sysrow sysrow-time" id="sys-time-row" hidden><th scope="row"><a href="{{ url_for('stacks_overview', open='time') }}#time-row">Time</a></th>
             <td class="sys-gauge" colspan="2"><span class="sys-gaugewrap"><span class="pill" id="sys-time-pill">…</span><span class="sys-time-val"><span class="sys-time-line" id="sys-time-val"></span><span class="sys-time-line sys-time-utc" id="sys-time-utc"></span><span class="sys-time-hint" id="sys-time-hint" hidden></span><span class="sys-time-cmd" id="sys-time-cmd" hidden></span></span></span></td></tr>
           {# Net: the Time row's layout (label | pill | text); "Net" links to the Network panel.
-             One connection: wired > Wi-Fi client > own AP > none. The Wi-Fi pill shows the signal
+             One connection (`_network_row_safe`). The Wi-Fi pill shows the signal
              in dBm, filled by system.js
              from /api/system's `wifi` (a /proc/net/wireless read) only while this box is open;
-             Eth and AP are fixed green pills, none a plain one. #}
+             the others are fixed green pills, none a plain one. #}
           {% if network_row %}
           <tr class="sysrow sysrow-time" id="sys-link-row"><th scope="row"><a href="{{ url_for('stacks_overview', open='network') }}#controller-network">Net</a></th>
             <td class="sys-gauge" colspan="2"><span class="sys-gaugewrap">{% if network_row.kind == 'wifi' %}<span class="pill" id="sys-wifi-pill" data-dev="{{ network_row.dev }}">{{ network_row.pill }}</span>{% else %}<span class="pill{{ ' pill-ok' if network_row.kind in ('eth', 'ap') else '' }}" id="sys-link-pill">{{ network_row.pill }}</span>{% endif %}<span class="sys-time-val"><span class="sys-time-line" id="sys-link-val">{{ network_row.text }}</span></span></span></td></tr>

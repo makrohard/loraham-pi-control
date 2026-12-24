@@ -17,13 +17,13 @@ def _net(uuid, name):
 
 
 def _view(stored):
-    return {"supported": True, "authorized": True, "mode": "ap", "active": {}, "stored": list(stored),
+    return {"home": True, "authorized": True, "mode": "ap", "active": {}, "stored": list(stored),
             "preferred": {}, "hostname": "zero2w-ref", "outcome": {}, "scan": [], "pending": False}
 
 
 def _row(body, name):
-    """The table row of stored network `name` with the result row right under it, if any."""
-    m = re.search(r"<tr>\s*<th>" + re.escape(name) + r"\b.*?</tr>(\s*<tr class=\"rowresult\">.*?</tr>)?", body, re.S)
+    """The list entry of stored network `name`, with its own result, if any."""
+    m = re.search(r"<li>\s*<span class=\"n\"><strong>" + re.escape(name) + r"</strong>.*?</li>", body, re.S)
     assert m, name
     return m.group(0)
 
@@ -56,7 +56,7 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
                                              "_slot": _slot(page, "Forget NetA")}, follow_redirects=True)
         body = r.get_data(as_text=True)
     stored = body[body.index("<h3>Stored networks</h3>"):]
-    assert "Forgot NetA" in stored[stored.index("</table>"):stored.index("</section>")]   # right under the list
+    assert "Forgot NetA" in stored[stored.index("</ul>"):stored.index("</section>")]   # right under the list
     assert "Forgot NetA" not in _row(body, "NetB")                 # never under the network that took its place
 
 
@@ -100,7 +100,8 @@ def test_network_page_addresses_use_the_configured_scheme_and_port(web, tmp_path
     # https://...:8443
     from lhpc.core import config as _config
     c = _client(web, tmp_path, [])
-    _config.save_webserver_config(Paths(runtime_root=tmp_path), scheme="http", port=9443, access_mode="no-auth")
+    _config.save_webserver_config(Paths(runtime_root=tmp_path), scheme="http", port=9443, access_mode="no-auth",
+                                  bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24"])
     for fqdn, want in (("zero2w-ref.home.lan", ["http://zero2w-ref.local:9443", "http://zero2w-ref.home.lan:9443"]),
                        ("", ["http://zero2w-ref.local:9443", "http://192.168.1.7:9443", "http://zero2w-ref.local:9443"])):
         view = dict(_view([]), mode="client", active={"name": "HomeNet", "address": "192.168.1.7/24"},

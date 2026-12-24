@@ -462,6 +462,33 @@ input.wide { width: 100%; min-width: 16rem; }
            animation: lhpc-spin .8s linear infinite; }
 @keyframes lhpc-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: var(--line); } }
+/* Network panel: the device table, then per section its text, its fields (name left, input right) and its buttons in
+   one row. */
+.net .paramgrid { margin: .2rem 0 0; }
+.net .cfgsec { margin: 1rem 0 0; padding-top: .9rem; }
+.net .cfgsec h3 { margin: 0 0 .5rem; }
+.net .depnote { margin: .7rem 0; }
+.net .fold { margin: .9rem 0 0; }
+.net .btnrow { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .8rem 0 0; }
+.net .btnrow button { margin: 0; min-height: 2.4rem; padding: .4rem .95rem; }
+.net .act.main button { background: var(--btn-bg); color: var(--btn-ink); }
+.net .fields { display: grid; grid-template-columns: 9rem minmax(0, 20rem); gap: .6rem .8rem; align-items: center; margin: .5rem 0; }
+.net .fields > label { font-weight: 600; }
+.net .fields input[type=text], .net .fields select { width: 100%; min-height: 2.2rem; margin: 0; }
+.net .fields .wide { grid-column: 2; font-weight: 400; }
+.net .nets { list-style: none; margin: 0; padding: 0; }
+.net .nets li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between;
+  padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.net .nets li:last-child { border-bottom: 0; }
+.net .nets .n { min-width: 9rem; overflow-wrap: anywhere; }
+.net .nets .n small { display: block; color: var(--muted); }
+.net .nets .btnrow { margin: 0; }
+@media (max-width: 480px) {
+  .net .fields { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .net .fields .wide { grid-column: 1; }
+  .net .mainrow .act, .net .mainrow button { flex: 1 1 100%; width: 100%; }
+  .net .nets .btnrow button { padding: .4rem .7rem; }
+}
 /* Confirmation page: Cancel at the left, the action at the right. */
 .confirm-btns { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
 .confirm-btns .btnlink.cancel { margin-left: 0; }

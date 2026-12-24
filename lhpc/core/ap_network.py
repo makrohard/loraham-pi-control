@@ -369,8 +369,8 @@ def _set_address(svc, address: str) -> str:
     return "" if rc == 0 else f"the AP profile's address could not be set: {err.strip()[:300]}"
 
 
-def _bring_up(svc, uuid: str) -> str:
-    rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", "wlan0"], timeout=UP_S)
+def _bring_up(svc, uuid: str, card: str) -> str:
+    rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", card], timeout=UP_S)
     return "" if rc == 0 else f"activation failed: {err.strip()[:300]}"
 
 
@@ -383,12 +383,12 @@ def start(svc, uuid: str, outcome: dict) -> int:
     if read is None:
         outcome["error"] = "the AP profile could not be read — the AP was not started"
         return 1
-    profile, old = read[1], old_address(svc, read[1])
+    card, profile, old = read[0] or "wlan0", read[1], old_address(svc, read[1])
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
     if (profile or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"
         return 1
-    why = _bring_up(svc, uuid)
+    why = _bring_up(svc, uuid, card)
     deadline, addr = time.monotonic() + ADDRESS_WAIT_S, ""
     while not why and not addr:
         act = svc._nm_active(timeout=READ_S)
@@ -403,7 +403,7 @@ def start(svc, uuid: str, outcome: dict) -> int:
         return 0
     if came_from == net:
         outcome["error"] = f"{why} — the box returns as its own AP"
-    elif back := _set_address(svc, old) or _bring_up(svc, uuid):
+    elif back := _set_address(svc, old) or _bring_up(svc, uuid, card):
         outcome["error"] = f"{why}; going back to {old} failed too: {back}"
     else:
         outcome["error"] = f"{why}; the box's Wi-Fi is back on {old}"

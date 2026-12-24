@@ -1,11 +1,11 @@
 """The LabSystem: the real System with the runner and filesystem wrapped.
 
 Runner dispatch is a three-stage pipeline — DENY (typed refusal for direct host
-mutators), SIMULATE (nmcli/busctl/systemctl/journalctl answered from lab state; the real
+mutators), SIMULATE (nmcli/ip/busctl/systemctl/journalctl answered from lab state; the real
 binaries are never reached), PASSTHROUGH (everything else runs for real: builds, git,
 socat, venvs — the lab's stacks are real processes). procfs and unix stay real for the
 same reason. LabFs adds the scenario overlay (forced-missing files for dependency
-scenarios, forced-present tool probes, the simulated /proc/uptime).
+scenarios, forced-present tool probes, the simulated /proc/uptime) and the lab box's own network devices.
 """
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ class LabRunner:
                                         f"{detail}")
         handler = {"nmcli": nm.simulate,
                    "iw": nm.simulate_iw,
+                   "ip": nm.simulate_ip,
                    "busctl": sysd.simulate_busctl,
                    "systemctl": sysd.simulate_systemctl,
                    "journalctl": sysd.simulate_journalctl}[detail]
@@ -103,6 +104,8 @@ class LabFs:
             return False
         if path in self._PRESENT:
             return True
+        if path.startswith(nm.SYSFS):
+            return nm.sys_file(path) is not None
         return self._real.exists(path)
 
     def read_text(self, path: str, max_bytes: int) -> str:
@@ -111,6 +114,8 @@ class LabFs:
         if path == "/proc/uptime":
             up = supervisor.sim_uptime(self._paths)
             return f"{up:.2f} {up:.2f}\n"[:max_bytes]
+        if path.startswith(nm.SYSFS):
+            return nm.sys_file(path) or ""
         return self._real.read_text(path, max_bytes)
 
     def mtime(self, path: str):
@@ -139,7 +144,11 @@ class LabFs:
         return self._real.statvfs(path)
 
     def listdir(self, path: str, max_entries: int):
+        if path == nm.SYSFS:
+            return nm.sys_devices()
         return self._real.listdir(path, max_entries)
 
     def readlink(self, path: str) -> str:
+        if path.startswith(nm.SYSFS):
+            return ""
         return self._real.readlink(path)

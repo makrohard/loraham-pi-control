@@ -16,7 +16,7 @@ from lhpc.core import commands, known_bands, utcstamp
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
-from .network_sim import NetworkSim
+from .network_sim import SYSFS, NetworkSim
 
 
 class _DaemonSocket:
@@ -121,7 +121,8 @@ class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
     daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), an installed stack
     has its source folders, and the Time page's two stored times read as on a Pi 5: its hardware clock, and
-    fake-hwclock's hourly save. nmcli is installed (network_sim.py answers it). Everything else: the stock fake."""
+    fake-hwclock's hourly save. nmcli is installed, and /sys/class/net holds the box's network devices (both:
+    network_sim.py). Everything else: the stock fake."""
 
     _SAVED = "/etc/fake-hwclock.data"
     _FILES = (_SAVED, "/usr/bin/nmcli")
@@ -139,6 +140,7 @@ class _DemoFs:
 
     def exists(self, path):
         return path in self._FILES or path in self._svc._fw_files() or self._sock(path) or self._source(path) \
+            or (path.startswith(SYSFS) and self._svc._nm.sys_file(path) is not None) \
             or self._inner.exists(path)
 
     def statvfs(self, path):
@@ -156,7 +158,12 @@ class _DemoFs:
             return time.strftime("%Y-%m-%d %H:17:01\n", time.gmtime(time.time() - 3600))
         if path.startswith("/sys/class/rtc/rtc0/"):
             return {"name": "rpi-rtc\n", "since_epoch": f"{int(time.time())}\n"}.get(path.rsplit("/", 1)[1], "")
+        if path.startswith(SYSFS):
+            return self._svc._nm.sys_file(path) or ""
         return self._inner.read_text(path, max_bytes)
+
+    def listdir(self, path, max_entries):
+        return self._svc._nm.sys_devices() if path + "/" == SYSFS else self._inner.listdir(path, max_entries)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)

@@ -22,9 +22,9 @@ random `op_id` resume token — the detached finalize helper is the only caller 
 past its own fresh record; the helper's runtime is hard-bounded strictly below the
 record TTL, it removes the record in `finally`, and the TTL only recovers crashes.
 
-Visibility is capability-gated (`network_supported()`: nmcli present AND the `lhpc-ap`
-profile exists → AP-managed box, whatever the image; a box without that profile never sees
-the feature) and authorization-gated via the cached-verdict pattern on
+The panel shows the network devices of every box (net_devices.py). Its actions are capability-gated
+(`network_supported()`: nmcli present AND the `lhpc-ap` profile exists → AP-managed box, whatever
+the image) and authorization-gated via the cached-verdict pattern on
 `nmcli general permissions` (file presence cannot work: polkit's rules.d is unreadable
 to this process).
 """
@@ -39,7 +39,7 @@ import socket
 import time
 from typing import ClassVar
 
-from . import ap_network, runtime_fs
+from . import ap_network, net_devices, runtime_fs
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -142,8 +142,7 @@ class NetworkOpsMixin:
                     act = {"uuid": parts[0], "name": parts[1], "device": parts[3]}
                     break
         if act:
-            rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show",
-                                         act.get("device", "wlan0")], timeout=timeout)
+            rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show", act["device"]], timeout=timeout)
             act["address"] = self._nm_values(out)[0] if rc == 0 else ""
         return act
 
@@ -165,12 +164,14 @@ class NetworkOpsMixin:
 
     # ---- gates -----------------------------------------------------------------------
 
+    def _nm_installed(self) -> bool:
+        return any(self._system.fs.exists(p) for p in ("/usr/bin/nmcli", "/bin/nmcli"))
+
     def network_supported(self) -> bool:
         """Capability gate: this is an AP-managed box (the `lhpc-ap` NM profile exists) and
         nmcli is present. Cached both ways — the profile files themselves live in a
         root-only directory, so the LIST (unprivileged) is the observable truth."""
-        fs = self._system.fs
-        if not any(fs.exists(p) for p in ("/usr/bin/nmcli", "/bin/nmcli")):
+        if not self._nm_installed():
             return False
         now = time.monotonic()
         cached = getattr(self, "_net_cap_cache", None)
@@ -342,15 +343,13 @@ class NetworkOpsMixin:
     # ---- views -----------------------------------------------------------------------
 
     def network_view(self) -> dict:
-        """Cached panel/dashboard state (GET-safe beyond the bounded cache refresh)."""
+        """Cached panel/dashboard state (GET-safe beyond the bounded cache refresh). `home`: the box has its own
+        `lhpc-ap` profile, which the panel's actions need; `devices`, `card`, `can`: see `net_devices.read`."""
         now = time.monotonic()
         cached = getattr(self, "_net_view_cache", None)
         if cached is not None and now - cached[1] < self._NET_VIEW_TTL_S:
             return cached[0]
-        view: dict = {"supported": self.network_supported()}
-        if not view["supported"]:
-            self._net_view_cache = (view, now)
-            return view
+        view: dict = {"home": self.network_supported(), **net_devices.read(self)}
         view["authorized"] = self._network_authorized()
         if not view["authorized"]:
             import getpass
@@ -366,7 +365,7 @@ class NetworkOpsMixin:
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
-        if view["mode"] == "ap":
+        if view["home"]:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show",
                                          self.AP_PROFILE])
             view["ap_ssid"] = out.strip() if rc == 0 else ""
@@ -431,7 +430,7 @@ class NetworkOpsMixin:
         self._net_scan_cache = (rows, time.monotonic())
         self._net_view_invalidate()
         if not rows and (self._nm_active() or {}).get("name") == self.AP_PROFILE:
-            # While wlan0 HOSTS the AP the radio cannot survey other channels —
+            # While the card HOSTS the AP the radio cannot survey other channels —
             # the scan sees only itself (fresh and cached alike). Manual entry is the
             # commissioning path; say so instead of a bare "found 0".
             return ActionResult(True, "found 0 networks — scanning is limited while this "
@@ -525,7 +524,7 @@ class NetworkOpsMixin:
             if not uuid:
                 if not ssid:
                     return ActionResult(False, "Cannot join: no network given")
-                args = ["connection", "add", "type", "wifi", "ifname", "wlan0",
+                args = ["connection", "add", "type", "wifi", "ifname", net_devices.wifi_card(self),
                         "con-name", ssid, "ssid", ssid,
                         "connection.autoconnect", "no",
                         "connection.autoconnect-priority", "0"]
@@ -687,7 +686,8 @@ class NetworkOpsMixin:
                 return ap_network.start(self, uuid, outcome)
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
-            args = ["connection", "up", uuid, "ifname", "wlan0"]
+            card = net_devices.wifi_card(self)
+            args = ["connection", "up", uuid, "ifname", card]
             if pwfile:
                 args += ["passwd-file", pwfile]
             try:
@@ -720,8 +720,7 @@ class NetworkOpsMixin:
             # DNS (fritz.box, .lan, …) — the ONE name phones can use (Android browsers do
             # not resolve .local, and raw IPs are undiscoverable without router access).
             host = socket.gethostname()
-            _rcD, dom_out, _eD = self._nmcli(["-g", "DHCP4.OPTION", "device", "show",
-                                              "wlan0"])
+            _rcD, dom_out, _eD = self._nmcli(["-g", "DHCP4.OPTION", "device", "show", card])
             opts = dict(o.partition(" = ")[::2] for o in self._nm_values(dom_out)) if _rcD == 0 else {}
             domain = opts.get("domain_name", "")
             if domain:
@@ -1213,7 +1212,7 @@ class NetworkOpsMixin:
                 # idle" and is named for that. Both branches want the same fail-safe outcome.
                 ap_idle = None
                 if not force:
-                    ap_idle = self._ap_idle(act.get("device") or "wlan0")
+                    ap_idle = self._ap_idle(act.get("device") or net_devices.wifi_card(self))
                     if not ap_idle:
                         self._net_stamp_nonidle(rec, cur_boot, now_up)
                     else:
@@ -1241,7 +1240,7 @@ class NetworkOpsMixin:
                 except (OSError, PathContainmentError):
                     pass
                 rc, _out, err2 = self._nmcli(["connection", "up", pref["uuid"],
-                                              "ifname", "wlan0"], timeout=45.0)
+                                              "ifname", net_devices.wifi_card(self)], timeout=45.0)
                 self._net_view_invalidate()
                 if rc == 0:
                     return (True, f"reconnected to '{pref.get('ssid', '')}'")

@@ -23,9 +23,7 @@
 #                        the rule file is /etc/polkit-1/rules.d/49-lhpc-power.rules)
 #     --no-network-controls  do NOT install the polkit rule that lets the operator join
 #                        Wi-Fi networks from the console's Network panel (installed by
-#                        default; the rule file is /etc/polkit-1/rules.d/49-lhpc-network.rules; the panel
-#                        itself appears only on AP-managed boxes — desktop images pass
-#                        this flag).
+#                        default; the rule file is /etc/polkit-1/rules.d/49-lhpc-network.rules).
 #     --no-clock-controls  do NOT install the polkit rule and the unit that let the operator
 #                        switch NTP/GPS, set the clock and save it for fake-hwclock on the
 #                        console's Time page (installed by default; files /etc/polkit-1/rules.d/49-lhpc-clock.rules,

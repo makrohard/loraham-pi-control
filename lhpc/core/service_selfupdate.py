@@ -255,9 +255,8 @@ class SelfUpdateOpsMixin:
                 {"what": "cryptography", "required": True, "satisfied": have_mod("cryptography"),
                  "install": f"{_pipi} 'cryptography>=42'", "purpose": "all PKI (CA / cert / PKCS#12 / CRL)"},
             ]},
-            # Network controls: emitted ONLY on AP-managed boxes (the lhpc-ap capability
-            # gate) — a desktop never sees the entry at all. Same bootstrap:False leak
-            # exclusion and cached-verdict probe rationale as the power entry below.
+            # Network controls: on a box with its own AP or a Wi-Fi card LHPC could use. Same bootstrap:False
+            # leak exclusion and cached-verdict probe rationale as the power entry below.
             *([{"title": "Network controls", "deps": [
                 {"what": "Wi-Fi join authorization (polkitd + polkit rule)",
                  "required": False, "bootstrap": False,
@@ -265,7 +264,8 @@ class SelfUpdateOpsMixin:
                  "install": _deps_mod.network_rule_install_cmd(_getpass.getuser()),
                  "purpose": "the Apps page's Network panel (join Wi-Fi with AP fallback; "
                             "actions stay refused until this is installed)"},
-            ]}] if self.network_supported() else []),
+            ]}] if self.network_supported() or (
+                self._nm_installed() and self.network_view()["can"] not in ("none", "unmanaged")) else []),
             # Time source: the copybox for an existing box (not on every PC). `bootstrap: False` for the same
             # reason as the rules below — it has its own (default-on) scaffold in
             # bootstrap-deps.sh and must never be folded into the generated script twice.

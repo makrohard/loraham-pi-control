@@ -1523,15 +1523,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return out
 
     def _network_row_safe(svc):
-        """The System card's Network row, or None on a box without the managed network.
-        One connection is shown: wired > Wi-Fi client > own AP > none. `kind` picks
-        the pill: `wifi` is filled with the signal by system.js (/api/system `wifi`); `eth`
-        and `ap` are fixed green pills; `none` is a plain one. Fail-safe: never break the
+        """The System card's Network row.
+        One connection is shown: wired > Wi-Fi client > own AP > modem or USB network > none; a cable or Wi-Fi that
+        NetworkManager does not manage counts too. `kind` picks the pill: `wifi` is filled with the
+        signal by system.js (/api/system `wifi`); `eth` and `ap` are fixed green pills; `none` is a plain one. Fail-safe: never break the
         dashboard over the network."""
         try:
             nv = svc.network_view()
-            if not nv.get("supported"):
-                return None
             eth, act = nv.get("ethernet") or {}, nv.get("active") or {}
             if eth:
                 return {"kind": "eth", "pill": "Eth",
@@ -1542,6 +1540,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             if nv.get("mode") == "ap":
                 return {"kind": "ap", "pill": "AP",
                         "text": f"{nv.get('ap_ssid') or act.get('name', '?')} ({act.get('address', '?')})"}
+            wifi = [d for d in nv.get("devices", ()) if d["kind"] == "wifi" and d["address"]]
+            if d := nv.get("uplink") or next(iter(wifi), None):
+                return {"kind": "wifi" if d["kind"] == "wifi" else "eth", "dev": d["device"],
+                        "pill": {"cable": "Eth", "modem": "Modem", "usb": "USB"}.get(d["kind"], "Wi-Fi"),
+                        "text": f"{d['network'] or d['device']} ({d['address']})"}
             return {"kind": "none", "pill": "none", "text": "no active network"}
         except Exception:
             return None
@@ -1640,10 +1643,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             ctx.setdefault("gps_global", service.gps_view())
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("gps_global", None)          # never break the page over a view
-        # Network panel (controller-row only): cached view, absent on non-AP boxes.
+        # Network panel (controller-row only): cached view, on every box.
         try:
-            _nv = service.network_view()
-            ctx.setdefault("network_view", _nv if _nv.get("supported") else None)
+            ctx.setdefault("network_view", service.network_view())
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("network_view", None)        # never break the page over a view
         try:
@@ -2129,8 +2131,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.post("/network/<op>")
     def network_action(op: str):
         # Wi-Fi Network panel (AP-managed boxes only): scan / connect / prefer / forget /
-        # retry. POST + CSRF; 404 while the capability gate is unsatisfied (desktop boxes
-        # and any box without the lhpc-ap profile never expose these). The connect flow is
+        # retry. POST + CSRF; 404 on a box without the lhpc-ap profile, whose panel shows no
+        # button. The connect flow is
         # two-stage (dedicated confirm page — the AP drops with the session) and
         # respond-first: the detached finalize helper does the activation.
         if not _csrf_ok():
