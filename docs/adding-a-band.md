@@ -35,9 +35,10 @@ The dual-board SPI rule (`lhpc/core/service_lifecycle_ops.py` `_spi_shared_warni
    - `lhpc/data/radio_models.toml`: `bands` of each model that can tune it; `lhpc/core/config.py` `HW_SETUPS`
      presets for the boards.
    - `lhpc/core/daemon_params.py`: `_BASE` (its `FREQ`) and each client profile in `STACK_DEFAULTS` that runs there.
-   - The manifest: each stack that offers the band gets it in `bands`, a claim for it where the stack claims per
-     band, and a value in every `band_defaults`. `lhpc/core/manifest.py` checks only `band`/`bands`; a missing
-     `band_defaults` entry silently falls back to `default` (`lhpc/core/model.py` `band_default`), so give every
+   - The manifest: the daemon component gets the band in its `radio` param's `choices` and the
+     `loraham.radio.{radio:<band>}` and `loraham.daemon-socket.{radio:<band>}` claims; each stack
+     that offers the band gets it in `bands`, a claim for it where the stack claims per band, and a value in every
+     `band_defaults`. `lhpc/core/manifest.py` checks only `band`/`bands`; a missing `band_defaults` entry silently falls back to `default` (`lhpc/core/model.py` `band_default`), so give every
      per-band setting a value. Keys may be quoted (`"433" = …`) or bare (`433 = …`).
    - Data files read by the apps: `lhpc/data/bases/reticulum.conf`, `lhpc/data/bases/meshcore.toml`.
    - The demo: `demo/lhpc_demo/daemon_sim.py` gives values per band (its `else` means "not 433 = 868": extend it).
@@ -58,8 +59,8 @@ Taking a band away from a stack (examples: Voice keeps 433, Reticulum keeps 868)
    disappears (`lhpc/core/service_lifecycle_ops.py`: `multi = bool(self.stack_bands(...))`), launch records carry no
    band, and boot restore skips an old record on the dropped band with its why (`lhpc/core/service_boot_restore.py`).
 2. `{band}` now renders as "" (a stack without `bands`): write the band literally in keys and defaults
-   (Voice: `433_freq`; Reticulum: the interface `band = "868"`), and drop the row that kept that `{band}` in
-   `KEPT_BAND` (`tests/repo/test_radios_named_by_id_not_band.py`).
+   (Voice: `433_freq`; Reticulum: the interface `band = "868"`). `tests/repo/test_radios_named_by_id_not_band.py`
+   fails on a `{band}` in the manifest without a row in its `KEPT_BAND`; drop such a row with its `{band}`.
 3. Drop every `band_defaults`; `default` holds the remaining band's value. Reword labels that name the other band. A
    hidden band-switch param the app reads is pinned to the kept band (Voice `active_band`: `default = "0"`, `max = 0`).
 4. Remove the stack's claims for the other band, and its profile for that band in `daemon_params.STACK_DEFAULTS`.
