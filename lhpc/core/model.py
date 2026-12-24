@@ -311,6 +311,7 @@ class RunParam:
     default_template: str = ""
     card_ident: int = 0           # >0 = shown in the Home card's Running on line (order), e.g. a node name or call
     spi_radio_default: str = ""   # a `backend` param: what an UNSAVED instance on an SPI-model radio reads (a choice)
+    spi_chips: tuple = ()         # a `backend` param: the radio chips its `spi` drives, on SPI or USB; () = any SPI model
 
 
 def emit_param(p: RunParam, value) -> list[str]:

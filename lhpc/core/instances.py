@@ -22,16 +22,32 @@ def stack_bands(stack) -> tuple:
 
 def radio_refusal(stack, radio, models=None, access: str = "") -> str:
     """Why `stack` may not START on `radio` ("" = it may): access "spi" drives the radio itself, so an SPI model
-    only; "daemon" (the default) reaches any radio through the daemon. `access`: the instance's (instances.access),
-    else the stack's radio_access. `models`: the caller's one table snapshot."""
+    only, or a model with one of its `backend` param's `spi_chips`, on SPI or USB; "daemon" (the default) reaches any
+    radio through the daemon. `access`: the instance's (instances.access), else the stack's radio_access. `models`: the
+    caller's one table snapshot."""
     if (access or stack.radio_access) != "spi":
         return ""
-    have = getattr((radio_models.load() if models is None else models).get(radio.model), "transport", "")
+    model = (radio_models.load() if models is None else models).get(radio.model)
     who = stack.id if stack.radio_access == "spi" else f"{stack.id} with backend spi"
+    if chips := spi_chips(stack):
+        chip = getattr(model, "chip", "")
+        return "" if chip in chips else (f"{who} drives {_chip_names(chips)} radios only, {radio.id} is an "
+                                         f"{_chip_names([chip]) if chip else 'unknown'} radio")
+    have = getattr(model, "transport", "")
     return "" if have == "spi" else f"{who} drives SPI radios only, {radio.id} is a {(have or 'unknown').upper()} radio"
 
 
 BACKEND = "backend"          # a component's per-instance backend param (e.g. daemon | spi)
+
+
+def spi_chips(stack) -> tuple:
+    """The radio chips `stack`'s backend `spi` drives itself, on the SPI bus or a USB stick (its `backend` param's
+    `spi_chips`); () when it drives any model on the SPI bus."""
+    return next((p.spi_chips for c in stack.components for p in c.run_params if p.spi_chips), ())
+
+
+def _chip_names(chips) -> str:
+    return " or ".join("SX" + c[2:] for c in chips)
 
 
 def keyed(comp) -> bool:
@@ -289,7 +305,7 @@ def marker_refusal(svc, sid: str, rid: str) -> str:
 def backend_save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> str:
     """Why a save of `<sid>@<rid>`'s settings (`current` -> `merged`, read under the config lock) must be refused
     ("" = fine): a changed `backend` while that instance runs (it takes effect at its next start, so what runs and
-    what is saved never differ), or `spi` on a radio that is no SPI model."""
+    what is saved never differ), or `spi` on a radio it does not drive (radio_refusal)."""
     stack, rid = svc.stack(sid), commands.own_rid(inst)
     comp = next((c for c in stack.components if keyed(c)), None) if stack is not None and rid else None
     if comp is None:
@@ -912,7 +928,7 @@ def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
                f"{sid}@{rid}: it runs as launched on {launched[rid] or 'an unknown band'} MHz, {rid} is on "
                f"{radio.band} MHz now: stop it first" if moved else
                f"{sid}@{rid}: {refused}: " + ("use " + " or ".join(f"{sid}@{r}" for r in alts) if alts else
-                                               "add an SPI radio on the Hardware page"))
+                                               f"add an {_chip_names(spi_chips(stack)) or 'SPI'} radio on the Hardware page"))
         if rid in launched:
             return commands.Instance(rid, band=launched[rid]), why
         if refused and not (bands and radio.band not in bands):    # addressed like a disabled radio's: never started

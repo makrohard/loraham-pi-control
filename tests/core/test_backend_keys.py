@@ -70,6 +70,34 @@ def test_an_spi_radio_default_is_what_an_unsaved_instance_on_an_spi_radio_reads(
     assert _ids(svc, "r2") == ["x-main"] and _ids(svc, "r4") == ["x-helper", "x-main"]
 
 
+CHIPS_1262 = 'spi_chips = ["sx1262"]'
+
+
+def test_spi_chips_lets_the_spi_backend_drive_that_chip_on_a_usb_stick_too(tmp_path):
+    # r4 (PineDio, SX1262 on USB) starts on spi, r2 (SX127x on the SPI bus) does not
+    svc = _svc(tmp_path, param=CHIPS_1262)
+    radios_fixture.reticulum_backend(tmp_path, ["r2", "r4"], "spi", sid="x")
+    assert instances.copy_of(svc, "x", "r4")[1] == "" and _ids(svc, "r4") == ["x-main"]
+    assert instances.copy_of(svc, "x", "r2")[1] == \
+        "x@r2: x with backend spi drives SX1262 radios only, r2 is an SX127x radio: use x@r4"
+    assert instances.eligible(svc.stack("x"), svc) == ("r4",)
+
+
+def test_without_a_radio_of_its_chips_the_refusal_names_the_chip_to_add(tmp_path):
+    svc = _svc(tmp_path, param=CHIPS_1262)
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H[:2])               # r1, r2: SX127x on the SPI bus
+    radios_fixture.reticulum_backend(tmp_path, ["r2"], "spi", sid="x")
+    assert instances.copy_of(svc, "x", "r2")[1].endswith("r2 is an SX127x radio: add an SX1262 radio on the Hardware page")
+
+
+def test_a_save_of_spi_is_judged_by_the_chip_too(tmp_path):
+    svc = _svc(tmp_path, param=CHIPS_1262)
+    refusal = {r: instances.backend_save_refusal(svc, "x", {}, {"backend": "spi"}, instances.copy_of(svc, "x", r)[0])
+               for r in ("r2", "r4")}
+    assert refusal == {"r4": "", "r2": "x@r2: x with backend spi drives SX1262 radios only, r2 is an SX127x radio: "
+                                       "keep backend = daemon"}
+
+
 def _first_start(svc, rid, apply=True):
     with instances.first_start(svc, "x", instances.copy_of(svc, "x", rid)[0], apply) as refused:
         return refused

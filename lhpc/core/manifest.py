@@ -39,6 +39,7 @@ from .model import (
     SystemdScope,
     UnitRef,
 )
+from .radio_models import CHIPS
 
 
 def _state_root(raw: dict) -> str:
@@ -895,6 +896,10 @@ def _check_backend_keys(cid: str, c: Component) -> None:
     spi_default = {p.name: p.spi_radio_default for p in c.run_params if p.spi_radio_default}
     if any(name != "backend" for name in spi_default):
         raise ManifestError(f"component {cid!r}: spi_radio_default is a key of the `backend` param only")
+    for p in c.run_params:
+        if p.spi_chips and (p.name != "backend" or "spi" not in p.choices or set(p.spi_chips) - set(CHIPS)):
+            raise ManifestError(f"component {cid!r}: spi_chips is a key of a `backend` param with the choice `spi`, "
+                                f"each one of {', '.join(CHIPS)}")
     if not (bool(c.backend_marker) == bool(c.marker_path) == bool(c.marker_note)):
         raise ManifestError(f"component {cid!r}: backend_marker, marker_path and marker_note come together")
     if c.marker_path and (c.marker_path.startswith(("/", "{")) or ".." in c.marker_path.split("/")):
@@ -998,7 +1003,7 @@ def _parse_component(raw: dict) -> Component:
 _PARAM_KEYS = frozenset((
     "name", "kind", "choices", "default", "flag", "label",
     "min", "max", "advanced", "arg", "apply_mode", "band_defaults",
-    "validator", "group", "card_ident", "spi_radio_default",
+    "validator", "group", "card_ident", "spi_radio_default", "spi_chips",
 ))
 
 
@@ -1027,6 +1032,7 @@ def _parse_param(p: dict, cid: str) -> RunParam:
         group=p.get("group", ""),
         card_ident=_card_ident(p, cid),
         spi_radio_default=str(p.get("spi_radio_default", "") or ""),
+        spi_chips=tuple(p.get("spi_chips", ())),
     )
 
 
