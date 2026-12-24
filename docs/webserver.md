@@ -27,7 +27,8 @@ itself: [operations](operations.md).
 
 `bind = 127.0.0.1`, `port = 8443`, HTTPS, loopback clients need no client certificate, remote
 exposure off. Change the port with `lhpc webserver configure --port <n>` (accepted `1–65535`;
-the rootless nginx can bind only `≥ 1024`). This page uses `8443`. Nginx compresses the answers
+the rootless nginx can bind only `≥ 1024`). This page uses `8443`. An address typed with `http://`
+is sent on to `https://`, for the console and for each stack web UI on HTTPS. Nginx compresses the answers
 under `/static/` (scripts, styles and a missing file's error page); pages and data go out uncompressed.
 
 ## First-time bootstrap
@@ -386,7 +387,8 @@ success only once the listeners match the desired exposure.
   port changes, or it closes to loopback while the browser is not on the box, the page links the new address, which
   shows the result too; it also does when the record of the last Apply is lost. Until the restart is done, the button
   stays on the old address: if the console still opens there, it shows the result, and why if the change is not in
-  force. After a move that worked, the old address no longer opens the console.
+  force. After a move that worked, the old address no longer opens the console, except after a change from HTTP to
+  HTTPS on the same port: there it leads to the new one.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
   setting was in an earlier Apply and the console did not restart nginx three times in the last minute; else nginx stays

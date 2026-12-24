@@ -4,6 +4,7 @@
 
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
+- An address typed with `http://` leads to `https://` instead of an nginx error page
 
 ## 0.17.3
 

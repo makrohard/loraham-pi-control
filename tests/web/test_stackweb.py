@@ -245,6 +245,20 @@ def test_http_listener_has_no_tls_and_no_mtls():
     assert "ssl_verify_client" not in block
 
 
+@pytest.mark.parametrize("console, page", [("https", "https"), ("https", "http"), ("http", "https"), ("http", "http")])
+def test_plain_http_to_a_tls_listener_is_sent_to_https_at_the_address_that_the_browser_typed(console, page):
+    """nginx answers it with code 497, a bare error page. `$http_host` keeps the port of an SSH tunnel; a redirect of the
+    default kind (302) is not kept by a browser, which could not open a listener that is set to plain http later."""
+    conf = webserver.render_nginx_config(
+        _paths(), WebserverConfig(scheme=console),
+        [_proxy("meshcom", mode="local", port=8444, scheme=page, access_mode="no-auth")])
+    blocks = conf.split("\n    server {\n")[1:]
+    assert [("listen 127.0.0.1:8443" in b, "listen 127.0.0.1:8444" in b) for b in blocks] == [(True, False), (False, True)]
+    for block, scheme in zip(blocks, (console, page), strict=True):
+        redirects = [line.strip() for line in block.splitlines() if " 497 " in line]
+        assert redirects == (["error_page 497 https://$http_host$request_uri;"] if scheme == "https" else [])
+
+
 # HSTS covers every port of the host. With every listener on TLS each one sends the policy; with a
 # plain-http listener beside, the TLS ones send max-age=0, which a browser obeys on its next https
 # visit by dropping a cached policy (RFC 6797 6.1.1), so no listener on the host stays refused.

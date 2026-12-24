@@ -716,6 +716,12 @@ def _stack_deny_locations(s) -> str:
     return "\n".join(out)
 
 
+# Plain http to a TLS listener (nginx's code 497) is sent on to https, to the address and port that the browser typed: an
+# SSH tunnel can have another port than the listener. A 302: a browser keeps a 301, also when the listener is later set to
+# plain http.
+_HTTP_TO_HTTPS = "        error_page 497 https://$http_host$request_uri;\n"
+
+
 # The HSTS line every TLS listener sends: the console and each stack UI proxy.
 _HSTS = '        add_header Strict-Transport-Security "max-age=31536000" always;\n'
 _HSTS_CLEAR = '        add_header Strict-Transport-Security "max-age=0" always;\n'
@@ -762,7 +768,7 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
         if swc.scheme == "https":
             tls = (f"        ssl_certificate {server_crt};\n"
                    f"        ssl_certificate_key {server_key};\n"
-                   f"        ssl_protocols TLSv1.2 TLSv1.3;\n")
+                   f"        ssl_protocols TLSv1.2 TLSv1.3;\n" + _HTTP_TO_HTTPS)
             if swc.access_mode != "no-auth":
                 # The SAME client CA as the console: one client certificate authenticates everywhere.
                 tls += (f"        ssl_client_certificate {client_ca};\n"
@@ -836,7 +842,7 @@ def render_nginx_config(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> st
                      f"        ssl_certificate_key {server_key};\n"
                      f"        ssl_protocols TLSv1.2 TLSv1.3;\n"
                      f"        ssl_prefer_server_ciphers on;\n"
-                     f"        ssl_session_timeout 10m;\n")
+                     f"        ssl_session_timeout 10m;\n" + _HTTP_TO_HTTPS)
         mtls = "" if cfg.access_mode == "no-auth" else (
             f"    ssl_client_certificate {client_ca};\n"
             f"    ssl_crl {crl};\n")
