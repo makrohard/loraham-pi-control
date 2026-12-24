@@ -543,9 +543,10 @@ try:
     # brings this state back.
     def _set_up():
         assert _br._svc.firewall_status()["reason"] == "active", "set up: the firewall is active"
-        _b = json.loads(_br.handle("GET", "/"))["body"]
-        assert not [t for t in ("setup required", "Not set up yet") if t in _b], "set up: Home names nothing to set up"
-        _doc = htmlq.parse(_b)
+        _r = json.loads(_br.handle("GET", "/"))
+        assert _r["status"] == 200, "set up: Home answers"
+        assert not [t for t in ("setup required", "Not set up yet") if t in _r["body"]], "set up: Home names nothing to set up"
+        _doc = htmlq.parse(_r["body"])
         _ws, = _doc.find("div", **{"data-card": "card-ws"})
         return [a["href"] for a in _doc.within(_ws).find("a", class_="wsurl")]      # the console's link, then the stacks'
 
@@ -554,7 +555,7 @@ try:
         return json.loads(_br.handle("POST", path, json.dumps({"_csrf": _tok, **form})))
 
     _own = _set_up()
-    assert len(_own) == 1, "set up: no stack web UI yet"
+    assert _own == ["https://localhost"], "set up: Home links the console, no stack web UI yet"
     assert _br._svc.webserver_cert_issue("phone", "a-demo-passphrase").ok, "set up: a certificate is made"
     assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
     assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200

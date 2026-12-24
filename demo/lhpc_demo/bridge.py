@@ -17,40 +17,43 @@ _svc = None
 _client = None
 
 
-def _seed(svc) -> None:
+def _step(name: str, call, *args, **kwargs) -> list[str]:
+    """One step of the set-up. A failed one does not stop the demo: its line tells the visitor what is missing."""
+    try:
+        result = call(*args, **kwargs)
+    except Exception as e:
+        return [f"{name}: {e}"]
+    return [] if getattr(result, "ok", True) else [f"{name}: {result.summary}"]
+
+
+def _seed(svc) -> str:
     """Present a CONFIGURED box: a radio board, the identities below, the firewall and the web server, so the dashboard
-    shows a set-up station every stack can start on, instead of first-run prompts."""
-    try:
-        svc.set_hardware_setup("loraham")
-    except Exception:
-        pass
-    _seed_identities(svc)
-    # The access point's firewall rules, as on a box with the lhpc-ap profile.
-    svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
-    svc.webserver_init()                # the CAs and the server certificate, as a box's first start makes them
-    svc.webserver_start_service()
+    shows a set-up station every stack can start on, instead of first-run prompts. "ok", or the failed steps."""
+    return "; ".join([
+        *_step("radio board", svc.set_hardware_setup, "loraham"),
+        *_seed_identities(svc),
+        # The access point's firewall rules, as on a box with the lhpc-ap profile.
+        *_step("firewall", svc.firewall_configure, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24"),
+        *_step("certificates", svc.webserver_init),         # the CAs and the server's, as a box's first start makes them
+        *_step("web server", svc.webserver_start_service)]) or "ok"
 
 
-def _seed_identities(svc) -> None:
+def _seed_identities(svc) -> list[str]:
     """A callsign, and the node names Meshtastic and MeshCore require (they never inherit the
-    callsign): what the start's identity gate asks for. Non-fatal."""
-    try:
-        from lhpc.core.config import save_operator_config
-        save_operator_config(svc.paths, "DL0DEM")
-    except Exception:
-        pass
+    callsign): what the start's identity gate asks for. Returns the steps that failed."""
     from lhpc.core import known_bands
+    from lhpc.core.config import save_operator_config
+    failed = _step("callsign", save_operator_config, svc.paths, "DL0DEM")
     for stack, values, bands in (("meshtastic", {"node_name": "LHPC Demo", "node_short": "DEMO"},
                                   known_bands.ALL),
                                  ("meshcore", {"file_node_name": "lhpc-demo"}, ("",))):
         for band in bands:
-            try:
-                svc.save_config_bundle(stack, values=values, band=band)
-            except Exception:
-                pass
+            failed += _step(f"{stack} node name", svc.save_config_bundle, stack, values=values, band=band)
+    return failed
 
 
 def boot(state_json: str = "") -> str:
+    """Start the app on a set-up box. "ok", or what could not be set up: the page shows it (boot.js)."""
     global _svc, _client  # noqa: PLW0603  (module-level singletons for the browser session)
     import os
     root = os.environ.setdefault("LHPC_RUNTIME_ROOT", "/tmp/lhpcroot")      # a test names its own
@@ -58,7 +61,7 @@ def boot(state_json: str = "") -> str:
     os.environ.setdefault("LHPC_SYSTEM_PROVIDER", "lhpc_demo.provider:build")
     app, _svc = build_app()
     _client = app.test_client()
-    _seed(_svc)
+    seeded = _seed(_svc)
     # Restore ONLY a current-schema save. A save with a missing or other _schema is discarded,
     # so the visitor gets the current default instead of a stale state.
     restored = None
@@ -75,7 +78,7 @@ def boot(state_json: str = "") -> str:
         _svc._write_logs()              # its running instances' logs, as their starts wrote them
     else:
         _svc.seed_all_installed()       # fresh or stale-schema: a fully installed, not-running box
-    return "ok"
+    return seeded
 
 
 # The one browser cookie the app reads that the page writes itself: stacks_state.js remembers the open Apps rows in it

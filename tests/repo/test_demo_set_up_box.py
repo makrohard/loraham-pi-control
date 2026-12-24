@@ -133,11 +133,17 @@ for step in ("build", "install"):                                         # a fa
 del svc.build, svc.install
 bridge._svc = svc
 svc._radio_sets["r1"] = {"POWER": "5"}                                    # as an acked SET leaves it
-bridge.reset_state()
+out["reset_says"] = [bridge.reset_state()]
 svc = bridge._svc
 out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall(), svc.hardware_setup()]
 out["reset_starts"] = [svc.start(s, apply=True, band=b).ok for s, b in (("meshtastic", "433"), ("meshcore", "868"))]
 out["reset_certs"] = [svc.webserver_cert_list().data["certs"], svc._radio_sets, svc.webserver_cert_issue("phone", "a-demo-passphrase").ok]
+# Two steps of the next Reset's set-up fail, one with an exception, one with its result: the page is told, the demo runs on.
+for call, fails in (("set_hardware_setup", {"side_effect": OSError("disk full")}),
+                    ("firewall_configure", {"return_value": ActionResult(False, "no rules")})):
+    setattr(type(svc), call, create_autospec(getattr(type(svc), call), **fails))
+out["reset_says"].append(bridge.reset_state())
+out["reset_home"] = json.loads(bridge.handle("GET", "/"))["status"]
 print(json.dumps(out, default=str))
 '''
 
@@ -232,6 +238,11 @@ def test_reset_sets_the_box_up_again(box):
     assert box["reset"] == ["loopback", "absent", "DL0DEM", ["active", "secure-default", True], "loraham"]
     assert box["reset_starts"] == [True, True]       # both node names are there again
     assert box["reset_certs"] == [[], {}, True]      # a certificate of the same name can be issued again
+
+
+def test_a_reset_says_which_steps_failed_and_the_demo_runs_on(box):
+    assert box["reset_says"] == ["ok", "radio board: disk full; firewall: no rules"]
+    assert box["reset_home"] == 200
 
 
 _LINK_CHILD = r'''

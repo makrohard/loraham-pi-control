@@ -14,6 +14,11 @@ let current = "/";                                    // the app path the frame 
 let ours = false;                                     // the frame's next load is a render of ours
 let hash = "";                                        // the fragment of the path being rendered
 
+// The answer of the bridge's boot() and reset_state(): "ok", or what could not be set up. The demo runs on either way.
+function tell(answer) {
+  if (answer !== "ok") window.alert("Parts of this demo box are not set up. " + answer);
+}
+
 async function main() {
   try {
     try { sessionStorage.setItem("demoBoots", String(Number(sessionStorage.getItem("demoBoots") || 0) + 1)); } catch (_) {}
@@ -26,7 +31,7 @@ async function main() {
     const wheels = await (await fetch("./wheels.json", { cache: "no-cache" })).json();
     await micropip.install(wheels, { keep_going: true });
     bridge = await py.runPythonAsync("import lhpc_demo.bridge as _b; _b");
-    bridge.boot(localStorage.getItem("lhpc_demo_state") || "");
+    tell(bridge.boot(localStorage.getItem("lhpc_demo_state") || ""));
     $("app").addEventListener("load", loaded);
     go("GET", "/");
     $("loader").style.display = "none";
@@ -153,7 +158,7 @@ document.addEventListener("click", (e) => {
   if (!(e.target.closest && e.target.closest("#resetbtn"))) return;
   e.preventDefault();
   if (!bridge) return;
-  bridge.reset_state();
+  tell(bridge.reset_state());
   localStorage.removeItem("lhpc_demo_state");
   go("GET", "/");
 });
