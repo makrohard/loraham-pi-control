@@ -813,10 +813,11 @@ def unlink_link(paths: Paths, path: Path) -> None:
         pass
 
 
-def unlink(paths: Paths, path: Path, *, allow_link: bool = False) -> None:
+def unlink(paths: Paths, path: Path, *, allow_link: bool = False, durable: bool = False) -> None:
     """Delete a contained runtime leaf safely, descriptor-anchored: never through a symlink
     leaf (refused; with `allow_link` the link itself goes), never following a swapped parent. A
-    missing leaf is a no-op, a folder raises."""
+    missing leaf is a no-op, a folder raises. `durable` also fsyncs the parent folder after the
+    unlink, for a leaf whose return after a power cut would be acted on (a journal)."""
     try:
         with _walk_parent(paths, path, create=False) as (parent_fd, name):
             if not allow_link and _is_symlink_leaf(parent_fd, name):
@@ -824,7 +825,12 @@ def unlink(paths: Paths, path: Path, *, allow_link: bool = False) -> None:
             try:
                 os.unlink(name, dir_fd=parent_fd)
             except FileNotFoundError:
-                pass
+                return
+            if durable:
+                try:
+                    os.fsync(parent_fd)
+                except OSError:
+                    pass
     except FileNotFoundError:
         pass
 

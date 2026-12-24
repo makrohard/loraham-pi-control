@@ -1958,7 +1958,7 @@ def recover_config_transaction(paths: Paths) -> tuple[ConfigRecovery, str]:
         except (OSError, PathContainmentError):
             return ConfigRecovery.BLOCKED, ""  # recovery FAILED -> keep journal, BLOCK
     try:
-        runtime_fs.unlink(paths, jp)
+        runtime_fs.unlink(paths, jp, durable=True)
     except (OSError, PathContainmentError):
         return ConfigRecovery.BLOCKED, ""  # journal could not be removed -> recovery-required
     return (ConfigRecovery.RECOVERED,
@@ -2091,14 +2091,14 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
                 raise ConfigError(f"recovery-required: rollback failed ({exc}); "
                                   "state/config-txn.json kept") from exc
         try:
-            runtime_fs.unlink(paths, jp)          # rolled back cleanly
+            runtime_fs.unlink(paths, jp, durable=True)    # rolled back cleanly
         except (OSError, PathContainmentError) as exc:
             raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
                               "state/config-txn.json kept") from exc
         raise ConfigError("config transaction failed and was rolled back: "
                           f"{failure}", reason=getattr(failure, "reason", "")) from failure
     try:
-        runtime_fs.unlink(paths, jp)              # success — remove the journal
+        runtime_fs.unlink(paths, jp, durable=True)    # success — remove the journal
     except (OSError, PathContainmentError) as exc:
         raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
                           "state/config-txn.json kept") from exc
