@@ -107,6 +107,10 @@ class _DemoFs:
     def exists(self, path):
         return path in self._FILES or self._sock(path) or self._inner.exists(path)
 
+    def statvfs(self, path):
+        from . import system_sim
+        return system_sim.disk()
+
     def is_socket(self, path):
         return self._sock(path) or self._inner.is_socket(path)
 
@@ -589,7 +593,7 @@ class DemoService(ControllerService):
         out["wifi"] = ss.parse_proc_wireless(system_sim.proc_wireless())
         out["temp_mc"] = system_sim.temp_mc()
         out["uptime_s"] = ss.parse_uptime(system_sim.uptime())
-        out["disk"] = system_sim.disk()
+        out["disk"] = self._disk_stats(self._system.fs)             # _DemoFs.statvfs: one filesystem, as on a Pi's card
         out["power"] = system_sim.power()
         out["info"] = system_sim.info()
         # The clock IS real (time.time() in the browser); reuse the product's own time row so

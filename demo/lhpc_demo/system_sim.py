@@ -12,6 +12,7 @@ _UPTIME_BASE = 5 * 3600 + 1234          # a plausible "up 5h 20m" base
 _MEM_TOTAL_KB = 8138240                 # ~8 GiB (Pi 5 8GB)
 _SWAP_TOTAL_KB = 2097152                # 2 GiB zram/swap
 _DISK_TOTAL_B = 31 * 10 ** 9           # a 32 GB card
+_DISK_INODES = 1_900_000               # an ext4 card of that size
 _T0: list = []                          # the first reading (set once), held without `global`
 
 
@@ -106,11 +107,10 @@ def temp_mc() -> int:
 
 
 def disk() -> dict:
-    e = _elapsed()
-    root_free = int(_DISK_TOTAL_B * (0.56 + 0.01 * math.sin(e / 20.0)))
-    return {"root": {"total_b": _DISK_TOTAL_B, "free_b": root_free},
-            "runtime": {"path": "/home/loraham", "total_b": _DISK_TOTAL_B,
-                        "free_b": root_free}}
+    """The box's one filesystem, as the System's `fs.statvfs` answers."""
+    free = 0.56 + 0.01 * math.sin(_elapsed() / 20.0)
+    return {"total_b": _DISK_TOTAL_B, "free_b": int(_DISK_TOTAL_B * free), "dev": 1,
+            "total_inodes": _DISK_INODES, "free_inodes": int(_DISK_INODES * 0.9)}
 
 
 def power() -> dict:

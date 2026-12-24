@@ -129,6 +129,9 @@ def records():
     lc = svc._lifecycle()
     return {r["component"]: lc._validate_owned_record(r["launch_id"] + ".json", r) for r in lc.owned_inventory()[0]}
 
+def disk():
+    return svc.system_stats()["disk"]
+
 def restart():
     status, doc = press("/console/restart", page="/")
     return [status, doc.text if doc else ""]
@@ -146,7 +149,7 @@ def kill():
 part(forms)
 part(network)
 assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
-for fn in (records, restart, kill):
+for fn in (records, disk, restart, kill):
     part(fn)
 print(json.dumps(out, default=str))
 '''
@@ -199,3 +202,7 @@ def test_restart_console_shows_the_restarting_page(views):
 
 def test_the_simulated_launch_records_pass_lhpcs_own_check(views):
     assert views["records"] and set(views["records"].values()) == {""}
+
+
+def test_the_disk_row_has_its_level(views):
+    assert views["disk"]["root"].get("level") == "ok" and set(views["disk"]) == {"root"}
