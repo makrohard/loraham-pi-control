@@ -971,8 +971,9 @@ def test_reset_script_names_only_lhpc_artifacts():
 
 
 def _script_box(tmp_path, monkeypatch):
-    """`run(script, umask=None)`: a firewall script run by bash over a copy of /etc and /run under `tmp_path`, with a
-    helper and a systemctl that write down their calls (the helper also the umask it runs under); the lines written."""
+    """`run(script, umask=-1)` (-1: the test's own umask): a firewall script run by bash over a copy of /etc and /run
+    under `tmp_path`, with a helper and a systemctl that write down their calls (the helper also the umask it runs
+    under); the lines written."""
     import subprocess
     from lhpc.core import firewall as fwm
     calls, tools, units = tmp_path / "calls", tmp_path / "bin", tmp_path / "etc/systemd/system"
