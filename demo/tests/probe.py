@@ -146,7 +146,8 @@ try:
     assert any(sat["used"] for sat in g["satellites"]) and g["nmea_ok"] and g["nmea"], g
     # the product's own snapshot (it fails soft without a receiver) defines the shape
     from lhpc.core.services import ControllerService as _CS
-    assert set(_CS.gps_monitor(svc)) == set(g), sorted(set(_CS.gps_monitor(svc)) ^ set(g))
+    # (without the time's age: it has one only from a receiver it could ask)
+    assert set(_CS.gps_monitor(svc)) | {"time_age"} == set(g), sorted(set(_CS.gps_monitor(svc)) ^ set(g))
     R["gps_sim"] = f"{g['label']}: {g['sats_used']} of {g['sats_seen']} satellites"
     # ROUTE-LEVEL: drive the REAL /action endpoint (CSRF + dispatch + spawn_web_job), not
     # only direct service calls — the web path is where impossible states slipped through.

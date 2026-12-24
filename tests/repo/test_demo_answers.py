@@ -21,6 +21,7 @@ def _refuse(*_a, **_k):
     raise OSError(138, "Not supported")
 def _kill(pid, sig):                                         # a process may ask after itself, and no more
     return _real_kill(pid, 0) if (pid, sig) == (os.getpid(), 0) else _refuse()
+_start = threading.Thread.start
 def _no_thread(self):
     raise RuntimeError("can't start new thread")
 subprocess.Popen.__init__ = os.fork = os.killpg = _refuse
@@ -78,6 +79,9 @@ def buttons(doc):
 '''
 
 _VIEWS = _BOOT + r'''
+import inspect
+from lhpc.core.services import ControllerService
+from lhpc.core.snapshot_memo import SNAPSHOT_NEUTRAL
 
 out = {}
 def part(fn):
@@ -132,6 +136,28 @@ def records():
 def disk():
     return svc.system_stats()["disk"]
 
+def views():
+    def keys(d, at=""):
+        return {k for name, v in d.items()
+                for k in (at + str(name), *(keys(v, at + str(name) + ".") if isinstance(v, dict) else ()))}
+    given, found = {"target": "graywolf", "stack_id": "graywolf", "band": "433"}, {}
+    for name, fn in vars(type(svc)).items():
+        if name not in SNAPSHOT_NEUTRAL or not inspect.isfunction(fn):
+            continue
+        need = [q.name for q in list(inspect.signature(fn).parameters.values())[1:]
+                if q.default is q.empty and q.kind not in (q.VAR_KEYWORD, q.VAR_POSITIONAL)]
+        if set(need) - set(given):
+            found[name] = "needs " + ", ".join(sorted(set(need) - set(given)))
+            continue
+        args = [given[n] for n in need]
+        mine = fn(svc, *args)
+        threading.Thread.start = _start                      # lhpc answers as on a box, which has threads
+        real = getattr(ControllerService, name)(svc, *args)
+        threading.Thread.start = _no_thread
+        if isinstance(mine, dict) or isinstance(real, dict):
+            found[name] = sorted(keys(real) - keys(mine or {})) if real else "lhpc's answer is empty on the demo's box"
+    return found
+
 def restart():
     status, doc = press("/console/restart", page="/")
     return [status, doc.text if doc else ""]
@@ -148,11 +174,23 @@ def kill():
 
 part(forms)
 part(network)
+# A gpsd on a closed port: lhpc's own monitor then has all its fields, whether or not this machine runs a gpsd.
+assert svc.set_gps(source="gpsd", host="127.0.0.1", port=1).ok
 assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
-for fn in (records, disk, restart, kill):
+for fn in (records, disk, views, restart, kill):
     part(fn)
 print(json.dumps(out, default=str))
 '''
+
+
+# Demo answers that lack a key of lhpc's, or that the comparison cannot make, each with why.
+_OTHER_SHAPE = {
+    "auto_install_welcome": "None is lhpc's own answer for a box with an install, as the demo's is",
+    "daemon_channel": "lhpc's answer is empty without a daemon socket that measures",
+    "daemon_channel_scan": "lhpc's answer is empty without a daemon socket that measures",
+    "install_blocker": "answers a sentence, no view",
+    "is_built": "answers yes or no, no view",
+}
 
 
 def _child(tmp, *argv):
@@ -206,3 +244,10 @@ def test_the_simulated_launch_records_pass_lhpcs_own_check(views):
 
 def test_the_disk_row_has_its_level(views):
     assert views["disk"]["root"].get("level") == "ok" and set(views["disk"]) == {"root"}
+
+
+def test_a_view_the_demo_makes_has_every_key_of_lhpcs(views):
+    other = {name: v for name, v in views["views"].items() if v}
+    assert {"gps_monitor", "system_stats"} <= set(views["views"])                # the comparison met the demo's views
+    assert {n: v for n, v in other.items() if n not in _OTHER_SHAPE} == {}
+    assert set(_OTHER_SHAPE) - set(other) == set()                               # a reason no longer needed goes

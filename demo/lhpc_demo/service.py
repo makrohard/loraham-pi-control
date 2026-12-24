@@ -528,7 +528,7 @@ class DemoService(ControllerService):
                "note": "Simulated receiver (demo): a fixed position and sky.", "error": "",
                "nmea_ok": True, "devices": [], "device": "simulated receiver (demo)"}
         out.update({k: s[k] for k in ("state", "mode", "lat", "lon", "alt", "alt_kind", "time",
-                                      "time_has_date", "sats_used", "sats_seen", "satellites",
+                                      "time_age", "time_has_date", "sats_used", "sats_seen", "satellites",
                                       "nmea")})
         out["label"] = _gps.monitor_label(out["state"])
         return out
