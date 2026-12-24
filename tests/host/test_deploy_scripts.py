@@ -29,6 +29,7 @@ from lhpc.core import updater_units as _updater_units
 
 REPO = repo_paths.REPO
 INSTALL = REPO / "install.sh"
+HOST_NGINX = any(Path(p).exists() for p in ("/usr/sbin/nginx", "/usr/bin/nginx"))   # install.sh finds it there
 UNINSTALL = REPO / "uninstall.sh"
 _REAL_GIT = "/usr/bin/git"
 
@@ -404,6 +405,56 @@ def test_install_target_runs_the_webserver_setup_for_the_target(tmp_path):
     calls = log.read_text().splitlines()
     for cmd in ("bootstrap --yes", "webserver init", "webserver start-service"):
         assert f"{target} {cmd}" in calls, calls
+
+
+@pytest.mark.parametrize("nginx", [True, False], ids=["nginx", "no-nginx"])
+@pytest.mark.parametrize("console", ["answers", "late", "failed"])
+def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp_path, console, nginx):
+    """Every unit start and the HTTPS setup succeed here; only the console's own socket (a real one, asked by the real
+    curl) says whether it came up. One that answers at the second try runs; one systemd calls failed is named with
+    its way out, not as running."""
+    from http.server import BaseHTTPRequestHandler
+    from socketserver import ThreadingUnixStreamServer
+    from threading import Thread
+
+    from lhpc.core.webserver import WAITRESS_SOCK
+    home = short_tmp_path / "h"; home.mkdir()
+    fb, asked = _fake_bin(tmp_path), tmp_path / "asked"
+    _fake_toolchain(fb)
+    late = f'[ -e "{asked}" ] || {{ touch "{asked}"; exit 7; }}\n' if console == "late" else ""
+    fakes = {"curl": f'{late}exec /usr/bin/curl "$@"\n', "sleep": "exit 0\n",
+             "systemctl": f'[ "$2" != is-failed ] || exit {0 if console == "failed" else 1}\nexit 0\n'}
+    if nginx:
+        fakes["nginx"] = "exit 0\n"
+    for name, body in fakes.items():
+        (fb / name).write_text("#!/usr/bin/env bash\n" + body)
+        (fb / name).chmod(0o755)
+
+    class Healthz(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/healthz" else 404)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    sock = short_tmp_path / "s"
+    # The installer makes the runtime root itself: the fake `loginctl` it calls next to the unit start links the socket in.
+    link = home.joinpath("loraham-pi-control", *WAITRESS_SOCK)
+    with ThreadingUnixStreamServer(str(sock), Healthz) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            if console != "failed":
+                (fb / "loginctl").write_text(f'#!/usr/bin/env bash\nmkdir -p "{link.parent}" && ln -s "{sock}" "{link}"\n')
+            r = _run(INSTALL, [], home, fb)
+        finally:
+            server.shutdown()
+    assert r.returncode == 0, r.stdout + r.stderr
+    end = r.stdout.partition("Install complete")[2]
+    if console == "failed":
+        assert "did NOT start" in end and "Restart this machine" in end and "running" not in end.lower(), end
+        assert nginx or HOST_NGINX or "sudo apt install -y nginx" in end.partition("TO FINISH SETUP")[2], end
+    else:
+        assert "running" in end.lower() and "did NOT start" not in end, end
 
 
 @pytest.mark.parametrize("leaf,no_path", [("other", False), ("", False), ("", True)],

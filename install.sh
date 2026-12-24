@@ -29,6 +29,7 @@ TARGET_DIR="${HOME}/loraham-pi-control"
 WITH_SERVICE=1
 LINK_PATH=1
 SERVICE_UP=0
+WEB_ANSWERS=0
 BOOT_RESTORE_ENABLE_FAILED=0
 HTTPS_UP=0
 MANUAL_STEPS=""          # mandatory operator commands, printed as ONE block at the very bottom
@@ -368,11 +369,23 @@ if [ "$WITH_SERVICE" -eq 1 ]; then
 			"${VENV}/bin/lhpc" webserver init >/dev/null 2>&1 || true
 			if WS_OUT="$("${VENV}/bin/lhpc" webserver start-service 2>&1)"; then
 				HTTPS_UP=1
-				note "HTTPS console started: https://127.0.0.1:8443/  (local: no auth; remote: client cert required)"
+				note "HTTPS front-end started: https://127.0.0.1:8443/  (local: no auth; remote: client cert required)"
 			else
 				warn "HTTPS front-end could not start yet: ${WS_OUT##*$'\n'}"
 				MANUAL_STEPS="${LHPC} webserver init && ${LHPC} webserver start-service   # -> https://127.0.0.1:8443/ (local: no auth)"
 			fi
+		fi
+		# A started unit is only a launched process: ask the console itself, for a minute at most.
+		if [ "$SERVICE_UP" -eq 1 ]; then
+			for _ in $(seq 60); do
+				if curl -s -o /dev/null --max-time 2 --unix-socket "${TARGET_DIR}/state/run/lhpc-web.sock" http://localhost/healthz; then
+					WEB_ANSWERS=1
+					break
+				fi
+				! systemctl --user is-failed --quiet lhpc-web.service || break      # systemd gave up on it
+				sleep 1
+			done
+			[ "$WEB_ANSWERS" -eq 1 ] || warn "the web console did not start — see the end of this output."
 		fi
 	fi
 fi
@@ -392,7 +405,19 @@ Next:
   ${LHPC} self-update         # (or one-click Update in the web console)
 EOF
 
-if [ "$HTTPS_UP" -eq 1 ]; then
+if [ "$SERVICE_UP" -eq 1 ] && [ "$WEB_ANSWERS" -eq 0 ]; then
+	cat <<EOF
+
+────────────────────────────────────────────────────────────────────────
+The web console did NOT start.
+
+  Restart this machine: the console then starts by itself. That is needed once
+  when the system packages were installed in this same login.
+  Still no console after that  : systemctl --user status lhpc-web
+                                 tail ${TARGET_DIR}/logs/lhpc-web.log
+────────────────────────────────────────────────────────────────────────
+EOF
+elif [ "$HTTPS_UP" -eq 1 ]; then
 	cat <<EOF
 
 ────────────────────────────────────────────────────────────────────────
