@@ -96,10 +96,21 @@ def doctor():
             if f["severity"] in ("warn", "err") or f["key"] in ("systemctl", "char-device", "sources")]
 
 
+def answer(path, **form):
+    """What a POST tells the visitor, on the page it leads to."""
+    client.post(path, data={**form, "_csrf": CSRF})
+    with client.session_transaction() as sess:
+        return " ".join(text for _category, text in sess.pop("_flashes", []))
+
+
 out["doctor"] = doctor()
+out["checks"] = {s.id: answer(f"/source-check/{s.id}") for s in svc.stacks() if any(c.source for c in s.components)}
+out["upstream"] = answer("/graywolf/upstream-check/graywolf")
+out["upstream_state"] = svc.graywolf_upstream_state("graywolf")
 for sid in ("chat", "meshcom"):
     svc.uninstall(sid, apply=True)
 out["doctor_less"] = doctor()
+out["check_less"] = answer("/source-check/meshcom")
 bridge._svc = svc
 bridge.reset_state()
 out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall()]
@@ -151,6 +162,16 @@ def test_doctor_finds_a_set_up_box_and_names_a_missing_stack(box):
     assert [[key, severity] for key, severity, _text in box["doctor_less"]] == [*ok, ["sources", "warn"]]
     assert "provided by a binary artifact" in box["doctor"][-1][2] and "missing" not in box["doctor"][-1][2]
     assert "missing" in box["doctor_less"][-1][2]
+
+
+def test_an_update_check_answers_as_simulated(box):
+    assert box["checks"]
+    for sid, text in box["checks"].items():
+        assert "up to date" in text and "(simulated)" in text and "could not" not in text, sid
+    assert "up to date" in box["upstream"] and "(simulated)" in box["upstream"]
+    state = box["upstream_state"]
+    assert state["latest"] == state["installed"] != "" and not state["error"]
+    assert "up to date" not in box["check_less"]     # an uninstalled stack has nothing to compare, as on a box
 
 
 def test_reset_sets_the_box_up_again(box):

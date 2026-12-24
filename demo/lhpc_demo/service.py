@@ -93,8 +93,8 @@ class _DemoProcfs:
 
 class _BoxCommands:
     """The nginx commands of a box with the web server set up: the binary is there and accepts every config the console
-    renders; a reload, a start or a restart makes the live config the one it serves (DemoService._nginx_load). Every
-    other command: the stock fake."""
+    renders; a reload, a start or a restart makes the live config the one it serves (DemoService._nginx_load). GitHub's
+    latest release of a fetched package is the one LHPC pins. Every other command: the stock fake."""
     _UNIT = "lhpc-nginx.service"
 
     def __init__(self, svc, inner):
@@ -109,6 +109,8 @@ class _BoxCommands:
             self._svc._nginx_load()
         if loads or argv[:2] in (["nginx", "-v"], ["nginx", "-t"]):
             return CommandResult(returncode=0, stdout="", stderr="")
+        if argv[0] == "curl" and argv[-1].endswith("/releases/latest"):
+            return CommandResult(returncode=0, stdout=json.dumps({"tag_name": self._svc._latest_release(argv[-1])}), stderr="")
         return self._inner.run(argv, timeout, cwd=cwd, env=env)
 
     def __getattr__(self, name):
@@ -788,6 +790,26 @@ class DemoService(ControllerService):
                     comps[comp.id] = {"status": stackupdates.UP_TO_DATE, "local_head_at_check": comp.source.pin_commit,
                                       "lane_key": stackupdates.lane_key(self, comp, binary, lhpc)}
         return {"checked_at": view.get("checked_at") or int(time.time()), "components": comps}
+
+    def _update_probe(self, comp, stable_target=None, planned=None) -> dict:     # the core asks git and the network
+        from lhpc.core import stackupdates
+        return self.source_check_view()["components"].get(comp.id) if self.is_installed(comp.id) else \
+            {"status": stackupdates.UNKNOWN, "local_head_at_check": "", "lane_key": ""}
+
+    def source_check(self, target: str = "") -> ActionResult:
+        return self._simulated(super().source_check(target))
+
+    def graywolf_upstream_check(self, target: str) -> ActionResult:              # its release list: _BoxCommands
+        return self._simulated(super().graywolf_upstream_check(target))
+
+    def _latest_release(self, url: str) -> str:
+        repo = url.partition("/repos/")[2].removesuffix("/releases/latest")
+        return next((self.fetched_version_state(st.id)["pinned"] for st in self.stacks()
+                     if getattr(st.main_component, "release_repo", "") == repo), "")
+
+    @staticmethod
+    def _simulated(res: ActionResult) -> ActionResult:
+        return dataclasses.replace(res, summary=f"{res.summary} (simulated)")
 
     def fetched_version_state(self, target: str) -> dict:     # the core reads the build marker a fetch writes
         r = super().fetched_version_state(target)

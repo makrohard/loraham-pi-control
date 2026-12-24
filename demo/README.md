@@ -87,6 +87,8 @@ simulated:
   the demo hands out no files. No page opens on the ports they name.
 - **Doctor** — the real checks, on a simulated box with SPI, GPIO, systemd, the system packages and
   the sources of the installed stacks.
+- **Update checks** — answered at once and marked "(simulated)": an installed source
+  is up to date.
 - **Log windows** — a fixed, anonymized copy of real box logs (`lhpc_demo/fixtures/`, its README
   names the rules and what is kept). A stack started in the demo writes its own start and RF logs.
 
