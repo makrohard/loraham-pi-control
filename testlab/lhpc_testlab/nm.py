@@ -231,7 +231,8 @@ def simulate(paths, argv: list) -> CommandResult:
     if args[:2] == ["connection", "down"]:
         uid = args[2] if len(args) > 2 else ""
         if st.get("active_uuid") == uid:
-            st["active_uuid"] = _uid(AP_NAME)       # NM autoconnect: the AP returns
+            # NetworkManager starts the AP by itself after a client is gone, not after the AP was switched off
+            st["active_uuid"] = "" if uid == _uid(AP_NAME) else _uid(AP_NAME)
             _save(paths, st)
         return _ok("Connection successfully deactivated.\n")
 

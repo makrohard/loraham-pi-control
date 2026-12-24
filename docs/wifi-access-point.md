@@ -29,10 +29,11 @@ one.
 ## The Network panel
 
 The panel (Apps page, **Network**) shows the box's cable, Wi-Fi cards, modem, USB network and VPN with state and
-address, on every box. Its actions below need `nmcli`, a Wi-Fi profile `lhpc-ap`
-([creating the profile](#creating-lhpc-ap-by-hand); without one, see
-[a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box)), and the polkit rule `bootstrap-deps.sh`
-installs (opt-out `--no-network-controls`); the panel shows the install command when it is missing.
+address, on every box. The list below describes a box with a Wi-Fi profile `lhpc-ap`
+([creating the profile](#creating-lhpc-ap-by-hand)); without one,
+[a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box) has **Join**, **Scan**, **Reconnect** and **Forget**
+too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
+`--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Join** (SSID + password). **Scan** shows only while the box is not hosting its AP (the radio
   cannot survey other channels then). A confirm page comes first, because your AP session ends
@@ -60,8 +61,8 @@ installs (opt-out `--no-network-controls`); the panel shows the install command 
   every 10 minutes. It looks once a minute whether the AP is idle (`iw` station table): automatic retries wait
   until three minutes after the last check that found a client or could not establish that the AP was idle.
   **Retry … now** forces an attempt. **Stop preferring** clears it.
-- **Reconnect** and **Forget** for stored networks; **Switch access point on** switches now and
-  clears the preference so the watchdog does not re-join.
+- **Reconnect** and **Forget** for stored networks; **Forget** asks first for the network in use. **Switch access point
+  on** switches now and clears the preference so the watchdog does not re-join.
 - **Change address range** stores the new AP subnet. While the AP is on, **Restart the AP** then moves the box's Wi-Fi
   to it. If the console lets the old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the
   old one and press **Apply**: the AP start is refused until then. If the start fails, the box's Wi-Fi goes back to the
@@ -79,6 +80,16 @@ network that connects automatically still does. If the first start fails, the pr
   nothing switches back by itself. After a restart the box joins it again if that network connects automatically.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
   the tick, the console may be reachable only at the box itself.
+- **Switch access point off** ends it, and the box joins its usual Wi-Fi by itself if that connects automatically.
+  **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
+  and of the stack pages, and switches the firewall's AP rules for it off. A page that let only this network in goes
+  back to the box itself.
+- **Join** keeps a new network only when the join worked. From then on the box joins it by itself.
+
+**Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart. The panel
+refuses it when you would lose the box: it needs a cable, a modem, a USB network or a second Wi-Fi card, on a network the
+console lets in, or a stored Wi-Fi that a box without `lhpc-ap` joins by itself. A VPN does not count. In a browser on the
+box itself it always works.
 
 ## Creating `lhpc-ap` by hand
 

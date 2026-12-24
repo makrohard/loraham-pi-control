@@ -57,6 +57,7 @@ from werkzeug.security import safe_join as _safe_join
 
 from lhpc.adapters.web import submenus as _submenus
 from lhpc.adapters.web.oneshot import OneShot
+from lhpc.core import ap_switch as _ap_switch
 from lhpc.core import attention as _attention
 from lhpc.core import (
     auto_install_form,
@@ -1646,6 +1647,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # Network panel (controller-row only): cached view, on every box.
         try:
             ctx.setdefault("network_view", service.network_view())
+            ctx.setdefault("at_box", peer_is_loopback())
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("network_view", None)        # never break the page over a view
         try:
@@ -2130,19 +2132,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/network/<op>")
     def network_action(op: str):
-        # Wi-Fi Network panel: scan / connect / prefer / forget / retry on a box with its own access point (the
-        # lhpc-ap profile), the access point on every box whose card can be one. POST + CSRF; 404 for an action
-        # whose button the panel does not show there. The connect flow is
+        # Wi-Fi Network panel: its networks and its access point. POST + CSRF; 404 for an action this box does not
+        # have (`ap_switch.actions`), whose button the panel does not show there. The connect flow is
         # two-stage (dedicated confirm page — the AP drops with the session) and
         # respond-first: the detached finalize helper does the activation.
         if not _csrf_ok():
             abort(400)
-        if op not in ("scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr"):
+        if op not in _ap_switch.actions(service):
             abort(404)
-        if not service.network_supported():
-            nv = service.network_view()
-            if op not in (("ap", "ap-cidr") if nv["ap"] else ("ap",) if nv["can"] == "ok" else ()):
-                abort(404)
+        confirmed = request.form.get("confirmed") == "yes"
         back = redirect(url_for("stacks_overview", open="network")
                         + "#controller-network")
         if op == "scan":
@@ -2155,7 +2153,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op == "forget":
-            res = service.network_forget(request.form.get("uuid", ""))
+            uuid = request.form.get("uuid", "")
+            res = service.network_forget(uuid, ask=not confirmed)
+            if res.data.get("ask"):
+                return render_template("network_confirm.html", op_target=op, uuid=uuid, question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op == "ap-cidr":
@@ -2172,7 +2173,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # back-to-AP: same two-stage confirm shape as connect (the session dies with
             # the switch, so everything the operator needs is said before the click).
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1"}
-            confirmed = request.form.get("confirmed") == "yes"
             res = service.network_ap_now(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
             if res is None or (not res.ok and not service.network_supported()):
                 # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
@@ -2185,18 +2185,24 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                        restart=plan.data.get("restart"), question=plan.summary, details=plan.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
+        if op in ("ap-off", "ap-remove"):
+            res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed, at_box=peer_is_loopback())
+            if res.ok and not confirmed and not res.data.get("done"):
+                return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
+            flash(res.summary, "ok" if res.ok else "warn")
+            return back
         # connect: the PASSWORD is collected on the confirm page (stage 1 never sees it,
         # stage 2 reads it once and it is never echoed into any response).
         ssid = request.form.get("ssid", "")
         uuid = request.form.get("uuid", "")
         psk = request.form.get("psk", "")
         allow_console = request.form.get("allow_console") == "1"
-        if request.form.get("confirmed") != "yes":
+        if not confirmed:
             plan = service.network_connect(ssid=ssid, uuid=uuid,
                                            allow_console=allow_console, apply=False)
             return render_template("network_confirm.html", op_target="connect",
                                    ssid=ssid, uuid=uuid,
-                                   allow_console=allow_console,
+                                   allow_console=allow_console, own_ap=service.network_supported(),
                                    question=plan.summary, details=plan.details)
         res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk,
                                       allow_console=allow_console, apply=True)
@@ -4100,7 +4106,7 @@ def network_watch_pass(svc) -> float:
                 _logging.getLogger(__name__).warning("maintenance %s failed: %s", task, message)
     except Exception:
         pass
-    ap_box = bool(svc._ap_profile())
+    ap_box = svc._net_watched()
     # non-AP box: probe rarely, exit never — unless an Apply or a normalisation is still owed
     interval_s = (60.0 if (ap_box or svc.webserver_apply_pending()
                            or svc.pki_normalise_pending()) else 300.0)

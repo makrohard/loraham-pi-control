@@ -161,7 +161,7 @@ def _recover(svc, value: str, exc: Exception) -> ActionResult:
                                  "  [firewall] its AP subnet is left as it is: check it with `lhpc firewall`"])
 
 
-def _profile(svc) -> tuple[str, str] | None:
+def profile(svc) -> tuple[str, str] | None:
     """The AP profile's (interface, address as stored), "" for what it does not name; None when it cannot be read.
     The same query as ap_firewall_gap uses (one nmcli shape)."""
     rc, out, _err = svc._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
@@ -173,7 +173,7 @@ def _profile(svc) -> tuple[str, str] | None:
 
 
 def _ap_interface(svc) -> str:
-    return (_profile(svc) or ("", ""))[0]
+    return (profile(svc) or ("", ""))[0]
 
 
 def old_address(svc, profile: str, act: dict | None = None) -> str:
@@ -213,6 +213,17 @@ def ssid(svc) -> str:
     return (svc._nm_split(out.strip())[0] if rc == 0 else "") or socket.gethostname()      # nmcli escapes ":"
 
 
+def console_open_to(svc, net: str) -> bool:
+    """Whether the console, as nginx was last proven to run it, answers every device of `net`."""
+    want = ipaddress.ip_network(net)
+    try:
+        ran = webserver.read_applied(svc._paths)["console"]
+        bind, allowed = ipaddress.ip_address(ran["bind"]), [ipaddress.ip_network(c) for c in ran["allowed_cidrs"]]
+    except (KeyError, TypeError, ValueError):       # not known, or bound to a name
+        return False
+    return (bind.is_unspecified or bind in want) and any(n.version == 4 and want.subnet_of(n) for n in allowed)
+
+
 def console_refusal(svc) -> ActionResult | None:
     """None when a start of the AP on the set subnet leaves the console as reachable from the AP as it is, else the
     refusal. Both the saved settings and what nginx was last proven to run count; nothing is opened by itself. The panel's
@@ -220,7 +231,7 @@ def console_refusal(svc) -> ActionResult | None:
     if _name(svc) != svc.AP_PROFILE and svc._nm_active().get("name") != _name(svc):
         return None
     ws, net = svc.config().webserver, ap_subnet.validate(effective(svc))
-    old = ipaddress.ip_interface(old_address(svc, (_profile(svc) or ("", ""))[1]))
+    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1]))
     if old.network == net:
         return None
     bind = ws.bind if ws.remote_exposed else "127.0.0.1"
@@ -302,7 +313,7 @@ def _new_subnet_notes(svc) -> list[str]:
     if not svc.config().network.valid:
         return []
     net = ap_subnet.validate(effective(svc))
-    old = ipaddress.ip_interface(old_address(svc, (_profile(svc) or ("", ""))[1])).network
+    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1])).network
     if old == net:
         return []
     notes = [f"  [note] if the start on {net} fails, the box's Wi-Fi goes back to {old}",
@@ -422,15 +433,15 @@ def _start(svc, uuid: str, outcome: dict, pwfile: str) -> int:
     but for a panel-made AP that was off.
     The setting is read once more here: a change in the second since the gate's check goes unchecked."""
     net = ap_subnet.validate(effective(svc))
-    wanted, read = ap_subnet.ap_address(net), _profile(svc)
+    wanted, read = ap_subnet.ap_address(net), profile(svc)
     if read is None:
         outcome["error"] = "the AP profile could not be read — the AP was not started"
         return 1
     name, act = _name(svc), svc._nm_active(timeout=READ_S)
-    card, profile, old = read[0] or "wlan0", read[1], old_address(svc, read[1], act)
+    card, stored, old = read[0] or "wlan0", read[1], old_address(svc, read[1], act)
     home, was_on = name == svc.AP_PROFILE, act.get("name") == name
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
-    if (profile or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):
+    if (stored or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"
         return 1
     why = _bring_up(svc, uuid, card, pwfile)

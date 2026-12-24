@@ -394,16 +394,25 @@ class NetworkOpsMixin:
         view["stored"] = stored
         view["preferred"] = pref
         view["hostname"] = socket.gethostname()
-        try:
-            view["outcome"] = json.loads(runtime_fs.read_text_regular(
-                self._paths, self._net_outcome_path(), max_bytes=8192) or "")
-        except Exception:
-            view["outcome"] = {}
+        view["outcome"] = self._net_outcome()
+        view["off_refused"] = ap_switch.off_refusal(self, view) if view["mode"] == "ap" else ""
         view["scan"] = list(getattr(self, "_net_scan_cache", ((), 0.0))[0]) \
             if now - getattr(self, "_net_scan_cache", ((), 0.0))[1] < 120.0 else []
         view["pending"] = self._net_pending_blocked() is not None
         self._net_view_cache = (view, now)
         return view
+
+    def _net_outcome(self) -> dict:
+        """What the detached helper wrote last, {} without a record."""
+        try:
+            rec = json.loads(runtime_fs.read_text_regular(self._paths, self._net_outcome_path(), max_bytes=8192) or "")
+            return rec if isinstance(rec, dict) else {}
+        except Exception:
+            return {}
+
+    def _net_watched(self) -> bool:
+        """Whether the minute watch has work on this box: its access point, or a joined network's console step that waits."""
+        return bool(self._ap_profile()) or self._net_outcome().get("console") == "pending"
 
     def _console_url(self, host: str) -> str:
         """The console's address on `host`, from the saved webserver listener (scheme + port)."""
@@ -416,8 +425,9 @@ class NetworkOpsMixin:
     @invalidates_snapshot
     def network_scan(self) -> ActionResult:
         """POST-triggered rescan. Results land in a short-lived cache the panel renders."""
-        if not (self.network_supported() and self._network_authorized()):
+        if not ("scan" in ap_switch.actions(self) and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
+        ap = self._ap_profile() or self.AP_PROFILE
         rc, out, err = self._nmcli(["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi",
                                     "list", "--rescan", "yes"], timeout=30.0)
         if rc != 0:
@@ -442,7 +452,7 @@ class NetworkOpsMixin:
         rows = sorted(best.values(), key=lambda r: -r["signal"])
         self._net_scan_cache = (rows, time.monotonic())
         self._net_view_invalidate()
-        if not rows and (self._nm_active() or {}).get("name") == self.AP_PROFILE:
+        if not rows and (self._nm_active() or {}).get("name") == ap:
             # While the card HOSTS the AP the radio cannot survey other channels —
             # the scan sees only itself (fresh and cached alike). Manual entry is the
             # commissioning path; say so instead of a bare "found 0".
@@ -472,7 +482,7 @@ class NetworkOpsMixin:
         operator's session dies with the AP, so the detached finalize helper performs the
         activation and writes the outcome the panel shows afterwards."""
         host = socket.gethostname()
-        label = ssid or uuid
+        label, home = ssid or uuid, self.network_supported()
         if not apply:
             details = [
                 f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
@@ -492,8 +502,9 @@ class NetworkOpsMixin:
                 "  [self-heal] wrong password / network gone -> the box is back as its "
                 "own AP within about a minute",
             ]
-            return ActionResult(True, f"Join Wi-Fi network '{label}'?", details=details)
-        if not self.network_supported():
+            return ActionResult(True, f"Join Wi-Fi network '{label}'?",
+                                details=details if home else self._net_join_details(label, bool(ssid), details[2], allow_console))
+        if "connect" not in ap_switch.actions(self):
             return ActionResult(False, "network controls are not available on this box")
         if not self._network_authorized():
             import getpass
@@ -552,15 +563,28 @@ class NetworkOpsMixin:
                             "it on the Network panel")
                 return ActionResult(False, msg)
 
-            why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console)}, psk)
+            why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
+                                       "made": created}, psk)
             if why:
                 return _fail(f"Cannot join: {why} — nothing was changed")
             self._net_view_invalidate()
             return ActionResult(True,
-                                f"Joining '{label}' — this box's AP goes down NOW; find "
+                                f"Joining '{label}' — " + ("this box's AP goes down NOW; " if home else "") + "find "
                                 f"the console at {self._console_url(host + '.local')} on that "
                                 "network (outcome appears on the Network panel).",
                                 details=[f"  [log] {self._paths.under('logs', 'network-connect.log')}"])
+
+    def _net_join_details(self, label: str, new: bool, find: str, allow_console: bool) -> list:
+        """What the question before a join says on a box without home rules."""
+        act = self._nm_active()
+        leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == self.HOTSPOT_PROFILE
+                  else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
+        return [*([f"  [warn] {leaves}"] if leaves else []), find,
+                "  [console] allowed from the joined network automatically — the nginx allowlist and your client "
+                "certificate stay the gate" if allow_console else
+                "  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already",
+                *([f"  [later] from then on the box joins '{label}' by itself"] if new else []),
+                "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
     def _net_hand_over(self, rec: dict, psk: str) -> str:
         """Leave a join or an AP start to the detached finalize helper: the password file, the pending record, the spawn.
@@ -658,8 +682,9 @@ class NetworkOpsMixin:
         allow_console = rec.get("allow_console")
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
-        if (op not in ("connect", "ap") or not isinstance(allow_console, bool)
+        if (op not in ("connect", "ap", "off", "remove") or not isinstance(allow_console, bool)
                 or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
+                or (op in ("off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
                 or (op == "ap" and not own and (allow_console or pwfile))):
             return 1                                    # malformed record: never act
         # Hold the network-op lock for the WHOLE finalize (others are already refused by
@@ -681,6 +706,11 @@ class NetworkOpsMixin:
                 if rc == 0 and allow_console:
                     self._net_open_console(outcome)
                 return rc
+            if op in ("off", "remove"):
+                return ap_switch.finish_off(self, uuid, op == "remove", outcome)
+            home = self.network_supported()
+            made = rec.get("made") is True and not home
+            back = ("the box returns as its own AP" if home else "the box goes back to a Wi-Fi it knows, if one is in range")
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
             card = net_devices.wifi_card(self)
@@ -694,7 +724,9 @@ class NetworkOpsMixin:
                     from pathlib import Path as _P
                     self._safe_unlink(_P(pwfile))
             if rc != 0:
-                outcome["error"] = f"activation failed: {err.strip()[:300]} — the box returns as its own AP"
+                outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}"
+                if made:
+                    self._nmcli(["connection", "delete", uuid])
                 return 1
             # Lease: poll until the active connection is OUR uuid with an address.
             addr = ""
@@ -706,7 +738,11 @@ class NetworkOpsMixin:
                 time.sleep(2.0)
             if not addr:
                 outcome["error"] = "no IP address received in time"
+                if made:
+                    self._nmcli(["connection", "delete", uuid])
                 return 1
+            if made:        # only now: a new profile that connects automatically starts at once, without its password
+                self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])
             outcome["ok"] = True
             outcome["address"] = addr
             outcome["ssid"] = next((c["name"] for c in self._nm_connections()
@@ -905,6 +941,11 @@ class NetworkOpsMixin:
         and `allow_console` are for the panel's own access point. Respond-first via the SAME finalize helper."""
         return ap_switch.switch_on(self, ssid, psk, allow_console) if apply else ap_switch.question(self)
 
+    @invalidates_snapshot
+    def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False) -> ActionResult:
+        """Switch the access point off, or remove the one the panel made. `at_box`: asked at the box itself."""
+        return ap_switch.switch_off(self, remove=remove, apply=apply, at_box=at_box)
+
     # ---- prefer / forget / retry -----------------------------------------------------
 
     @invalidates_snapshot
@@ -978,15 +1019,22 @@ class NetworkOpsMixin:
         return problems
 
     @invalidates_snapshot
-    def network_forget(self, uuid: str) -> ActionResult:
-        if not (self.network_supported() and self._network_authorized()):
+    def network_forget(self, uuid: str, ask: bool = False) -> ActionResult:
+        """Delete a stored network. `ask`: for the one in use return the question instead (`data["ask"]`)."""
+        if not ("forget" in ap_switch.actions(self) and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
         conns = self._nm_connections()
         target = next((c for c in conns if c["uuid"] == uuid), None)
-        if target is None or target["name"] == self.AP_PROFILE \
+        if target is None or target["name"] in (self.AP_PROFILE, self.HOTSPOT_PROFILE) \
                 or not target["type"].startswith("802-11-wireless"):
             return ActionResult(False, "no forgettable Wi-Fi network with that id "
                                        "(the AP profile is never removable)")
+        if ask and self._nm_active().get("uuid") == uuid:
+            then = ("the box is back as its own AP then" if self.network_supported() else
+                    "it is the box's only connection" if self.network_view()["cuts"] else "")
+            return ActionResult(True, f"Forget '{target['name']}'?", data={"ask": True}, details=[
+                "  [warn] the box uses this network now: the connection ends, and its password is deleted",
+                *([f"  [warn] {then}"] if then else [])])
         stack, err = self._net_op_lock("network-forget", target["name"])
         if err:
             return ActionResult(False, f"Cannot forget: {err}")
@@ -1071,7 +1119,7 @@ class NetworkOpsMixin:
         network while the box sits on the AP. Every mutation under the network-op lock;
         a busy lock or fresh pending record just skips the tick (never an error)."""
         try:
-            if not self._ap_profile():
+            if not self._net_watched():
                 return (False, "no access point on this box")
             view = None
             try:

@@ -45,10 +45,13 @@
     {% endif %}
     {% if nv.authorized %}
     {% if nv.outcome and nv.outcome.uuid %}
-      <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' else '' }}">
+      <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' or nv.outcome.note else '' }}">
         {% set ap_start = nv.outcome.op == 'ap' %}
-        <strong>{{ 'Last AP start:' if ap_start else 'Last join:' }}</strong>
-        {% if nv.outcome.ok and ap_start %}
+        {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
+        <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended else 'Last join:' }}</strong>
+        {% if nv.outcome.ok and ended %}
+          {{ ended }}.{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
+        {% elif nv.outcome.ok and ap_start %}
           the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).
         {% elif nv.outcome.ok %}
           joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).
@@ -78,7 +81,7 @@
           {% if nv.outcome.console in ('refused', 'error') %}
             Console NOT extended: {{ nv.outcome.console_detail }}
           {% endif %}
-          {% if nv.outcome.console == 'off' and not ap_start %}Console stays AP-only (checkbox was off).{% endif %}
+          {% if nv.outcome.console == 'off' and not (ap_start or ended) %}Console not opened to that network (checkbox was off).{% endif %}
         {% endif %}
       </div>
     {% endif %}
@@ -103,7 +106,8 @@
         <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
       {% elif nv.ap %}
         <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% else %}Off{% endif %}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{% endif %}<br>
-          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% else %}Stays off until you switch it on.{% endif %}</span></p>
+          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% if nv.stored|selectattr('autoconnect')|list %} Switching off takes
+            this box back to its usual Wi-Fi.{% endif %}{% else %}Stays off until you switch it on.{% endif %}</span></p>
       {% else %}
         <p>Off · not set up yet</p>
       {% endif %}
@@ -132,6 +136,18 @@
         </form>
         {{ result_slot('slot-net-ap') }}
       {% endif %}
+      {% if nv.ap and nv.authorized and (nv.mode == 'ap' or not nv.home) %}
+        {% if nv.mode == 'ap' and nv.off_refused and not at_box %}
+          <p class="muted" id="network-off-refused">It cannot be switched off from here: {{ nv.off_refused }}.</p>
+        {% else %}
+          <form method="post" action="{{ url_for('network_action', op='ap-off') }}" class="btnrow">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+            {% if nv.mode == 'ap' %}<span class="act"><button type="submit" class="act" name="_slot" value="slot-net-off">Switch access point off…</button></span>{% endif %}
+            {% if not nv.home %}<span class="act"><button type="submit" class="act" name="_slot" value="slot-net-off" formaction="{{ url_for('network_action', op='ap-remove') }}">Remove access point…</button></span>{% endif %}
+          </form>
+          {{ result_slot('slot-net-off') }}
+        {% endif %}
+      {% endif %}
       {% if nv.ap and nv.authorized and nv.ap_cidr %}
         {# The AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
         <details class="fold"><summary>Change the address range ({{ nv.ap_cidr }})…</summary>
@@ -150,33 +166,33 @@
       {% endif %}
     </section>
 
-    {% if nv.home and nv.authorized %}
+    {% if nv.authorized and (nv.home or nv.can in ('ok', 'no-ap')) %}
       {% if nv.stored %}
         <section class="cfgsec">
           <h3>Stored networks</h3>
-          <p class="muted">A <strong>preferred</strong> network is joined again whenever it is back; each try switches the
-            access point off for up to a minute, and waits while it is in use and for three minutes after.</p>
+          {% if nv.home %}<p class="muted">A <strong>preferred</strong> network is joined again whenever it is back; each try switches the
+            access point off for up to a minute, and waits while it is in use and for three minutes after.</p>{% endif %}
           <ul class="nets">
             {% for c in nv.stored %}
               <li>
                 <span class="n"><strong>{{ c.name }}</strong>{% if c.preferred %} <span class="pill pill-ok">preferred</span>{% endif %}
-                  <small>{% if nv.mode == 'client' and nv.active.uuid == c.uuid %}connected now{% elif c.preferred %}joined again whenever it is in range{% else %}kept for one-click reconnect{% endif %}</small></span>
+                  <small>{% if nv.mode == 'client' and nv.active.uuid == c.uuid %}connected now{% elif c.preferred or (c.autoconnect and not nv.home) %}joined again whenever it is in range{% else %}kept for one-click reconnect{% endif %}</small></span>
                 <div class="btnrow">
                   <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
                     <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="Reconnect to {{ c.name }}">Reconnect…</button>
                   </form>
-                  <form method="post" action="{{ url_for('network_action', op='prefer') }}" class="act">
+                  {% if nv.home %}<form method="post" action="{{ url_for('network_action', op='prefer') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
                     <input type="hidden" name="on" value="{{ '0' if c.preferred else '1' }}">
                     <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="{{ 'Stop preferring' if c.preferred else 'Prefer' }} {{ c.name }}">{{ 'Stop preferring' if c.preferred else 'Prefer' }}</button>
-                  </form>
+                  </form>{% endif %}
                   <form method="post" action="{{ url_for('network_action', op='forget') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                    <button type="submit" class="act" name="_slot" value="slot-net-stored" aria-label="Forget {{ c.name }}">Forget</button>
+                    <button type="submit" class="act" name="_slot" value="slot-net-stored" aria-label="Forget {{ c.name }}">Forget{{ '…' if nv.mode == 'client' and nv.active.uuid == c.uuid }}</button>
                   </form>
                 </div>
                 {{ result_slot('slot-net-stored-' ~ slot_key(c.uuid)) }}

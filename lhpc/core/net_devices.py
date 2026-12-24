@@ -79,11 +79,17 @@ def _home_card(svc) -> str:
     return (out.strip() if rc == 0 else "") or "wlan0"
 
 
+def connects(row: dict) -> bool:
+    """Whether this device connects the box to a network. A VPN and Bluetooth do not count: a VPN runs over one of the
+    others."""
+    return bool(row["address"]) and row["kind"] in ("cable", "wifi", "modem", "usb")
+
+
 def only_connection(devices: list, card: str, joins: set) -> dict:
-    """{network, joins: whether it comes back by itself} when `card` carries the box's only connection, else {}. A VPN and
-    Bluetooth do not count: a VPN runs over one of the others. `joins`: the networks that connect automatically."""
+    """{network, joins: whether it comes back by itself} when `card` carries the box's only connection, else {}.
+    `joins`: the networks that connect automatically."""
     row = next((r for r in devices if r["device"] == card and r["address"]), None)
-    if row is None or any(r["address"] and r["device"] != card and r["kind"] in ("cable", "wifi", "modem", "usb") for r in devices):
+    if row is None or any(connects(r) and r["device"] != card for r in devices):
         return {}
     return {"network": row["network"] or row["device"], "joins": row["network"] in joins}
 
@@ -111,7 +117,7 @@ def read(svc) -> dict:
     cards = [r for r in rows if r["kind"] == "wifi"]
     first = next((r for r in cards if r["can_ap"]), cards[0] if cards else None)
     name = _home_card(svc) or (first["device"] if first else "")
-    uplink = next((r for r in rows if r["kind"] in ("cable", "modem", "usb") and r["address"]), None)
+    uplink = next((r for r in rows if connects(r) and r["kind"] != "wifi"), None)
     card = next((r for r in cards if r["device"] == name), None)
     return {"devices": rows, "card": name, "can": _able(svc, card, nm), "uplink": uplink}
 

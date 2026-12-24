@@ -43,7 +43,7 @@ def _client(web, tmp_path, state):
 def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf, tmp_path):
     state = [_net("aaaa-1111", "NetA"), _net("bbbb-2222", "NetB")]
 
-    def forget(self, uuid):
+    def forget(self, uuid, ask=False):
         gone = next(c for c in state if c["uuid"] == uuid)
         state.remove(gone)
         return ActionResult(True, f"Forgot {gone['name']}")

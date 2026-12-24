@@ -9,7 +9,7 @@ import types
 
 import pytest
 
-from lhpc.core import ap_network, config, net_devices
+from lhpc.core import ap_network, config, net_devices, service_network, webserver
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -27,11 +27,13 @@ class _Pc:
     def __init__(self):
         self.profiles = {HOME: {"connection.id": "HomeWiFi", "connection.autoconnect": "yes"}}
         self.on, self.calls, self.ups, self.secret, self.address = HOME, [], [], "", True
-        self.state, self.can_ap = "100 (connected)", "yes"
+        self.stuck = False
+        self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
 
     def run(self, argv, timeout=None, **_kw):
         if argv[0] == "ip":
-            return self._res(0, f"3: {CARD}    inet 192.168.1.40/24 scope global {CARD}\n" if self.on == HOME else "")
+            here = {CARD: "192.168.1.40/24" if self.on == HOME else "", "enp3s0": self.cable, "wg0": self.vpn}
+            return self._res(0, "".join(f"3: {dev}    inet {a} scope global {dev}\n" for dev, a in here.items() if a))
         if argv[0] != "nmcli":
             return self._res(1, "")
         self.calls.append(list(argv[1:]))
@@ -79,10 +81,18 @@ class _Pc:
                     return 4, ""
                 self.on, self.address = uuid, how != "no address"
                 return 0, ""
-            case ["connection", "delete", uuid]:
-                del self.profiles[uuid]
-                self.on, self.address = HOME, True
+            case ["connection", "down" | "delete" as verb, key]:
+                if self.stuck:
+                    return 4, ""
+                uuid = self._name(key)
+                if verb == "delete":
+                    del self.profiles[uuid]
+                if uuid == self.on:                      # NetworkManager joins the usual Wi-Fi by itself
+                    usual = self.profiles.get(HOME, {}).get("connection.autoconnect") == "yes"
+                    self.on, self.address = HOME if usual else "", True
                 return 0, ""
+            case ["-t", "-f", "SSID,SIGNAL,SECURITY", *_]:
+                return 0, "shack-pc:90:WPA2\n" + ("" if self.on == HOTSPOT else "Club:70:WPA2\n")
             case ["connection", "modify", key, *pairs]:
                 self.profiles[self._name(key)].update(zip(pairs[::2], pairs[1::2], strict=True))
                 return 0, ""
@@ -98,9 +108,10 @@ def pc(tmp_path, monkeypatch):
     (tmp_path / "config" / "stacks").mkdir(parents=True)
     (tmp_path / "state").mkdir()
     fake = FakeSystem(files={"/usr/bin/nmcli": "x", "/usr/sbin/dnsmasq": "x", "/proc/uptime": "100.0 200.0\n",
-                             f"/sys/class/net/{CARD}/phy80211": ""})
+                             f"/sys/class/net/{CARD}/phy80211": "", "/sys/class/net/enp3s0/type": "1\n",
+                             "/sys/class/net/enp3s0/device": "", "/sys/class/net/wg0/type": "65534\n"})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
-    svc._system.fs.dirs["/sys/class/net"] = [CARD]
+    svc._system.fs.dirs["/sys/class/net"] = [CARD, "enp3s0", "wg0"]
     nm, spawned, now = _Pc(), [], [1000.0]
     svc._system.runner.run = nm.run
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "absent")
@@ -372,3 +383,192 @@ def test_a_box_with_home_rules_never_gets_a_second_access_point(pc):
     svc._net_cap_cache = ("", float("inf"))                                    # a list that failed a moment ago
     _on(svc)
     assert nm.did("add") == []
+
+
+def _console(svc, *cidrs):
+    """nginx was last proven to let these networks in to the console."""
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {
+        "console": {"bind": "0.0.0.0", "port": 8443, "allowed_cidrs": list(cidrs)}, "proxies": []}})
+
+
+@pytest.mark.parametrize("joins, cable, vpn, lets_in, why", [
+    ("yes", "", "", (), ""),
+    ("no", "", "", (), "the only way to this box"),
+    ("no", "", "10.8.0.2/24", ("10.8.0.0/24",), "the only way to this box"),
+    ("no", "192.168.7.2/24", "", ("192.168.0.0/16",), ""),
+    ("no", "192.168.7.2/24", "", ("10.42.0.0/24",), "does not let 192.168.7.0/24 in"),
+], ids=["usual Wi-Fi", "nothing else", "only a VPN", "cable", "cable the console does not let in"])
+def test_off_over_the_network_needs_another_way_to_the_box(pc, joins, cable, vpn, lets_in, why):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME]["connection.autoconnect"], nm.cable, nm.vpn = joins, cable, vpn
+    _console(svc, *lets_in)
+    svc._net_view_invalidate()
+    assert why in svc.network_view()["off_refused"] and bool(why) is bool(svc.network_view()["off_refused"])
+    for remove in (False, True):
+        res = svc.network_ap_off(remove=remove, apply=True)
+        assert res.ok is not bool(why) and why in res.summary
+        svc._net_pending_path().unlink(missing_ok=True)
+        assert svc.network_ap_off(remove=remove, at_box=True).ok           # nobody at the box itself is locked out
+    assert nm.did("down", "delete") == []                                  # only the helper switches
+
+
+def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    asked = "\n".join(svc.network_ap_off().details)
+    assert "cut off" in asked and "usual Wi-Fi by itself if it is in range: HomeWiFi" in asked and "stays off" in asked
+    assert svc.network_ap_off(apply=True).ok
+    out = _helper(svc)
+    assert out["ok"] and out["op"] == "off" and nm.on == HOME
+    assert nm.did("down", "modify", "delete", "add", "up") == [["connection", "down", HOTSPOT]]
+    assert svc.network_view()["ap"] == "lhpc-hotspot"
+    again = svc.network_ap_off(apply=True)
+    assert again.ok and again.data["done"] and "off already" in again.summary
+
+
+def test_the_off_question_warns_when_only_a_cable_is_left(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME]["connection.autoconnect"], nm.cable = "no", "192.168.7.2/24"
+    _console(svc, "192.168.7.0/24")
+    asked = "\n".join(svc.network_ap_off().details)
+    assert "stays connected: Cable 192.168.7.2/24" in asked and "leave the cable plugged in" in asked
+
+
+@pytest.mark.parametrize("bind, lets_in", [("0.0.0.0", True), ("192.168.7.2", False), ("127.0.0.1", False)])
+def test_a_cable_is_a_way_only_where_the_console_listens(pc, bind, lets_in):
+    svc, _, _ = pc
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {
+        "console": {"bind": bind, "port": 8443, "allowed_cidrs": ["0.0.0.0/0"]}, "proxies": []}})
+    assert ap_network.console_open_to(svc, "192.168.8.0/24") is lets_in
+    assert ap_network.console_open_to(svc, "192.168.7.0/24") is (bind != "127.0.0.1")
+
+
+@pytest.mark.parametrize("change", [{"allow_console": True}, {"pwfile": "psk"}, {"op": "remove", "own": False}],
+                         ids=["opens the console", "has a password", "removes lhpc-ap"])
+def test_a_damaged_off_record_does_nothing(pc, change):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    if change.pop("own", True) is False:
+        nm.profiles[HOTSPOT]["connection.id"] = "lhpc-ap"
+        svc._net_cap_cache = None
+    assert svc.network_ap_off(apply=True, at_box=True).ok
+    rec = json.loads(svc._net_pending_path().read_text())
+    if "pwfile" in change:
+        change["pwfile"] = str(svc._paths.under("state", f"network-psk-{rec['op_id']}"))
+    svc._net_pending_path().write_text(json.dumps({**rec, **change}))
+    assert svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0) == 1
+    assert nm.did("down", "delete") == [] and nm.on == HOTSPOT
+
+
+def _shared_with(svc, *console, page):
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console))
+    config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444, allowed_cidrs=page)
+    svc._invalidate_config()
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypatch, on):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on = HOTSPOT if on else HOME
+    _shared_with(svc, "192.168.1.0/24", "10.42.0.0/24", page=["10.42.0.0/24", "192.168.1.0/24"])
+    applied = []
+    monkeypatch.setattr(svc, "webserver_apply", lambda **kw: applied.append(1) or types.SimpleNamespace(ok=True, summary=""))
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    assert "deleted" in "\n".join(svc.network_ap_off(remove=True).details)
+    assert svc.network_ap_off(remove=True, apply=True).ok
+    out, cfg = _helper(svc), svc.config()
+    assert out["ok"] and "note" not in out and list(nm.profiles) == [HOME] and nm.did("modify") == []
+    assert cfg.webserver.allowed_cidrs == ("192.168.1.0/24",) and cfg.webserver.remote_exposed
+    assert cfg.stackweb["meshcom"].allowed_cidrs == ("192.168.1.0/24",) and cfg.stackweb["meshcom"].remote
+    assert applied == [1] and not cfg.firewall.ap_enabled and svc.network_view()["ap"] == ""
+
+
+def test_a_page_open_only_to_the_removed_access_point_goes_back_to_the_box_itself(pc, monkeypatch):
+    # An empty list would mean every network.
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _shared_with(svc, "10.42.0.0/24", page=["10.42.0.0/24"])
+    monkeypatch.setattr(svc, "webserver_apply", lambda **kw: types.SimpleNamespace(ok=False, summary="nginx says no"))
+    assert svc.network_ap_off(remove=True, apply=True).ok
+    out, cfg = _helper(svc), svc.config()
+    assert out["ok"] and "nginx says no" in out["note"] and "press Apply on the Webserver page" in out["note"]
+    assert (cfg.webserver.bind, cfg.webserver.remote_exposed) == ("127.0.0.1", False)
+    assert cfg.stackweb["meshcom"].mode == "local"
+
+
+def test_a_failed_remove_keeps_profile_and_settings(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _shared_with(svc, "10.42.0.0/24", page=["10.42.0.0/24"])
+    assert svc.network_ap_off(remove=True, apply=True).ok
+    nm.stuck = True
+    out = _helper(svc)
+    assert not out["ok"] and "could not be removed" in out["error"] and HOTSPOT in nm.profiles
+    assert svc.config().webserver.allowed_cidrs == ("10.42.0.0/24",)
+
+
+def test_the_boxs_own_access_point_goes_off_but_is_never_removed(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.id"] = "lhpc-ap"
+    svc._net_cap_cache = None
+    svc._net_view_invalidate()
+    assert "only way" in svc.network_ap_off(apply=True).summary             # HomeWiFi comes back only without home rules
+    nm.cable = "192.168.7.2/24"
+    _console(svc, "192.168.7.0/24")
+    refused = svc.network_ap_off(remove=True, apply=True, at_box=True)
+    assert not refused.ok and "cannot be removed" in refused.summary
+    assert "comes back after a restart" in "\n".join(svc.network_ap_off().details)
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and nm.on != HOTSPOT
+
+
+@pytest.mark.parametrize("fault", ["", "fails", "no address"])
+def test_a_join_on_a_pc_is_kept_only_when_it_worked(pc, monkeypatch, fault):
+    svc, nm, _ = pc
+    monkeypatch.setattr(service_network, "time", ap_network.time)          # the wait for an address, on the box's clock
+    nm.ups = [fault or "ok"]
+    asked = "\n".join(svc.network_connect(ssid="Club").details)
+    assert "leaves the Wi-Fi 'HomeWiFi'" in asked and "own AP" not in asked and "AP goes DOWN" not in asked
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+    assert nm.profiles[HOTSPOT]["connection.autoconnect"] == "no"          # it would start before the helper has the password
+    out = _helper(svc)
+    assert out["ok"] is not bool(fault) and "own AP" not in out.get("error", "")
+    assert [p["connection.autoconnect"] for u, p in nm.profiles.items() if u != HOME] == ([] if fault else ["yes"])
+    assert nm.profiles[HOME]["connection.autoconnect"] == "yes" and PSK not in json.dumps(nm.calls)
+
+
+def test_a_stored_network_that_does_not_answer_is_kept(pc):
+    svc, nm, _ = pc
+    nm.ups = ["fails"]
+    assert svc.network_connect(uuid=HOME, allow_console=False, apply=True).ok
+    assert not _helper(svc)["ok"] and nm.profiles[HOME]["connection.autoconnect"] == "yes"
+
+
+def test_forget_asks_only_for_the_network_in_use(pc):
+    svc, nm, _ = pc
+    asked = svc.network_forget(HOME, ask=True)
+    assert asked.data["ask"] and "only connection" in "\n".join(asked.details) and HOME in nm.profiles
+    _made(svc, nm)
+    assert svc.network_forget(HOTSPOT, ask=True).ok is False                # the access point has its own button
+    assert svc.network_forget(HOME, ask=True).ok and list(nm.profiles) == [HOTSPOT]
+
+
+def test_a_scan_on_a_pc_leaves_out_its_own_access_point(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert "limited while this box runs its own AP" in svc.network_scan().summary
+    nm.on = HOME
+    assert svc.network_scan().ok and [r["ssid"] for r in svc.network_view()["scan"]] == ["Club"]
+
+
+def test_the_minute_watch_ends_a_joined_networks_console_step_on_a_box_without_an_access_point(pc, monkeypatch):
+    svc, _, _ = pc
+    assert svc._network_watch_tick() == (False, "no access point on this box")
+    svc._net_outcome_path().write_text(json.dumps({"ok": True, "op": "connect", "console": "pending", "firewall_cmd": "sudo x"}))
+    monkeypatch.setattr(svc, "_fw_nginx_decision", lambda: None)
+    monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False: types.SimpleNamespace(ok=True, data={}, summary=""))
+    assert svc._network_watch_tick()[0]
+    assert json.loads(svc._net_outcome_path().read_text())["console"] == "applied"

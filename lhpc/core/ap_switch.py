@@ -1,14 +1,16 @@
-"""Switching the box's access point on, and the access point the Network panel makes on a box without its own.
+"""Switching the box's access point on and off, and the access point the Network panel makes on a box without its own.
 
 `lhpc-ap` is a box's own access point, with the home rules of service_network.py. `lhpc-hotspot` is made here from a name
 and a password: it is on only after somebody switched it on and off again after a restart, and no other network profile of
 the box is changed for it. Both start through the same gate (ap_network.py) and the same detached helper."""
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 
 from . import ap_network, net_devices
+from .paths import PathContainmentError
 from .service_base import ActionResult
 
 _NO = {"none": "no Wi-Fi card was found", "unmanaged": "NetworkManager does not manage the Wi-Fi card on this box",
@@ -128,3 +130,126 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
                                   + f" NOW — reconnect your device to '{ap_network.ssid(svc)}' and open {url}")
     return ActionResult(True, "Switching the access point on NOW — join its Wi-Fi"
                               + (f" and open {url}" if allow_console else ""))
+
+
+def actions(svc) -> set:
+    """The panel's actions on this box, by their route names; the buttons and the routes follow it."""
+    if svc.network_supported():
+        return {"scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr", "ap-off"}
+    view = svc.network_view()
+    return ({"scan", "connect", "forget"} if view["can"] in ("ok", "no-ap") else set()) | (
+        {"ap", "ap-cidr", "ap-off", "ap-remove"} if view["ap"] else {"ap"} if view["can"] == "ok" else set())
+
+
+def _comes_back(view: dict) -> list:
+    """The stored Wi-Fi networks a box without home rules joins by itself once its access point is off."""
+    return [] if view["home"] else [c["name"] for c in view["stored"] if c["autoconnect"]]
+
+
+def off_refusal(svc, view: dict) -> str:
+    """Why a browser on the network may not switch the running access point off, "" when it may: the box must stay
+    reachable over another connection, on a network the console lets in, or join a stored Wi-Fi by itself."""
+    if _comes_back(view):
+        return ""
+    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["card"]]
+    if not others:
+        return "it is the only way to this box right now. Plug in a cable, or join a network below"
+    nets = [str(ipaddress.ip_interface(d["address"]).network) for d in others]
+    if any(ap_network.console_open_to(svc, net) for net in nets):
+        return ""
+    return (f"the console does not let {' or '.join(nets)} in, so you could not open it again. Add that network to its "
+            "Allowed CIDRs on the Webserver page and press Apply")
+
+
+def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
+    """Switch the access point off through the detached helper; `remove` also deletes the panel's own. At the box itself
+    (`at_box`) nothing can lock the operator out."""
+    name = svc._ap_profile()
+    if not (name and svc._network_authorized()):
+        return ActionResult(False, "network controls are not available on this box")
+    if remove and name == svc.AP_PROFILE:
+        return ActionResult(False, "the box's own access point cannot be removed")
+    svc._net_view_invalidate()
+    view = svc.network_view()
+    on = view["mode"] == "ap"
+    if not (on or remove):
+        return ActionResult(True, "The access point is off already", data={"done": True})
+    if on and not at_box and (why := off_refusal(svc, view)):
+        return ActionResult(False, f"Cannot switch the access point off from here: {why}")
+    if not apply:
+        return _off_question(view, remove, on)
+    stack, err = svc._net_op_lock("network-ap-off", name)
+    if err:
+        return ActionResult(False, f"Cannot switch the access point off: {err}")
+    with stack:
+        uuid = next((c["uuid"] for c in svc._nm_connections() if c["name"] == name), "")
+        why = "its profile is gone" if not uuid else svc._net_hand_over(
+            {"op": "remove" if remove else "off", "uuid": uuid, "ssid": name, "allow_console": False}, "")
+    if why:
+        return ActionResult(False, f"Cannot switch the access point off: {why}")
+    return ActionResult(True, "Removing the access point NOW" if remove else "Switching the access point off NOW")
+
+
+def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
+    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["card"]]
+    details, back = [], _comes_back(view)
+    if on:
+        details.append(f"  [warn] devices on the Wi-Fi '{view['ap_ssid']}' are cut off")
+        details += [f"  [then] the box stays connected: {d['label']} {d['address']}" for d in others]
+        if back:
+            details.append(f"  [then] the box joins its usual Wi-Fi by itself if it is in range: {', '.join(back)}")
+        elif all(d["kind"] == "cable" for d in others):
+            details.append("  [warn] " + ("leave the cable plugged in: without it" if others else "from then on")
+                           + " this box cannot be reached over a network"
+                           + (" until you restart it" if view["home"] else ""))
+    if remove:
+        details.append("  [remove] its name and password are deleted, the console and the pages of the stacks no longer let "
+                       "its network in, and the firewall's AP rules for it are switched off")
+    else:
+        details.append("  [note] it comes back after a restart" if view["home"] else
+                       "  [note] it stays off until you switch it on again, also after a restart")
+    return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details)
+
+
+def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
+    """The detached helper's part of `switch_off`, under its network lock."""
+    iface, address = ap_network.profile(svc) or ("", "")
+    rc, _out, err = svc._nmcli(["connection", "delete" if remove else "down", uuid], timeout=30.0)
+    svc._net_cap_cache = None
+    if rc != 0:
+        outcome["error"] = f"the access point could not be {'removed' if remove else 'switched off'}: {err.strip()[:300]}"
+        return 1
+    outcome["ok"] = True
+    if remove and address and (left := _close_to(svc, iface, str(ipaddress.ip_interface(address.split(",")[0]).network))):
+        outcome["note"] = left
+    return 0
+
+
+def _close_to(svc, iface: str, net: str) -> str:
+    """Take a removed access point's network out of the console's and the stack pages' Allowed CIDRs and its firewall rules
+    off; "" or what is left to do by hand. A page that let only this network in goes back to the box itself."""
+    from . import config
+    problems, changed = [], False
+    try:
+        with config.config_lock(svc._paths):
+            cfg = config.load_config(svc._paths)
+            if net in cfg.webserver.allowed_cidrs:
+                left, changed = [c for c in cfg.webserver.allowed_cidrs if c != net], True
+                config.save_webserver_config(svc._paths, allowed_cidrs=left, hold_lock=False,
+                                             **({} if left else {"bind": "127.0.0.1", "remote_exposed": False}))
+            for page, web in (cfg.stackweb or {}).items():
+                if net in web.allowed_cidrs:
+                    left, changed = [c for c in web.allowed_cidrs if c != net], True
+                    config.save_stackweb_config(svc._paths, page, allowed_cidrs=left, hold_lock=False,
+                                                **({} if left else {"mode": "local"}))
+    except (config.ConfigError, OSError, PathContainmentError) as exc:
+        problems.append(f"{net} could not be taken out of every page's Allowed CIDRs ({exc}): check them on the Webserver page")
+    svc._invalidate_config()
+    if changed and not (res := svc.webserver_apply()).ok:
+        problems.append(f"the web pages still let {net} in ({res.summary}): press Apply on the Webserver page")
+    fw = svc.config().firewall
+    if fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (iface, net):
+        res = svc.firewall_configure(ap_enabled=False, ap_interface=iface, ap_cidr=net)
+        if not res.ok:
+            problems.append(f"the firewall's AP rules are still on ({res.summary}): switch them off on the Firewall page")
+    return "; ".join(problems)

@@ -201,6 +201,7 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
 
 def test_connect_dry_run_text(tmp_path):
     svc = _svc(tmp_path)
+    _fake_nmcli(svc, _std_replies())
     res = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
     assert res.ok
     assert any("AP goes DOWN" in d for d in res.details)
@@ -221,11 +222,11 @@ def _http_9443(tmp_path):
 def test_join_texts_name_the_configured_scheme_and_port(tmp_path, monkeypatch):
     # red on f291e888b: the dry run and the join answer said https://<host>.local:8443 whatever was saved
     svc = _http_9443(tmp_path)
+    _fake_nmcli(svc, {**_std_replies(),
+        "connection add": (0, "Connection 'N' (33333333-4444-5555-6666-777777777777) successfully added.\n", "")})
     dr = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
     find = [d for d in dr.details if "[find]" in d]
     assert find and ".local:9443" in find[0] and "http://" in find[0] and ":8443" not in find[0], dr.details
-    _fake_nmcli(svc, {**_std_replies(),
-        "connection add": (0, "Connection 'N' (33333333-4444-5555-6666-777777777777) successfully added.\n", "")})
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     res = svc.network_connect(ssid="N", psk="pw", apply=True)

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import cmdbox %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
-{% block title %}{{ 'Join Wi-Fi' if op_target == 'connect' else 'Access point' }} — LoRaHAM Pi Control{% endblock %}
+{% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
 {% block content %}
   {# Dedicated network confirm (power_confirm pattern): the AP drops with the session, so
      everything the operator needs afterwards is said HERE, before the click. The Wi-Fi
@@ -47,7 +47,7 @@
           <ol><li>On your phone or laptop, join the Wi-Fi {% if plan.make %}by this name, with this password{% else %}<strong>{{ plan.ssid }}</strong>{% endif %}.</li>
             <li>Open <code>{{ plan.url }}</code>.</li></ol>
           <h3>How to get back</h3>
-          <p>Restart the box: the access point is off then{% if plan.cuts and plan.cuts.joins %}, and it joins {{ plan.cuts.network }} again{% endif %}.</p>
+          <p>On the Network panel: <strong>Switch access point off</strong>. Or restart the box: the access point is off then{% if plan.cuts and plan.cuts.joins %}, and it joins {{ plan.cuts.network }} again{% endif %}.</p>
         {% endif %}
         {% if op_target == 'connect' %}
           <input type="hidden" name="ssid" value="{{ ssid }}">
@@ -60,7 +60,10 @@
             </label>
           {% endif %}
           <input type="hidden" name="allow_console" value="{{ '1' if allow_console else '0' }}">
-          <button type="submit" class="warnbtn">Yes, join now — the AP goes down</button>
+          <button type="submit" class="warnbtn">Yes, join now{{ ' — the AP goes down' if own_ap }}</button>
+        {% elif op_target != 'ap' %}
+          {% if uuid %}<input type="hidden" name="uuid" value="{{ uuid }}">{% endif %}
+          <button type="submit" class="warnbtn">{{ {'ap-off': 'Yes, switch it off now', 'ap-remove': 'Yes, remove it now', 'forget': 'Yes, forget it'}[op_target] }}</button>
         {% else %}
           <button type="submit" class="warnbtn">{{ 'Yes, restart the AP now' if restart else 'Yes, switch it on now' }}</button>
         {% endif %}

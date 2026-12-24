@@ -118,6 +118,11 @@ class NetworkSim:
                     return 10, ""
                 p.update(zip(pairs[::2], pairs[1::2], strict=True))
                 return 0, ""
+            case ["connection", "down", key]:
+                if (p := self.find(key)) is None or p["connection.uuid"] != self._active:
+                    return 10, ""
+                self._active = ""
+                return 0, ""
             case ["connection", "delete", key]:
                 if (p := self.find(key)) is None:
                     return 10, ""
