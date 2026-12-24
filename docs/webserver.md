@@ -344,7 +344,8 @@ and on the stack web UIs, the first request of each TLS connection with a full h
 verified client certificate, with its subject (`CN=<label>`) as the user in nginx's `combined` layout.
 The query of an address is logged as `?...`: it can hold a login token (openHop's dashboard sends one).
 For the same reason `logs/nginx-error.log` leaves out nginx's `[error]` lines for requests to a stack web
-UI; the access log has a failed request with its status.
+UI; the access log has a failed request with its status. A line of level `crit` or higher is still written and can
+quote the address.
 
 ## Verifying effective state
 

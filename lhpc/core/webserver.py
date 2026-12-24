@@ -805,7 +805,8 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
 
         location / {{
             # An error line quotes the whole address, a login token in it too (the access log's format cuts it).
-            # So only nginx's own faults are written here; the access log has the failed request itself.
+            # So only `crit` and higher are written here, and such a line can still quote it; the access log has the
+            # failed request itself.
             error_log {_abs(paths, _ERR_LOG)} crit;
             if ($lhpc_need_auth_{tok}) {{ return 403; }}
 
