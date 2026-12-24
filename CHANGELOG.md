@@ -4,6 +4,7 @@
 
 - A repeater-only radio's page shows the MeshCore CLI's command again when the CLI is set to another node's port
 - `lhpc update meshtastic-web --yes` installs the Meshtastic web page; it printed "Nothing to do."
+- A self-update and `lhpc source-check` also name Graywolf and the Meshtastic web page when LHPC brings a newer version
 
 ## 0.17.2
 

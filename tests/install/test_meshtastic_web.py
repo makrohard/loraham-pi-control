@@ -317,6 +317,40 @@ def test_the_update_command_installs_a_stable_client_once_confirmed(tmp_path, mo
     assert (wc.read_provenance(svc._paths).get("selector") == "stable") is installed
 
 
+def _source_check(svc, monkeypatch, capsys, *target):
+    capsys.readouterr()
+    _cli(svc, monkeypatch, "source-check", *target, "--json")
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("target", [(), ("meshtastic",), ("meshtastic-web",)])
+def test_a_source_check_names_a_client_older_than_the_pin(tmp_path, monkeypatch, binary_receipt, capsys, target):
+    """`stacks_behind` is what a self-update reports, so the name in it is one `lhpc update` accepts and acts on."""
+    svc = _svc(tmp_path, monkeypatch)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _serve(monkeypatch, [])
+    _binary_client(svc, "0.0.1")
+    doc = _source_check(svc, monkeypatch, capsys, *target)
+    assert doc["data"]["stacks_behind"] == ["meshtastic-web"], doc
+    assert "have an update" in doc["summary"], doc
+    _binary_client(svc, wc.pin(wc.component(svc))[0])
+    doc = _source_check(svc, monkeypatch, capsys, *target)
+    assert doc["data"]["stacks_behind"] == [], doc
+
+
+def test_a_source_check_does_not_name_a_stable_an_absent_or_another_stacks_client(tmp_path, monkeypatch,
+                                                                                binary_receipt, capsys):
+    svc = _svc(tmp_path, monkeypatch)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _serve(monkeypatch, [_web("6" * 64, "stable", DAEMON_A, version="0.0.1")])
+    absent = _source_check(svc, monkeypatch, capsys, "meshtastic-web")
+    assert absent["ok"] and absent["data"]["stacks_behind"] == [], absent
+    assert svc.update("meshtastic-web", apply=True, source="stable").ok
+    assert _source_check(svc, monkeypatch, capsys, "meshtastic-web")["data"]["stacks_behind"] == []
+    _binary_client(svc, "0.0.1")
+    assert _source_check(svc, monkeypatch, capsys, "daemon")["data"]["stacks_behind"] == []
+
+
 # ---- the pairing with meshtasticd ------------------------------------------------------------
 
 def test_a_daemon_change_reads_unproven_in_status_and_doctor(tmp_path, monkeypatch, binary_receipt):

@@ -176,20 +176,20 @@ class MaintenanceOpsMixin:
         comps, err = self._source_check_targets(target)
         if err:
             return ActionResult(False, err, next_commands=["lhpc list"])
-        if not comps:
+        fetched = stackupdates.fetched_releases(self, target)      # {name: verdict}: they have no source to probe
+        if not (comps or fetched):
             return ActionResult(True, f"Nothing to check for '{target or 'all'}' — no component declares a source "
                                 "remote.", data={k: [] for _line, k in stackupdates.SWEEP_LINES})
         # An uninstalled optional component is excused from a stack check unless required for a build.
-        named_component = bool(target) and self.stack(target) is None
         excused = set()
-        if not named_component:
+        if not target or self.stack(target) is not None:           # not a component asked for by name
             # As `update()` draws it: a hard build dependency is not excused (RadioLib is `optional`, the daemon needs
             # it).
             required = {dep for c in comps if not c.optional for dep in c.build_requires}
             excused = {c.id for c in comps if not self._stack_scope_keeps(c, required)}
         results, details, stable_target = {}, [], stable_lane.resolver(self._system.runner.run, self._paths)
-        counts = {stackupdates.BEHIND: 0, stackupdates.UP_TO_DATE: 0, stackupdates.LHPC_FIRST: 0,
-                  stackupdates.UNKNOWN: 0, stackupdates.ERROR: 0}
+        counts = {v: [*fetched.values()].count(v) for v in (stackupdates.BEHIND, stackupdates.UP_TO_DATE,
+                  stackupdates.LHPC_FIRST, stackupdates.UNKNOWN, stackupdates.ERROR)}
         excused_counts = {stackupdates.UNKNOWN: 0, stackupdates.ERROR: 0}
         for c in comps:
             entry = self._update_probe(c, stable_target)
@@ -202,17 +202,15 @@ class MaintenanceOpsMixin:
                 note += " (optional, not installed — not counted)"
             details.append(f"  {c.id}: {note}")
         stackupdates.record(self._paths, results)
-        n = len(comps)
-        behind, uptodate = counts[stackupdates.BEHIND], counts[stackupdates.UP_TO_DATE]
+        n = len(comps) + len(fetched)
+        behind, uptodate, first = (counts[v] for v in (stackupdates.BEHIND, stackupdates.UP_TO_DATE, stackupdates.LHPC_FIRST))
         # Without the excused optionals; the summary uses these too.
         errs = counts[stackupdates.ERROR] - excused_counts[stackupdates.ERROR]
         unknown = counts[stackupdates.UNKNOWN] - excused_counts[stackupdates.UNKNOWN]
         excused_unresolved = sum(excused_counts.values())
-        unresolved = errs + unknown
         who = target or "all"
         # One unknown or error that is not excused makes the result not ok.
         # The summary's order: an update, LHPC first, could not check, up to date.
-        first = counts[stackupdates.LHPC_FIRST]
         rest = ((f" {first} need LHPC updated first." if behind and first else "") + (
             f" {errs} could not be checked — see details." if errs else f" {unknown} not comparable." if unknown else ""))
         if behind or first:
@@ -234,9 +232,11 @@ class MaintenanceOpsMixin:
         def unchecked(status, c):   # the probe failed, or an INSTALLED source (or unsafe binary) had nothing to compare
             return status == stackupdates.ERROR or (status == stackupdates.UNKNOWN and (self._binary_unsafe(c) or
                 source_fs.source_present(self._paths, self._paths.resolve_source(c.source.path))))
-        return ActionResult(unresolved == 0, summary, details=details, data={
+        details += [f"  {name}: {stackupdates.label(verdict)}" for name, verdict in fetched.items()]
+        return ActionResult(errs + unknown == 0, summary, details=details, data={
             "counts": counts, "checked": n, "excused": sorted(excused), "stacks_unchecked": stacks(unchecked),
-            "stacks_behind": stacks(lambda status, _c: status == stackupdates.BEHIND),
+            "stacks_behind": sorted(stacks(lambda status, _c: status == stackupdates.BEHIND) + [
+                name for name, verdict in fetched.items() if verdict == stackupdates.BEHIND]),
             "stacks_lhpc_first": stacks(lambda status, _c: status == stackupdates.LHPC_FIRST)})
 
     def source_check_view(self) -> dict:

@@ -8,6 +8,8 @@ verifies the new .deb against that release's own checksums.txt (graywolf-fetch.s
 
 import json
 
+import pytest
+
 from lhpc.core.lifecycle import BUILD_MARKER_TEXT
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -46,6 +48,19 @@ def test_installed_version_comes_from_the_tree_stamp_not_the_pin_name(tmp_path):
     assert fv["installed"] == "0.16.0"
     # FORWARD-ONLY: sitting ahead of the pin must NOT prompt a downgrade.
     assert fv["has_update"] is False
+
+
+@pytest.mark.parametrize("target", ["", "graywolf"])
+@pytest.mark.parametrize("installed, named", [("0.0.1", ["graywolf"]), ("999.0.0", [])])
+def test_a_source_check_names_a_release_older_than_the_pin(tmp_path, target, installed, named):
+    """A fetched release has no source to probe; `stacks_behind` is what a self-update reports, and `lhpc update` with
+    the name in it has something to do. One ahead of the pin (an upstream update) is not named."""
+    svc = _svc(tmp_path, installed=installed)
+    res = svc.source_check(target)
+    assert res.data["stacks_behind"] == named, res
+    assert any(d.strip().startswith("graywolf: ") for d in res.details), res          # rule-10: the row's own name
+    if named:
+        assert svc.update("graywolf", source=svc.stack_lane("graywolf")).data["changes"] == 1
 
 
 def test_upstream_state_is_ahead_only_when_newer(tmp_path):

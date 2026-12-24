@@ -224,6 +224,23 @@ def verdicts(svc, snapshot) -> dict:
     return out
 
 
+def fetched_releases(svc, target: str = "") -> dict:
+    """{name: verdict} of the installed releases that are fetched and have no source, for `target`
+    or ("") all: behind while this manifest pins a newer version. The name is the one `lhpc update` takes: the
+    Meshtastic web client's own, since an update of its stack leaves it when the binary is current. A `stable`/`dev`
+    web client does not follow the pin and is left out. Network-free."""
+    from . import web_client as wc
+    out = {}
+    for sid in [target] if target else [s.id for s in svc.stacks()]:
+        if (release := svc.fetched_version_state(sid)).get("installed"):
+            out[sid] = BEHIND if release["has_update"] else UP_TO_DATE
+    if target in ("", wc.DAEMON, wc.COMPONENT) and (comp := wc.component(svc)):
+        word = wc.state(wc.read_provenance(svc._paths), wc.pin(comp)[0], "")[0]
+        if word in ("behind", "current"):
+            out[wc.COMPONENT] = BEHIND if word == "behind" else UP_TO_DATE
+    return out
+
+
 def pinned_target(paths: Paths, comp) -> str:
     """The commit a bare Update installs for `comp` when its source follows the PIN, else "".
 
