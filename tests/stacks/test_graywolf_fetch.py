@@ -49,7 +49,8 @@ def test_upstream_checksum_lookup_survives_a_reader_that_stops_at_the_first_matc
                   + "".join(f"{i:064x}  graywolf_0.15.0_other{i}.tar.gz\n" for i in range(6000)))
     shims = tmp_path / "shims"
     shims.mkdir()
-    for name, body in {**SHIMS, "curl": ('#!/bin/sh\ncase "$*" in *checksums.txt) cat "$CK_FILE";;'
+    for name, body in {**SHIMS, "curl": ('#!/bin/sh\ncase "$*" in *checksums.txt) while [ "$1" != -o ]; do shift; done;'
+                                         ' cat "$CK_FILE" >"$2";;'
                                          ' *) exit 22;; esac\n')}.items():
         (shims / name).write_text(body)
         (shims / name).chmod(0o755)

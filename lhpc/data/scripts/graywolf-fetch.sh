@@ -63,7 +63,12 @@ if [ -z "$EXPECTED" ] && [ -n "$FROM_UPSTREAM" ]; then
     # the exact .deb name so a rename or a partial file cannot smuggle a different hash in.
     CK_URL="${BASE_URL}/v${VERSION}/checksums.txt"
     echo "[graywolf-fetch] upstream mode: reading ${CK_URL}"
-    CK="$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$CK_URL" || true)"
+    # Into a file, not $(curl): a repeated try replaces what the broken one left, instead of adding to it.
+    SUMS_FILE="$(mktemp)"
+    curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 20 --speed-limit 1 --speed-time 60 -o "$SUMS_FILE" "$CK_URL" \
+        || : >"$SUMS_FILE"
+    CK="$(cat "$SUMS_FILE")"
+    rm -f "$SUMS_FILE"
     [ -n "$CK" ] || die "could not fetch upstream checksums.txt for graywolf ${VERSION}"
     # Strip a trailing CR (CRLF-published checksums.txt) before matching the exact .deb name,
     # so a legitimate update is not aborted by line endings; a rename still cannot smuggle a
@@ -109,7 +114,8 @@ cleanup() {
 trap cleanup EXIT
 
 echo "[graywolf-fetch] ${DEB} (${ARCH}) <- ${URL}"
-curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "${WORK}/${DEB}" "$URL" \
+# A minute without a byte ends a try; the retry starts the next one.
+curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 20 --speed-limit 1 --speed-time 60 -o "${WORK}/${DEB}" "$URL" \
     || die "download failed: $URL"
 
 echo "${EXPECTED}  ${WORK}/${DEB}" | sha256sum -c - >/dev/null 2>&1 \

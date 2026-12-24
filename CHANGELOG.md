@@ -10,6 +10,7 @@
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
 - Changing the AP subnet while the box's own Wi-Fi is on: the Network panel restarts it on the new one, and goes back to
   the old one if that fails
+- A build tries the download of the Meshtastic web page or of Graywolf again when it stalls, instead of hanging
 
 ## 0.17.3
 
