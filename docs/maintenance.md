@@ -100,8 +100,9 @@ two gates; only `main` deploys ([demo/README.md](../demo/README.md#deploy)).
 `.github/workflows/wsl2-probe.yml`, on pushes to `main` and on dispatch, not a required check (a red run flags, it never
 blocks a landing or a release): the WSL2 probe, the first five blocks of the PC install page (up to the reboot) in WSL2
 Debian with systemd on a Windows runner, ending in one result line, also when a stage hangs: every step has its own time
-bound, and the line names a stage that ended on it. It checks out the tree without tests/, with Git's NTFS path check
-off (sysfs fixture paths hold ':', invalid on NTFS).
+bound, and the line names a stage that ended on it. A block that fails or a download that ran out makes the run red; a
+runner without WSL2, or a distro without systemd, does not. It checks out the tree without tests/, with Git's NTFS
+path check off (sysfs fixture paths hold ':', invalid on NTFS).
 
 `.github/workflows/lab-image.yml`, on a `v*` tag, on a `dev` push that touches the image's files and on dispatch:
 builds and start-checks the lab image; only a run on a tag pushes it ([testlab](testlab.md#the-lab-image)); not a

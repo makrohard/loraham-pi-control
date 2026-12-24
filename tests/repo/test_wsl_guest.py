@@ -191,6 +191,21 @@ def test_a_stage_that_wrote_its_own_result_line_keeps_it(tmp_path):
     assert (ev / "result.txt").read_text() == own and summary.read_text() == ""
 
 
+@pytest.mark.parametrize("verdict, red", [
+    ("DOC-RUN-OK blocks=5\nrc=0\n", False), ("DOC-RUN-FAILED block=005 (not up within 1200s)\nrc=1\n", True),
+    ("EXTERNAL-UNAVAILABLE what=doc-run-stage-apt\nrc=75\n", True), ("", True),
+], ids=["passed", "a-block-failed", "a-download-ran-out", "no-verdict"])
+def test_the_probe_is_red_unless_the_page_passed(tmp_path, verdict, red):
+    # after the upload, so that a red run keeps its evidence
+    *_, upload, last = _job()["steps"]
+    assert upload["uses"].startswith("actions/upload-artifact@") and last["if"] == "steps.page.outcome == 'success'"
+    (tmp_path / "verdict.txt").write_text(verdict)
+    (tmp_path / "result.txt").write_text("the result line\n")
+    r = subprocess.run(["bash", "-e", "-c", last["run"]], env={"PATH": "/usr/bin:/bin", "EV": str(tmp_path)},
+                       capture_output=True, text=True, timeout=30, check=False)
+    assert (r.returncode != 0) is red and r.stdout == "the result line\n", r.stderr
+
+
 def test_a_driver_without_python3_ends_in_its_own_result_line():
     assert ('python3 --version | tee -a "$EV/runner.txt" || {\n'
             '  echo "WSL2-PROBE RESULT: no python3 on the driver" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"; exit 1; }'
