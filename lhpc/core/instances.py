@@ -57,14 +57,14 @@ def keyed(comp) -> bool:
 
 def for_backend(comp, backends):
     """`comp` as the backends `backends` (a set) run it: its unkeyed claims and requirements, the keyed ones of those
-    backends, and depends_on plus their `backend_depends`. An unkeyed component is returned as is."""
+    backends, and their `backend_depends` before its depends_on. An unkeyed component is returned as is."""
     if not keyed(comp):
         return comp
     extra = backend_extra(comp, backends)
     return dataclasses.replace(
         comp, resources=tuple(r for r in comp.resources if not r.backend or r.backend in backends),
         requires=tuple(q for q in comp.requires if not q.backend or q.backend in backends),
-        depends_on=tuple(dict.fromkeys(comp.depends_on + tuple(extra))), backend_depends=())
+        depends_on=tuple(dict.fromkeys((*extra, *comp.depends_on))), backend_depends=())
 
 
 def on_radio(svc, comp, rid: str):

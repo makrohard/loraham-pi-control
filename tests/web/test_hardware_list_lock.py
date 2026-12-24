@@ -92,8 +92,8 @@ def _hold_after_read(monkeypatch):
     the same list) or the other was refused the config lock (the lock: it waits, and reads after this one's save)."""
     seen, real = _watch_flock(monkeypatch), radios.load
 
-    def load(paths):
-        state = real(paths)
+    def load(paths, models=None):
+        state = real(paths, models)
         with seen.cond:
             seen.reads += 1
             seen.cond.notify_all()

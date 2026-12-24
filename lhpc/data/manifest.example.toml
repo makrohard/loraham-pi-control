@@ -2570,13 +2570,13 @@ main = "meshcom-qemu"
     branch = "dev"
 
 # =====================================================================
-# Stack: meshcore — MeshCore node (openHop Core, daemon-backed, 868)
+# Stack: meshcore — MeshCore node (openHop Core, 868; per radio through the daemon or its own SX1262 driver)
 # =====================================================================
 [[stack]]
 id = "meshcore"
 name = "MeshCore (OpenHop)"
 license = "free"   # the Home card's licence mark (README "Free to use" column)
-summary = "MeshCore on openHop, daemon-backed on 868 (auto-starts the daemon). Mode: chat node, chat + repeater, or repeater only. Optional web GUI (browser, via the LHPC proxy) and CLI."
+summary = "MeshCore on openHop on 868, through the LoRaHAM daemon (auto-started) or driving an SX1262 radio itself. Mode: chat node, chat + repeater, or repeater only. Optional web GUI (browser, via the LHPC proxy) and CLI."
 main = "meshcore-node"
 
   [[stack.component]]
@@ -2618,12 +2618,13 @@ main = "meshcore-node"
   name = "MeshCore (OpenHop)"
   kind = "service"
   band = "868"
-  purpose = "The one openhop process on 868, via the LoRaHAM radio adapter: the MeshCore companion node (chat), or upstream's repeater hosting that companion inside it, or the repeater alone — selected by the `mode` setting."
+  purpose = "The one openhop process on 868, on the LoRaHAM daemon or on its own radio driver (`backend`): the MeshCore companion node (chat), or upstream's repeater hosting that companion inside it, or the repeater alone — selected by the `mode` setting."
   tx_capable = true
   # It consumes the live position feed for as long as it runs, so lifecycle planning
   # and status must know that.
   reads_position = true
-  depends_on = ["loraham-daemon", "meshcore-gps"]
+  depends_on = ["meshcore-gps"]
+  backend_depends = { daemon = ["loraham-daemon"] }   # the daemon backend reaches the radio through it (instances.for_backend)
   # The repeater program is a second pinned upstream source (LIBRARY component below): it is
   # installed into THIS venv, so both roles import the same pinned openHop Core.
   build_requires = ["openhop-repeater-src"]
@@ -2649,10 +2650,10 @@ main = "meshcore-node"
   # glue (LoRaHAM radio adapter, identity loading, persistence, GPS feed consumer) ships WITH lhpc as
   # the `meshcore_host` package-data asset and is installed into the same venv — so the checkout
   # stays an unmodified upstream tree, never a fork.
-  # This node reaches the radio over the loraham daemon's unix sockets and NEVER drives
-  # SPI/GPIO itself. openHop's packages for a radio it drives itself (python-periphery, pyusb)
-  # are in the venv, unused here. --system-site-packages keeps any system
-  # packages reusable; openhop's deps (pycryptodome, PyNaCl, pyyaml) are wheels on aarch64.
+  # On `backend = daemon` the node reaches the radio over the loraham daemon's unix sockets and never drives SPI/GPIO
+  # itself; on `spi` openHop's own driver does, with python-periphery and pyusb from the venv and spidev from the
+  # system. --system-site-packages keeps system packages reusable; openhop's deps (pycryptodome, PyNaCl, pyyaml)
+  # are wheels on aarch64.
   build_steps = [
     { argv = ["python3", "-m", "venv", "--system-site-packages", ".venv"] },
     { argv = [".venv/bin/pip", "install", ".", "pytest", "pytest-asyncio"], announce = "[install] openHop Core + its deps (pycryptodome, PyNaCl, …) into {source}/.venv — pip is quiet off-TTY; progress: watch {source}/.venv/lib grow" },
@@ -2675,6 +2676,34 @@ main = "meshcore-node"
     # 0600: this file carries the node's PRIVATE KEY (see `privatekey` below).
     mode = 0o600
     base = "{asset}/bases/meshcore.toml"
+      # How the host reaches the radio. No key = the daemon, so a daemon instance's file has none of these three.
+      [[stack.component.config_file.param]]
+      name = "radio_backend"
+      key = "backend"
+      section = "radio"
+      kind = "str"
+      hidden = true
+      omit_if_empty = true
+      from_backend = { daemon = "", spi = "spi" }
+      label = "Radio access (from the radio's backend)"
+      [[stack.component.config_file.param]]
+      name = "radio_board"
+      key = "board"
+      section = "radio"
+      kind = "str"
+      hidden = true
+      only_backend = "spi"
+      default = "{radio_preset}"
+      label = "Board of this instance's radio (backend spi only)"
+      [[stack.component.config_file.param]]
+      name = "radio_usb_device"
+      key = "usb_device"
+      section = "radio"
+      kind = "str"
+      hidden = true
+      only_backend = "spi"
+      default = "{usb_device}"
+      label = "USB bus:address of this instance's stick (backend spi only)"
       # The host's daemon sockets are its radio's framed DATA and CONF sockets.
       [[stack.component.config_file.param]]
       name = "data_socket"
@@ -2787,6 +2816,7 @@ main = "meshcore-node"
       name = "txpower"
       key = "txpower"
       from_panel = "POWER"
+      only_backend = "daemon"
       radio_power = true
       section = "radio"
       kind = "int"
@@ -2795,6 +2825,18 @@ main = "meshcore-node"
       max = 20
       label = "TX power dBm"
       advanced = true
+      # openHop's own default and range, and no `radio_power`: LHPC neither lowers nor caps it. Its own key, so the daemon's
+      # value stays saved. -8: openHop's driver fails on -9.
+      [[stack.component.config_file.param]]
+      name = "spi_txpower"
+      key = "spi_txpower"
+      only_backend = "spi"
+      section = "radio"
+      kind = "int"
+      default = "22"
+      min = -8
+      max = 22
+      label = "TX power dBm (backend spi only; openHop's own default 22, LHPC sets no limit)"
       [[stack.component.config_file.param]]
       name = "frequency"
       key = "frequency"
@@ -3038,6 +3080,16 @@ main = "meshcore-node"
     # through the meshcore-gps bridge's position feed, so its position follows the box
     # (and clears when the source goes stale). `fixed` writes static coordinates and
     # starts no bridge; `off` gives neither.
+    # Per radio: how the node reaches it. `spi` = openHop's own driver, for a radio with one of the `spi_chips`, a HAT or
+    # a USB stick; the claims, requirements, config rows and the daemon dependency follow it (`backend = ...` keys).
+    [[stack.component.param]]
+    name = "backend"
+    kind = "enum"
+    choices = ["daemon", "spi"]
+    default = "daemon"
+    spi_chips = ["sx1262"]
+    label = "Radio access — daemon (any radio) or spi (openHop drives an SX1262 HAT or USB stick itself); takes effect at the next start"
+
     [[stack.component.param]]
     name = "use_gps"
     kind = "enum"
@@ -3113,11 +3165,58 @@ main = "meshcore-node"
     key = "loraham.daemon-socket.{radio:868}"
     kind = "daemon-socket"
     mode = "consumer"
+    backend = "daemon"
     [[stack.component.resource]]
     key = "loraham.profile.868"
     kind = "daemon-profile"
     mode = "requirement"
     requirement = "MANAGED"
+    backend = "daemon"
+    [[stack.component.resource]]
+    key = "loraham.radio.{radio:868}"
+    kind = "radio-band"
+    mode = "exclusive"
+    backend = "spi"
+    note = "Owns the radio: the daemon and every other stack on it are refused."
+    # openHop's driver takes no bus lock, so a HAT needs the bus alone: `spi.bus.0` keeps out the daemon and Reticulum,
+    # `.unlocked` Meshtastic. A USB stick claims neither.
+    [[stack.component.resource]]
+    key = "spi.bus.0"
+    kind = "spi-bus"
+    mode = "exclusive"
+    backend = "spi"
+    claims_if = "spi"
+    [[stack.component.resource]]
+    key = "spi.bus.0.unlocked"
+    kind = "spi-bus"
+    mode = "exclusive"
+    backend = "spi"
+    claims_if = "spi"
+
+    [[stack.component.require]]
+    check_file = "/dev/spidev0.0"
+    backend = "spi"
+    needs_if = "spi"
+    install = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+    note = "SPI device. REBOOT after enabling. Soft chip selects (the spi0-0cs overlay): the driver sets the board's CS as a GPIO."
+    [[stack.component.require]]
+    groups = ["spi", "gpio"]
+    backend = "spi"
+    needs_if = "spi"
+    install = "sudo usermod -aG spi,gpio $USER"
+    note = "spi + gpio group membership — needed to drive the radio without root"
+    [[stack.component.require]]
+    check_file = "/var/lib/dpkg/info/python3-spidev.list"
+    backend = "spi"
+    needs_if = "spi"
+    install = "sudo apt install -y python3-spidev"
+    note = "Python spidev binding as a SYSTEM package (its dpkg receipt); the stack venv sees system packages."
+    [[stack.component.require]]
+    check_file = "/usr/include/libusb-1.0/libusb.h"
+    backend = "spi"
+    needs_if = "usb"
+    install = "sudo apt install -y libusb-1.0-0-dev"
+    note = "libusb, through which openHop drives a USB stick"
 
   [[stack.component]]
   id = "meshcore-webui"

@@ -6,7 +6,7 @@ import pytest
 import launch_band_fixture
 import radios_fixture
 
-from lhpc.core import radio_start
+from lhpc.core import instances, radio_start
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.services import ControllerService
 from lhpc.core.outcomes import CompResult, Outcome
@@ -257,7 +257,7 @@ def test_daemon_band_stop_orphans_only_that_bands_dependents(tmp_path, monkeypat
     from lhpc.core.model import RunState
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     launch_band_fixture.set_launch_band(svc, "kiss", "433")             # kiss (band-switchable) running on 433
-    smap = {s.id: s for s in svc.stacks()}
+    smap = {s.id: instances.stack_as(svc, s, instances.live) for s in svc.stacks()}        # as build_snapshot has them
 
     def fake_snapshot(_self):
         stacks = []

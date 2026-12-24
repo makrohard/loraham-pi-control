@@ -1,9 +1,11 @@
 # Stack: MeshCore (openHop)
 
-Daemon-backed MeshCore on 868 MHz — a chat (Companion) node, a repeater, or both in one process.
+MeshCore on 868 MHz — a chat (Companion) node, a repeater, or both in one process, per radio **through the LoRaHAM
+daemon** (backend `daemon`, the default, any radio) or **driving an SX1262 radio itself** (backend `spi`):
+[Backends](#backends).
 [openHop Core](https://github.com/openhop-dev/openhop_core) provides the MeshCore protocol; LHPC's
-host application `meshcore_host` connects it to the LoRaHAM daemon sockets and owns identity, GPS,
-persistence, readiness and lifecycle. The node never drives SPI or GPIO itself.
+host application `meshcore_host` connects it to the radio and owns identity, GPS, persistence, readiness and
+lifecycle.
 
 | | |
 |---|---|
@@ -15,13 +17,15 @@ persistence, readiness and lifecycle. The node never drives SPI or GPIO itself.
 | Identity | `<runtime>/config/secrets/<rid>/meshcore_identity.key` (0600) → the config's `[identity] key`; repeater: its key and dashboard password live in openHop's own file `state/<rid>/openhop/config.yaml` (0600), the dashboard's login-signing secret in `openhop_repeater_jwt.txt`. Updates and `uninstall` keep them; `lhpc clean meshcore --purge` removes them, so a reinstall is a new node |
 | Endpoints | ports on r1, each + 133 per further radio: Companion TCP `:5000` (chat modes; binds loopback while `meshcore_allow` is a loopback address or network (inside 127.0.0.0/8), else `0.0.0.0` (IPv4); with its direct-access row ticked a LAN CIDR is restricted in secure-default and open in compatibility mode, `0.0.0.0/0` is open in both; unticked, the firewall drops it) · repeater dashboard `127.0.0.1:8000` (repeater modes) · Web UI backend `127.0.0.1:8788` — reached through the LHPC proxy or an [SSH tunnel](../ssh-tunnel.md) |
 | Persistence | chat: `<runtime>/state/<rid>/meshcore/companion.db` (contacts, channels, routes, prefs, queued messages) · repeater modes: `<runtime>/state/<rid>/openhop/` (openHop's own `config.yaml` and `policy.yaml`, its SQLite/RRD, Glass certificates, plugins; the hosted Companion persists there) · Web UI: `<runtime>/state/<rid>/meshcore-webui/` (a display cache, never the identity) |
-| Resources | `tcp.port.<port>` for 5000 / 8000 / 8788 (r1's; + 133 per further radio) exclusive · `loraham.daemon-socket.{radio:868}` consumer · `loraham.profile.868` requirement `MANAGED` · `meshcore.companion-client` exclusive, advisory (webui and cli) |
-| Depends on | `loraham-daemon` (868, MANAGED), `meshcore-gps`; the hardware setup must serve 868 |
+| Resources | `tcp.port.<port>` for 5000 / 8000 / 8788 (r1's; + 133 per further radio) exclusive · backend `daemon`: `loraham.daemon-socket.{radio:868}` consumer, `loraham.profile.868` requirement `MANAGED` · backend `spi`: `loraham.radio.{radio:868}` exclusive, on a HAT also `spi.bus.0` and `spi.bus.0.unlocked` exclusive · `meshcore.companion-client` exclusive, advisory (webui and cli) |
+| Depends on | `meshcore-gps`; backend `daemon`: `loraham-daemon` (868, MANAGED); the hardware setup must serve 868 |
+| System | backend `spi`, a HAT: the SPI device of the [SPI policy](../architecture.md#radios-bands-and-resource-claims) ([deps](../cli.md#deps)), `spi` + `gpio` groups, `python3-spidev`; a USB stick: libusb and the [USB access](../usb-radios.md) |
 | Install channel | source only |
 
 ## Contents
 
 - [Settings](#settings)
+- [Backends](#backends)
 - [Mode](#mode)
 - [Position (GPS)](#position-gps)
 - [Web UI](#web-ui)
@@ -33,14 +37,16 @@ persistence, readiness and lifecycle. The node never drives SPI or GPIO itself.
 
 | param | default | notes |
 |---|---|---|
+| `backend` | `daemon` | how the node reaches the radio: [Backends](#backends); takes effect at the next start |
 | `preset` | `eu_uk_narrow` | RF preset (`eu_uk_long` / `eu_uk_medium` / `eu_uk_narrow`); narrow = 869.618 MHz, BW 62.5 kHz, SF8, CR8 — the T-Deck MeshCore firmware default |
 | `enable_tx` | on | off = RX only |
 | `node_name` | *(empty)* | max 31 bytes; the node's own name, never the operator callsign; the start is refused until set ([architecture](../architecture.md#identity-and-callsigns)) |
 | `meshcore_allow` | `127.0.0.1` | who may connect to TCP 5000 (no auth); drives the managed firewall; only the managed firewall in secure-default enforces it: without it, or in compatibility mode with direct access ticked, a non-loopback value opens the port to every network the box reaches |
-| `txpower`, `frequency` and the other radio values | the preset's, 14 dBm | set on the stack's **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), at most 20 dBm; a value saved there wins over the preset |
+| `spi_txpower` | 22 dBm | backend `spi`: TX power, -8 to 22, openHop's own default; LHPC sets no limit |
+| `txpower`, `frequency` and the other radio values | the preset's, 14 dBm | backend `daemon` (on `spi` only `frequency`, on the Config page): set on the stack's **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), at most 20 dBm; a value saved there wins over the preset |
 | `airtime` | 10 % | duty-cycle limit of the repeater modes, enforced by openHop over a 60 s window. Kept in openHop's file (below) |
 | `use_gps` | on | use the global position source |
-| `rf_log` | on | `logs/<rid>/rf-meshcore.log`, written by the host's radio adapter in every mode: frames received (RSSI/SNR) or sent (`ok` after `TX_RESULT_STATUS_OK`; `unconfirmed` when the result was never learned; a refused send writes nothing). Read at the next start; Decrypt: [logs](../logs.md#decrypt) |
+| `rf_log` | on | `logs/<rid>/rf-meshcore.log`, written by the host's radio adapter in every mode: frames received (RSSI/SNR) or sent (`ok` after `TX_RESULT_STATUS_OK`; `unconfirmed` when the result was never learned; a refused send writes nothing; backend `spi`: `ok`, or `unconfirmed` for every send that failed). Read at the next start; Decrypt: [logs](../logs.md#decrypt) |
 | `mode` | `chat` | see [Mode](#mode) |
 | `repeater_name` | *(empty)* | required in the repeater modes; the repeater's own name, never the operator callsign. Kept in openHop's file (below) |
 | `repeater_mode` | `forward` | upstream's behaviour: `forward` relays, `monitor` listens and advertises without relaying, `no_tx` only receives. Kept in openHop's file (below) |
@@ -54,6 +60,24 @@ daemon-side radio parameters live in [daemon](daemon.md).
 `state/<rid>/openhop/config.yaml` is authoritative for the repeater name, its behaviour, the duty cycle
 (`airtime`), the dashboard password and the repeater's identity; where to change them, and when:
 [openHop on LHPC](../openhop-on-lhpc.md#name-behaviour-password-identity-duty-cycle).
+
+## Backends
+
+| | `daemon` | `spi` |
+|---|---|---|
+| radios | any 868 radio | SX1262: the Waveshare HAT, the Meshstick, the PINE64 stick |
+| the radio belongs to | the daemon | openHop's own driver; the daemon does not run on this radio |
+| TX power | at most 20 dBm, 14 by default | up to 22 dBm, **22 by default**: lower `spi_txpower` before the first start if that is too much |
+| radio values | **Daemon radio parameters** panel, also live | preset, frequency and power on the Config page, at the next start; CRC is always on, LDRO automatic |
+| channel access | the daemon's managed TX and its listen-before-talk values | openHop's own listen-before-talk |
+| other radios | share the SPI bus | a HAT needs the SPI bus alone; a stick shares nothing |
+
+Backend `spi` is not yet proven on hardware: check with a second node that this one is heard.
+
+- A save of `spi` is refused for an SX127x radio, a start while the stick is not plugged in or not accessible, and on the
+  Waveshare HAT with kernel chip selects (its CS is GPIO 21).
+- LHPC looks up a stick's USB address at every start and openHop opens that one. When it is pulled out, the node stops.
+- "this MeshCore build cannot drive a radio itself" in the log: run `lhpc build meshcore` once.
 
 ## Mode
 
@@ -74,8 +98,8 @@ between them. The repeater is a distinct MeshCore node: its key, the dashboard p
 dashboard's login-signing secret are minted on the first repeater-mode start and reused, so a
 restart does not sign a dashboard login out. Its configuration lives in openHop's own file; what LHPC
 owns there, what it refuses and how a restart from openHop runs: [openHop on LHPC](../openhop-on-lhpc.md).
-Its dashboard shows the daemon link *ok* only while the daemon connection is up and, with TX enabled, the
-MANAGED-TX handshake is complete.
+Its dashboard shows the radio *ok* only while the daemon connection is up and, with TX enabled, the MANAGED-TX
+handshake is complete; on backend `spi` once the radio started.
 
 **Repeater dashboard** — `127.0.0.1:8000` on r1 (+ 133 per further radio), proxied as the page
 `meshcore-meshcore-node@<rid>` (`lhpc webserver proxy meshcore-meshcore-node@<rid>`; the page `meshcore@<rid>` is the Web UI); in `chat` the
@@ -160,7 +184,7 @@ node log is the truth.
 - **Identity.** The private key *is* the node (adverts are signed with it). The host application never mints: a missing or malformed key is a hard startup
   failure, never replaced. On the first run LHPC adopts a key found in the generated config's
   `[identity] key`, else mints one. The public key survives restart, rebuild, update and reinstall.
-- TX is allowed only after the connect handshake verified the daemon READY and MANAGED.
+- Backend `daemon`: TX is allowed only after the connect handshake verified the daemon READY and MANAGED.
 - The chat node keeps up to 512 messages that no client has fetched yet. After that, the oldest channel message makes
   room for a new one; when all of them are direct messages, the new one is dropped. Direct messages above 512 from an
   earlier version stay until a client has fetched them.
@@ -170,5 +194,7 @@ node log is the truth.
 
 - One app stack per radio ([kiss](kiss.md#notes)): not with meshtastic or reticulum on backend `spi` on its radio (they
   claim the radio exclusively), not with the daemon serving its radio for another client.
+- Backend `spi`: the radio claimed **exclusively**, not with the daemon serving it. On a HAT not with any other user of the
+  SPI bus: a daemon on another SPI radio, Reticulum or Meshtastic on backend `spi`.
 - `meshcore.companion-client`: advisory — one Companion client at a time, see
   [Command-line client](#command-line-client).

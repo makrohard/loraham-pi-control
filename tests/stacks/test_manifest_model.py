@@ -10,6 +10,7 @@ import contextlib
 
 import pytest
 
+from lhpc.core import instances
 from lhpc.core.manifest import load_manifest
 from lhpc.core.model import ResourceMode
 from lhpc.core.resources import radio_claim
@@ -128,9 +129,10 @@ def test_stack_dependencies_apps_depend_on_daemon():
     from lhpc.core.status import stack_dependencies
     deps = stack_dependencies(load_manifest())
     assert deps["daemon"] == []                 # foundation has no stack deps
-    for sid in ("chat", "kiss", "meshcom", "meshcore"):
+    for sid in ("chat", "kiss", "meshcom"):
         assert "daemon" in deps[sid], sid       # app stacks depend on the daemon stack
-    assert deps["meshtastic"] == []             # its daemon need is per instance (backend_depends), none declared
+    for sid in ("meshtastic", "meshcore"):
+        assert deps[sid] == [], sid             # their daemon need is per instance (backend_depends), none declared
 
 
 def test_native_chat_kiss_are_daemon_backed():
@@ -150,7 +152,7 @@ def test_optional_serial_kiss_requires_socat():
 
 def test_meshcore_daemon_backed_does_not_claim_direct_spi():
     comps = _index(load_manifest())
-    node = comps["meshcore-node"]
+    node = instances.for_backend(comps["meshcore-node"], {"daemon"})
     assert node.band == "868"
     assert "loraham-daemon" in node.depends_on       # auto-starts the daemon on 868
     # Daemon-backed: consumes the 868 socket, requires a profile, claims NO SPI.

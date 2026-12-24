@@ -45,7 +45,7 @@ repeater is stopped: a running openHop rewrites the whole file on its next save.
 
 | setting | owner | change it in |
 |---|---|---|
-| radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore): the preset, and the Daemon radio parameters panel. A value applied live on the Daemon page holds until the next start ([after a restart of the daemon: the last one MeshCore read](stacks/daemon.md#radio-parameters)); with daemon 1.5.0 or later a radio value, in FSK only `POWER` and `FREQ`, reaches openHop and the chat node within about 5 s; the radio text openHop sends over MQTT changes at its next start |
+| radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore): the preset, and the Daemon radio parameters panel; on [backend `spi`](stacks/meshcore.md#backends) the preset, frequency and TX power on the Config page, CAD at openHop's own defaults. On backend `daemon` a value applied live on the Daemon page holds until the next start ([after a restart of the daemon: the last one MeshCore read](stacks/daemon.md#radio-parameters)); with daemon 1.5.0 or later a radio value, in FSK only `POWER` and `FREQ`, reaches openHop and the chat node within about 5 s; the radio text openHop sends over MQTT changes at its next start |
 | HTTP bind (`127.0.0.1`, port 8000 on r1, + 133 per further radio; reached through LHPC's proxy), storage folder | LHPC | — |
 | where the position comes from while `use_gps` is on; time sync (always off) | LHPC | LHPC GPS / Settings |
 | LHPC's chat node (`chat+repeater`): its key, bind address, port, idle timeout (none), name, advert name and location | LHPC | LHPC Settings (MeshCore) |
@@ -227,7 +227,7 @@ dashboard or Outpost share one lock; further companions are not part of it
 | feature | why |
 |---|---|
 | setup wizard | LHPC completes the first-run setup |
-| CAD settings and calibration | channel access is the daemon's job |
+| CAD settings and calibration | channel access is the daemon's job; on backend `spi` openHop runs with its own defaults |
 | openHop's own updates (check, install, channel) | LHPC installs and updates the stack |
 | chat node advert name and location in the dashboard | LHPC owns its chat node (Settings, GPS) |
 | radio settings | LHPC owns the radio (Settings) |

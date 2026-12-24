@@ -12,7 +12,7 @@ from lhpc.core.model import (
     ResourceKind,
     ResourceMode,
 )
-from lhpc.core import resources
+from lhpc.core import instances, resources
 from lhpc.core.resources import interpret_conflicts, limit_radio_claims, radio_claim
 
 
@@ -62,7 +62,8 @@ def test_meshtastic_conflicts_with_daemon_on_868_radio_not_spi():
 
 def test_real_manifest_daemons_cooperate_on_spi():
     # The two daemon instances share SPI cooperatively -> NO spi.bus.0 conflict.
-    comps = [c for s in load_manifest() for c in s.components]
+    # MeshCore as on the daemon: on `spi` it takes the bus alone.
+    comps = [instances.for_backend(c, {"daemon"}) if c.id == "meshcore-node" else c for s in load_manifest() for c in s.components]
     conflicts = interpret_conflicts(comps, running_ids=set())
     assert not [c for c in conflicts if c.resource_key == "spi.bus.0"]
 

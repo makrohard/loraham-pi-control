@@ -181,21 +181,22 @@ The radio claims (the manifest writes `{radio:<band>}`, the radio the instance r
 radio of the band does not block a start, one whose radio is not known holds the whole band):
 
 - `loraham.radio.{radio:<band>}` — **provider** on the daemon for the band it runs; **exclusive** for a
-  direct radio user (meshtastic or reticulum on backend `spi`). One stack per radio, in both start checks and the
+  direct radio user (meshtastic, reticulum or meshcore on backend `spi`). One stack per radio, in both start checks and the
   status; a holder no record tells holds the whole band. Known, accepted limitation: the one known conflict this lets
   through is an Uputronics dual board with a stack on each module (CE0 + CE1).
 - `loraham.daemon-socket.{radio:<band>}` — **provider** on the daemon, **consumer** on every daemon-client
-  stack (kiss, meshcom, meshcore; meshtastic and reticulum on backend `daemon`).
+  stack (kiss, meshcom; meshtastic, reticulum and meshcore on backend `daemon`).
 - `spi.bus.0` — the shared SPI bus, **cooperative** in group `spi.bus.0`: the daemon (and the
   Reticulum node) serialise every transfer through the daemon's fail-closed
-  `<runtime>/state/loraham/spi0.lock` flock, so they may share the bus on different radios.
+  `<runtime>/state/loraham/spi0.lock` flock, so they may share the bus on different radios. **Exclusive** for meshcore on backend `spi` on a HAT, whose
+  driver takes no lock and never shares the bus.
 - `spi.bus.0.unlocked` — meshtasticd on backend `spi` drives the bus without that lock and claims this key
-  **exclusive**; so does the Reticulum node on backend `spi`. Which pairs share the bus: the policy below.
+  **exclusive**; so do the Reticulum node and meshcore on a HAT on backend `spi`. Which pairs share the bus: the policy below.
 
 **SPI policy.** With soft chip selects there is one SPI node, `/dev/spidev0.0` (overlay `spi0-0cs`;
 the chip selects are driven from userspace as GPIOs); kernel chip selects are below. The daemon's 433 radio
 is CS 8, its 868 radio CS 7, and meshtasticd's 868 radio CS 7. The daemon and the Reticulum
-interface take `spi0.lock`; meshtasticd on backend `spi` does not. LHPC refuses meshtastic + reticulum together and
+interface take `spi0.lock`; meshtasticd and meshcore on backend `spi` do not. LHPC refuses meshtastic + reticulum together and
 allows daemon + meshtastic on different radios. On backend `daemon` meshtasticd never opens the bus (its frames go
 through the daemon), so this policy and the warning below are about backend `spi` only.
 

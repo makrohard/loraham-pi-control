@@ -885,7 +885,7 @@ def _asset_inputs(raw: dict) -> tuple[str, ...]:
 def _check_backend_keys(cid: str, c: Component) -> None:
     """A `backend` key on a claim, a requirement, `backend_depends`, `backend_marker`, a config param's `from_backend` /
     `only_backend` or the `backend` param's `spi_radio_default` names a value of the component's own `backend` enum
-    param (instances.for_backend reads it per instance); never on a `gui` / `absent_file` requirement, whose readers
+    param (instances.for_backend reads it per instance), its `spi_chips` known radio chips; never on a `gui` / `absent_file` requirement, whose readers
     take the manifest as declared. `backend_marker` comes with a relative `marker_path` and a `marker_note`
     (instances.marker_ok, marker_refusal)."""
     keyed = ({r.backend for r in c.resources if r.backend} | {q.backend for q in c.requires if q.backend}

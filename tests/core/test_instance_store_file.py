@@ -96,7 +96,7 @@ def test_k6s2_an_explicit_graywolf_tnc_port_wins(tmp_path):
 
 
 DERIVED = ("data_socket", "config_socket", "companion_port", "db", "repeater_dashboard_port", "repeater_state_dir",
-           "gps_file", "cli_lock", "restart_cmd", "rf_log_path")
+           "gps_file", "cli_lock", "restart_cmd", "rf_log_path", "radio_board", "radio_usb_device")
 SECRET = (("meshcore", "privatekey"), ("meshcore", "repeater_key"), ("meshcore", "dashboard_password"),
           ("reticulum", "ifac_netkey"), ("reticulum", "internet_ifac_netkey"))
 

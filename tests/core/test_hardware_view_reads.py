@@ -12,10 +12,11 @@ from lhpc.core.services import ControllerService
 
 ROWS = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"))
 RUNNING = (("kiss", "loraham-kiss-tnc", "r1"), ("meshcore", "meshcore-node", "r2"), ("chat", "loraham-chat", "r1"))
-BOUND = 180         # measured: 149 on 15849daf, 152 with K7 (one read per GPS feed's verdict, 3 feeds: each
+BOUND = 195         # measured: 149 on 15849daf, 152 with K7 (one read per GPS feed's verdict, 3 feeds: each
                     # instance's feed, gps.feed_state_dirs); 158 on 389920cd; 174 on 2584ac4a (Meshtastic backend-keyed
                     # like Reticulum: +10 backend_of's static default of an unsaved SPI radio, +5 its live views, +1
-                    # the bridge's endpoint); 3119 on 97d39408 (the defect); was 87 at the bound's start
+                    # the bridge's endpoint); 189 with MeshCore backend-keyed too: +5 its live views, +10 its requirements
+                    # by transport (instances._needed); 3119 on 97d39408 (the defect); was 87 at the bound's start
 
 
 def test_one_hardware_view_reads_the_list_a_bounded_number_of_times(tmp_path, monkeypatch):

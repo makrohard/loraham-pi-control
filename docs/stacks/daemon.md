@@ -1,6 +1,6 @@
 # Stack: LoRaHAM daemon
 
-The radio owner behind every daemon-backed stack (kiss, graywolf, chat, voice, meshcom, meshcore; meshtastic and
+The radio owner behind every daemon-backed stack (kiss, graywolf, chat, voice, meshcom; meshcore, meshtastic and
 reticulum on `backend = daemon`): one `loraham_daemon` process per enabled radio of the hardware list (433/868 MHz).
 It never transmits on its own.
 

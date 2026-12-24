@@ -169,10 +169,10 @@ class ParamsConfigMixin:
                 and _instances.access(self, s, commands.own_rid(inst)) == "daemon")
 
     def _shown_file_params(self, target: str, comp, inst) -> list:
-        """`comp`'s config-file params the Config page shows for instance `inst`: not hidden, not the daemon panel's."""
+        """`comp`'s config-file params the Config page shows for `inst`: not hidden, not shown on or only for the daemon panel."""
         panel = self._panel_owned(target, inst)
         return [p for p in (comp.config_file.params if comp.config_file else ())
-                if not p.hidden and not (panel and p.from_panel)]
+                if not p.hidden and not (p.from_panel and (panel or p.only_backend == "daemon"))]
 
     def config_param_fields(self, target: str, inst=None) -> list[dict]:
         """The editable run and file params of the Config page as {component, name, kind ('run'|'file'), field

@@ -40,7 +40,8 @@ A stack runs on the radios of its band, so a stick's band decides its stacks:
 
 The [daemon](stacks/daemon.md) has no band: it runs on every radio. Chat, Voice and MeshCom need a 433 MHz radio,
 so on a PC they need the self-built stick. Meshtastic and Reticulum with `backend = spi` drive an SPI radio themselves
-and refuse a USB stick; their default, `backend = daemon`, runs on one.
+and refuse a USB stick; their default, `backend = daemon`, runs on one. MeshCore with `backend = spi` drives an 868 MHz
+stick itself ([Backends](stacks/meshcore.md#backends)).
 
 ## One USB id for every stick
 
