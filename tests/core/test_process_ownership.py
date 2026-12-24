@@ -670,17 +670,22 @@ def _svc_rt(tmp_path):
     return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
 
 
-def _write_reused_pid_marker(svc, name):
-    # A marker for OUR live pid but with a TAMPERED start time -> simulates PID reuse
-    # (the recorded process is gone; this pid now belongs to us/an unrelated process).
+def _own_marker(name, skew=0):
+    """A job marker for OUR live pid, its start time off by `skew`."""
     from lhpc.core import procident
-    d = jobs.jobs_dir(svc._paths); d.mkdir(parents=True, exist_ok=True)
     ident = procident.proc_identity(os.getpid())
-    body = (f'pid = {os.getpid()}\n'
-            f'starttime = {int(ident["starttime"]) + 999999}\n'
+    return (f'pid = {os.getpid()}\n'
+            f'starttime = {int(ident["starttime"]) + skew}\n'
             f'pgid = {ident["pgid"]}\nsid = {ident["sid"]}\n'
-            f'exec = "{ident["exec"]}"\nargv_fp = "{ident["argv_fp"]}"\nlog = "{name}"\n')
-    (d / f"{name}.job").write_text(body)
+            f'exec = "{ident["exec"]}"\nargv_fp = "{ident["argv_fp"]}"\nargv_len = {ident["argv_len"]}\n'
+            f'log = "{name}"\n')
+
+
+def _write_reused_pid_marker(svc, name):
+    # OUR live pid with a TAMPERED start time -> simulates PID reuse
+    # (the recorded process is gone; this pid now belongs to us/an unrelated process).
+    d = jobs.jobs_dir(svc._paths); d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.job").write_text(_own_marker(name, skew=999999))
 
 
 def test_log_running_rejects_reused_pid_marker(tmp_path):
@@ -699,9 +704,13 @@ def test_active_jobs_symlinked_jobs_dir_fails_closed(tmp_path):
     svc = _svc_rt(tmp_path)
     svc._paths.under("state").mkdir(parents=True, exist_ok=True)
     outside = tmp_path / "evil-jobs"; outside.mkdir()
-    (outside / "x.job").write_text('pid = 1\n')
-    os.symlink(outside, jobs.jobs_dir(svc._paths))                   # jobs dir is a symlink out
+    (outside / "build-x.job").write_text(_own_marker("build-x"))
+    d = jobs.jobs_dir(svc._paths)
+    os.symlink(outside, d)                                  # jobs dir is a symlink out
     assert svc.active_jobs() == []                          # unsafe dir -> no trusted jobs
+    d.unlink()
+    outside.rename(d)
+    assert len(svc.active_jobs()) == 1                      # the same marker in a real jobs dir is an active job
 
 
 def test_prune_logs_never_follows_symlinked_log(tmp_path):

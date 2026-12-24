@@ -198,7 +198,10 @@ def test_no_add_list_without_a_valid_hardware_list(web, tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch, [_dev("1-1.2", serial="ABCDEFGH12")], rows=None)
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / "config" / "radios.toml").write_text("[[radio]]\nid = 7\n")
-    assert "data-add-port=" not in web().get("/hardware/add").get_data(as_text=True)   # Add Hardware (W257)
+    r = web().get("/hardware/add")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and 'id="hardware-list-state"' in page       # the page says why it offers nothing
+    assert "data-add-port=" not in page
 
 
 

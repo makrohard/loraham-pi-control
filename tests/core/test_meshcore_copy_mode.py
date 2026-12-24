@@ -32,8 +32,10 @@ def test_a_copys_client_is_refused_by_the_copys_own_running_repeater_only_mode(t
 
 
 def test_the_bare_nodes_client_is_not_refused_by_the_copys_mode(tmp_path):
-    res = _svc(tmp_path).start("meshcore-webui", apply=False)
-    assert "repeater-only mode" not in res.summary
+    svc = _svc(tmp_path)
+    svc.write_config_files("meshcore-node", "868")                    # the bare node's own: chat
+    res = svc.start("meshcore-webui", apply=False)
+    assert res.ok, res
 
 
 def test_a_stopped_copys_client_follows_its_saved_mode_while_the_bare_node_runs(tmp_path):
@@ -43,7 +45,7 @@ def test_a_stopped_copys_client_follows_its_saved_mode_while_the_bare_node_runs(
     bare = ["/usr/bin/python", "-m", "meshcore_host", str(tmp_path / "config" / "files" / "meshcore.toml")]
     svc = ControllerService(system=FakeSystem(cmdlines_data={52: bare}).system, paths=Paths(runtime_root=tmp_path))
     res = svc.start("meshcore-webui", apply=False, inst=instances.copy_of(svc, "meshcore", "r4")[0])
-    assert "repeater-only mode" not in res.summary
+    assert res.ok, res
 
 
 def test_a_live_node_whose_running_mode_cannot_be_read_refuses_its_client(tmp_path):

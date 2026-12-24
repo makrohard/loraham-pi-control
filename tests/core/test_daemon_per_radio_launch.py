@@ -82,7 +82,7 @@ def test_a_client_whose_radios_daemon_is_ready_launches_no_daemon(tmp_path, monk
     svc, launches = _box(tmp_path, monkeypatch, ready=("r2",))
     sid, inst, band, _why = instances.resolve(svc, "kiss@r2")
     svc.start(sid, apply=True, band=band, inst=inst)
-    assert [x for x in launches if x[0] == DAEMON] == []
+    assert launches == [("loraham-kiss-tnc", "", "433")]     # the client alone
 
 
 def test_an_instances_daemon_settings_go_to_its_own_radios_socket(tmp_path, monkeypatch):

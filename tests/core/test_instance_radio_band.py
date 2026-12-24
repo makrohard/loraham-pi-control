@@ -102,7 +102,8 @@ def test_k8d_graywolf_on_r2_is_not_refused_by_kiss_running_on_r1(tmp_path, monke
     set_call(svc)
     launch_band_fixture.set_launch_band(svc, "kiss", "433")
     monkeypatch.setattr(svc, "_band_owner_is_up", lambda sid, snap=None: sid == "kiss")
-    sid, inst, band, _why = instances.resolve(svc, "graywolf@r2")
+    sid, inst, band, why = instances.resolve(svc, "graywolf@r2")
+    assert (why, band) == ("", "868")
     res = svc.start(sid, apply=False, band=band, inst=inst)
     text = "\n".join((res.summary, *res.details))
-    assert "already running on 433 MHz" not in text, text
+    assert res.ok and "already running on 433 MHz" not in text, text

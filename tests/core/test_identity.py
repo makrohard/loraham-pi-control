@@ -1055,8 +1055,9 @@ def test_save_only_rechecks_the_identity_inside_its_write(tmp_path, monkeypatch)
             svc.set_operator_identity(callsign="")     # lands at the transaction boundary
         return real_txn(paths, targets)
     monkeypatch.setattr(_sp, "apply_config_transaction", clear_global_then_commit)
-    client.post("/action", data={"_csrf": tok, "op": "start", "target": "chat", "confirmed": "yes",
-                                 "_params": "1", "_save": "stack", "pf_call": ""})   # SAVE-ONLY
+    r = client.post("/action", data={"_csrf": tok, "op": "start", "target": "chat", "confirmed": "yes",
+                                     "_params": "1", "_save": "stack", "pf_call": ""})   # SAVE-ONLY
+    assert (r.status_code, r.headers["Location"]) == (302, "/stacks?open=chat#stackrow-chat")
     assert svc._stored_param_value("chat", "file", "loraham-chat", "call") == "XX0XXA-3", \
         "Save-only must not persist a blank that can no longer inherit"
 

@@ -25,6 +25,7 @@ from repo_paths import REPO
 
 from lhpc.core import config as cfgmod
 from lhpc.core import lifecycle as lcmod
+from lhpc.core.ap_network import AP_CIDR_CONFIRM
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -747,8 +748,8 @@ def test_the_apply_refuses_an_invalid_value_and_changes_nothing(tmp_path, monkey
     """N2-N5 through the one apply (network_set_ap_cidr): refused, nothing stored, the AP profile
     not modified."""
     svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)
-    res = svc.network_set_ap_cidr(value, _WRONG_PHRASE)
-    assert not res.ok
+    res = svc.network_set_ap_cidr(value, AP_CIDR_CONFIRM)
+    assert not res.ok and res.data["reason"] == "invalid-value", res
     assert cfgmod.load_config(Paths(runtime_root=tmp_path)).network.ap_cidr == TODAY
     assert _modified(nm) == [] and nm.addr == ""
 
@@ -808,14 +809,13 @@ def _refused_cleanly(capsys):
 @pytest.mark.parametrize("value", _REFUSED_VALUES)
 def test_the_network_command_refuses_an_invalid_value(cli_box, capsys, value):
     """N9c (decided: `lhpc network --ap-cidr <CIDR|default> --confirm-phrase <phrase>`): the
-    command parses, refuses an invalid value with exit 1 and its own reason (the validator's
-    rule names network.ap_cidr; the phrase literal is not known here, so a refusal naming the
-    confirm phrase first is accepted too), stores nothing and modifies no profile."""
+    command parses, refuses an invalid value given with the right phrase with exit 1 and the
+    validator's own reason, which names network.ap_cidr, stores nothing and modifies no profile."""
     rt, nm = cli_box
-    rc = _cli(["network", "--ap-cidr", value, "--confirm-phrase", _WRONG_PHRASE])
+    rc = _cli(["network", "--ap-cidr", value, "--confirm-phrase", AP_CIDR_CONFIRM])
     text = _refused_cleanly(capsys)
     assert rc == 1
-    assert "network.ap_cidr" in text or "confirm" in text.lower(), text
+    assert "network.ap_cidr" in text, text
     assert cfgmod.load_config(Paths(runtime_root=rt)).network.ap_cidr == TODAY
     assert _modified(nm) == []
 

@@ -144,7 +144,7 @@ def test_controller_absent_from_stack_machinery(tmp_path):
 def test_normal_stack_not_refused(tmp_path):
     svc = _svc(tmp_path)
     res = svc.build("daemon")
-    assert "controller-managed" not in res.summary
+    assert res.ok and "controller-managed" not in res.summary, res
 
 
 # --------------------------------------------------------------------------- canonical origin
@@ -288,8 +288,8 @@ def _cache_path(rt: Path) -> Path:
     return rt / "state" / "selfupdate.json"
 
 
-@pytest.mark.parametrize("payload", ["[]", '"x"', "123", "null", '{"local": ["bad"]}',
-                                     '{"upstream": 5}', "not json at all"])
+@pytest.mark.parametrize("payload", ["[]", '"x"', "123", "null", '{"schema_version": 1, "local": ["bad"]}',
+                                     '{"schema_version": 1, "upstream": 5}', "not json at all"])
 def test_cache_wrong_shape_returns_empty(tmp_path, payload):
     paths = Paths(runtime_root=tmp_path)
     _cache_path(tmp_path).write_text(payload)
@@ -308,7 +308,10 @@ def test_cache_valid_envelope_parses(tmp_path):
 
 def test_cache_oversized_rejected(tmp_path):
     paths = Paths(runtime_root=tmp_path)
-    _cache_path(tmp_path).write_text('{"local":{}}' + " " * (65 * 1024))   # valid prefix + padding
+    valid = '{"schema_version": 1, "local": {"head": "zzz"}}'
+    _cache_path(tmp_path).write_text(valid)
+    assert selfupdate.read_cache(paths)["local"] == {"head": "zzz"}
+    _cache_path(tmp_path).write_text(valid + " " * (65 * 1024))
     assert selfupdate.read_cache(paths) == {}
 
 
@@ -339,7 +342,7 @@ def test_cache_directory_rejected(tmp_path):
 def test_cache_symlink_rejected(tmp_path):
     paths = Paths(runtime_root=tmp_path)
     target = tmp_path / "elsewhere.json"
-    target.write_text('{"local":{"head":"zzz"}}')
+    target.write_text('{"schema_version": 1, "local": {"head": "zzz"}}')   # valid, was it followed
     _cache_path(tmp_path).symlink_to(target)
     assert selfupdate.read_cache(paths) == {}
 
@@ -716,7 +719,10 @@ def test_all_get_pages_and_footer_are_cached_only(tmp_path, monkeypatch):
 
 def test_dashboard_has_no_controller_card(tmp_path):
     """The controller lives on /stacks (with its embedded Update UI) — NOT on the dashboard."""
-    assert "controller-row" not in _app(tmp_path).get("/").get_data(as_text=True)
+    r = _app(tmp_path).get("/")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and 'href="/stacks"' in page
+    assert "controller-row" not in page
 
 
 def test_stacks_controller_row_not_falsely_running(tmp_path):

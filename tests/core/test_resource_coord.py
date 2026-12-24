@@ -47,6 +47,7 @@ def test_disjoint_resources_do_not_block(tmp_path):
     svc = _svc(tmp_path)
     with reslock.operation_lock(svc._paths, "claim.loraham.radio.r2", "start", "meshtastic"):
         res = svc.run_action("start", "kiss", apply=True)     # kiss uses radio.433
+    assert res.results, res                      # the launches were tried, so the locks were taken
     assert "busy" not in res.summary.lower()     # not a resource conflict (fails for other reasons)
 
 
@@ -73,6 +74,7 @@ def test_start_does_not_hold_unrelated_source(tmp_path):
     with reslock.operation_lock(svc._paths, reslock.source_lock_key("src/meshcore-pi"),
                                 "update", "x"):
         res = svc.run_action("start", "chat", apply=True)         # different source tree
+    assert res.data.get("enforce_fields") == ["f_call"], res      # refused after the locks: no callsign here
     assert "busy" not in res.summary.lower()
 
 

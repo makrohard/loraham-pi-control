@@ -106,7 +106,7 @@ def test_clean_rechecks_running_after_locks(tmp_path, monkeypatch):
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_multi_source_update_holds_locks_across_groups(tmp_path, monkeypatch):
     # daemon stack updates TWO source groups (loraham-daemon + RadioLib). A Start injected
-    # BETWEEN the groups contends on the still-held source locks: typed refusal, nothing
+    # BETWEEN the groups meets the update that still runs: a refusal that names it, nothing
     # starts, and the second source is mutated only under the same original boundary.
     svc = _svc(tmp_path)
     start_results = []
@@ -127,8 +127,7 @@ def test_multi_source_update_holds_locks_across_groups(tmp_path, monkeypatch):
     assert fired["n"] == 1
     assert res.ok, res.details                             # update completed both groups
     assert start_results and not start_results[0].ok      # the injected Start was refused
-    blob = (start_results[0].summary + " ".join(start_results[0].details)).lower()
-    assert "progress" in blob or "busy" in blob or "block" in blob or "lock" in blob
+    assert "is busy: update on 'daemon'" in start_results[0].summary, start_results[0]
     assert not svc._fake.cmdlines_data                   # nothing actually started
 
 
