@@ -352,7 +352,8 @@ class DemoService(ControllerService):
         read. The argv is the component's process spec (what probes.process.matches accepts) and the option of each
         start-time TCP port (the console reads a movable port from argv); the instance is named by
         the record (lhpc's own launches are recorded; a daemon has no instance argv at all). `endpoints`: its
-        component's endpoints as (kind, address) rendered for its radio, the ones it serves while it runs."""
+        component's endpoints as (kind, address) rendered for its radio, the ones it serves while it runs. The pid is
+        above the kernel's highest (pid_max, 4194304): under CPython no process of the host has it."""
         import zlib
 
         from lhpc.core import commands, radios
@@ -375,7 +376,7 @@ class DemoService(ControllerService):
                         name = getattr(getattr(e, "firewall", None), "port_param", "")
                         arg = next((q.arg for q in c.run_params if name and q.name == name and q.arg), "")
                         argv += [arg, addr.rpartition(":")[2]] if kind == "tcp" and arg else []
-                    out.append((sid, r.id, r.band, c.id, 2000 + zlib.crc32(f"{sid}@{r.id}/{c.id}".encode()) % 30000,
+                    out.append((sid, r.id, r.band, c.id, 5_000_000 + zlib.crc32(f"{sid}@{r.id}/{c.id}".encode()) % 30000,
                                 argv, eps))
         return out
 
@@ -404,14 +405,32 @@ class DemoService(ControllerService):
     def _lifecycle(self):
         """lhpc's Lifecycle with the launch records lhpc would have written for the projected processes, read through
         like the procfs and verified while projected: a daemon names its radio only by its record (no instance argv),
-        and instances.instance_processes reads both."""
+        and instances.instance_processes reads both. Each process leads its own group, as a launch does; a signal to
+        the group (kill.py) ends it in the model."""
         lc = super()._lifecycle()
         lc.owned_inventory = lambda: ([{"launch_id": f"demo-{p[4]}", "stack": p[0], "rid": p[1], "band": p[2],
-                                        "component": p[3], "pid": p[4], "role": "", "launched_at": 0.0, "version": 1}
+                                        "component": p[3], "pid": p[4], "role": "", "launched_at": 0.0, "version": 1,
+                                        "starttime": 1, "pgid": p[4], "sid": p[4], "argv_len": len(p[5]),
+                                        "exec": p[5][0].rpartition("/")[2], "argv_fp": "demo", "boot_id": "",
+                                        "requested_target": p[0], "start_scope": "stack"}
                                        for p in self._projection()], [], "ok")
         lc.verify_owned = lambda rec: ((True, "verified") if any(rec.get("pid") == p[4] for p in self._projection())
                                        else (False, "process gone"))
+        lc._group_members = lambda pgid, sid: [{"pid": p[4], "starttime": 1} for p in self._projection() if p[4] == pgid]
+        lc._signal_members = lambda pgid, sid, sig: self._process_ended(pgid)
         return lc
+
+    def _process_ended(self, pid: int) -> None:
+        """A kill ended projected process `pid`: an optional part ends alone, a daemon leaves its band with the stacks
+        on it, any other process takes its stack down (the model runs a stack's required parts together)."""
+        for sid, _rid, band, cid, p_pid, _argv, _eps in self._projection():
+            if p_pid == pid:
+                if sid == "daemon":
+                    self.stop("daemon", apply=True, band=band)
+                elif self._opt_running(sid, cid):
+                    self._run_optional(sid, cid, False, True)
+                else:
+                    self._mark_stopped(sid)
 
     def _up(self, band: str, rid: str) -> bool:
         """A radio's daemon (`rid`) is up, or without a radio the band's daemon."""

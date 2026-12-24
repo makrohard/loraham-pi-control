@@ -125,8 +125,25 @@ def network():
     did["reset"] = svc.network_view() == first
     return did
 
+def records():
+    lc = svc._lifecycle()
+    return {r["component"]: lc._validate_owned_record(r["launch_id"] + ".json", r) for r in lc.owned_inventory()[0]}
+
+def kill():
+    def alive():
+        return sorted({p[3] for p in svc._projection()})
+    did = [alive()]
+    for sid in ("graywolf", "daemon"):
+        svc.start("daemon", apply=True, band="433")
+        page = f"/kill/{sid}?radio=r1"
+        did.append([ask("GET", page)[0], press(f"/kill/{sid}", page=page)[0], alive()])
+    return did
+
 part(forms)
 part(network)
+assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
+for fn in (records, kill):
+    part(fn)
 print(json.dumps(out, default=str))
 '''
 
@@ -162,3 +179,14 @@ def test_every_network_button_shows_its_result(views):
     assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", "", both]         # the set subnet, no preferred network
     assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
     assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]
+
+
+def test_kill_ends_the_processes_it_names(views):
+    before, stack, daemon = views["kill"]
+    assert before == ["graywolf", "loraham-daemon", "loraham-kiss-tnc"]
+    assert stack == [200, 200, ["loraham-daemon", "loraham-kiss-tnc"]]
+    assert daemon == [200, 200, []]
+
+
+def test_the_simulated_launch_records_pass_lhpcs_own_check(views):
+    assert views["records"] and set(views["records"].values()) == {""}
