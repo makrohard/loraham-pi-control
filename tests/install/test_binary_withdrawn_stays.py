@@ -10,7 +10,7 @@ import json
 import pytest
 
 from lhpc.core import binary_install as bi, binary_receipt as brx, reslock, source_registry
-from lhpc.core.install import DirtyReport
+from lhpc.core.install import DirtyReport, Installer
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ActionResult, ControllerService
@@ -279,6 +279,11 @@ def _moving_clone(monkeypatch, svc, commit):
 
         def _pending_journals(self):
             return state["pending"]() if "pending" in state else []
+
+        def pending_states(self):
+            return []
+
+        blocked_text = Installer.blocked_text    # the real words, over the two seams above
 
     monkeypatch.setattr(ControllerService, "_installer", lambda self: _Installer())
     monkeypatch.setattr(source_registry, "verify_identity", lambda *a, **k: (_Rec(), ""))

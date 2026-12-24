@@ -52,9 +52,7 @@ class AdmissionOpsMixin:
                     with reslock.operation_lock(self._paths, inst._index_key(), op, target):
                         inst._recover_scan()
                         if inst._pending_journals():
-                            raise SourceTxnBlocked(
-                                "source operation blocked — check state/source-txn/ and "
-                                "resolve it before any source operation")
+                            raise SourceTxnBlocked(inst.blocked_text("any source operation"))
                         for k in missing:
                             self._acquire_key(src_stack, k, op, target)
                 # OUTERMOST non-auto-install source op: with the source locks now held, recheck the
@@ -414,9 +412,7 @@ class AdmissionOpsMixin:
                             reslock.operation_lock(self._paths, inst._index_key(), op, target))
                         inst._recover_scan()
                         if inst._pending_journals():
-                            raise SourceTxnBlocked(
-                                "source operation blocked — check state/source-txn/ and "
-                                "resolve it before starting")
+                            raise SourceTxnBlocked(inst.blocked_text("starting"))
                     for k in keys:
                         if counts.get(k, 0) == 0:   # not held by an outer guard in THIS thread
                             self._acquire_key(stack, k, op, target)

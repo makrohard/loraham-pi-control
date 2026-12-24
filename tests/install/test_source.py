@@ -3882,7 +3882,7 @@ def test_prev_dirty_before_cleanup_is_retained_operator_only(tmp_path, monkeypat
         assert (prev / "file.txt").exists() and jf.exists()
     # and further source mutation stays blocked while the journal is unresolved
     blocked = inst.adopt_source(comp, force=True, source="dev")
-    assert blocked.status == "failed" and "recovery-required" in blocked.detail
+    assert blocked.status == "failed" and "src/app: prior-dirty" in blocked.detail, blocked.detail
 
 
 def test_an_lhpc_patched_checkout_still_carries_an_added_file(tmp_path, git, make_repo, installer):
@@ -4723,9 +4723,10 @@ def test_a_prior_kept_in_use_is_removed_by_the_next_command_or_named_prior_dirty
     assert not inst._pending_journals() and (saved / "log.txt").read_text() == "late\n"
 
 
-def _held_prior_update(tmp_path, git, make_repo, installer):
+def _held_prior_update(tmp_path, git, make_repo, installer, *, terminal=False):
     """An update whose archived prior is held by another process (a file in it open for
-    appending): `(inst, comp, holder, action)`; the holder ends on `holder.communicate("\\n")`."""
+    appending; `terminal`: only its working folder, as a shell left open there):
+    `(inst, comp, holder, action)`; the holder ends on `holder.communicate("\\n")`."""
     import subprocess
     import sys
     repo = tmp_path / "rt" / "local" / "app"
@@ -4739,10 +4740,67 @@ def _held_prior_update(tmp_path, git, make_repo, installer):
     git(repo, "commit", "-qam", "v2")
     holder = subprocess.Popen(
         [sys.executable, "-c", "import sys\nf = open(sys.argv[1], 'a')\nprint('open', flush=True)\n"
-         "sys.stdin.readline()", str(dest / "log.txt")],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+         "sys.stdin.readline()", os.devnull if terminal else str(dest / "log.txt")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=dest if terminal else None)
     assert holder.stdout.readline() == "open\n"
     return inst, comp, holder, inst.adopt_source(comp, force=True, source="dev")
+
+
+def _refusals(monkeypatch, inst, comp):
+    """`(svc, {op: its words})` of a build, a start and an update refused on the open journal; the
+    service uses `inst`, whose manifest knows src/app."""
+    svc = ControllerService(system=RealSystem(), paths=inst.paths)
+    monkeypatch.setattr(svc, "_installer", lambda: inst)
+    (inst.paths.runtime_root / "src" / "LoRaHAM_Daemon").mkdir(parents=True)
+    build = svc.build("chat", apply=True)
+    start = svc.start("daemon", apply=True)
+    update = inst.adopt_source(comp, force=True, source="dev")
+    assert not build.ok and not start.ok and update.status == "failed", (build, start, update)
+    return svc, {"build": build.summary, "start": start.summary, "update": update.detail}
+
+
+def test_a_refusal_names_the_terminal_that_holds_a_replaced_source(
+        tmp_path, git, make_repo, installer, monkeypatch):
+    # A shell left open in the replaced checkout: every refused operation names that process, as
+    # `lhpc status` does, not the by-hand repair; once it has ended the same build goes ahead.
+    inst, comp, holder, _action = _held_prior_update(tmp_path, git, make_repo, installer, terminal=True)
+    try:
+        svc, refused = _refusals(monkeypatch, inst, comp)
+        for op, text in refused.items():
+            assert f"pid {holder.pid}" in text and "prior-in-use" in text, (op, text)
+            assert "state/source-txn" not in text, (op, text)
+    finally:
+        holder.communicate("\n", timeout=10)
+    assert "blocked" not in svc.build("chat", apply=True).summary
+    assert not inst.paths.under("src", ".app.prev").exists()
+
+
+def test_a_refusal_names_the_kept_changes_and_the_command_that_moves_them(
+        tmp_path, git, make_repo, installer, monkeypatch):
+    # The other state a user clears: the terminal's process wrote into the replaced checkout.
+    inst, comp, holder, _action = _held_prior_update(tmp_path, git, make_repo, installer, terminal=True)
+    prev = inst.paths.under("src", ".app.prev")
+    (prev / "file.txt").write_text("late operator edit\n")
+    holder.communicate("\n", timeout=10)
+    _svc, refused = _refusals(monkeypatch, inst, comp)
+    for op, text in refused.items():
+        assert "prior-dirty" in text and f"mv {prev}" in text, (op, text)
+        assert "state/source-txn" not in text, (op, text)
+
+
+def test_a_refusal_on_an_update_that_recovery_cannot_finish_stays_by_hand(
+        tmp_path, git, make_repo, installer, monkeypatch):
+    # A commit in the new checkout while the old one was held: recovery keeps everything, so "the
+    # next command finishes it" (`update-interrupted`) would send the user in a circle.
+    inst, comp, holder, _action = _held_prior_update(tmp_path, git, make_repo, installer, terminal=True)
+    dest = inst.paths.under("src", "app")
+    (dest / "file.txt").write_text("mine\n")
+    git(dest, "commit", "-qam", "mine")
+    holder.communicate("\n", timeout=10)
+    _svc, refused = _refusals(monkeypatch, inst, comp)
+    assert [w for _r, w, _h in inst.pending_states()] == ["update-interrupted"]
+    for op, text in refused.items():
+        assert "state/source-txn/" in text and "update-interrupted" not in text, (op, text)
 
 
 def test_an_activated_journal_reads_prior_in_use_only_while_the_probe_finds_a_holder(

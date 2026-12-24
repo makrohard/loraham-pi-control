@@ -409,8 +409,8 @@ class Installer:
                 self._recover_scan()
                 if self._pending_journals():
                     action.status = "failed"
-                    action.detail = ("recovery-required: source operation blocked — check "
-                                     "state/source-txn/ and resolve it before any source operation")
+                    action.detail = self.blocked_text("any source operation",
+                                                      unnamed="recovery-required: ")
                     return action
                 with reslock.operation_lock(self.paths, self._source_lock_key(spec.path),
                                             "update", comp.id):
@@ -1350,6 +1350,17 @@ class Installer:
                             "or rolls it back (" + self._update_cmd(dest) + "); if it cannot, it "
                             "says recovery-required and names what to inspect"))
         return out
+
+    def blocked_text(self, before: str, unnamed: str = "") -> str:
+        """The refusal on a journal this command's own recovery left open: the `pending_states`
+        a user can clear (`prior-in-use`, `prior-dirty`), else `unnamed` and the by-hand text.
+        `update-interrupted` stays by hand: its "the next command finishes it" just failed."""
+        named = [f"{rel}: {word} — {how}" for rel, word, how in self.pending_states()
+                 if word in ("prior-in-use", "prior-dirty")]
+        if named:
+            return "source operation blocked — " + "; ".join(named)
+        return (f"{unnamed}source operation blocked — check state/source-txn/ and resolve it "
+                f"before {before}")
 
     def _pending_journals(self) -> bool:
         """True if ANY unresolved journal remains in the txn dir (blocks ALL source

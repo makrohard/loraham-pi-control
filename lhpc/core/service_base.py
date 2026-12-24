@@ -71,10 +71,12 @@ def busy_remedy(busy) -> str:
     return f"  wait for the {op} named above to finish, then run the same command again"
 
 
-# The details line of a refusal on `SourceTxnBlocked`: its message names one of three causes.
+# The details line of a refusal on `SourceTxnBlocked`: its message names one of these causes.
 TXN_BLOCKED_REMEDY = (
     "  if the line above names a busy lock, wait for that operation to finish and run the same "
     "command again; if it names an auto-install run, run the recovery it names first; if it names "
+    "a process, end it (a terminal open in that folder: leave the folder or close it) and run the "
+    "same command again; if it names a prior-dirty source, run the mv it prints first; if it names "
     "an unresolved source-transaction journal, nothing to run here — an earlier source update "
     "could not be finished or rolled back, and the box's operator resolves state/source-txn/ by "
     "hand, then retries")
