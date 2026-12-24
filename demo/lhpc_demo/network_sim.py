@@ -93,8 +93,8 @@ class NetworkSim:
         return next((p for p in self._profiles if key in (p["connection.uuid"], p["connection.id"])), None)
 
     def add(self, name: str, ssid: str, card: str, settings: dict) -> dict:
-        """The new profile of `nmcli connection add`; a network that is stored already is its profile."""
-        if (p := next((p for p in self._profiles if p["802-11-wireless.ssid"] == ssid), None)) is None:
+        """The new profile of `nmcli connection add`; one that is stored already under this name is its profile."""
+        if (p := next((p for p in self._profiles if p["connection.id"] == name), None)) is None:
             self._profiles.append(p := {**_profile(name, ssid, card=card), **settings})
         return p
 

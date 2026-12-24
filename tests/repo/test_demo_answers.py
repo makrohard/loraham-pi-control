@@ -285,14 +285,19 @@ def boxes():
     for name in ("pc", "two"):
         bridge.set_box(name)
         svc = bridge._svc
-        out[name]["on"] = switch_on(psk="a-demo-wifi-key")
+        out[name]["on"] = switch_on(ssid="demo-wifi", psk="a-demo-wifi-key")       # also the name of a stored network
+        out[name]["stored"] = [c["name"] for c in svc.network_view()["stored"]]
         out[name]["off"] = [press("/network/ap-off")[0], seen()]
         out[name]["again"] = switch_on()
         out[name]["removed"] = [press("/network/ap-remove")[0], seen()]
+    bridge.set_box("pi")
+    svc = bridge._svc
+    out["pi"]["asked"] = ask("POST", "/network/ap", next(s for a, s in buttons(panel()) if a == "/network/ap"))[1].text
+    svc._d("kiss")["installed"] = False                          # another box keeps the stacks, a reload keeps the box
     bridge.set_box("pi-cable")
     svc = bridge._svc
+    out["pi-cable"]["kiss"] = svc.is_installed("kiss")
     out["pi-cable"]["off"] = [press("/network/ap-off")[0], seen()]
-    svc._d("kiss")["installed"] = False                          # another box keeps the stacks, a reload keeps the box
     saved = bridge.dump_state()
     bridge.boot(saved)
     out["reload"] = [json.loads(bridge.boxes())["box"], bridge._svc.is_installed("kiss")]
@@ -491,6 +496,7 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
     assert first["two"]["devices"]["Wi-Fi card 2"] == "demo-wifi · 192.168.1.50/24 · wlan1"
     assert first["not-allowed"]["forms"] == [] and "49-lhpc-network.rules" in first["not-allowed"]["text"]
     assert "Switching on cuts demo-wifi" in first["pc"]["text"] and "Switching on cuts" not in first["two"]["text"]
+    assert "this cuts demo-wifi, the only connection" in " ".join(got["pi"]["asked"].split())
     assert got["pi-cable"]["off"][0] == 200 and got["pi-cable"]["off"][1]["mode"] == "off"
 
 
@@ -500,6 +506,7 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
 def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card, asks, wifi_1, wifi_2):
     got = views["boxes"][box]
     status, page, on, dropdowns = got["on"]
+    assert "name demo-wifi" in on["text"] and got["stored"] == ["demo-wifi", "demo-workshop"]
     assert status == 200 and dropdowns == (["Wi-Fi card"] if asks else []) and "Password" in page
     assert (on["mode"], on["ap"], on["devices"][card]) == ("ap", "lhpc-hotspot", "used by the access point · wlan0")
     assert got["off"][0] == 200 and (got["off"][1]["ap"], got["off"][1]["devices"][card]) == ("lhpc-hotspot", wifi_1)
@@ -510,6 +517,7 @@ def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card,
 
 
 def test_the_chosen_box_stays_over_a_reload_and_reset_shows_the_first_one(views):
+    assert views["boxes"]["pi-cable"]["kiss"] is False                               # taken off before the box was chosen
     assert views["boxes"]["reload"] == ["pi-cable", False] and views["boxes"]["reset"] == ["pi", True]
 
 
