@@ -3076,10 +3076,6 @@ main = "meshcore-node"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
-    # Position: a LIVE source (gpsd/auto->gpsd/nmea) is fed to the node continuously
-    # through the meshcore-gps bridge's position feed, so its position follows the box
-    # (and clears when the source goes stale). `fixed` writes static coordinates and
-    # starts no bridge; `off` gives neither.
     # Per radio: how the node reaches it. `spi` = openHop's own driver, for a radio with one of the `spi_chips`, a HAT or
     # a USB stick; the claims, requirements, config rows and the daemon dependency follow it (`backend = ...` keys).
     [[stack.component.param]]
@@ -3090,6 +3086,10 @@ main = "meshcore-node"
     spi_chips = ["sx1262"]
     label = "Radio access — daemon (any radio) or spi (openHop drives an SX1262 HAT or USB stick itself); takes effect at the next start"
 
+    # Position: a LIVE source (gpsd/auto->gpsd/nmea) is fed to the node continuously
+    # through the meshcore-gps bridge's position feed, so its position follows the box
+    # (and clears when the source goes stale). `fixed` writes static coordinates and
+    # starts no bridge; `off` gives neither.
     [[stack.component.param]]
     name = "use_gps"
     kind = "enum"

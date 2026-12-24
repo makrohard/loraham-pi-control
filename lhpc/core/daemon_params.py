@@ -269,7 +269,7 @@ MESHCORE_PRESETS = {"eu_uk_narrow": {},
 RETICULUM_MIN_POWER = 2
 
 # Stacks that talk to the daemon (get a panel). The `daemon` stack itself is handled per-radio
-# (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum) has its panel on `daemon` only.
+# (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum, meshcore) has its panel on `daemon` only.
 CLIENT_STACKS = ("chat", "kiss", "voice", "meshcom", "meshcore", "reticulum", "meshtastic")
 # Their short names on the pages.
 LABELS = {"chat": "Chat", "kiss": "KISS", "voice": "Voice", "meshcom": "MeshCom", "meshcore": "MeshCore",

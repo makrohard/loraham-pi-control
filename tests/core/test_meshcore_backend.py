@@ -177,7 +177,8 @@ def test_a_saved_power_arrives_as_it_is_and_leaves_the_daemons_alone(tmp_path, p
                                    inst=_inst(svc, "meshcore", rid)).ok
         assert _radio_table(svc, tmp_path, "r2")["spi_txpower"] == -8
         assert _radio_table(svc, tmp_path, "r1")["txpower"] == 11
-        assert not svc.save_config("meshcore", {"file_spi_txpower": "-9"}, inst=_inst(svc, "meshcore", "r2")).ok
+        for power, saved in (("-9", False), ("22", True), ("23", False)):
+            assert svc.save_config("meshcore", {"file_spi_txpower": power}, inst=_inst(svc, "meshcore", "r2")).ok == saved, power
 
 
 def test_on_the_daemon_the_file_has_no_key_of_the_other_backend(tmp_path):
@@ -196,6 +197,14 @@ def test_the_settings_show_one_power_that_counts(tmp_path):
         assert "backend" in shown("r1") and "txpower" not in shown("r1")            # the daemon panel has it
         assert {"backend", "spi_txpower", "frequency", "preset"} <= shown("r2") and "txpower" not in shown("r2")
         assert not {"radio_backend", "radio_board", "radio_usb_device"} & (shown("r1") | shown("r2"))
+
+
+def test_the_daemon_panel_is_there_on_the_daemon_only(tmp_path):
+    with _box(tmp_path, spi=("r2",)) as svc:
+        assert svc.daemon_params_view("meshcore", rid="r1") and svc.save_daemon_params("meshcore", {"POWER": "5"}, rid="r1").ok
+        assert svc.daemon_params_view("meshcore", rid="r2") == {}
+        res = svc.save_daemon_params("meshcore", {"POWER": "5"}, rid="r2")
+        assert not res.ok and "its radio settings are on its Config page" in res.summary
 
 
 def test_the_spi_bus_is_the_one_shipped_key_claimed_shared_and_alone(tmp_path):

@@ -1000,14 +1000,12 @@ def panel_dp(svc, sid: str, rid: str) -> dict:
 
 def dp_target(svc, target: str, rid: str) -> tuple:
     """(owner stack, is the daemon, rid's band, "") of `target`'s daemon settings on radio `rid`, or ("", False, "",
-    why): rid is no enabled radio, or `target` is no daemon client able to run on it (a SAVE_ONLY or APP_APPLIED stack:
-    only on the daemon backend)."""
+    why): rid is no enabled radio, or `target` is no daemon client able to run on it or not on the daemon backend there."""
     _inst, band, why = daemon_radio(svc, rid)
     sid, is_daemon = svc._owner_stack_id(target), svc._is_daemon_target(target)
     if not why and not is_daemon and not (daemon_params.is_client(sid) and rid in instances.radios_able(svc, sid)):
         why = f"{target} has no daemon parameters on {rid}"
-    if (not why and sid in daemon_params.SAVE_ONLY | daemon_params.APP_APPLIED
-            and instances.access(svc, svc.stack(sid), rid) != "daemon"):
+    if not why and not is_daemon and instances.access(svc, svc.stack(sid), rid) != "daemon":
         why = f"{sid}@{rid} uses backend spi: its radio settings are on its Config page"
     return (sid, is_daemon, band, "") if not why else ("", False, "", why)
 

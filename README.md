@@ -107,8 +107,8 @@ Other boards with those chips: choose the preset whose wiring matches
 ✅ no licence needed, within the ISM limits (frequency, power, duty cycle)\
 📜🛜 amateur-radio licence needed, no encryption
 
-Daemon-backed stacks start the daemon automatically; with backend `spi`, Meshtastic and Reticulum
-drive the radio themselves and cannot share it with the daemon (`lhpc` refuses the conflict).
+Daemon-backed stacks start the daemon automatically; with backend `spi`, Meshtastic, Reticulum
+and MeshCore drive the radio themselves and cannot share it with the daemon (`lhpc` refuses the conflict).
 Position (GPS) is one global source with a per-stack switch: [GPS](docs/gps.md).
 
 ## Configure & run stacks

@@ -175,7 +175,7 @@ class AdmissionOpsMixin:
                         and not r.key.startswith(_band_scoped)):
                     keys.add(instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst)))   # its own
         # Only a DAEMON-BACKED operation claims a daemon socket. A radio-direct stack
-        # (meshtastic, reticulum) drives the hardware itself and never touches one — adding the
+        # (meshtastic, reticulum, meshcore on spi) drives the hardware itself and never touches one — adding the
         # key for it would invent a conflict with every daemon client on the same band.
         serves_daemon = any(c.id == self.DAEMON_ID for _, c in order)
         from . import radio_start  # each band's radio by its id

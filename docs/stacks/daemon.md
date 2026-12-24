@@ -237,7 +237,7 @@ The daemon reads no position; the stacks that do are listed in [GPS](../gps.md).
 
 ## Conflicts
 
-- A **direct-SPI radio owner** (meshtastic or reticulum on backend `spi`) claims its radio exclusively:
+- A **direct-SPI radio owner** (meshtastic, reticulum or meshcore on backend `spi`) claims its radio exclusively:
   not while the daemon serves that radio, and vice versa. Per-radio model, the SPI bus lock and its one
   non-participant: [architecture](../architecture.md#radios-bands-and-resource-claims).
 - Client stacks obey **one app stack per radio** — see [kiss](kiss.md#notes).
