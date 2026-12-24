@@ -827,6 +827,26 @@ def test_no_refused_ap_start_changes_the_profile_and_the_next_press_checks_again
     assert svc.network_ap_now(apply=True).data == {"reason": "console-not-reachable"}
 
 
+@pytest.mark.parametrize("on", ["10.42.0.1/24", ""], ids=["ap-on", "client"])
+@pytest.mark.parametrize("meanwhile, named", [
+    ("another subnet", "10.44.0.0/24 meanwhile"), ("the console shuts it out", NEW), ("the firewall's rules go", "not saved and live")])
+def test_the_helper_starts_only_what_the_gate_approved(tmp_path, monkeypatch, meanwhile, named, on):
+    """Between the press and the helper's start another process can change what the checks looked at."""
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on)
+    _console(svc, [OLD, NEW])
+    assert svc.network_ap_now(apply=True).ok
+    if meanwhile == "another subnet":
+        cfgmod.set_network(svc._paths, ap_cidr="10.44.0.0/24")
+    elif meanwhile == "the console shuts it out":
+        _console(svc, [OLD])
+    else:
+        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: False)
+    svc._invalidate_config()
+    out = _helper(svc)
+    assert not out["ok"] and named in out["error"] and "was not started" in out["error"]
+    assert _modified(nm) == [] and (nm.addr, nm.on) == ("10.42.0.1/24", on)
+
+
 def _no_space(*_args, **_kw):
     raise OSError("no space left")
 

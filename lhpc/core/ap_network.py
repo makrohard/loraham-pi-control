@@ -5,7 +5,7 @@ The setting drives the AP profile's `ipv4.addresses` (<first host>/<prefix>), th
 previous effective setting and keeps one that differs; one that happens to equal it moves too, because nothing
 records who saved it. The AP start saves the candidate to the firewall only when nothing is saved; its gate then
 requires the saved firewall AP subnet to equal the candidate, with the rules live, and the console to let the new
-subnet in when it lets the old one in. The gate only decides: the detached helper writes the AP profile (`start`) and
+subnet in when it lets the old one in. The gate only decides: the detached helper repeats its checks, writes the AP profile (`start`) and
 goes back to the old address when the new one does not come up.
 """
 from __future__ import annotations
@@ -430,21 +430,33 @@ def drop_profile(svc, uuid: str) -> str:
     return "" if gone else " — but the access point's profile it made could not be removed"
 
 
-def start(svc, uuid: str, outcome: dict, pwfile: str = "", made: bool = False) -> int:
+def _refusal_now(svc, approved) -> ActionResult | None:
+    """The gate's decisions once more, right before the start: the setting is still the subnet the gate approved, and the
+    console and the firewall still let it go on. Nothing is saved here."""
+    if (refused := config_refusal(svc)) is not None:
+        return refused
+    if effective(svc) != approved:
+        return ActionResult(False, f"the AP subnet was changed to {effective(svc)} meanwhile: start the AP again")
+    return console_refusal(svc) or firewall_refusal(svc)
+
+
+def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False) -> int:
     """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, and NetworkManager
-    joins the box's usual Wi-Fi by itself."""
-    rc = _start(svc, uuid, outcome, pwfile)
+    joins the box's usual Wi-Fi by itself. `approved`: the subnet the gate let go on, from the pending record."""
+    rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc and made:
         outcome["error"] += drop_profile(svc, uuid)
     return rc
 
 
-def _start(svc, uuid: str, outcome: dict, pwfile: str) -> int:
+def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
     """Under the helper's network lock: the set subnet's address into the profile, the AP up, its
     address there. When that fails and the AP was on another subnet, the old address goes back and the AP starts on it,
-    but for a panel-made AP that was off.
-    The setting is read once more here: a change in the second since the gate's check goes unchecked."""
-    net = ap_subnet.validate(effective(svc))
+    but for a panel-made AP that was off."""
+    if (refused := _refusal_now(svc, approved)) is not None:
+        outcome["error"] = f"{refused.summary} — the AP was not started"
+        return 1
+    net = ap_subnet.validate(approved)
     wanted, read = ap_subnet.ap_address(net), profile(svc)
     if read is None:
         outcome["error"] = "the AP profile could not be read — the AP was not started"

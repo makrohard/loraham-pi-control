@@ -698,7 +698,8 @@ class NetworkOpsMixin:
         outcome: dict = {"ok": False, "op": op, "uuid": uuid, "console": "off"}
         try:
             if op == "ap":
-                rc = ap_network.start(self, uuid, outcome, pwfile, made=own and rec.get("made") is True)
+                rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
+                                      made=own and rec.get("made") is True)
                 if rc == 0 and allow_console:
                     self._net_open_console(outcome)
                 return rc

@@ -122,6 +122,7 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
 
 def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, made: bool = False) -> ActionResult:
     """The gates, then the hand-over to the detached helper, which also writes the subnet's address into the profile."""
+    cidr = ap_network.effective(svc)                        # the subnet that the checks approve, for the helper
     refused = ap_network.ap_start_gate(svc)                 # the candidate subnet first
     if refused is None:                                     # a firewall change may have begun since: an AP its clients
         refused = ap_network.firewall_refusal(svc)          # cannot join strands the operator
@@ -139,7 +140,8 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         # after this deliberate switch.
         svc._safe_unlink(svc._net_preferred_path())
         svc._net_apply_preference(svc._nm_connections(), "")
-    why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console, "made": made}, psk)
+    why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console, "made": made,
+                              "cidr": cidr}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
                                    + ("; the preferred-network flag was already cleared" if clears else ""))
