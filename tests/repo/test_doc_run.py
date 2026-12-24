@@ -30,7 +30,8 @@ FETCH = f"curl -fsSL {RAW}bootstrap-deps.sh -o bootstrap-deps.sh"
 CLONE = f"git clone {LHPC} {TARGET}"
 
 # The guest: every call logged with the command and whether ~/.curlrc and the apt drop-in exist at that moment (its
-# ssh options in opts.log); the machine-id, boot id, reboot and systemd state answered by the fake; the stage commands
+# ssh options in opts.log); the machine-id, boot mark, reboot (the next read still finds the
+# old boot; with $G/wsl the new one keeps the boot id) and systemd state answered by the fake; the stage commands
 # answered by name: each call takes the next line of answer-<step> ("ok" by default, else an rc, printing out-<step>
 # first), the dry-run answering "ok" with its fixture `Inst` lines; the drop-in's two calls run as sent with sudo dropped
 # and the drop-in's path mapped to $G/bound (each written file's bytes appended to bound-writes); any other sudo or
@@ -60,8 +61,9 @@ case $cmd in
     if [ "$rc" = 0 ] && [[ $c == "sh -c"* ]]; then cat "$G/bound" >> "$G/bound-writes"; fi; exit "$rc";;
   "cat /etc/machine-id") m=$(cat "$G/idmode")
     case $m in fail) exit 255;; host) exec cat "$FAKE_DRIVER/machine-id";; empty) exit 0;; *) echo "$m"; exit 0;; esac;;
-  "cat /proc/sys/kernel/random/boot_id") exec cat "$G/boot_id";;
-  "sudo systemctl reboot") echo "boot-2" > "$G/boot_id"; exit 0;;
+  "cat /proc/sys/kernel/random/boot_id /proc/1/stat") cat "$G/boot"; [ ! -e "$G/next" ] || mv "$G/next" "$G/boot"; exit 0;;
+  "sudo systemctl reboot") b=boot-2; [ ! -e "$G/wsl" ] || b=boot-1
+    printf '%s\n1 (systemd) S 0 1 1 0 -1 4194560 10 11 12 13 14 15 16 17 20 0 1 0 7001 23068672\n' "$b" > "$G/next"; exit 0;;
   "systemctl is-system-running") echo running; exit 0;;
   "sudo "*|"timeout "*) echo "fake ssh: no answer for: $cmd" >&2; exit 97;;     # never a real sudo or transfer
 esac
@@ -129,7 +131,8 @@ component = [
 
 
 def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfail=False, extract_only=False,
-         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail="", crlf=False, manifest=FIXTURE_MANIFEST):
+         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail="", crlf=False, manifest=FIXTURE_MANIFEST,
+         wsl=False):
     """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir).
     `host_id`: this driver's machine-id file (DOC_RUN_HOST_ID; None: no such file). `manifest`: the mirrored
     manifest's text (DOC_RUN_MANIFEST; None: unset, the shipped manifest)."""
@@ -139,7 +142,9 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
         d.mkdir(parents=True, exist_ok=True)
     (g / "home" / ".profile").write_text(f'PATH="{tools}:$PATH"\n')
     (g / "idmode").write_text(idmode)
-    (g / "boot_id").write_text("boot-1\n")
+    (g / "boot").write_text("boot-1\n1 (systemd) S 0 1 1 0 -1 4194560 10 11 12 13 14 15 16 17 20 0 1 0 9 23068672\n")
+    if wsl:
+        (g / "wsl").write_text("")
     if fail_on:
         (g / "fail_on").write_text(fail_on)
     _exe(tools / "git", GUEST_GIT)
@@ -152,6 +157,7 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
     _exe(g / "ssh", FAKE_SSH)
     _exe(drv / "bin" / "git", FAKE_DRIVER_GIT)
     _exe(drv / "bin" / "python3", FAKE_DRIVER_PY)
+    _exe(drv / "bin" / "sleep", "#!/bin/sh\n")                 # a wait's polls follow each other at once
     (drv / "gitmode").write_text(gitmode)
     if configfail:
         (drv / "configfail").write_text("")
@@ -262,14 +268,15 @@ def test_a_red_block_stops_the_run_with_its_rc(tmp_path):
     assert len(runs(g)) == 3
 
 
-def test_a_reboot_block_is_a_reboot_the_run_waits_for(tmp_path):
-    p, g, ev = _run(tmp_path, page(FETCH, CLONE, "sudo reboot", "echo after > m4"))
+@pytest.mark.parametrize("wsl, after", [(False, "boot-2 7001"), (True, "boot-1 7001")], ids=["own-kernel", "wsl2"])
+def test_a_reboot_block_is_a_reboot_the_run_waits_for(tmp_path, wsl, after):
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE, "sudo reboot", "echo after > m4"), wsl=wsl)
     assert p.returncode == 0, p.stdout + p.stderr
     cs = [c.split("\t")[0] for c in calls(g)]
     assert "sudo systemctl reboot" in cs and "bash -l -eo pipefail doc-run/003.sh" not in cs
     assert cs.index("sudo systemctl reboot") < cs.index("bash -l -eo pipefail doc-run/004.sh")
-    assert (g / "boot_id").read_text() == "boot-2\n" and (g / "home" / "m4").exists()
-    assert "boot-2" in (ev / "block-003.log").read_text()
+    assert (g / "home" / "m4").exists()
+    assert (ev / "block-003.log").read_text().splitlines()[0] == after
 
 
 def test_every_guest_call_ends_a_dead_connection_so_a_wait_bound_can_fire(tmp_path):

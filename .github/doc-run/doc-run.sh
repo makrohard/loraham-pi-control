@@ -72,7 +72,7 @@ done
 say "extracted ${#BLOCKS[@]} blocks; raw URL x$raw_n -> FROM; reset after the clone line"
 [ "$only" = 1 ] && { verdict "DOC-RUN-OK extract-only blocks=${#BLOCKS[@]}"; exit 0; }
 
-WORK=$EV; . "$REPO/.github/lane-b/guest.sh"         # g, wait_reboot, wait_up (guest.sh reads G_SSH at call time)
+WORK=$EV; . "$REPO/.github/lane-b/guest.sh"         # g, boot_mark, wait_reboot, wait_up (guest.sh reads G_SSH at call time)
 read -r -a G_SSH <<< "${DOC_RUN_SSH-}"
 [ "${#G_SSH[@]}" -gt 0 ] || { verdict "STOP: DOC_RUN_SSH is not set"; exit 2; }   # unset, empty or blank
 G_SSH=("${G_SSH[0]}" "${SSH_ALIVE[@]}" "${G_SSH[@]:1}")   # a dead connection ends the call (guest.sh SSH_ALIVE)
@@ -167,7 +167,7 @@ apt_staged=0
 for b in "${BLOCKS[@]}"; do
   n=$(basename "$b" .sh); t0=$(date +%s)
   if [ "$(tr -s ' \n' ' ' < "$b" | sed 's/^ //; s/ $//')" = "sudo reboot" ]; then
-    b0=$(g cat /proc/sys/kernel/random/boot_id) && [ -n "$b0" ] || fail "block=$n (no boot id before the reboot)"
+    b0=$(boot_mark) || fail "block=$n (no boot mark before the reboot)"
     g 'sudo systemctl reboot' > "$EV/block-$n.log" 2>&1 || true
     wait_reboot "$REBOOT_BOUND" "$b0" >> "$EV/block-$n.log" 2>&1 || fail "block=$n (no new boot within ${REBOOT_BOUND}s)"
     wait_up "$REBOOT_BOUND" >> "$EV/block-$n.log" 2>&1 || fail "block=$n (not up within ${REBOOT_BOUND}s)"
