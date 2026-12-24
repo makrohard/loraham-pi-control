@@ -74,6 +74,67 @@ def test_apply_reloads_running_master(tmp_path):
     assert ["nginx", "-s", "reload", "-c", conf] in fake.calls
 
 
+_OTHER_PID = 4194999                # above pid_max: a program that is not nginx's master
+
+
+@pytest.mark.parametrize("bind, held, taken", [
+    ("127.0.0.1", ("ipv4", "127.0.0.1"), True),
+    ("127.0.0.1", ("ipv4", "0.0.0.0"), True),                   # a wildcard on either side takes the port
+    ("0.0.0.0", ("ipv4", "127.0.0.1"), True),
+    ("127.0.0.1", ("ipv4", "127.0.0.2"), False),                # another address: nginx binds beside it
+    ("127.0.0.1", ("ipv6", "::"), True),                        # may hold IPv4 too
+    ("127.0.0.1", ("ipv6", "::1"), False),
+])
+def test_port_taken_goes_by_address_and_a_wildcard_on_either_side(bind, held, taken):
+    theirs = [Listener(*held, 8444, 2)]
+    assert webserver.port_taken(bind, 8444, theirs, {2: {_OTHER_PID}}, os.getpid()) is taken
+    assert webserver.port_taken(bind, 8445, theirs, {2: {_OTHER_PID}}, os.getpid()) is False   # another port
+
+
+@pytest.mark.parametrize("uid, owners, nginx_pid, taken", [
+    (None, {2: {_OTHER_PID}}, "self", True),                    # held by a process that is not nginx's master
+    (None, {2: {_OTHER_PID, "self"}}, "self", False),           # nginx's own socket
+    (None, {2: {_OTHER_PID}}, None, True),                      # no nginx runs: whoever holds it is another program
+    (None, {}, "self", False),                                  # its processes were not read: left alone
+    ("other", {}, "self", True),                                # another user's socket needs no process
+])
+def test_port_taken_goes_by_who_holds_the_socket(uid, owners, nginx_pid, taken):
+    me = {"self": os.getpid(), "other": os.getuid() + 1}
+    held = [Listener("ipv4", "127.0.0.1", 8444, 2, uid=me.get(uid))]
+    owners = {ino: {me.get(p, p) for p in pids} for ino, pids in owners.items()}
+    assert webserver.port_taken("127.0.0.1", 8444, held, owners, me.get(nginx_pid)) is taken
+
+
+def _apply_with_a_stack_page_on_8444(tmp_path, holder_of_8444, fake_cls=FakeSystem):
+    """Apply with a saved stack page on 0.0.0.0:8444 while a process `holder_of_8444` listens on 127.0.0.1:8444 and
+    nginx (its master: this process) holds the console's port. Returns (result, fake, paths)."""
+    svc0 = _svc(tmp_path)
+    assert svc0.webserver_init(dns_sans=["pi.local"]).ok
+    paths = svc0._paths
+    _live_master(paths)
+    _seed_meshcom_public(paths)
+    fake = fake_cls(commands=_apply_cmds(paths),
+                    listeners=[Listener("ipv4", "127.0.0.1", 8443, 1), Listener("ipv4", "127.0.0.1", 8444, 2)],
+                    owners={1: os.getpid(), 2: holder_of_8444})
+    return ControllerService(system=fake.system, paths=paths).webserver_apply(), fake, paths
+
+
+def test_apply_refuses_a_port_another_program_listens_on_before_it_changes_anything(tmp_path):
+    # nginx cannot bind a port that another program holds, and a reload then keeps its whole old config while it
+    # reports success. So Apply refuses first and names the port: nothing is promoted, reloaded or restarted.
+    r, fake, paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID)
+    assert not r.ok and "8444" in r.summary and "in use by another program" in r.summary
+    assert not Path(_conf(paths)).exists()
+    assert not [c for c in fake.calls if c[:2] in (["nginx", "-s"], ["nginx", "-t"]) or c[0] == "systemctl"]
+
+
+def test_apply_moves_a_port_that_nginx_itself_holds_on_the_other_side(tmp_path):
+    # The same listener, but nginx's own (a page that goes from this box only to the network): no clash, Apply restarts.
+    r, fake, paths = _apply_with_a_stack_page_on_8444(tmp_path, os.getpid(), _StackRestartFlipsFake)
+    assert r.ok, r.summary
+    assert ["systemctl", "--user", "restart", "lhpc-nginx.service"] in fake.calls
+
+
 class _RestartFlipsFake(FakeSystem):
     """Effective console listener stays loopback until the nginx UNIT is restarted, then flips to
     0.0.0.0 — models the reload-cannot-rebind-a-held-socket reality behind F3."""
@@ -1919,6 +1980,21 @@ def test_start_service_prereqs(monkeypatch, tmp_path):
     monkeypatch.delenv("INVOCATION_ID", raising=False)
     r = _svc_webserver_corrections(tmp_path).webserver_start_service()          # no nginx (FakeSystem) -> refused
     assert not r.ok and "nginx is not installed" in r.summary
+
+
+def test_start_service_refuses_a_port_another_program_listens_on(monkeypatch, tmp_path):
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    svc0 = _svc_webserver_corrections(tmp_path); assert svc0.webserver_init(dns_sans=["pi.local"]).ok
+    paths = svc0._paths
+    fake = FakeSystem(commands={
+        ("nginx", "-v"): CR(0, "", ""),
+        ("nginx", "-t", "-c", _staged_webserver_corrections(paths)): CR(0, "", "ok"),
+        ("systemctl", "--user", "enable", "--now", "lhpc-nginx.service"): CR(0, "", ""),
+    }, listeners=[Listener(family="ipv4", ip="0.0.0.0", port=8443, inode=1)], owners={1: _OTHER_PID})
+    r = ControllerService(system=fake.system, paths=paths).webserver_start_service()
+    assert not r.ok and "8443" in r.summary and "in use by another program" in r.summary
+    assert ["systemctl", "--user", "enable", "--now", "lhpc-nginx.service"] not in fake.calls
+    assert not _live(tmp_path).exists()                    # nothing promoted
 
 
 def test_start_service_enables_and_starts(monkeypatch, tmp_path):

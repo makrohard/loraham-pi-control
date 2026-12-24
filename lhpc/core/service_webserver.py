@@ -1949,6 +1949,8 @@ class WebserverOpsMixin:
         policy = self._ws_policy(proxies, config)
         if automatic and not self._ws_confirmed(policy):
             return ActionResult(False, "other web server settings are saved and not applied", data={"reason": "waits"})
+        if (refused := self._ws_port_refusal(config.webserver, proxies)) is not None:
+            return refused
         # With the managed firewall installed, a new or wider listener beyond loopback waits until it is protected. The
         # config is saved already: only the activation is gated.
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
@@ -1962,6 +1964,15 @@ class WebserverOpsMixin:
         return webserver_restart.wrap(self._webserver_apply_after_gate(config.webserver, proxies, policy, restart_later,
                                                                        wait),
                                       lambda res: self._with_gate_note(res, gate_msg, gate_cmds))
+
+    def _ws_port_refusal(self, cfg, proxies) -> ActionResult | None:
+        """The refusal of an Apply or a start when another program listens where nginx is to listen
+        (`webserver.port_in_use`), else None. It comes before the config is promoted."""
+        if (hit := _ws.port_in_use(self._system, self._paths, cfg, proxies)) is None:
+            return None
+        return ActionResult(False, f"port {hit[0]} ({hit[1]}) is in use by another program — nothing was applied",
+                            details=["Stop that program or save another port, then try again."],
+                            data={"reason": "port-in-use", "port": hit[0]})
 
     def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False,
                                     wait: bool = True) -> ActionResult:
@@ -2125,6 +2136,8 @@ class WebserverOpsMixin:
                 self._paths)["server_cert"].get("present"):
             return ActionResult(False, "no HTTPS server certificate — run `lhpc webserver init` "
                                 "first", next_commands=["lhpc webserver init"])
+        if (refused := self._ws_port_refusal(cfg, proxies)) is not None:
+            return refused
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
             self._prospective_nginx_ports(config))
         if not allowed:

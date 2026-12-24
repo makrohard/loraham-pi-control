@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as _dt
 import ipaddress
 import json
+import os
 from dataclasses import dataclass
 
 from . import commands, exposure_hints, pki
@@ -608,12 +609,55 @@ def _ssl_suffix(scheme: str) -> str:
     return " ssl" if scheme == "https" else ""
 
 
+def _console_bind(cfg: WebserverConfig) -> str:
+    # Bind is a validated host literal. FAIL-SAFE: unless remote exposure is explicitly enabled
+    # we ALWAYS listen on loopback, regardless of a stale `bind` value — so a leftover 0.0.0.0
+    # can never open a remote listener by itself.
+    return cfg.bind if cfg.remote_exposed else "127.0.0.1"
+
+
 def _listen(cfg: WebserverConfig) -> str:
-    # Bind is a validated host literal; port a validated int. FAIL-SAFE: unless remote
-    # exposure is explicitly enabled we ALWAYS listen on loopback, regardless of a stale
-    # `bind` value — so a leftover 0.0.0.0 can never open a remote listener by itself.
-    bind = cfg.bind if cfg.remote_exposed else "127.0.0.1"
-    return f"listen {bind}:{cfg.port}{_ssl_suffix(cfg.scheme)};"
+    return f"listen {_console_bind(cfg)}:{cfg.port}{_ssl_suffix(cfg.scheme)};"   # the port is a validated int
+
+
+def wanted_listeners(cfg: WebserverConfig, stack_webs) -> list:
+    """(address, port, whose) of each listener the rendered config asks nginx for: the console's and one per enabled
+    stack page."""
+    return [(_console_bind(cfg), int(cfg.port), "the console")] + [
+        (page_policy(s.swc)["bind"], int(s.swc.port), f"the {s.swc.stack_id} web page")
+        for s in stack_webs if s.swc.enabled]
+
+
+def port_taken(bind: str, port: int, listeners, owners: dict, nginx_pid) -> bool:
+    """Whether a program other than this box's nginx listens where nginx would have to bind `bind`:`port`: on that
+    address, or with a wildcard address on either side (an IPv6 `::` socket can take IPv4 too; /proc does not tell).
+    A socket of another user is another program's. One of this user's is judged by the processes that have it open
+    (`owners`, `ProcFs.socket_owners`): another program's when nginx's master (`nginx_pid`; None: none runs) is not
+    among them. With no process read for it, it is left alone."""
+    for ln in listeners:
+        if ln.port != int(port):
+            continue
+        if not (ln.ip == "::" if ln.family == "ipv6" else ln.ip == bind or "0.0.0.0" in (ln.ip, bind)):
+            continue
+        holders = owners.get(ln.inode)
+        if ln.uid not in (None, os.getuid()) or (holders and nginx_pid not in holders):
+            return True
+    return False
+
+
+def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple | None:
+    """(port, whose) of the first listener the config asks for (`wanted_listeners`) that another program holds on the
+    live box (`port_taken`), else None; None too when the listeners cannot be read. nginx cannot bind such a port, and
+    a reload then keeps its whole old config and still reports success."""
+    from . import listeners as _listeners
+    try:
+        live = system.procfs.tcp_listeners()
+    except Exception:
+        return None
+    owners = system.procfs.socket_owners(_listeners.OWNER_BUDGET_S)
+    master = _read_pid(paths) if nginx_master_active(paths) else None
+    return next(((port, whose) for bind, port, whose in wanted_listeners(cfg, stack_webs)
+                 if port_taken(bind, port, live, owners, master)), None)
 
 
 def _need_auth_map(cfg: WebserverConfig) -> str:

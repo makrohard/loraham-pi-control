@@ -383,6 +383,10 @@ with `nginx -t` **before activating**; a failed validation leaves the previous c
 active. It then reloads (or, for a bind change, restarts) the running LHPC-owned nginx and reports
 success only once the listeners match the desired exposure.
 
+- **Port in use**: when another program listens on the console's port or on a stack page's port
+  (on the same address, or on all addresses on either side), `apply` and `start-service` refuse
+  and name the port; nginx keeps what it runs. Stop that program or save another port, then try
+  again.
 - **Bind change** (loopback ↔ `0.0.0.0`, console or proxy): a reload cannot rebind a held
   socket, so `apply` restarts `lhpc-nginx` (it may log `bind() … failed` lines first). If the
   console does not come back:
