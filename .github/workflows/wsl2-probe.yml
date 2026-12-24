@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           export MSYS_NO_PATHCONV=1
           r() { wsl.exe -d Debian -u root -e bash -c "$1"; }
-          r 'command -v sudo > /dev/null || { apt-get update -q && apt-get install -y -q sudo; }' > "$EV/distro-setup.txt" 2>&1
+          r 'command -v sudo > /dev/null || { apt-get -o Acquire::Retries=3 update -q && apt-get -o Acquire::Retries=3 install -y -q sudo; }' > "$EV/distro-setup.txt" 2>&1
           r 'id lhpc > /dev/null 2>&1 || useradd -m -s /bin/bash lhpc'
           r 'echo "lhpc ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/lhpc && chmod 440 /etc/sudoers.d/lhpc'
           r 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
