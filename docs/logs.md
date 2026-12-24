@@ -87,17 +87,17 @@ directory it cannot read is named as not cleared; run logs untouched). CLI:
 
 For meshtastic, meshcore and reticulum the log page has a **Decrypt** toggle below the
 stack row; the CLI has `lhpc rflog <stack>@<rid> --decrypt [--follow]`. Both run a decoder
-(`lhpc/data/rfdecode/`) under the stack's own interpreter, where its libraries and keys are:
+(`lhpc/data/rfdecode/`) under the stack's own interpreter, with the keys of the log's own radio (`<rid>`):
 
 - **meshtastic** (the managed CLI venv): channel traffic with the PSKs in
-  `state/meshtasticd/prefs/channels.proto` (LongFast's is public) and the node's AES-CTR; public-key
+  `state/<rid>/meshtasticd/prefs/channels.proto` (LongFast's is public) and the node's AES-CTR; public-key
   direct messages to and from this node with its key in `prefs/config.proto` and the peer's in
   `prefs/nodes.proto` (X25519 → SHA-256 → AES-256-CCM, the firmware's nonce). meshtasticd saves `nodes.proto` with
   a delay (a key learned within a minute of the last save waits for the next), so a direct message can show `no-key`
   while `lhpc meshtastic --nodes` already lists the key.
-- **meshcore** (openHop's venv): the identity seed in `config/secrets/`, contacts and channel keys
-  in `state/meshcore/companion.db` (or the repeater's store, by `mode`; the Public channel key is
-  built in). Opens adverts, channel text and data, and every pairwise frame this node is one end of
+- **meshcore** (openHop's venv): the identity seed in `config/secrets/<rid>/`, contacts and channel keys
+  in `state/<rid>/meshcore/companion.db` (or the repeater's store in `state/<rid>/openhop/`, by `mode`;
+  the Public channel key is built in). Opens adverts, channel text and data, and every pairwise frame this node is one end of
   (direct messages, requests, responses, path returns, anonymous requests to it; a login shows as a
   login, never its password).
 - **reticulum** (LXMF's venv, or the RNS venv before `lxmd` is built): the LoRa interface's IFAC in
