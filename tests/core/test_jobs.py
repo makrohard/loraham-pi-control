@@ -170,12 +170,11 @@ def test_active_jobs_stale_cleanup_swapped_to_dir_safe(tmp_path, monkeypatch):
     assert isinstance(svc.prune_logs(), int)                   # prune not broken
 
 
-def test_active_jobs_unchanged_stale_marker_removed(tmp_path):
+def test_active_jobs_unchanged_stale_marker_removed(tmp_path, dead_pid):
     # an unchanged stale regular marker (dead identity) is safely removed.
     svc = _svc(tmp_path)
     jobs = tmp_path / "state" / "jobs"; jobs.mkdir(parents=True)
-    assert not os.path.exists("/proc/4194303")                 # a possible pid, not running (L24 F3:
-    (jobs / "stale.job").write_text(_valid_job_marker(4_194_303))   # one above PID_MAX_LIMIT is malformed)
+    (jobs / "stale.job").write_text(_valid_job_marker(dead_pid))
     assert svc.active_jobs() == []                             # dead identity -> not active
     assert not (jobs / "stale.job").exists()                   # and cleaned up
 

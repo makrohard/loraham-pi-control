@@ -175,9 +175,9 @@ def test_unreadable_boot_id_preserves_ownership(tmp_path, monkeypatch):
         proc.kill(); proc.wait()
 
 
-def test_unstamped_record_keeps_stale_detection(tmp_path):
+def test_unstamped_record_keeps_stale_detection(tmp_path, dead_pid):
     life = _life(tmp_path)
-    rec = _rec(pid=999999)                               # dead pid, empty boot_id
+    rec = _rec(pid=dead_pid)                             # empty boot_id
     assert life._original_ceased(rec) is True            # proven gone via /proc
 
 
@@ -518,7 +518,7 @@ def test_driver_full_run_restores_and_prunes(tmp_path, monkeypatch):
     ("live", "kept"),           # helper still running: never cleared, admission refuses
     ("pending", "kept"),        # a request the path unit services at boot: left alone
 ])
-def test_boot_restore_recovers_a_dead_self_update_helper(tmp_path, monkeypatch, record, outcome):
+def test_boot_restore_recovers_a_dead_self_update_helper(tmp_path, monkeypatch, dead_pid, record, outcome):
     # Finding 135: a self-update helper that died left its in-flight record, and boot restore
     # refused at admission on every boot until `lhpc self-update --recover-request` ran by hand.
     import os
@@ -531,7 +531,7 @@ def test_boot_restore_recovers_a_dead_self_update_helper(tmp_path, monkeypatch, 
         rec = tmp_path / "state" / "selfupdate.request"
         rec.write_text("normal\n")
     else:
-        pid = os.getpid() if record == "live" else 999999
+        pid = os.getpid() if record == "live" else dead_pid
         start = _proc_start_time(pid) if record == "live" else 1
         rec = tmp_path / "state" / "selfupdate.inflight"
         rec.write_text(json.dumps({"mode": "normal", "pid": pid, "start_time": start}))
@@ -770,12 +770,12 @@ def test_daemon_reconcile_runs_after_client_stacks(tmp_path, monkeypatch):
 
 # --- classifier: unstamped records --------------------------------------------------------------
 
-def test_unstamped_stale_record_is_evidence_with_its_own_scope(tmp_path, monkeypatch):
+def test_unstamped_stale_record_is_evidence_with_its_own_scope(tmp_path, monkeypatch, dead_pid):
     # An empty boot stamp proves nothing about the boot; the record is evidence only once its
     # process is provably gone, and its scope comes from its own fields (no external proof).
     svc = _drv(tmp_path, monkeypatch)
     monkeypatch.setattr(lifecycle_mod, "current_boot_id", lambda: "CURBOOT")
-    _write_record(tmp_path, _rec(pid=999999, launched_at=1000))   # dead pid -> provably stale
+    _write_record(tmp_path, _rec(pid=dead_pid, launched_at=1000))   # dead -> provably stale
     evidence, skipped, _issues, _state = svc._classify_boot_evidence("CURBOOT")
     assert len(evidence) == 1 and evidence[0].start_scope == "stack"
     assert evidence[0].requested_target == "kiss" and not skipped
