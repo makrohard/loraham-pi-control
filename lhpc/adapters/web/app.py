@@ -2172,13 +2172,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if op == "ap":
             # back-to-AP: same two-stage confirm shape as connect (the session dies with
             # the switch, so everything the operator needs is said before the click).
-            form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1"}
+            form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
+                    "card": request.form.get("card", "")}
             res = service.network_ap_now(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
             if res is None or (not res.ok and not service.network_supported()):
                 # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
                 # and the password empty.
                 plan = service.network_ap_now(apply=False)
-                shown = {**plan.data, "allow_console": form["allow_console"] if res else True}
+                shown = {**plan.data, "allow_console": form["allow_console"] if res else True, "picked": form["card"]}
                 if res and shown.get("make"):
                     shown["ssid"] = form["ssid"]
                 return render_template("network_confirm.html", op_target="ap", uuid="", refused=res, plan=shown,
@@ -2196,15 +2197,19 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         ssid = request.form.get("ssid", "")
         uuid = request.form.get("uuid", "")
         psk = request.form.get("psk", "")
+        card = request.form.get("card", "")
         allow_console = request.form.get("allow_console") == "1"
         if not confirmed:
-            plan = service.network_connect(ssid=ssid, uuid=uuid,
+            plan = service.network_connect(ssid=ssid, uuid=uuid, card=card,
                                            allow_console=allow_console, apply=False)
+            if not plan.ok:
+                flash(plan.summary, "warn")
+                return back
             return render_template("network_confirm.html", op_target="connect",
                                    ssid=ssid, uuid=uuid,
-                                   allow_console=allow_console, own_ap=service.network_supported(),
+                                   allow_console=allow_console, **plan.data,
                                    question=plan.summary, details=plan.details)
-        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk,
+        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card,
                                       allow_console=allow_console, apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back

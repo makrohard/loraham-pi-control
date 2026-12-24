@@ -149,7 +149,7 @@ def ask(panel, csrf, monkeypatch):
                 return refused or ActionResult(True, "switching")
             return ActionResult(True, "Switch the access point on?", data={
                 "restart": False, "own": True, "make": True, "ssid": "shack-pc", "url": "https://10.42.0.1:8443",
-                "cuts": {}, **plan})
+                "cards": [{"device": "wlan0", "label": "free"}], "cuts": [], **plan})
         monkeypatch.setattr(ControllerService, "network_ap_now", ap_now)
         panel(_view(devices=[_row("wifi", "wlan0")]))
         return panel.client.post("/network/ap", data={"_csrf": csrf(panel.client), **(form or {})})
@@ -162,7 +162,7 @@ def _inputs(doc):
 
 
 def test_the_question_asks_for_name_and_password_once(ask):
-    doc = parse(ask(cuts={"network": "HomeWiFi", "joins": True}).get_data(as_text=True))
+    doc = parse(ask(cuts=[{"card": "wlan0", "network": "HomeWiFi", "joins": True}]).get_data(as_text=True))
     fields = _inputs(doc)
     assert (fields["ssid"]["value"], fields["psk"]["value"], fields["allow_console"].has_attr("checked")) == ("shack-pc", "", True)
     assert "cuts HomeWiFi, the only connection" in " ".join(doc.by_id("network-cuts").text.split()) and ask.done == []
@@ -172,7 +172,55 @@ def test_the_question_asks_for_name_and_password_once(ask):
 
 def test_the_answer_switches_with_the_given_name_and_password(ask):
     r = ask({"confirmed": "yes", "ssid": " Shack ", "psk": "a pass word", "allow_console": "1"})
-    assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True}]
+    assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "card": ""}]
+
+
+CARDS = [{"device": "wlan1", "label": "free"}, {"device": "wlan0", "label": "connected to HomeWiFi"}]
+
+
+def _options(doc, field):
+    seg = doc.within(doc.by_id(field))
+    return [(o["value"], o.text) for o in seg.find("option")]
+
+
+def test_two_cards_give_a_choice_and_a_refusal_keeps_it(ask):
+    cut = {"card": "wlan0", "network": "HomeWiFi", "joins": True}
+    doc = parse(ask(cards=CARDS, cuts=[cut]).get_data(as_text=True))
+    assert _options(doc, "network-ap-card") == [("wlan1", "wlan1 (free)"), ("wlan0", "wlan0 (connected to HomeWiFi)")]
+    says = " ".join(doc.by_id("network-cuts").text.split())
+    assert "on the Wi-Fi card wlan0 this cuts HomeWiFi" in says and "Pick another card" in says and "no internet" not in says
+    assert parse(ask().get_data(as_text=True)).by_id("network-ap-card") is None                     # one card: no choice
+    doc = parse(ask({"confirmed": "yes", "card": "wlan0"}, refused=ActionResult(False, "no"), cards=CARDS).get_data(as_text=True))
+    assert ask.done[-1]["card"] == "wlan0"
+    assert [o["value"] for o in doc.find("option") if o.has_attr("selected")] == ["wlan0"]
+
+
+def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkeypatch):
+    calls = []
+
+    def connect(self, *, apply=False, **kw):
+        calls.append((apply, kw["card"]))
+        return ActionResult(kw["card"] != "wlan9", "Join?", data={"own_ap": False, "card": kw["card"]})
+    monkeypatch.setattr(ControllerService, "network_connect", connect)
+    on = {"home": True, "mode": "ap", "active": {"uuid": "A", "name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"}}
+    devices = [_row("wifi", "wlan0", "10.42.0.1/24", network="lhpc-ap"), _row("wifi", "wlan1", "192.168.7.5/24", network="Club")]
+    preferred = {"preferred": {"uuid": "U2", "ssid": "Club"},
+                 "stored": [{**NET, "uuid": "U2", "name": "Club", "preferred": True, "active": True}]}
+    seg = panel(_view(**on, **preferred, devices=devices, join_cards=CARDS))
+    texts = [b.text for b in seg.find("button")]
+    assert "Scan for networks" in texts and not [t for t in texts if t.startswith("Retry")]
+    assert [p.text for p in seg.find("span", class_="pill-ok")][:2] == ["Club", "AP on"]
+    assert _options(seg, "network-join-card")[0] == ("wlan1", "wlan1 (free)")
+    own = {**on, "home": False, "ap": "lhpc-hotspot", "stored": [{**NET, "uuid": "U2", "name": "Club", "autoconnect": True}]}
+    assert ["Switching off takes" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
+    one = panel(_view(**on, **preferred, devices=devices[:1], join_cards=CARDS[1:]))
+    assert one.by_id("network-join-card") is None and "Scan for networks" not in [b.text for b in one.find("button")]
+    form = {"_csrf": csrf(panel.client), "ssid": "Club"}
+    page = panel.client.post("/network/connect", data={**form, "card": "wlan1"}).get_data(as_text=True)
+    assert [i["value"] for i in parse(page).find("input") if i["name"] == "card"] == ["wlan1"] and "the AP goes down" not in page
+    panel.client.post("/network/connect", data={**form, "card": "wlan1", "confirmed": "yes"})
+    assert panel.client.post("/network/connect", data={**form, "card": "wlan9"}).status_code in (302, 303)
+    assert calls == [(False, "wlan1"), (True, "wlan1"), (False, "wlan9")]
 
 
 def test_a_refusal_asks_again_with_its_command_and_an_empty_password(ask):
@@ -257,7 +305,8 @@ def test_forgetting_the_network_in_use_asks_first(panel, csrf, monkeypatch):
         calls.append((uuid, ask))
         return ActionResult(True, "Forget 'HomeNet'?", data={"ask": ask}, details=["  [warn] the connection ends"])
     monkeypatch.setattr(ControllerService, "network_forget", forget)
-    seg = panel(_view(**HOME, mode="client", active={"uuid": "U1", "name": "HomeNet", "device": "wlan0"}))
+    seg = panel(_view(**{**HOME, "stored": [{**HOME["stored"][0], "active": True}, HOME["stored"][1]]}, mode="client",
+                      active={"uuid": "U1", "name": "HomeNet", "device": "wlan0"}))
     assert [b.text for b in seg.find("button") if b.text.startswith("Forget")] == ["Forget…", "Forget"]
     form = {"_csrf": csrf(panel.client), "uuid": "U1"}
     doc = parse(panel.client.post("/network/forget", data=form).get_data(as_text=True))

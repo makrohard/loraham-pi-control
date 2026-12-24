@@ -25,14 +25,17 @@ def question(svc) -> ActionResult:
     if name == svc.AP_PROFILE or (name and svc._nm_active().get("name") == name):
         return ap_network.question(svc)
     view = svc.network_view()
+    cards = net_devices.choice(view, for_ap=True)
+    cuts = [{"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
+        view["devices"], c["device"], set(_comes_back(view))))]
     return ActionResult(True, "Switch the access point on?", data={
         "restart": False, "own": True, "make": not name, "ssid": view["ap_ssid"] or socket.gethostname(),
-        "cuts": view["cuts"], "url": svc._console_url(ap_network.first_host(svc))})
+        "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
 
-def switch_on(svc, ssid: str, psk: str, allow_console: bool) -> ActionResult:
-    """Start the access point through the detached helper; `ssid` and `psk` make the panel's own when the box has none.
-    A refusal removes the profile this call made."""
+def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str) -> ActionResult:
+    """Start the access point through the detached helper; `ssid` and `psk` make the panel's own when the box has none,
+    `card` is its Wi-Fi card ("" = the best one). A refusal removes the profile this call made."""
     if not svc._network_authorized():
         return ActionResult(False, "network controls are not available on this box")
     stack, err = svc._net_op_lock("network-ap", "access point")
@@ -42,16 +45,21 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool) -> ActionResult:
         svc._net_cap_cache = None                           # a failed list may have hidden `lhpc-ap` from the panel
         name = svc._ap_profile() or svc.HOTSPOT_PROFILE
         home = name == svc.AP_PROFILE
-        if not home and (refused := _refusal(svc, allow_console)) is not None:
-            return refused
+        if not home:
+            here = net_devices.read(svc, card)
+            card = here["card"]
+            if (refused := _refusal(svc, allow_console, here["can"])) is not None:
+                return refused
         ap = next((c for c in svc._nm_connections() if c["name"] == name and c["type"].startswith("802-11-wireless")), None)
         if ap is not None:
+            if not home and (why := _move(svc, ap["uuid"], card)):
+                return ActionResult(False, f"Cannot switch the access point on: {why}")
             return _start(svc, name, ap["uuid"], allow_console=allow_console and not home)
         if home:
             return ActionResult(False, "no AP profile found on this box")
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
-        uuid, why = _create(svc, ssid)
+        uuid, why = _create(svc, ssid, card)
         if not uuid:
             return ActionResult(False, f"Cannot create the access point: {why}")
         res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, made=True)
@@ -70,11 +78,12 @@ def form_problem(ssid: str, psk: str) -> str:
     return ""
 
 
-def _refusal(svc, allow_console: bool) -> ActionResult | None:
-    """What stands in the way of the panel's access point before anything is changed, else None."""
+def _refusal(svc, allow_console: bool, can: str) -> ActionResult | None:
+    """What stands in the way of the panel's access point before anything is changed, else None; `can`: its card's state
+    as net_devices.read says it."""
     if (refused := ap_network.config_refusal(svc)) is not None:
         return refused
-    if why := _NO.get(net_devices.read(svc)["can"]):
+    if why := _NO.get(can):
         return ActionResult(False, f"Cannot switch the access point on: {why}")
     if not any(svc._system.fs.exists(p) for p in _DNSMASQ):
         return ActionResult(False, "Cannot switch the access point on: NetworkManager needs the package dnsmasq-base for it, "
@@ -87,11 +96,19 @@ def _refusal(svc, allow_console: bool) -> ActionResult | None:
     return None
 
 
-def _create(svc, ssid: str) -> tuple[str, str]:
+def _move(svc, uuid: str, card: str) -> str:
+    """Bind the panel's profile to `card` when it names another one; "" or why that failed."""
+    if (ap_network.profile(svc) or ("", ""))[0] == card:
+        return ""
+    rc, _out, err = svc._nmcli(["connection", "modify", uuid, "connection.interface-name", card])
+    return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
+
+
+def _create(svc, ssid: str, card: str) -> tuple[str, str]:
     """(uuid, "") of the new profile, else ("", why). The settings of the headless image's access point (WPA2 only: with
     WPA1 or WPA3 offered too, a Pi Zero 2 W refuses every device), without its password, which the first start stores."""
     rc, out, err = svc._nmcli([
-        "connection", "add", "type", "wifi", "ifname", net_devices.wifi_card(svc), "con-name", svc.HOTSPOT_PROFILE,
+        "connection", "add", "type", "wifi", "ifname", card, "con-name", svc.HOTSPOT_PROFILE,
         "ssid", ssid, "connection.autoconnect", "no", "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
         "ipv4.method", "shared", "ipv4.addresses", ap_network.set_address(svc),
         "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.proto", "rsn",
@@ -115,7 +132,8 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     if refused is not None:
         return refused
     home, restart = name == svc.AP_PROFILE, svc._nm_active().get("name") == name
-    if home and not restart:
+    clears = home and not restart and not net_devices.other_card(svc, svc._net_preferred().get("uuid", ""))
+    if clears:
         # Clear the preference FIRST (intent file + NM flags) so the watchdog never yanks the box back onto the WLAN
         # after this deliberate switch.
         svc._safe_unlink(svc._net_preferred_path())
@@ -123,13 +141,27 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console, "made": made}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
-                                   + ("; the preferred-network flag was already cleared" if home and not restart else ""))
+                                   + ("; the preferred-network flag was already cleared" if clears else ""))
     url = svc._console_url(ap_network.first_host(svc))
     if home or restart:
         return ActionResult(True, ("Restarting the access point" if restart else "Switching the access point on")
                                   + f" NOW — reconnect your device to '{ap_network.ssid(svc)}' and open {url}")
     return ActionResult(True, "Switching the access point on NOW — join its Wi-Fi"
                               + (f" and open {url}" if allow_console else ""))
+
+
+def join_details(svc, label: str, new: bool, find: str, allow_console: bool, card: str) -> list:
+    """What the question before a join says on a box without home rules, or for a card beside its access point's."""
+    act, home = svc._nm_active(only=card), svc.network_supported()
+    leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
+              else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
+    return [*([f"  [warn] {leaves}"] if leaves else []), find,
+            "  [console] allowed from the joined network automatically — the nginx allowlist and your client "
+            "certificate stay the gate" if allow_console else
+            "  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already",
+            *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
+            "  [fails] the box's own access point is not touched" if home else
+            "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
 
 def actions(svc) -> set:

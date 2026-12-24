@@ -15,12 +15,14 @@
           {% if refused.next_commands %} Run this on the box, then {{ 'type the name and the password again' if plan.make else 'try again' }}:
           {{ cmdbox('network-refused', refused.next_commands|join('\n')) }}{% endif %}</div>
       {% endif %}
-      {% if plan and plan.own and plan.cuts %}
-        <div class="depnote depnote-bad" id="network-cuts"><strong>Warning: this cuts {{ plan.cuts.network }}, the only
-          connection of this box.</strong> A page opened over it stops answering at once, and the box has no internet while the access
-          point is on. It does not switch back by itself.{% if not plan.cuts.joins %} {{ plan.cuts.network }} is not set to
-          connect automatically: the box stays without it, also after a restart.{% endif %}</div>
-      {% endif %}
+      {% set cuts = plan.cuts|default([]) if plan else [] %}{# one per Wi-Fi card that carries the only connection #}
+      {% for cut in cuts %}
+        <div class="depnote depnote-bad" id="network-cuts"><strong>Warning: {% if plan.cards|length > 1 %}on the Wi-Fi card
+          {{ cut.card }} {% endif %}this cuts {{ cut.network }}, the only connection of this box.</strong> A page opened over
+          it stops answering at once{% if plan.cards|length > 1 %}. Pick another card to keep it.{% else %}, and the box has no
+          internet while the access point is on. It does not switch back by itself.{% endif %}{% if not cut.joins %}
+          {{ cut.network }} is not set to connect automatically: the box stays without it, also after a restart.{% endif %}</div>
+      {% endfor %}
       {% if details %}
         <pre class="next">{% for d in details %}{{ d }}
 {% endfor %}</pre>
@@ -30,6 +32,12 @@
         <input type="hidden" name="confirmed" value="yes">
         {% if op_target == 'ap' and plan.own %}
           <div class="fields">
+            {% if plan.cards|length > 1 %}
+              <label for="network-ap-card">Wi-Fi card</label>
+              <select name="card" id="network-ap-card">
+                {% for c in plan.cards %}<option value="{{ c.device }}"{% if c.device == plan.picked %} selected{% endif %}>{{ c.device }} ({{ c.label }})</option>{% endfor %}
+              </select>
+            {% endif %}
             {% if plan.make %}
               <label for="network-ap-ssid">Name</label>
               <input type="text" name="ssid" id="network-ap-ssid" value="{{ plan.ssid }}" maxlength="32" autocomplete="off"
@@ -47,11 +55,12 @@
           <ol><li>On your phone or laptop, join the Wi-Fi {% if plan.make %}by this name, with this password{% else %}<strong>{{ plan.ssid }}</strong>{% endif %}.</li>
             <li>Open <code>{{ plan.url }}</code>.</li></ol>
           <h3>How to get back</h3>
-          <p>On the Network panel: <strong>Switch access point off</strong>. Or restart the box: the access point is off then{% if plan.cuts and plan.cuts.joins %}, and it joins {{ plan.cuts.network }} again{% endif %}.</p>
+          <p>On the Network panel: <strong>Switch access point off</strong>. Or restart the box: the access point is off then{% for cut in cuts if cut.joins %}, and it joins {{ cut.network }} again{% endfor %}.</p>
         {% endif %}
         {% if op_target == 'connect' %}
           <input type="hidden" name="ssid" value="{{ ssid }}">
           <input type="hidden" name="uuid" value="{{ uuid }}">
+          <input type="hidden" name="card" value="{{ card }}">
           {% if not uuid %}
             <label>Wi-Fi password
               <input type="password" name="psk" autocomplete="off"

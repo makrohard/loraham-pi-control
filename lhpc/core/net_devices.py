@@ -7,6 +7,7 @@ from __future__ import annotations
 
 _SYS = "/sys/class/net"
 _USB_DRIVERS = ("rndis_host", "cdc_ether", "ipheth")            # a phone or stick that brings its network over USB
+_UNMANAGED = ("", "0", "10")                                     # NetworkManager's states of a card it leaves alone
 _NM_FIELDS = "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,WIFI-PROPERTIES.AP"
 _LABELS = {"cable": "Cable", "wifi": "Wi-Fi", "modem": "Mobile modem", "usb": "USB network",      # in the panel's order
            "bluetooth": "Bluetooth", "vpn": "VPN", "other": "Other"}
@@ -57,26 +58,33 @@ def _nm_devices(svc) -> dict[str, dict] | None:
     return out
 
 
-def _able(svc, card: dict | None, nm: dict | None) -> str:
+def _able(svc, card: dict | None) -> str:
     """What stands in the way of an access point on this Wi-Fi card: none (no card) | unmanaged | blocked | no-ap, or
     "ok"."""
     if card is None:
         return "none"
-    got = (nm or {}).get(card["device"], {})
-    state = got.get("GENERAL.STATE", "").split(" ")[0]          # "30 (disconnected)"
-    if state in ("", "0", "10"):
+    if card["state"] in _UNMANAGED:
         return "unmanaged"
-    if state == "20" and "disabled" in svc._nmcli(["-t", "-f", "WIFI-HW,WIFI", "radio"])[1]:
+    if card["state"] == "20" and "disabled" in svc._nmcli(["-t", "-f", "WIFI-HW,WIFI", "radio"])[1]:
         return "blocked"
     return "ok" if card["can_ap"] else "no-ap"
 
 
-def _home_card(svc) -> str:
-    """The card of the box's access point profile ("wlan0" when the profile names none); "" without a profile."""
-    if not (name := svc._ap_profile()):
-        return ""
-    rc, out, _err = svc._nmcli(["-g", "connection.interface-name", "connection", "show", name])
-    return (out.strip() if rc == 0 else "") or "wlan0"
+def _profile_card(svc, key: str) -> str:
+    """The card a stored profile (its name or uuid) is bound to, "" for one that takes any card."""
+    rc, out, _err = svc._nmcli(["-g", "connection.interface-name", "connection", "show", key])
+    return out.strip() if rc == 0 else ""
+
+
+def _ap_card(svc, cards: list) -> str:
+    """The card of the box's access point: `lhpc-ap` names its own ("wlan0" when it names none). The panel's takes the
+    best one there is: a card that can be one and carries no network, then the one its profile names."""
+    if (name := svc._ap_profile()) == svc.AP_PROFILE:
+        return _profile_card(svc, name) or "wlan0"
+    own = _profile_card(svc, name) if name else ""
+    best = min(cards, default=None, key=lambda r: (r["state"] in _UNMANAGED, not r["can_ap"],
+                                                   r["network"] not in ("", name), r["device"] != own))
+    return best["device"] if best else ""
 
 
 def connects(row: dict) -> bool:
@@ -94,10 +102,11 @@ def only_connection(devices: list, card: str, joins: set) -> dict:
     return {"network": row["network"] or row["device"], "joins": row["network"] in joins}
 
 
-def read(svc) -> dict:
-    """{devices: rows for the panel, card: the Wi-Fi card LHPC uses, can: `_able` of that card, uplink: the first row
-    besides Wi-Fi that connects the box, or None; a VPN runs over one of the others}. A row = {kind, label, device,
-    address, link, network, can_ap}; `link` is "1" with a cable plugged in, "0" without, "" while the device is off."""
+def read(svc, card: str = "") -> dict:
+    """{devices: rows for the panel, card: the access point's Wi-Fi card or the asked one, can: `_able` of that card,
+    uplink: the first row besides Wi-Fi that connects the box, or None; a VPN runs over one of the others}. A row = {kind,
+    label, device, address, link, network, can_ap, state}; `link` is "1" with a cable plugged in, "0" without, "" while
+    the device is off; `state` is NetworkManager's number, "" without it."""
     fs, addresses, nm = svc._system.fs, _addresses(svc), _nm_devices(svc)
     rows = []
     for dev in fs.listdir(_SYS, 256):
@@ -111,17 +120,52 @@ def read(svc) -> dict:
         got = (nm or {}).get(dev, {})
         rows.append({"kind": kind, "label": _LABELS[kind], "device": dev, "address": address,
                      "link": link, "network": got.get("GENERAL.CONNECTION", ""),
-                     "can_ap": got.get("WIFI-PROPERTIES.AP") == "yes"})
+                     "can_ap": got.get("WIFI-PROPERTIES.AP") == "yes",
+                     "state": got.get("GENERAL.STATE", "").split(" ")[0]})          # "30 (disconnected)"
     order = list(_LABELS)
     rows.sort(key=lambda r: (order.index(r["kind"]), r["device"]))
     cards = [r for r in rows if r["kind"] == "wifi"]
-    first = next((r for r in cards if r["can_ap"]), cards[0] if cards else None)
-    name = _home_card(svc) or (first["device"] if first else "")
+    name = card or _ap_card(svc, cards)
     uplink = next((r for r in rows if connects(r) and r["kind"] != "wifi"), None)
-    card = next((r for r in cards if r["device"] == name), None)
-    return {"devices": rows, "card": name, "can": _able(svc, card, nm), "uplink": uplink}
+    row = next((r for r in cards if r["device"] == name), None)
+    return {"devices": rows, "card": name, "can": _able(svc, row), "uplink": uplink}
 
 
 def wifi_card(svc) -> str:
-    """The Wi-Fi card every NetworkManager call of the Network panel names."""
-    return _home_card(svc) or read(svc)["card"]
+    """The Wi-Fi card of the box's access point; with one card every NetworkManager call names it."""
+    return _ap_card(svc, []) if svc.network_supported() else read(svc)["card"]
+
+
+def cards(svc) -> list[str]:
+    """The names of the box's Wi-Fi cards, without asking NetworkManager."""
+    return sorted(dev for dev in svc._system.fs.listdir(_SYS, 256) if _kind(svc._system.fs, dev) == "wifi")
+
+
+def choice(view: dict, *, for_ap: bool) -> list[dict]:
+    """The Wi-Fi cards to pick from as {device, label}, the best first: for an access point one that can be one and
+    carries no network, for a join one that does not carry the access point."""
+    ap_on = view["active"].get("device") if view["mode"] == "ap" else ""
+    rows = [r for r in view["devices"] if r["kind"] == "wifi" and r["state"] not in _UNMANAGED and (r["can_ap"] or not for_ap)]
+    rows.sort(key=lambda r: (r["device"] == ap_on, for_ap and r["device"] != view["card"], bool(r["network"])))
+    return [{"device": r["device"], "label": "has the access point" if r["device"] == ap_on else
+             f"connected to {r['network']}" if r["network"] else "free"} for r in rows]
+
+
+def join_card(svc, asked: str, uuid: str) -> tuple[str, str]:
+    """(the Wi-Fi card for a join, "") or ("", why not). A stored network (`uuid`) stays on the card it is bound to;
+    else the asked card, else the first of `choice`. With one card and none asked for it is "": the access point's."""
+    if not asked and len(cards(svc)) < 2:
+        return "", ""
+    names = [c["device"] for c in choice(svc.network_view(), for_ap=False)]
+    card = (_profile_card(svc, uuid) if uuid else "") or asked or (names[0] if names else "")
+    return (card, "") if card in names else ("", f"NetworkManager has no Wi-Fi card {card} on this box")
+
+
+def other_card(svc, uuid: str) -> str:
+    """The card a stored network joins on beside the access point's, "" when it needs that one, as with one card."""
+    if len(cards(svc)) < 2:
+        return ""
+    ap, bound = wifi_card(svc), _profile_card(svc, uuid)
+    others = [r["device"] for r in read(svc)["devices"]
+              if r["kind"] == "wifi" and r["device"] != ap and r["state"] not in _UNMANAGED]
+    return next((d for d in others if bound in ("", d)), "")

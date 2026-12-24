@@ -5,14 +5,17 @@
 {% set nv = network_view %}
 {% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
 {% set cards = nv.devices|default([])|selectattr('kind', 'equalto', 'wifi')|list %}
-{% set wifi_on = cards|selectattr('address')|first %}{# also a Wi-Fi that NetworkManager does not manage #}
+{% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
+{% set wifi_on = cards|selectattr('address')|rejectattr('device', 'equalto', ap_card)|first %}{# also a Wi-Fi that NetworkManager does not manage #}
+{% set join_cards = nv.join_cards|default([]) %}
+{% set can_scan = nv.mode != 'ap' or join_cards|length > 1 %}
 {% set needs_right = nv.home or nv.can not in ('none', 'unmanaged') %}
 {% set local_only = ws_mon and not ws_mon.desired.remote_exposed %}
 <details class="advcfg" id="controller-network"{% if request.args.get('open') == 'network' %} open data-force-open="1"{% endif %}>
   <summary>Network
     {% if nv.mode == 'client' %}<span class="pill pill-ok">{{ nv.active.name }}</span>
     {% elif nv.uplink %}<span class="pill pill-ok">{{ nv.uplink.label }}</span>
-    {% elif nv.mode != 'ap' and wifi_on %}<span class="pill pill-ok">{{ wifi_on.network or wifi_on.label }}</span>
+    {% elif wifi_on %}<span class="pill pill-ok">{{ wifi_on.network or wifi_on.label }}</span>
     {% elif nv.mode != 'ap' %}<span class="pill pill-warn">offline</span>{% endif %}
     {% if nv.mode == 'ap' %}<span class="pill pill-ok">AP on</span>
     {% elif nv.can == 'none' and not nv.home %}<span class="pill pill-off">no Wi-Fi</span>
@@ -29,7 +32,7 @@
           {% elif d.link == '0' %}no cable plugged in{% else %}switched off{% endif %} · {{ d.device }}</td></tr>
       {% elif loop.first or loop.previtem.kind != 'wifi' %}{% for c in cards %}
         <tr><th>{{ c.label }}{% if cards|length > 1 %} card {{ loop.index }}{% endif %}</th><td>
-          {% if nv.mode == 'ap' and nv.active.device == c.device %}used by the access point
+          {% if ap_card == c.device %}used by the access point
           {% elif c.address %}<strong>{{ c.network or 'connected' }}</strong> · {{ c.address }}
           {% else %}not connected{% endif %} · {{ c.device }}</td></tr>
       {% endfor %}{% endif %}{% endfor %}
@@ -106,7 +109,7 @@
         <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
       {% elif nv.ap %}
         <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% else %}Off{% endif %}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{% endif %}<br>
-          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% if nv.stored|selectattr('autoconnect')|list %} Switching off takes
+          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% if not wifi_on and nv.stored|selectattr('autoconnect')|list %} Switching off takes
             this box back to its usual Wi-Fi.{% endif %}{% else %}Stays off until you switch it on.{% endif %}</span></p>
       {% else %}
         <p>Off · not set up yet</p>
@@ -176,7 +179,7 @@
             {% for c in nv.stored %}
               <li>
                 <span class="n"><strong>{{ c.name }}</strong>{% if c.preferred %} <span class="pill pill-ok">preferred</span>{% endif %}
-                  <small>{% if nv.mode == 'client' and nv.active.uuid == c.uuid %}connected now{% elif c.preferred or (c.autoconnect and not nv.home) %}joined again whenever it is in range{% else %}kept for one-click reconnect{% endif %}</small></span>
+                  <small>{% if c.active %}connected now{% elif c.preferred or (c.autoconnect and not nv.home) %}joined again whenever it is in range{% else %}kept for one-click reconnect{% endif %}</small></span>
                 <div class="btnrow">
                   <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
@@ -192,7 +195,7 @@
                   <form method="post" action="{{ url_for('network_action', op='forget') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                    <button type="submit" class="act" name="_slot" value="slot-net-stored" aria-label="Forget {{ c.name }}">Forget{{ '…' if nv.mode == 'client' and nv.active.uuid == c.uuid }}</button>
+                    <button type="submit" class="act" name="_slot" value="slot-net-stored" aria-label="Forget {{ c.name }}">Forget{{ '…' if c.active }}</button>
                   </form>
                 </div>
                 {{ result_slot('slot-net-stored-' ~ slot_key(c.uuid)) }}
@@ -200,7 +203,7 @@
             {% endfor %}
           </ul>
           {{ result_slot('slot-net-stored') }}{# a Forget: its row is gone, so its result sits under the list #}
-          {% if nv.preferred and nv.mode == 'ap' %}
+          {% if nv.preferred and nv.mode == 'ap' and not nv.stored|selectattr('preferred')|selectattr('active')|list %}
             <form method="post" action="{{ url_for('network_action', op='retry') }}" class="btnrow" data-busy-form>
               <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
               <span class="act"><button type="submit" class="act" name="_slot" value="slot-net-retry" data-busy-label="Retrying…">Retry {{ nv.preferred.ssid }} now</button></span>
@@ -212,12 +215,18 @@
 
       <section class="cfgsec">
         <h3>Join a network</h3>
-        {# Typing the name always works; Scan shows only while this box is not its own access point: the card then
-           hears no other channel. The password is asked on the CONFIRM page, never here: it must ride exactly one
+        {# Typing the name always works; Scan needs a card without the access point: the one with it hears no other
+           channel. The password is asked on the CONFIRM page, never here: it must ride exactly one
            request (an echoed hidden field would put it into the browser DOM/cache). #}
         <form method="post" action="{{ url_for('network_action', op='connect') }}" id="network-join">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <div class="fields">
+            {% if join_cards|length > 1 %}
+              <label for="network-join-card">Wi-Fi card</label>
+              <select name="card" id="network-join-card">
+                {% for c in join_cards %}<option value="{{ c.device }}">{{ c.device }} ({{ c.label }})</option>{% endfor %}
+              </select>
+            {% endif %}
             <label for="network-join-ssid">Network name</label>
             <input type="text" name="ssid" id="network-join-ssid" autocomplete="off" required>
             <label class="wide"><input type="checkbox" name="allow_console" value="1" checked
@@ -225,10 +234,10 @@
               allow console from that network</label>
           </div>
         </form>
-        {% if nv.mode == 'ap' %}<p class="muted">Scanning works while the access point is off. Type the name.</p>{% endif %}
+        {% if not can_scan %}<p class="muted">Scanning works while the access point is off. Type the name.</p>{% endif %}
         <div class="btnrow">
           <span class="act main"><button type="submit" form="network-join" name="_slot" value="slot-net-join">Join…</button></span>
-          {% if nv.mode != 'ap' %}
+          {% if can_scan %}
             <form method="post" action="{{ url_for('network_action', op='scan') }}" class="act">
               <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
               <button type="submit" class="act" name="_slot" value="slot-net-scan">Scan for networks</button>
@@ -236,7 +245,7 @@
           {% endif %}
         </div>
         {{ result_slot('slot-net-join') }}{{ result_slot('slot-net-scan') }}
-        {% if nv.scan and nv.mode != 'ap' %}
+        {% if nv.scan and can_scan %}
           <ul class="nets">
             {% for s in nv.scan %}
               <li>

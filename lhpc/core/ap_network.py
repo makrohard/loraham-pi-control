@@ -15,7 +15,7 @@ import socket
 import time
 from pathlib import Path
 
-from . import ap_subnet, open_ports, webserver
+from . import ap_subnet, net_devices, open_ports, webserver
 from . import config as cfgmod
 from .service_base import ActionResult
 
@@ -330,11 +330,13 @@ def question(svc) -> ActionResult:
     """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP."""
     act = svc._nm_active()
     restart = act.get("name") == _name(svc)
+    act = act if act and act["device"] == net_devices.wifi_card(svc) else {}       # a second card keeps its network
+    preferred = svc._net_preferred().get("uuid")
     details = [*(["  [warn] the box's own Wi-Fi goes off for up to a minute — your session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
                f"{svc._console_url(first_host(svc))}"]
-    if not restart and svc._net_preferred().get("uuid"):
+    if not restart and preferred and not net_devices.other_card(svc, preferred):
         details.append("  [note] the preferred-network flag is CLEARED — the box stays on its AP until you join a network "
                        "again")
     details += _new_subnet_notes(svc)

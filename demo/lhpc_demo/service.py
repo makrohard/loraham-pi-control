@@ -626,15 +626,16 @@ class DemoService(ControllerService):
         return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
-                        apply: bool = False):
+                        apply: bool = False, card: str = ""):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
-                                                        apply=apply))
+                                                        apply=apply, card=card))
 
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False):
         return self._net_finish(super().network_ap_off(remove=remove, apply=apply, at_box=at_box))
 
-    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True):
-        return self._net_finish(super().network_ap_now(apply, ssid=ssid, psk=psk, allow_console=allow_console))
+    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
+                       card: str = ""):
+        return self._net_finish(super().network_ap_now(apply, ssid=ssid, psk=psk, allow_console=allow_console, card=card))
 
     def _source_folders(self) -> dict:
         """{path: the components whose source is there}, fixed by the manifest."""

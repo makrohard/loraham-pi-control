@@ -35,8 +35,8 @@ address, on every box. The list below describes a box with a Wi-Fi profile `lhpc
 too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 `--no-network-controls`); the panel shows the install command when it is missing.
 
-- **Join** (SSID + password). **Scan** shows only while the box is not hosting its AP (the radio
-  cannot survey other channels then). A confirm page comes first, because your AP session ends
+- **Join** (SSID + password). With one Wi-Fi card, **Scan** shows only while the box is not hosting its AP (the
+  card cannot survey other channels then). A confirm page comes first, because your AP session ends
   when the box joins; a detached helper then activates the profile, waits for the lease and
   records the outcome the panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
@@ -90,6 +90,17 @@ network that connects automatically still does. If the first start fails, the pr
 refuses it when you would lose the box: it needs a cable, a modem, a USB network or a second Wi-Fi card, on a network the
 console lets in, or a stored Wi-Fi that a box without `lhpc-ap` joins by itself. A VPN does not count. In a browser on the
 box itself it always works.
+
+## Two Wi-Fi cards
+
+With a second Wi-Fi card, for example a USB stick, the access point can run on one card and a joined network on the other.
+Devices on the access point then use the internet of that network.
+
+- The page that switches the access point on, and **Join**, ask for the **Wi-Fi card**. For the access point a free card
+  stands first, for a join one without the access point. `lhpc-ap` runs on the card its profile names.
+- A network joined in the panel stays on its card. To move it, **Forget** it and join it again on the other one.
+- On a box with `lhpc-ap`, a joined network comes back after a restart only when it is the preferred one, as with one
+  card. A preferred network on the other card is joined by NetworkManager; the access point stays on for it.
 
 ## Creating `lhpc-ap` by hand
 

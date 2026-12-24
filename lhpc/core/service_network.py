@@ -132,17 +132,15 @@ class NetworkOpsMixin:
                          "priority": parts[4]})
         return rows
 
-    def _nm_active(self, listed=None, timeout: float = 15.0) -> dict:
-        """The active wifi connection as {uuid, name} plus the device address, or {}; `listed`: the
-        caller's (rc, out) of `_NM_ACTIVE`, so the Wi-Fi and the wired row come from one answer."""
+    def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "") -> dict:
+        """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
+        when it is on, or the one with the uuid or on the card `only`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
+        so the Wi-Fi and the wired row come from one answer."""
         rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
-        act: dict = {}
-        if rc == 0:
-            for line in out.splitlines():
-                parts = self._nm_split(line)
-                if len(parts) >= 4 and parts[2].startswith("802-11-wireless"):
-                    act = {"uuid": parts[0], "name": parts[1], "device": parts[3]}
-                    break
+        rows = [p for p in map(self._nm_split, out.splitlines() if rc == 0 else ())
+                if len(p) >= 4 and p[2].startswith("802-11-wireless") and only in ("", p[0], p[3])]
+        rows.sort(key=lambda p: (p[1] != self.AP_PROFILE, p[1] != self.HOTSPOT_PROFILE))
+        act = {"uuid": rows[0][0], "name": rows[0][1], "device": rows[0][3]} if rows else {}
         if act:
             rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show", act["device"]], timeout=timeout)
             act["address"] = self._nm_values(out)[0] if rc == 0 else ""
@@ -389,8 +387,10 @@ class NetworkOpsMixin:
         view["cuts"] = ({} if view["mode"] == "ap" else
                         net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in stored if c["autoconnect"]}))
         pref = self._net_preferred()
+        in_use = {line.partition(":")[0] for line in listed[1].splitlines()} if listed[0] == 0 else set()
         for c in stored:
-            c["preferred"] = c["uuid"] == pref.get("uuid")
+            c["preferred"], c["active"] = c["uuid"] == pref.get("uuid"), c["uuid"] in in_use
+        view["join_cards"] = net_devices.choice(view, for_ap=False)
         view["stored"] = stored
         view["preferred"] = pref
         view["hostname"] = socket.gethostname()
@@ -428,8 +428,11 @@ class NetworkOpsMixin:
         if not ("scan" in ap_switch.actions(self) and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
         ap = self._ap_profile() or self.AP_PROFILE
-        rc, out, err = self._nmcli(["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi",
-                                    "list", "--rescan", "yes"], timeout=30.0)
+        view = self.network_view() if len(net_devices.cards(self)) > 1 else {}
+        card = next((c["device"] for c in view["join_cards"] if c["device"] != view["active"]["device"]), "") \
+            if view.get("mode") == "ap" else ""
+        rc, out, err = self._nmcli(["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list",
+                                    *(["ifname", card] if card else []), "--rescan", "yes"], timeout=30.0)
         if rc != 0:
             return ActionResult(False, f"Wi-Fi scan failed: {err.strip()[:200]}")
         best: dict = {}
@@ -452,7 +455,7 @@ class NetworkOpsMixin:
         rows = sorted(best.values(), key=lambda r: -r["signal"])
         self._net_scan_cache = (rows, time.monotonic())
         self._net_view_invalidate()
-        if not rows and (self._nm_active() or {}).get("name") == ap:
+        if not rows and not card and self._nm_active().get("name") == ap:
             # While the card HOSTS the AP the radio cannot survey other channels —
             # the scan sees only itself (fresh and cached alike). Manual entry is the
             # commissioning path; say so instead of a bare "found 0".
@@ -477,12 +480,15 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
-                        allow_console: bool = True, apply: bool = False) -> ActionResult:
-        """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid). Respond-first: the
-        operator's session dies with the AP, so the detached finalize helper performs the
+                        allow_console: bool = True, apply: bool = False, card: str = "") -> ActionResult:
+        """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid), on the Wi-Fi card `card` ("" = the best one).
+        Respond-first: the operator's session dies with the AP, so the detached finalize helper performs the
         activation and writes the outcome the panel shows afterwards."""
         host = socket.gethostname()
-        label, home = ssid or uuid, self.network_supported()
+        card, no_card = net_devices.join_card(self, card, uuid)
+        label, home = ssid or uuid, self.network_supported() and card in ("", net_devices.wifi_card(self))
+        if no_card:
+            return ActionResult(False, f"Cannot join '{label}': {no_card}")
         if not apply:
             details = [
                 f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
@@ -503,7 +509,8 @@ class NetworkOpsMixin:
                 "own AP within about a minute",
             ]
             return ActionResult(True, f"Join Wi-Fi network '{label}'?",
-                                details=details if home else self._net_join_details(label, bool(ssid), details[2], allow_console))
+                                data={"own_ap": home, "card": card},
+                                details=details if home else ap_switch.join_details(self, label, bool(ssid), details[2], allow_console, card))
         if "connect" not in ap_switch.actions(self):
             return ActionResult(False, "network controls are not available on this box")
         if not self._network_authorized():
@@ -537,7 +544,7 @@ class NetworkOpsMixin:
             if not uuid:
                 if not ssid:
                     return ActionResult(False, "Cannot join: no network given")
-                args = ["connection", "add", "type", "wifi", "ifname", net_devices.wifi_card(self),
+                args = ["connection", "add", "type", "wifi", "ifname", card or net_devices.wifi_card(self),
                         "con-name", ssid, "ssid", ssid,
                         "connection.autoconnect", "no",
                         "connection.autoconnect-priority", "0"]
@@ -564,7 +571,7 @@ class NetworkOpsMixin:
                 return ActionResult(False, msg)
 
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
-                                       "made": created}, psk)
+                                       "made": created, "card": card}, psk)
             if why:
                 return _fail(f"Cannot join: {why} — nothing was changed")
             self._net_view_invalidate()
@@ -573,18 +580,6 @@ class NetworkOpsMixin:
                                 f"the console at {self._console_url(host + '.local')} on that "
                                 "network (outcome appears on the Network panel).",
                                 details=[f"  [log] {self._paths.under('logs', 'network-connect.log')}"])
-
-    def _net_join_details(self, label: str, new: bool, find: str, allow_console: bool) -> list:
-        """What the question before a join says on a box without home rules."""
-        act = self._nm_active()
-        leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == self.HOTSPOT_PROFILE
-                  else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
-        return [*([f"  [warn] {leaves}"] if leaves else []), find,
-                "  [console] allowed from the joined network automatically — the nginx allowlist and your client "
-                "certificate stay the gate" if allow_console else
-                "  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already",
-                *([f"  [later] from then on the box joins '{label}' by itself"] if new else []),
-                "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
     def _net_hand_over(self, rec: dict, psk: str) -> str:
         """Leave a join or an AP start to the detached finalize helper: the password file, the pending record, the spawn.
@@ -683,7 +678,7 @@ class NetworkOpsMixin:
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
         if (op not in ("connect", "ap", "off", "remove") or not isinstance(allow_console, bool)
-                or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
+                or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
                 or (op in ("off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
                 or (op == "ap" and not own and (allow_console or pwfile))):
             return 1                                    # malformed record: never act
@@ -710,10 +705,12 @@ class NetworkOpsMixin:
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
             home = self.network_supported()
             made = rec.get("made") is True and not home
-            back = ("the box returns as its own AP" if home else "the box goes back to a Wi-Fi it knows, if one is in range")
+            own_card = net_devices.wifi_card(self) if home or not card else ""
+            card = card or own_card
+            back = ("the box returns as its own AP" if home and card == own_card else
+                    "the box's own access point was not touched" if home else "the box goes back to a Wi-Fi it knows, if one is in range")
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
-            card = net_devices.wifi_card(self)
             args = ["connection", "up", uuid, "ifname", card]
             if pwfile:
                 args += ["passwd-file", pwfile]
@@ -731,9 +728,8 @@ class NetworkOpsMixin:
             # Lease: poll until the active connection is OUR uuid with an address.
             addr = ""
             while time.monotonic() < deadline:
-                act = self._nm_active()
-                if act.get("uuid") == uuid and act.get("address"):
-                    addr = act["address"]
+                if address := self._nm_active(only=uuid).get("address"):
+                    addr = address
                     break
                 time.sleep(2.0)
             if not addr:
@@ -934,12 +930,12 @@ class NetworkOpsMixin:
         return ap_network.set_ap_cidr(self, value, confirm)
 
     @invalidates_snapshot
-    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True) -> ActionResult:
-        """Switch the access point on (operator ruling: client mode needs a way home), or restart the running one on the
-        set subnet. A switch to the box's own `lhpc-ap` clears the preferred flag first — otherwise the watchdog would
-        re-join the WLAN within the retry interval and the button would look broken; a restart keeps it. `ssid`, `psk`
-        and `allow_console` are for the panel's own access point. Respond-first via the SAME finalize helper."""
-        return ap_switch.switch_on(self, ssid, psk, allow_console) if apply else ap_switch.question(self)
+    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
+                       card: str = "") -> ActionResult:
+        """Switch the access point on (operator ruling: client mode needs a way home), or restart the running one on the set
+        subnet. A switch to `lhpc-ap` clears a preferred network of its card first, else the watchdog would join it again
+        within the retry interval. The other arguments are for the panel's own access point. Respond-first, as a join."""
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card) if apply else ap_switch.question(self)
 
     @invalidates_snapshot
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False) -> ActionResult:
@@ -1029,9 +1025,10 @@ class NetworkOpsMixin:
                 or not target["type"].startswith("802-11-wireless"):
             return ActionResult(False, "no forgettable Wi-Fi network with that id "
                                        "(the AP profile is never removable)")
-        if ask and self._nm_active().get("uuid") == uuid:
-            then = ("the box is back as its own AP then" if self.network_supported() else
-                    "it is the box's only connection" if self.network_view()["cuts"] else "")
+        if ask and (act := self._nm_active(only=uuid)):
+            then = ("the box is back as its own AP then" if self.network_supported()
+                    and act["device"] == net_devices.wifi_card(self) else "it is the box's only connection"
+                    if net_devices.only_connection(self.network_view()["devices"], act["device"], set()) else "")
             return ActionResult(True, f"Forget '{target['name']}'?", data={"ask": True}, details=[
                 "  [warn] the box uses this network now: the connection ends, and its password is deleted",
                 *([f"  [warn] {then}"] if then else [])])
@@ -1171,6 +1168,9 @@ class NetworkOpsMixin:
                 act = self._nm_active()
                 if act.get("name") != self.AP_PROFILE:
                     return (True, "not on the AP — nothing to retry")
+                other = net_devices.other_card(self, pref["uuid"])
+                if other and not force:
+                    return (True, f"NetworkManager joins '{pref.get('ssid', '')}' by itself on {other} — the AP stays up")
                 try:
                     now_up = float((self._system.fs.read_text("/proc/uptime", 128)
                                     or "0 0").split()[0])
@@ -1239,7 +1239,7 @@ class NetworkOpsMixin:
                 except (OSError, PathContainmentError):
                     pass
                 rc, _out, err2 = self._nmcli(["connection", "up", pref["uuid"],
-                                              "ifname", net_devices.wifi_card(self)], timeout=45.0)
+                                              "ifname", other or net_devices.wifi_card(self)], timeout=45.0)
                 self._net_view_invalidate()
                 if rc == 0:
                     return (True, f"reconnected to '{pref.get('ssid', '')}'")
