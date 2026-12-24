@@ -1379,7 +1379,6 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
     group of its own: here the lab's fake gpsd. The restore's own start is refused in this bare lab,
     so its item may end `failed`; that it ran and used the ownership record is what is asserted."""
     import signal
-    import time
 
     paths = make_lab_root(short_tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(short_tmp_path))
