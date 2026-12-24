@@ -1582,10 +1582,10 @@ def _cidr_is_loopback(cidr):
 
 def _norm_cidrs(cidrs, family=None):
     """Normalize to CANONICAL CIDR strings (ALWAYS with a prefix — a bare address like
-    `127.0.0.1` becomes `127.0.0.1/32`, which the renderer requires). Whole-internet prefixes are dropped (no narrowing). When `family`
-    is ipv4/ipv6, CIDRs of the other family are dropped so a scope can never open the wrong
-    family via its allow-list."""
-    out = []
+    `127.0.0.1` becomes `127.0.0.1/32`, which the renderer requires). A whole-internet prefix means no narrowing for
+    its family: it and every other CIDR of that family are dropped. When `family` is ipv4/ipv6, CIDRs of the other
+    family are dropped so a scope can never open the wrong family via its allow-list."""
+    out, everyone = [], set()
     for c in cidrs or ():
         raw = str(c).strip()
         if not raw:
@@ -1594,13 +1594,12 @@ def _norm_cidrs(cidrs, family=None):
             net = ipaddress.ip_network(raw, strict=False)   # accepts a bare host as /32 or /128
         except ValueError:
             continue
-        if int(net.prefixlen) == 0:                       # 0.0.0.0/0 or ::/0 -> no narrowing
-            continue
         fam = "ipv4" if net.version == 4 else "ipv6"
-        if family in ("ipv4", "ipv6") and fam != family:
-            continue
-        out.append(net.with_prefixlen)
-    return sorted(set(out))
+        if int(net.prefixlen) == 0:                       # 0.0.0.0/0 or ::/0 -> no narrowing for its family
+            everyone.add(fam)
+        elif family not in ("ipv4", "ipv6") or fam == family:
+            out.append((fam, net.with_prefixlen))
+    return sorted({c for fam, c in out if fam not in everyone})
 
 
 def _safe_id(text):

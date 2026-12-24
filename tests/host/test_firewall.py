@@ -1788,6 +1788,7 @@ def test_fw_scope_modeled_matches_full_scope(tmp_path):
     assert svc._fw_scope_modeled(sc(), cand)                          # covered by the allow
     assert not svc._fw_scope_modeled(sc(allow_cidrs=["10.0.0.0/8"]), cand)   # CIDR widening
     assert not svc._fw_scope_modeled(sc(allow_cidrs=[]), cand)        # any-source widening
+    assert not svc._fw_scope_modeled(sc(allow_cidrs=["0.0.0.0/0", "192.168.0.5/32"]), cand)   # everyone, though listed
     assert not svc._fw_scope_modeled(sc(port=9002), cand)             # port move
     assert not svc._fw_scope_modeled(sc(_unmapped=True), cand)        # unmapped never matches
     # band-specific modeled row only matches its own band.
@@ -2897,6 +2898,21 @@ def test_meshcore_allow_everyone_is_one_unrestricted_row(tmp_path, allow, row):
     assert ([e["allow_cidrs"] for e in mc] or [None]) == [row]
     # The host binds IPv4 0.0.0.0: an unrestricted row must not open IPv6 (kiss's 0.0.0.0 alike).
     assert all((e["family"], e["addr"]) == ("ipv4", "*") for e in mc)
+
+
+@pytest.mark.parametrize("cidrs, row", [
+    (["0.0.0.0/0", "192.168.5.0/24"], []),                 # as nginx reads the list: everyone
+    (["192.168.5.0/24", "10.0.0.0/8"], ["10.0.0.0/8", "192.168.5.0/24"]),
+])
+def test_a_list_with_everyone_and_a_network_is_not_narrowed(tmp_path, cidrs, row):
+    # the console's list and a page's (a Wi-Fi join adds the joined network to a page that is open to everyone)
+    from lhpc.core import config as cfgmod
+    svc = _svc(tmp_path)
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=8443, remote_exposed=True, allowed_cidrs=cidrs)
+    cfgmod.save_stackweb_config(svc._paths, "meshtastic", mode="lan", port=8445, allowed_cidrs=cidrs)
+    svc._invalidate_config()
+    rows = {e["port"]: e["allow_cidrs"] for e in svc.firewall_candidate()["proxy_ingress"]}
+    assert (rows[8443], rows[8445]) == (row, row)
 
 
 def test_endpoints_carry_auth_metadata(tmp_path):
