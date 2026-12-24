@@ -24,6 +24,8 @@
 - A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
   console does not know the address
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
+- Backup: a second press on Restore, or Cancel after it, no longer disturbs the running restore or says that nothing was
+  changed
 
 How to fix
 

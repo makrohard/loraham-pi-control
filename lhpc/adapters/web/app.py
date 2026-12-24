@@ -3819,17 +3819,19 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.post("/backup/restore")
     def backup_restore():
         """Restore, step 2: the plan shown is applied only with the word `overwrite`, a kept plan and an
-        unchanged staged file; Cancel applies nothing."""
+        unchanged staged file; Cancel applies nothing. Only the request that took the plan removes the staged file."""
         if not _csrf_ok():
             abort(400)
         state = _Path(service.runtime_root) / "state"
         kept = _restores.take(request.form.get("token", ""))
+        if kept is None:                    # a second press too: the first one may still read the staged upload
+            flash("This restore plan is gone: it was used, replaced or too old, or the console was restarted. If you "
+                  "pressed Restore before, that restore may still run or be done. To restore again, upload the file "
+                  "again.", "err")
+            return _backup_back()
         try:
             if request.form.get("cancel"):
                 flash("Restore cancelled; nothing was changed.", "ok")
-                return _backup_back()
-            if kept is None:
-                flash("The restore plan expired or was replaced: upload the file again. Nothing was changed.", "err")
                 return _backup_back()
             if request.form.get("word", "") != "overwrite":
                 flash("Type the word overwrite to restore. Nothing was changed.", "err")

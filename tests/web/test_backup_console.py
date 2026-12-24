@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import tarfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -246,7 +247,7 @@ def test_a_restore_step_two_that_is_refused_writes_nothing_and_removes_the_stage
             "staged file changed": "The uploaded file changed after the plan was shown: upload it again.",
             "box changed": "state changed; run restore again. No target was changed.",
             "stack running": "A stack is running: graywolf. Stop it first; no target was changed.",
-            "token used twice": "The restore plan expired or was replaced: upload the file again."}[case]
+            "token used twice": "This restore plan is gone"}[case]
     if case == "no word":
         del form["word"]
     elif case == "wrong word":
@@ -268,6 +269,41 @@ def test_a_restore_step_two_that_is_refused_writes_nothing_and_removes_the_stage
     r = c.post("/backup/restore", data=form)
     _refused_on_the_page(c, r, said)
     assert _tree(root) == before and not (root / "state" / sb.UPLOAD).exists()
+
+
+@pytest.mark.parametrize("second", ["restore", "cancel"])
+def test_a_second_press_leaves_a_running_restore_its_file_and_does_not_call_it_undone(staged, monkeypatch, second):
+    c, token, root, want, _plan, restore = staged
+    form = {"_csrf": token, "token": restore, "word": "overwrite", "_slot": "slot-restore"}
+    started, go_on, answer = threading.Event(), threading.Event(), []
+    real = ControllerService.secrets_restore
+
+    def held(self, *a, **k):
+        started.set()
+        assert go_on.wait(60)
+        return real(self, *a, **k)
+    monkeypatch.setattr(ControllerService, "secrets_restore", held)
+    other = c.application.test_client()                                      # the first press, in its own request
+    other.set_cookie("session", c.get_cookie("session").value)
+    first = threading.Thread(target=lambda: answer.append(other.post("/backup/restore", data=form)))
+    first.start()
+    try:
+        assert started.wait(60)
+        r = c.post("/backup/restore", data={**form, "cancel": "1"} if second == "cancel" else form)
+        assert (root / "state" / sb.UPLOAD).exists()
+    finally:
+        go_on.set()
+        first.join(60)
+    _refused_on_the_page(c, r, "that restore may still run or be done")
+    assert answer[0].status_code == 200 and _tree(root) == want
+
+
+def test_the_restore_button_is_busy_from_the_first_press(staged):
+    c, token, _root, _want, _plan, _restore = staged
+    page = parse(_upload(c, token, c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data()).get_data(as_text=True))
+    (form,) = page.find("form", action="/backup/restore")
+    assert form.has_attr("data-busy-form")
+    assert [b.has_attr("data-busy-label") for b in page.within(form).find("button")] == [True, False]     # not Cancel
 
 
 def test_the_plan_page_names_the_stop_command_of_a_running_stack(box, monkeypatch):
