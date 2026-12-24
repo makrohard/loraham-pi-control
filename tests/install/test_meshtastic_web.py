@@ -343,6 +343,16 @@ def test_a_source_check_names_a_client_older_than_the_pin(tmp_path, monkeypatch,
     assert after["counts"]["up_to_date"] == before["counts"]["up_to_date"] + 1, current
 
 
+def test_a_check_of_the_client_alone_does_not_date_the_sources_check(tmp_path, monkeypatch, binary_receipt, capsys):
+    """The console shows `checked_at` for the installed sources, which that check never looked at."""
+    svc = _svc(tmp_path, monkeypatch)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _binary_client(svc, "0.0.1")
+    stackupdates.record(svc._paths, {}, now=1000)
+    assert _source_check(svc, monkeypatch, capsys, "meshtastic-web")["data"]["checked"] == 1
+    assert stackupdates.read_cache(svc._paths)["checked_at"] == 1000
+
+
 @pytest.mark.parametrize("target", [(), ("meshtastic",), ("meshtastic-web",)])
 def test_a_source_check_offers_no_older_client_as_an_update(tmp_path, monkeypatch, binary_receipt, capsys, target):
     """After a pin moved back, an "update" would install the older client (red before: named in `stacks_behind`)."""

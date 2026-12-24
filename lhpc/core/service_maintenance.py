@@ -192,8 +192,7 @@ class MaintenanceOpsMixin:
                   stackupdates.LHPC_FIRST, stackupdates.UNKNOWN, stackupdates.ERROR)}
         excused_counts = {stackupdates.UNKNOWN: 0, stackupdates.ERROR: 0}
         for c in comps:
-            entry = self._update_probe(c, stable_target)
-            results[c.id] = entry
+            entry = results[c.id] = self._update_probe(c, stable_target)
             counts[entry["status"]] = counts.get(entry["status"], 0) + 1
             note = stackupdates.label(entry["status"]) + (f" — {entry['why']}" if entry.get("why") else "")
             if c.id in excused:
@@ -201,7 +200,8 @@ class MaintenanceOpsMixin:
                     excused_counts[entry["status"]] += 1
                 note += " (optional, not installed — not counted)"
             details.append(f"  {c.id}: {note}")
-        stackupdates.record(self._paths, results)
+        if results:                      # a fetched release has no entry: its check does not date the sources' ones
+            stackupdates.record(self._paths, results)
         n = len(comps) + len(fetched)
         behind, uptodate, first = (counts[v] for v in (stackupdates.BEHIND, stackupdates.UP_TO_DATE, stackupdates.LHPC_FIRST))
         # Without the excused optionals; the summary uses these too.
