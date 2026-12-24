@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The online demo shows a box that is set up: Network, Firewall, Webserver, Doctor, update checks and Install Stacks
+  answer there too
 - A repeater-only radio's page shows the MeshCore CLI's command again when the CLI is set to the port of another node on
   the same box, and that node's Web UI makes room for the CLI
 - `lhpc update meshtastic-web --yes` installs the Meshtastic web page; it printed "Nothing to do."
