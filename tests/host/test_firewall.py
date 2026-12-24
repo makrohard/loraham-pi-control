@@ -970,10 +970,9 @@ def test_reset_script_names_only_lhpc_artifacts():
     assert 'rm -f "/etc/systemd/system/$u"' in reset
 
 
-def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_path, monkeypatch):
-    """Both scripts run by bash over a copy of /etc and /run, with a helper and a systemctl that write down
-    their calls: a request must never come in between the end of the socket and the helper's reset, and a
-    template unit must never be given to `systemctl disable`, which fails on it."""
+def _script_box(tmp_path, monkeypatch):
+    """`run(script, umask=None)`: a firewall script run by bash over a copy of /etc and /run under `tmp_path`, with a
+    helper and a systemctl that write down their calls (the helper also the umask it runs under); the lines written."""
     import subprocess
     from lhpc.core import firewall as fwm
     calls, tools, units = tmp_path / "calls", tmp_path / "bin", tmp_path / "etc/systemd/system"
@@ -982,16 +981,24 @@ def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_
     for name, body in (("id", "echo 0"), ("nft", "exit 0"), ("systemctl", f'echo "systemctl $*" >> {calls}')):
         (tools / name).write_text(f"#!/bin/bash\n{body}\n")
         (tools / name).chmod(0o755)
-    monkeypatch.setattr(fwm, "helper_source", lambda: '#!/bin/bash\necho "helper $1" >> "$CALLS"\n')
+    monkeypatch.setattr(fwm, "helper_source",
+                        lambda: '#!/bin/bash\necho "helper $1" >> "$CALLS"\necho "umask $(umask)" >> "$CALLS"\n')
 
-    def run(script):
+    def run(script, umask=-1):
         calls.write_text("")
         text = re.sub(r"/(etc|run)/", rf"{tmp_path}/\1/", script)
         r = subprocess.run(["bash", "-c", text], env={"PATH": f"{tools}:/usr/bin:/bin", "CALLS": str(calls)},
-                           capture_output=True, text=True, timeout=60, check=False)
+                           capture_output=True, text=True, timeout=60, check=False, umask=umask)
         assert r.returncode == 0, r.stderr
         return calls.read_text().splitlines()
+    return run
 
+
+def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_path, monkeypatch):
+    """Both scripts run by bash over a copy of /etc and /run: a request must never come in between the end of the
+    socket and the helper's reset, and a template unit must never be given to `systemctl disable`, which fails on it."""
+    from lhpc.core import firewall as fwm
+    run, units = _script_box(tmp_path, monkeypatch), tmp_path / "etc/systemd/system"
     every = {fwm.LOADER_UNIT, fwm.CHECKER_UNIT, fwm.CHECKER_TIMER, fwm.REQUEST_SOCKET_UNIT, fwm.REQUEST_UNIT}
     done = run(fwm.render_apply_script("{}", 1234))
     assert {p.name for p in units.iterdir()} == every
@@ -1001,6 +1008,21 @@ def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_
     assert list(units.iterdir()) == [] and not (tmp_path / "etc/lhpc").exists()
     assert done.index(f"systemctl disable --now {fwm.REQUEST_SOCKET_UNIT}") < done.index("helper reset")
     assert not [c for c in done if fwm.REQUEST_UNIT in c]
+
+
+@pytest.mark.parametrize("folder", ["missing", "closed by an earlier run"])
+def test_the_apply_script_keeps_its_folder_open_to_lhpc_under_a_strict_umask(tmp_path, monkeypatch, folder):
+    """LHPC is not root and reads the helper's files in /etc/lhpc and /run: run under the caller's umask 077, the
+    script leaves the folder at 0755, also one that such a run made 0700 before, and its helper runs under 022."""
+    import stat
+    from lhpc.core import firewall as fwm
+    run, etc = _script_box(tmp_path, monkeypatch), tmp_path / "etc/lhpc"
+    if folder != "missing":
+        etc.mkdir()
+        etc.chmod(0o700)
+    done = run(fwm.render_apply_script("{}", 1234), umask=0o077)
+    assert stat.S_IMODE(etc.stat().st_mode) == 0o755
+    assert done[done.index("helper apply") + 1] == "umask 0022"
 
 
 def test_the_socket_is_for_the_user_the_apply_script_is_rendered_by():
