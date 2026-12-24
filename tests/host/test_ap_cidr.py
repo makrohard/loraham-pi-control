@@ -480,6 +480,7 @@ class _FakeNm:
         self.addr, self.on, self.ups = addr, on, list(ups)
         self.waits = False                       # the AP is up without its address
         self.modify_rcs: list = []               # exit codes of the next address writes, then 0
+        self.automatic = "10.42.0.1/24"          # what NetworkManager gives a profile that names no address
         self.unread = ""                         # the query that gets no answer: "active" or "address"
         self.calls: list = []
 
@@ -526,7 +527,7 @@ class _FakeNm:
             return 0, "", ""
         if "up" in args and AP_UUID in args:
             does = self.ups.pop(0) if self.ups else "ok"
-            self.waits, self.on = does == "no address", (self.addr or "10.42.0.1/24") if does == "ok" else ""
+            self.waits, self.on = does == "no address", (self.addr or self.automatic) if does == "ok" else ""
             if does == "old address":
                 self.on = "10.42.0.1/24"
             elif "/" in does:
@@ -802,10 +803,19 @@ def test_the_ap_starts_when_the_console_stays_as_reachable_as_it_is(tmp_path, mo
 
 
 def test_an_ap_start_on_the_same_subnet_asks_nothing_of_the_console_and_leaves_the_profile(tmp_path, monkeypatch):
-    svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)                  # a control, as the row above
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, profile_addr="10.42.0.1/24", live_for=TODAY)     # a control, as above
     _console(svc, ["192.168.178.0/24", "10.42.0.50/32"], None)
     assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"]
     assert _modified(nm) == [] and nm.on == "10.42.0.1/24"
+
+
+@pytest.mark.parametrize("automatic", ["10.42.0.1/24", "10.42.1.1/24"], ids=["the-usual", "taken"])
+def test_a_profile_without_an_address_gets_the_default_subnets_own(tmp_path, monkeypatch, automatic):
+    """NetworkManager takes 10.42.1.1/24 by itself when 10.42.0.0/24 is in use."""
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)
+    nm.automatic = automatic
+    assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"]
+    assert (nm.addr, nm.on) == ("10.42.0.1/24", "10.42.0.1/24")
 
 
 @pytest.mark.parametrize("on", ["10.42.0.1/24", ""], ids=["ap-on", "client"])

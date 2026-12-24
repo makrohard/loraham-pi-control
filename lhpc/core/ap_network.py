@@ -23,7 +23,8 @@ AP_CIDR_CONFIRM = "change-ap-subnet"
 REASON_DIFFERS = "ap-firewall-subnet-differs"
 REASON_CONSOLE = "console-not-reachable"
 REASON_UNREAD = "wifi-state-unread"
-NM_ADDRESS = "10.42.0.1/24"         # NetworkManager's own for a shared profile that names none
+# NetworkManager's own for a shared profile that names none, unless that network is taken: then it is 10.42.1.1/24 or on.
+NM_ADDRESS = "10.42.0.1/24"
 # The limits of the start's nmcli calls and of its wait for the address, on the way back too. Their sum stays below the
 # pending record's NET_PENDING_TTL_S.
 READ_S, MODIFY_S, UP_S, ADDRESS_WAIT_S = 5.0, 15.0, 45.0, 10.0
@@ -484,7 +485,7 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
     name, card, stored, old = _name(svc), read[0] or "wlan0", read[1], old_address(svc, read[1], act)
     home, was_on = name == svc.AP_PROFILE, act.get("name") == name
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
-    if (stored or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):
+    if stored != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"
         return 1
     if not (why := _bring_up(svc, uuid, wanted, card, pwfile)):
