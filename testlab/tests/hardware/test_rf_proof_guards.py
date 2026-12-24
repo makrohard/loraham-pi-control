@@ -1324,7 +1324,7 @@ def test_the_dry_self_check_fails_on_a_setter_command_above_the_cap(tmp_path):
 
 
 def test_the_power_cap_is_a_constant(tmp_path):
-    r, _ = source_only(tmp_path, 'PCAP=20')
+    r, _ = source_only(tmp_path, 'PCAP=20', LC_ALL="C")         # bash's own words are read below: untranslated
     assert r.returncode != 0 and "readonly" in r.stderr
 
 
