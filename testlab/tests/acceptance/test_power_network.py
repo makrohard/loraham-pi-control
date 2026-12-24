@@ -4,7 +4,7 @@ command-safety bypass probes: the refusal must come from the ENVIRONMENT, not on
 argv deny table."""
 from __future__ import annotations
 
-import re
+import json
 import subprocess
 import time
 
@@ -32,36 +32,37 @@ def test_simulated_reboot_advances_boot_identity_and_recovers(lab, client):
     assert "simulated reboot" in events and "host untouched" in events
 
 
+def _switch(lab, client, op: str, **form) -> dict:
+    """One confirmed POST /network/<op>, and what its detached helper recorded once it is done (30 s at most). A refused
+    POST redirects too, but starts no helper: it fails here for the missing record."""
+    record, pending = (lab.root / "state" / f"network-{name}.json" for name in ("outcome", "pending"))
+    record.unlink(missing_ok=True)
+    status, body = client.post(f"/network/{op}", {"confirmed": "yes", **form}, csrf_from="/stacks?open=network")
+    assert status in (302, 303), (op, status, body[:300])
+    deadline = time.monotonic() + 30                            # wallclock: bounds the wait for a real helper process
+    while pending.exists() or not record.exists():
+        if time.monotonic() > deadline:                         # wallclock: as above
+            break
+        time.sleep(0.5)                                         # wallclock: polls the file that real process writes
+    assert record.exists(), f"/network/{op}: no outcome recorded"
+    return json.loads(record.read_text())
+
+
 @pytest.mark.wallclock("waits for the real lab's network outcome record, bounded")
 def test_network_join_wrong_password_and_back_to_ap(lab, client):
     run_lab(lab.env, "scenario", "wrong-password", check=True)
-    _s, page = client.get("/stacks?open=network")
-    assert "Network" in page
     # two-stage connect: the confirm page collects the password
-    st, body = client.post("/network/connect", {"ssid": "LabNet",
-                                                "allow_console": "1"},
+    st, body = client.post("/network/connect", {"ssid": "LabNet", "allow_console": "1"},
                            csrf_from="/stacks?open=network")
     assert st == 200 and "password" in body.lower()
-    m = re.search(r'name="_csrf" value="([^"]+)"', body)
-    st2, _b2 = client.post("/network/connect",
-                           {"_csrf": m.group(1), "confirmed": "yes", "ssid": "LabNet",
-                            "uuid": "", "psk": "wrong", "allow_console": "1"},
-                           csrf_from=None)
-    assert st2 in (200, 302, 303)
-    deadline = time.monotonic() + 30
-    outcome = ""
-    while time.monotonic() < deadline:
-        p = lab.root / "state" / "network-outcome.json"
-        if p.exists():
-            outcome = p.read_text()
-            if "Secrets" in outcome or '"ok": false' in outcome:
-                break
-        time.sleep(0.5)
-    assert "Secrets" in outcome or '"ok": false' in outcome
-    # healthy scenario: joining works, and Back-to-AP returns
+    refused = _switch(lab, client, "connect", ssid="LabNet", uuid="", psk="wrong-password", allow_console="1")
+    assert refused["ok"] is False and "Secrets" in refused["error"], refused
+    # healthy scenario: joining a network the box does not know works, and Back-to-AP returns
     run_lab(lab.env, "scenario", "healthy", check=True)
-    st3, _ = client.post("/network/scan", {}, csrf_from="/stacks?open=network")
-    assert st3 in (200, 302, 303)
+    joined = _switch(lab, client, "connect", ssid="CoffeeShop", uuid="", psk="right-password")
+    assert (joined["ok"], joined["op"], joined["ssid"]) == (True, "connect", "CoffeeShop"), joined
+    back = _switch(lab, client, "ap")
+    assert (back["ok"], back["op"]) == (True, "ap"), back
 
 
 def test_command_safety_bypass_probes(lab):
