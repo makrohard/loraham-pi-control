@@ -34,7 +34,7 @@
           <div class="fields">
             {% if plan.cards|length > 1 %}
               <label for="network-ap-card">Wi-Fi card</label>
-              <select name="card" id="network-ap-card">
+              <select name="card" id="network-ap-card" aria-label="Wi-Fi card">
                 {% for c in plan.cards %}<option value="{{ c.device }}"{% if c.device == plan.picked %} selected{% endif %}>{{ c.device }} ({{ c.label }})</option>{% endfor %}
               </select>
             {% endif %}

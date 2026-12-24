@@ -8,8 +8,8 @@
 {% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
 {% set wifi_on = cards|selectattr('address')|rejectattr('device', 'equalto', ap_card)|first %}{# also a Wi-Fi that NetworkManager does not manage #}
 {% set join_cards = nv.join_cards|default([]) %}
-{% macro join_card(id, name='') %}
-  <select name="card" id="{{ id }}"{% if name %} aria-label="{{ name }}"{% endif %}>
+{% macro join_card(id, name='Wi-Fi card') %}
+  <select name="card" id="{{ id }}" aria-label="{{ name }}">
     {% for c in join_cards %}<option value="{{ c.device }}">{{ c.device }} ({{ c.label }})</option>{% endfor %}
   </select>
 {% endmacro %}

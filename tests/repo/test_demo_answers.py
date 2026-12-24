@@ -276,7 +276,7 @@ def boxes():
         sent = next(s for a, s in buttons(panel()) if a.partition("?")[0] == "/network/ap")
         page = ask("POST", "/network/ap", sent)[1]
         status, _ = ask("POST", "/network/ap", {**next(s for a, s in buttons(page) if a == "/network/ap"), **typed})
-        return [status, page.text, seen()]
+        return [status, page.text, seen(), [s["aria-label"] for s in page.find("select")]]
     for name in out["names"]:
         assert bridge.set_box(name) == "ok"
         svc = bridge._svc
@@ -489,8 +489,8 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
     ("two", "Wi-Fi card 1", True, "not connected · wlan0", "demo-wifi · 192.168.1.50/24 · wlan1")])
 def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card, asks, wifi_1, wifi_2):
     got = views["boxes"][box]
-    status, page, on = got["on"]
-    assert status == 200 and ("Wi-Fi card" in page) is asks and "Password" in page
+    status, page, on, dropdowns = got["on"]
+    assert status == 200 and dropdowns == (["Wi-Fi card"] if asks else []) and "Password" in page
     assert (on["mode"], on["ap"], on["devices"][card]) == ("ap", "lhpc-hotspot", "used by the access point · wlan0")
     assert got["off"][0] == 200 and (got["off"][1]["ap"], got["off"][1]["devices"][card]) == ("lhpc-hotspot", wifi_1)
     assert "Password" not in got["again"][1] and got["again"][2]["mode"] == "ap"

@@ -188,6 +188,7 @@ def test_two_cards_give_a_choice_and_a_refusal_keeps_it(ask):
     cut = {"card": "wlan0", "network": "HomeWiFi", "joins": True}
     doc = parse(ask(cards=CARDS, cuts=cut).get_data(as_text=True))
     assert _options(doc, "network-ap-card") == [("wlan1", "wlan1 (free)"), ("wlan0", "wlan0 (connected to HomeWiFi)")]
+    assert doc.by_id("network-ap-card")["aria-label"] == "Wi-Fi card"
     says = " ".join(doc.by_id("network-cuts").text.split())
     assert "on the Wi-Fi card wlan0 this cuts HomeWiFi" in says and "Pick another card" in says and "no internet" not in says
     assert parse(ask().get_data(as_text=True)).by_id("network-ap-card") is None                     # one card: no choice
@@ -218,6 +219,7 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     assert "the access point comes back too, unless that network joins on its card" in " ".join(off.text.split())
     asks = [[e["name"] for e in off.within(f).find("select")] for f in off.find("form") if f["action"].endswith("/connect")]
     assert asks == [[], ["card"], ["card"]], "a stored network keeps its card; a typed and a scanned one ask for it"
+    assert [s["aria-label"] for s in off.find("select")] == ["Wi-Fi card", "Wi-Fi card for Club"]
     own = {**on, "home": False, "ap": "lhpc-hotspot", "stored": [{**NET, "uuid": "U2", "name": "Club", "autoconnect": True}]}
     assert ["Switching off takes" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
     one = panel(_view(**on, **preferred, devices=devices[:1], join_cards=CARDS[1:]))
