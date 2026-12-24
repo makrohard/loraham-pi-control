@@ -13,6 +13,7 @@ import subprocess
 import textwrap
 
 import pytest
+import yaml
 
 import repo_paths
 
@@ -305,9 +306,10 @@ def test_the_scan_sees_a_one_line_run_command():
 # --- the pip-audit step: a verdict is final, only a missing one is asked for again -----------------------------------
 
 _FAKE_PIP_AUDIT = """#!/bin/bash
-# one answer per call, in order: clean, finding (both write the report), none (no report)
+# one answer per call, in order: clean, finding (both give the report: into -o's file, else printed), none (no report)
 echo call >> "$FAKE/calls"
-[ "$*" = ". --strict --progress-spinner=off -f json -o $RUNNER_TEMP/pip-audit.json" ] || { echo "arguments: $*" >&2; exit 2; }
+case "$*" in ". --strict --progress-spinner=off"*) ;; *) echo "arguments: $*" >&2; exit 2 ;; esac
+out=/dev/stdout
 answer=$(sed -n "$(wc -l < "$FAKE/calls")p" "$FAKE/answers")
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
 case $answer in
@@ -328,8 +330,9 @@ esac
 def test_pip_audit_is_run_again_only_when_it_gave_no_verdict(tmp_path, answers, calls, green):
     """The `clean` after a finding is there to be reached: a step that repeated a finding would end green on it."""
     ci = next(w for w in WORKFLOWS if w.name == "ci.yml")
-    steps = [s for _, s in _run_blocks(ci.read_text()) if "pip-audit . --strict" in s]
-    assert len(steps) == 1, "no pip-audit step that tells a verdict from no answer"
+    steps = [s["run"] for job in yaml.safe_load(ci.read_text())["jobs"].values() for s in job["steps"]
+             if s.get("name", "").startswith("pip-audit")]
+    assert len(steps) == 1, steps
     (tmp_path / "bin").mkdir()
     fake = tmp_path / "bin" / "pip-audit"
     fake.write_text(_FAKE_PIP_AUDIT)
