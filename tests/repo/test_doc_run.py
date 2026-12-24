@@ -461,6 +461,7 @@ _QUIET = f"{_LATER} (GitHub API: no answer)"
     (_refusal(), False),                                                          # no reason at all
     (_refusal(_QUIET, head="another run holds the lock."), False),
     (_refusal(_QUIET) + "ERR   it did not start\n", False),                       # the last ERR line decides
+    ("ERR   an earlier failure\n" + _refusal(_QUIET), True),
     (f"  [warn] kiss: {_QUIET}\nERR   auto-install finished with failures\n", False),
 ])
 def test_a_refused_auto_install_is_external_only_when_githubs_missing_answer_is_every_reason(tmp_path, log, external):
