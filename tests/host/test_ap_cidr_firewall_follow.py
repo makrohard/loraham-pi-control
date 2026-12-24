@@ -19,7 +19,7 @@ def _svc(tmp_path, authorized=True):
     (tmp_path / "state").mkdir(exist_ok=True)
     svc = ControllerService(system=FakeSystem(files={"/proc/uptime": "100.0 200.0\n"}).system,
                             paths=Paths(runtime_root=tmp_path))
-    svc.network_supported = lambda: authorized               # the network gate (G1-C10): an AP box, the operator
+    svc._ap_profile = lambda: svc.AP_PROFILE if authorized else ""      # the network gate: an AP box, the operator
     svc._network_authorized = lambda: authorized             # authorized for NetworkManager, unless the case says not
     return svc
 

@@ -1418,8 +1418,9 @@ def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatc
 
     def full(*args, **kwargs):
         raise OSError("no space left")
-    for name, answer in (("network_supported", True), ("_network_authorized", True), ("_net_op_lock", (None, "busy")),
-                         ("_nm_connections", [{"name": ControllerService.AP_PROFILE, "type": "802-11-wireless"}])):
+    for name, answer in (("_ap_profile", ControllerService.AP_PROFILE), ("_network_authorized", True), ("_net_hand_over", "busy"),
+                         ("_nm_connections", [{"name": ControllerService.AP_PROFILE, "type": "802-11-wireless", "uuid": "U1",
+                                               "autoconnect": True, "priority": "0"}])):
         monkeypatch.setattr(ControllerService, name, lambda svc, *args, answer=answer: answer)
     monkeypatch.setattr(ControllerService, "_nmcli", nmcli)
     box.save(enabled=True, ap_enabled=True, **ap)

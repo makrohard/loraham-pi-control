@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% from "_macros.html" import cmdbox %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
-{% block title %}{{ 'Join Wi-Fi' if op_target == 'connect' else 'AP mode' }} — LoRaHAM Pi Control{% endblock %}
+{% block title %}{{ 'Join Wi-Fi' if op_target == 'connect' else 'Access point' }} — LoRaHAM Pi Control{% endblock %}
 {% block content %}
   {# Dedicated network confirm (power_confirm pattern): the AP drops with the session, so
      everything the operator needs afterwards is said HERE, before the click. The Wi-Fi
@@ -8,7 +9,18 @@
      echoed back into any response (a hidden echo would put it into the browser DOM/cache). #}
   <div class="card">
     <header><h2>{{ question }}</h2></header>
-    <div class="body">
+    <div class="body{{ ' net' if plan and plan.own }}">
+      {% if refused %}
+        <div class="depnote depnote-bad" id="network-refused">{{ refused.summary }}.
+          {% if refused.next_commands %} Run this on the box, then {{ 'type the name and the password again' if plan.make else 'try again' }}:
+          {{ cmdbox('network-refused', refused.next_commands|join('\n')) }}{% endif %}</div>
+      {% endif %}
+      {% if plan and plan.own and plan.cuts %}
+        <div class="depnote depnote-bad" id="network-cuts"><strong>Warning: this cuts {{ plan.cuts.network }}, the only
+          connection of this box.</strong> A page opened over it stops answering at once, and the box has no internet while the access
+          point is on. It does not switch back by itself.{% if not plan.cuts.joins %} {{ plan.cuts.network }} is not set to
+          connect automatically: the box stays without it, also after a restart.{% endif %}</div>
+      {% endif %}
       {% if details %}
         <pre class="next">{% for d in details %}{{ d }}
 {% endfor %}</pre>
@@ -16,6 +28,27 @@
       <form method="post" action="{{ url_for('network_action', op=op_target) }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <input type="hidden" name="confirmed" value="yes">
+        {% if op_target == 'ap' and plan.own %}
+          <div class="fields">
+            {% if plan.make %}
+              <label for="network-ap-ssid">Name</label>
+              <input type="text" name="ssid" id="network-ap-ssid" value="{{ plan.ssid }}" maxlength="32" autocomplete="off"
+                     spellcheck="false" required>
+              <label for="network-ap-psk">Password</label>
+              <input type="text" name="psk" id="network-ap-psk" value="" minlength="8" maxlength="63" autocomplete="off"
+                     autocapitalize="none" spellcheck="false" placeholder="8 characters or more" required>
+            {% endif %}
+            <label class="wide"><input type="checkbox" name="allow_console" value="1"{% if plan.allow_console %} checked{% endif %}>
+              allow console from the access point</label>
+          </div>
+          <p class="muted">With the tick the console listens on the network, and devices on the access point can open it.
+            Without it you may reach the console only at the box itself.</p>
+          <h3>How to reach it then</h3>
+          <ol><li>On your phone or laptop, join the Wi-Fi {% if plan.make %}by this name, with this password{% else %}<strong>{{ plan.ssid }}</strong>{% endif %}.</li>
+            <li>Open <code>{{ plan.url }}</code>.</li></ol>
+          <h3>How to get back</h3>
+          <p>Restart the box: the access point is off then{% if plan.cuts and plan.cuts.joins %}, and it joins {{ plan.cuts.network }} again{% endif %}.</p>
+        {% endif %}
         {% if op_target == 'connect' %}
           <input type="hidden" name="ssid" value="{{ ssid }}">
           <input type="hidden" name="uuid" value="{{ uuid }}">
@@ -29,7 +62,7 @@
           <input type="hidden" name="allow_console" value="{{ '1' if allow_console else '0' }}">
           <button type="submit" class="warnbtn">Yes, join now — the AP goes down</button>
         {% else %}
-          <button type="submit" class="warnbtn">{{ 'Yes, restart the AP now' if restart else 'Yes, back to AP mode now' }}</button>
+          <button type="submit" class="warnbtn">{{ 'Yes, restart the AP now' if restart else 'Yes, switch it on now' }}</button>
         {% endif %}
         <a class="btnlink" href="{{ url_for('stacks_overview', open='network') }}#controller-network">Cancel</a>
       </form>

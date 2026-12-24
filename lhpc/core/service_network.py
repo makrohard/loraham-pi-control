@@ -22,9 +22,10 @@ random `op_id` resume token — the detached finalize helper is the only caller 
 past its own fresh record; the helper's runtime is hard-bounded strictly below the
 record TTL, it removes the record in `finally`, and the TTL only recovers crashes.
 
-The panel shows the network devices of every box (net_devices.py). Its actions are capability-gated
+The panel shows the network devices of every box (net_devices.py). The actions above are capability-gated
 (`network_supported()`: nmcli present AND the `lhpc-ap` profile exists → AP-managed box, whatever
-the image) and authorization-gated via the cached-verdict pattern on
+the image). On any other box the panel makes an access point `lhpc-hotspot` (ap_switch.py), without these
+home rules. Every action is authorization-gated via the cached-verdict pattern on
 `nmcli general permissions` (file presence cannot work: polkit's rules.d is unreadable
 to this process).
 """
@@ -39,14 +40,15 @@ import socket
 import time
 from typing import ClassVar
 
-from . import ap_network, net_devices, runtime_fs
+from . import ap_network, ap_switch, net_devices, runtime_fs
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
 
 class NetworkOpsMixin:
-    AP_PROFILE: ClassVar[str] = "lhpc-ap"
+    AP_PROFILE: ClassVar[str] = "lhpc-ap"               # the box's own access point, with the home rules above
+    HOTSPOT_PROFILE: ClassVar[str] = "lhpc-hotspot"     # the one the panel makes (ap_switch.py), without them
     AP_CIDR_CONFIRM: ClassVar[str] = ap_network.AP_CIDR_CONFIRM
     NETWORK_OP_KEY: ClassVar[str] = "controller-network-op"
     # Pending record TTL recovers ABANDONED/CRASHED helpers only (the helper removes the
@@ -73,7 +75,7 @@ class NetworkOpsMixin:
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
     # NetworkManager actions the Network panel needs (scan/list are already unprivileged):
     # join/save a client profile, plus re-activate the box's own shared AP (wifi.share.*) —
-    # without the latter the "Back to AP mode" way home is denied and the box strands.
+    # without the latter the "Switch access point on" way home is denied and the box strands.
     _NET_ACTIONS: ClassVar[tuple] = ("org.freedesktop.NetworkManager.network-control",
                                      "org.freedesktop.NetworkManager.settings.modify.system",
                                      "org.freedesktop.NetworkManager.wifi.share.open",
@@ -168,38 +170,45 @@ class NetworkOpsMixin:
         return any(self._system.fs.exists(p) for p in ("/usr/bin/nmcli", "/bin/nmcli"))
 
     def network_supported(self) -> bool:
-        """Capability gate: this is an AP-managed box (the `lhpc-ap` NM profile exists) and
-        nmcli is present. Cached both ways — the profile files themselves live in a
+        """The home rules' gate: this is an AP-managed box (the `lhpc-ap` NM profile exists)."""
+        return self._ap_profile() == self.AP_PROFILE
+
+    def _ap_profile(self) -> str:
+        """The name of the box's access point profile: `lhpc-ap`, else `lhpc-hotspot`, else "" (also without nmcli).
+        Cached both ways — the profile files themselves live in a
         root-only directory, so the LIST (unprivileged) is the observable truth."""
         if not self._nm_installed():
-            return False
+            return ""
         now = time.monotonic()
         cached = getattr(self, "_net_cap_cache", None)
         if cached is not None and now - cached[1] < self._NET_PROBE_TTL_S:
             return cached[0]
-        ok = any(c["name"] == self.AP_PROFILE and c["type"].startswith("802-11-wireless")
-                 for c in self._nm_connections())
-        self._net_cap_cache = (ok, now)
-        return ok
+        wifi = {c["name"] for c in self._nm_connections() if c["type"].startswith("802-11-wireless")}
+        name = next((n for n in (self.AP_PROFILE, self.HOTSPOT_PROFILE) if n in wifi), "")
+        self._net_cap_cache = (name, now)
+        return name
 
     def ap_firewall_gap(self) -> dict | None:
         """NM serves the AP profile (`ipv4.method shared`: DHCP + DNS on the box), but the managed firewall drops both:
         an AP nobody can join. None without a managed firewall or with a complete one that is off, without a shared
         lhpc-ap profile, or with AP rules for exactly this interface + subnet saved and live. Else {interface, cidr,
         saved, live, line, commands}; what the profile does not name stays "". What proves nothing is a gap too: a
-        firewall only partly installed or with an unfinished change, a profile whose details cannot be read."""
+        firewall only partly installed or with an unfinished change, a profile whose details cannot be read. The panel's
+        own `lhpc-hotspot` counts only while it is on."""
         state = self._fw_integration_state()
-        if state == "absent" or not self.network_supported():
+        if state == "absent" or not (name := self._ap_profile()):
+            return None
+        if name != self.AP_PROFILE and self._nm_active().get("name") != name:
             return None
         if state == "present" and (self._fw_applied_candidate() or {}).get("off"):
             return None                             # switched off: nothing is dropped
         rc, out, _err = self._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
-                                     "connection", "show", self.AP_PROFILE])
+                                     "connection", "show", name])
         if rc == 10:                                # nmcli: no such connection — the profile is gone
             return None
         if rc != 0:
             return {"interface": "", "cidr": "", "saved": False, "live": False, "commands": [],
-                    "line": f"AP profile {self.AP_PROFILE} present but its settings could not be "
+                    "line": f"AP profile {name} present but its settings could not be "
                             f"read (nmcli rc {rc}): the firewall's AP rules cannot be checked"}
         iface, method, addrs = [*out.splitlines(), "", "", ""][:3]
         if method.strip() != "shared":
@@ -220,15 +229,15 @@ class NetworkOpsMixin:
         if saved and live:
             return None
         if not iface or not cidr:
-            line = (f"AP profile {self.AP_PROFILE} names no interface or subnet the firewall can "
+            line = (f"AP profile {name} names no interface or subnet the firewall can "
                     "allow: AP clients get no DHCP/DNS (set connection.interface-name)")
             cmds: list = []
         elif live:
-            line = (f"AP profile {self.AP_PROFILE}: the firewall's AP rules are live but not saved "
+            line = (f"AP profile {name}: the firewall's AP rules are live but not saved "
                     f"({iface}, {cidr}): the next firewall apply drops them")
             cmds = [f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"]
         else:
-            line = (f"AP profile {self.AP_PROFILE} present but the firewall's AP rules are "
+            line = (f"AP profile {name} present but the firewall's AP rules are "
                     f"{'saved, not applied' if saved else 'off'} ({iface}, {cidr}): AP clients "
                     "get no DHCP/DNS")
             cmds = ([] if saved else
@@ -334,6 +343,9 @@ class NetworkOpsMixin:
         except reslock.ResourceBusy as busy:
             stack.close()
             return None, f"another network operation is running ({busy})"
+        except OSError as exc:                      # a full disk
+            stack.close()
+            return None, f"the lock of the network operations cannot be written ({exc})"
         blocked = self._net_pending_blocked(token=token)
         if blocked is not None:
             stack.close()
@@ -344,12 +356,14 @@ class NetworkOpsMixin:
 
     def network_view(self) -> dict:
         """Cached panel/dashboard state (GET-safe beyond the bounded cache refresh). `home`: the box has its own
-        `lhpc-ap` profile, which the panel's actions need; `devices`, `card`, `can`: see `net_devices.read`."""
+        `lhpc-ap` profile; `ap`: the name of the one it has; `cuts`: the only connection an access point on `card`
+        would cut; `devices`, `card`, `can`: see `net_devices.read`."""
         now = time.monotonic()
         cached = getattr(self, "_net_view_cache", None)
         if cached is not None and now - cached[1] < self._NET_VIEW_TTL_S:
             return cached[0]
-        view: dict = {"home": self.network_supported(), **net_devices.read(self)}
+        self._net_cap_cache = None          # a failed start removes the profile it made in another process
+        view: dict = {"home": self.network_supported(), "ap": (name := self._ap_profile()), **net_devices.read(self)}
         view["authorized"] = self._network_authorized()
         if not view["authorized"]:
             import getpass
@@ -357,7 +371,7 @@ class NetworkOpsMixin:
             from . import deps as deps_mod
             view["install"] = deps_mod.network_rule_install_cmd(getpass.getuser())
         act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2])   # one answer, both rows
-        view["mode"] = ("ap" if act.get("name") == self.AP_PROFILE
+        view["mode"] = ("ap" if name and act.get("name") == name
                         else ("client" if act else "off"))
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
@@ -365,13 +379,15 @@ class NetworkOpsMixin:
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
-        if view["home"]:
-            rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show",
-                                         self.AP_PROFILE])
-            view["ap_ssid"] = out.strip() if rc == 0 else ""
+        view["ap_ssid"] = ""
+        if name:
+            rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", name])
+            view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
         stored = [c for c in self._nm_connections()
                   if c["type"].startswith("802-11-wireless")
-                  and c["name"] != self.AP_PROFILE]
+                  and c["name"] not in (self.AP_PROFILE, self.HOTSPOT_PROFILE)]
+        view["cuts"] = ({} if view["mode"] == "ap" else
+                        net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in stored if c["autoconnect"]}))
         pref = self._net_preferred()
         for c in stored:
             c["preferred"] = c["uuid"] == pref.get("uuid")
@@ -409,10 +425,7 @@ class NetworkOpsMixin:
         best: dict = {}
         # The box's own broadcast SSID comes from the AP PROFILE (hostname is only the
         # image convention — not a reliable filter): ask NM, fall back to the hostname.
-        _rc2, own_out, _e2 = self._nmcli(["-g", "802-11-wireless.ssid", "connection",
-                                          "show", self.AP_PROFILE])
-        own = (own_out.strip().splitlines() or [""])[0] if _rc2 == 0 else ""
-        own = own or socket.gethostname()
+        own = ap_network.ssid(self)
         for line in out.splitlines():
             parts = self._nm_split(line)
             if len(parts) < 3:
@@ -496,14 +509,7 @@ class NetworkOpsMixin:
         # dropping the AP; the gate names the exact command. Checkbox-off joins skip this (the
         # operator explicitly accepted an SSH-only box).
         if allow_console:
-            try:
-                allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
-                    self._prospective_nginx_ports())
-            except Exception as exc:
-                # An unverifiable firewall fails CLOSED — dropping the AP on an
-                # unknown ruleset is exactly the lockout this gate exists to prevent.
-                allowed, gate_msg, gate_cmds = (False,
-                                                f"firewall state unverifiable ({exc})", [])
+            allowed, gate_msg, gate_cmds = self._net_console_gate()
             if not allowed:
                 return ActionResult(False,
                                     "Cannot join yet: this box's firewall is not verified "
@@ -512,10 +518,6 @@ class NetworkOpsMixin:
                                     "SSH or from this AP session), then join.",
                                     details=[f"  {gate_msg}"],
                                     next_commands=gate_cmds)
-        from .lifecycle import current_boot_id
-        boot_id = current_boot_id()
-        if not boot_id:
-            return ActionResult(False, "Cannot join: the boot id cannot be read")
         stack, err = self._net_op_lock("network-connect", label)
         if err:
             return ActionResult(False, f"Cannot join '{label}': {err}")
@@ -550,61 +552,53 @@ class NetworkOpsMixin:
                             "it on the Network panel")
                 return ActionResult(False, msg)
 
-            op_id = secrets.token_hex(16)
-            pwfile = None
-            if psk:
-                # passwd-file format: `setting.property:secret`. Written 0600; the HELPER
-                # unlinks it AFTER nmcli returns (nmcli reads it during activation).
-                pwfile = self._paths.under("state", f"network-psk-{op_id}")
-                try:
-                    runtime_fs.atomic_write(self._paths, pwfile,
-                                            f"802-11-wireless-security.psk:{psk}\n",
-                                            0o600)
-                except (OSError, PathContainmentError) as exc:
-                    return _fail(f"Cannot join: the Wi-Fi password could not be written ({exc})")
-            try:
-                up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "")
-                            .split()[0])
-            except (OSError, ValueError, IndexError):
-                if pwfile is not None:
-                    self._safe_unlink(pwfile)
-                return _fail("Cannot join: /proc/uptime is unreadable")
-            marker = self._net_pending_path()
-            try:
-                runtime_fs.atomic_write(self._paths, marker, json.dumps(
-                    {"op": "connect", "uuid": uuid, "ssid": ssid, "boot_id": boot_id,
-                     "requested_uptime": up0, "op_id": op_id,
-                     "allow_console": bool(allow_console),
-                     "pwfile": str(pwfile) if pwfile is not None else ""}), 0o600)
-            except (OSError, PathContainmentError) as exc:
-                if pwfile is not None:
-                    self._safe_unlink(pwfile)
-                return _fail(f"Cannot join: could not record the pending operation ({exc})")
-            import sys
-            argv = [sys.executable, "-m", "lhpc", "_network-finalize",
-                    "--uuid", uuid, "--op-id", op_id, "--delay", "1.5"]
-            # pwfile and allow_console come only from the pending record, never
-            # from the command line — no secrets-adjacent path in a command line.
-            log_path = self._paths.under("logs", "network-connect.log")
-            try:
-                pid = self._lifecycle()._spawn(argv, log_path)
-            except (OSError, PathContainmentError) as exc:
-                pid = None
-                spawn_err = str(exc)
-            else:
-                spawn_err = ""
-            if pid is None:
-                self._safe_unlink(marker)
-                if pwfile is not None:
-                    self._safe_unlink(pwfile)
-                return _fail(f"Cannot join: the connect helper could not be spawned "
-                             f"({spawn_err or 'no pid'}) — nothing was changed")
+            why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console)}, psk)
+            if why:
+                return _fail(f"Cannot join: {why} — nothing was changed")
             self._net_view_invalidate()
             return ActionResult(True,
                                 f"Joining '{label}' — this box's AP goes down NOW; find "
                                 f"the console at {self._console_url(host + '.local')} on that "
                                 "network (outcome appears on the Network panel).",
-                                details=[f"  [log] {log_path}"])
+                                details=[f"  [log] {self._paths.under('logs', 'network-connect.log')}"])
+
+    def _net_hand_over(self, rec: dict, psk: str) -> str:
+        """Leave a join or an AP start to the detached finalize helper: the password file, the pending record, the spawn.
+        "" or why not, with nothing of it left. The caller holds the network-op lock."""
+        import sys
+
+        from .lifecycle import current_boot_id
+        if not (boot_id := current_boot_id()):
+            return "the boot id cannot be read"
+        try:
+            up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
+        except (OSError, ValueError, IndexError):
+            return "/proc/uptime is unreadable"
+        op_id, marker = secrets.token_hex(16), self._net_pending_path()
+        # passwd-file format: `setting.property:secret`. Written 0600; the HELPER
+        # unlinks it AFTER nmcli returns (nmcli reads it during activation).
+        pwfile = self._paths.under("state", f"network-psk-{op_id}")
+        # pwfile and allow_console come only from the pending record, never
+        # from the command line — no secrets-adjacent path in a command line.
+        rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else ""}
+        what = "the Wi-Fi password could not be written"
+        try:
+            if psk:
+                runtime_fs.atomic_write(self._paths, pwfile, f"802-11-wireless-security.psk:{psk}\n", 0o600)
+            what = "could not record the pending operation"
+            runtime_fs.atomic_write(self._paths, marker, json.dumps(rec), 0o600)
+            what = "the helper could not be spawned"
+            if self._lifecycle()._spawn([sys.executable, "-m", "lhpc", "_network-finalize", "--uuid", rec["uuid"],
+                                         "--op-id", op_id, "--delay", "1.5"],
+                                        self._paths.under("logs", "network-connect.log")) is not None:
+                self._net_view_invalidate()
+                return ""
+            why = "no pid"
+        except (OSError, PathContainmentError) as exc:
+            why = str(exc)
+        self._safe_unlink(marker)
+        self._safe_unlink(pwfile)
+        return f"{what} ({why})"
 
     # ---- the detached finalize helper (CLI plumbing `lhpc _network-finalize`) --------
 
@@ -660,13 +654,13 @@ class NetworkOpsMixin:
         # validated strictly — no coercion (bool("false") is True), no record-supplied
         # secrets path (it rides nmcli and gets unlinked; only the canonical per-op path
         # this service itself writes is acceptable), and only the two known ops.
-        op = rec.get("op")
+        op, own = rec.get("op"), rec.get("ssid") == self.HOTSPOT_PROFILE
         allow_console = rec.get("allow_console")
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
         if (op not in ("connect", "ap") or not isinstance(allow_console, bool)
                 or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
-                or (op == "ap" and (allow_console or pwfile))):
+                or (op == "ap" and not own and (allow_console or pwfile))):
             return 1                                    # malformed record: never act
         # Hold the network-op lock for the WHOLE finalize (others are already refused by
         # the fresh record; the lock additionally excludes a duplicate helper).
@@ -683,7 +677,10 @@ class NetworkOpsMixin:
         outcome: dict = {"ok": False, "op": op, "uuid": uuid, "console": "off"}
         try:
             if op == "ap":
-                return ap_network.start(self, uuid, outcome)
+                rc = ap_network.start(self, uuid, outcome, pwfile, made=own and rec.get("made") is True)
+                if rc == 0 and allow_console:
+                    self._net_open_console(outcome)
+                return rc
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
             card = net_devices.wifi_card(self)
@@ -732,16 +729,7 @@ class NetworkOpsMixin:
             except Exception:
                 pass
             if allow_console:
-                _ip = addr.split("/")[0]
-                _dns = [host, f"{host}.local"]
-                if outcome.get("fqdn"):
-                    _dns.append(outcome["fqdn"])
-                state, pending_cmd, msg = self._network_extend_console(cidr, ip=_ip,
-                                                                       extra_dns=_dns)
-                outcome["console"] = state       # applied | pending | refused | error
-                outcome["console_detail"] = msg
-                if state == "pending" and pending_cmd:
-                    outcome["firewall_cmd"] = pending_cmd
+                self._net_open_console(outcome)
             return 0
         except Exception as exc:  # a detached helper must never die silently
             outcome["error"] = f"finalize failed: {exc}"
@@ -761,6 +749,35 @@ class NetworkOpsMixin:
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
             _lockstack.close()
 
+    def _net_open_console(self, outcome: dict) -> None:
+        """Open the console to the network `outcome` names, and say there what came of it."""
+        host = socket.gethostname()
+        names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
+        state, pending_cmd, msg = self._network_extend_console(outcome["cidr"], ip=outcome["address"].split("/")[0],
+                                                               extra_dns=names)
+        outcome["console"] = state               # applied | pending | refused | error
+        outcome["console_detail"] = msg
+        if state == "pending" and pending_cmd:
+            outcome["firewall_cmd"] = pending_cmd
+
+    def _net_exposure(self, cfg, cidr: str) -> tuple[list, list]:
+        """(the console's allowed networks with `cidr` added, what forbids opening the console `cfg` to them)."""
+        from . import webserver as _ws
+        from .config import WebserverConfig
+        union = list(dict.fromkeys([*cfg.allowed_cidrs, cidr]))
+        plan = _ws.plan_exposure(WebserverConfig(bind="0.0.0.0", port=cfg.port, scheme=cfg.scheme, remote_exposed=True,
+                                                 access_mode=cfg.access_mode, allowed_cidrs=tuple(union)))
+        return union, self._exposure_missing(plan, confirm=True, confirm_public=False, cidr_flag="(console checkbox)")
+
+    def _net_console_gate(self) -> tuple[bool, str, list]:
+        """The firewall's (allowed, message, commands) for the console on a network the box is about to be reached from."""
+        try:
+            return self.firewall_gate_activation(self._prospective_nginx_ports())
+        except Exception as exc:
+            # An unverifiable firewall fails CLOSED — changing the network on an unknown
+            # ruleset is exactly the lockout this gate exists to prevent.
+            return False, f"firewall state unverifiable ({exc})", []
+
     def _network_extend_console(self, cidr: str, ip: str = "",
                                 extra_dns=()) -> tuple[bool, str, str]:
         """(applied, pending_sudo_cmd, message). Phase 1 under the RAW config lock: fresh
@@ -773,23 +790,13 @@ class NetworkOpsMixin:
         fresh cert and fails closed at the firewall gate while the firewall is not verified for
         the current intent."""
         from . import config as _config
-        from . import webserver as _ws
-        from .config import WebserverConfig
         try:
             with _config.config_lock(self._paths):
                 cfg = _config.load_config(self._paths).webserver
-                union = list(dict.fromkeys([*cfg.allowed_cidrs, cidr]))
+                union, missing = self._net_exposure(cfg, cidr)
                 ip_sans = list(dict.fromkeys([*cfg.ip_sans, *( [ip] if ip else [] )]))
                 dns_sans = list(dict.fromkeys([*cfg.dns_sans,
                                                *(d for d in extra_dns if d)]))
-                probe_kwargs = {"bind": "0.0.0.0", "port": cfg.port,
-                                "scheme": cfg.scheme, "access_mode": cfg.access_mode,
-                                "remote_exposed": True,
-                                "allowed_cidrs": tuple(union)}
-                plan = _ws.plan_exposure(WebserverConfig(**probe_kwargs))
-                missing = self._exposure_missing(plan, confirm=True,
-                                                 confirm_public=False,
-                                                 cidr_flag="(console checkbox)")
                 if missing:
                     # A POLICY refusal is "refused", never "pending" — nothing was
                     # saved, so there is nothing a later retry could legitimately apply.
@@ -891,71 +898,12 @@ class NetworkOpsMixin:
         return ap_network.set_ap_cidr(self, value, confirm)
 
     @invalidates_snapshot
-    def network_ap_now(self, apply: bool = False) -> ActionResult:
-        """Switch back to the box's own AP (operator ruling: client mode needs a way home), or restart the running
-        one on the set subnet. A switch clears the preferred flag first — otherwise the watchdog would re-join the
-        WLAN within the retry interval and the button would look broken; a restart keeps it. Respond-first via the
-        SAME finalize helper (no secrets, no console step), which writes the profile too."""
-        ap = next((c for c in self._nm_connections()
-                   if c["name"] == self.AP_PROFILE
-                   and c["type"].startswith("802-11-wireless")), None)
-        if not apply:
-            return ap_network.question(self, ap is not None)
-        if not (self.network_supported() and self._network_authorized()):
-            return ActionResult(False, "network controls are not available on this box")
-        if ap is None:
-            return ActionResult(False, "no AP profile found on this box")
-        if (refusal := ap_network.ap_start_gate(self)) is not None:     # the candidate subnet first
-            return refusal
-        # An AP its clients cannot join strands the operator: a firewall change may have begun since the gate.
-        if (refusal := ap_network.firewall_refusal(self)) is not None:
-            return refusal
-        from .lifecycle import current_boot_id
-        boot_id = current_boot_id()
-        if not boot_id:
-            return ActionResult(False, "Cannot switch: the boot id is unavailable")
-        stack, err = self._net_op_lock("network-ap", self.AP_PROFILE)
-        if err:
-            return ActionResult(False, f"Cannot switch to AP: {err}")
-        with stack:
-            restart = self._nm_active().get("name") == self.AP_PROFILE
-            if not restart:
-                # Clear the preference FIRST (intent file + NM flags) so the watchdog never
-                # yanks the box back onto the WLAN after this deliberate switch.
-                self._safe_unlink(self._net_preferred_path())
-                self._net_apply_preference(self._nm_connections(), "")
-            try:
-                up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "")
-                            .split()[0])
-            except (OSError, ValueError, IndexError):
-                return ActionResult(False, "Cannot switch: /proc/uptime is unreadable")
-            op_id = secrets.token_hex(16)
-            try:
-                runtime_fs.atomic_write(self._paths, self._net_pending_path(), json.dumps(
-                    {"op": "ap", "uuid": ap["uuid"], "ssid": self.AP_PROFILE,
-                     "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id,
-                     "allow_console": False}), 0o600)
-            except (OSError, PathContainmentError) as exc:
-                return ActionResult(False, f"Cannot switch: could not record the pending "
-                                           f"operation ({exc})")
-            import sys
-            argv = [sys.executable, "-m", "lhpc", "_network-finalize",
-                    "--uuid", ap["uuid"], "--op-id", op_id, "--delay", "1.5"]
-            log_path = self._paths.under("logs", "network-connect.log")
-            try:
-                pid = self._lifecycle()._spawn(argv, log_path)
-            except (OSError, PathContainmentError):
-                pid = None
-            if pid is None:
-                self._safe_unlink(self._net_pending_path())
-                return ActionResult(False, "Cannot switch: the helper could not be spawned "
-                                           "— the box stays on its current network"
-                                           + ("" if restart else "; the preferred-network flag was already cleared"))
-            self._net_view_invalidate()
-            return ActionResult(True, ("Restarting the AP" if restart else "Switching to AP mode")
-                                      + " NOW — reconnect your device "
-                                      f"to '{socket.gethostname()}' and open "
-                                      f"{self._console_url(ap_network.first_host(self))}")
+    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True) -> ActionResult:
+        """Switch the access point on (operator ruling: client mode needs a way home), or restart the running one on the
+        set subnet. A switch to the box's own `lhpc-ap` clears the preferred flag first — otherwise the watchdog would
+        re-join the WLAN within the retry interval and the button would look broken; a restart keeps it. `ssid`, `psk`
+        and `allow_console` are for the panel's own access point. Respond-first via the SAME finalize helper."""
+        return ap_switch.switch_on(self, ssid, psk, allow_console) if apply else ap_switch.question(self)
 
     # ---- prefer / forget / retry -----------------------------------------------------
 
@@ -996,7 +944,10 @@ class NetworkOpsMixin:
                                    "The AP stays up after reboots and link loss."))
 
     def _net_apply_preference(self, conns: list, preferred_uuid: str) -> list:
-        """Drive NM to the one-preferred invariant; returns human-readable problems."""
+        """Drive NM to the one-preferred invariant; returns human-readable problems. A home rule: without the `lhpc-ap`
+        profile no network of the box is changed."""
+        if not any(c["name"] == self.AP_PROFILE for c in conns):
+            return []
         problems = []
         for c in conns:
             if not c["type"].startswith("802-11-wireless"):
@@ -1120,8 +1071,8 @@ class NetworkOpsMixin:
         network while the box sits on the AP. Every mutation under the network-op lock;
         a busy lock or fresh pending record just skips the tick (never an error)."""
         try:
-            if not self.network_supported():
-                return (False, "not an AP-managed box")
+            if not self._ap_profile():
+                return (False, "no access point on this box")
             view = None
             try:
                 self._net_view_invalidate()

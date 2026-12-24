@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apps shows the **Network** panel on every box, with its network devices and their addresses. A PC or a Desktop box can
+  switch an access point on there; it stays off until you do, and the headless image keeps its own as before
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - An address typed with `http://` leads to `https://` instead of an nginx error page

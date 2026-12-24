@@ -72,11 +72,20 @@ def _able(svc, card: dict | None, nm: dict | None) -> str:
 
 
 def _home_card(svc) -> str:
-    """The card of the box's own `lhpc-ap` profile ("wlan0" when the profile names none); "" without the profile."""
-    if not svc.network_supported():
+    """The card of the box's access point profile ("wlan0" when the profile names none); "" without a profile."""
+    if not (name := svc._ap_profile()):
         return ""
-    rc, out, _err = svc._nmcli(["-g", "connection.interface-name", "connection", "show", svc.AP_PROFILE])
+    rc, out, _err = svc._nmcli(["-g", "connection.interface-name", "connection", "show", name])
     return (out.strip() if rc == 0 else "") or "wlan0"
+
+
+def only_connection(devices: list, card: str, joins: set) -> dict:
+    """{network, joins: whether it comes back by itself} when `card` carries the box's only connection, else {}. A VPN and
+    Bluetooth do not count: a VPN runs over one of the others. `joins`: the networks that connect automatically."""
+    row = next((r for r in devices if r["device"] == card and r["address"]), None)
+    if row is None or any(r["address"] and r["device"] != card and r["kind"] in ("cable", "wifi", "modem", "usb") for r in devices):
+        return {}
+    return {"network": row["network"] or row["device"], "joins": row["network"] in joins}
 
 
 def read(svc) -> dict:

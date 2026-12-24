@@ -49,7 +49,7 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
         return ActionResult(True, f"Forgot {gone['name']}")
     c = _client(web, tmp_path, state)
     with patch.object(ControllerService, "network_view", lambda self: _view(state)), \
-            patch.object(ControllerService, "network_supported", lambda self: True), \
+            patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"), \
             patch.object(ControllerService, "network_forget", forget):
         page = c.get("/stacks").get_data(as_text=True)
         r = c.post("/network/forget", data={"_csrf": csrf(c), "uuid": "aaaa-1111",
@@ -70,7 +70,7 @@ def test_a_kept_networks_result_stays_under_its_own_row(web, csrf, tmp_path):
         return ActionResult(True, f"Preferring {net['name']}")
     c = _client(web, tmp_path, state)
     with patch.object(ControllerService, "network_view", lambda self: _view(state)), \
-            patch.object(ControllerService, "network_supported", lambda self: True), \
+            patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"), \
             patch.object(ControllerService, "network_prefer", prefer):
         page = c.get("/stacks").get_data(as_text=True)
         r = c.post("/network/prefer", data={"_csrf": csrf(c), "uuid": "bbbb-2222", "on": "1",
@@ -85,7 +85,7 @@ def test_a_scanned_networks_join_slot_names_the_network_not_its_place(web, tmp_p
         view = {**_view([]), "mode": "client", "active": {"uuid": "U1", "name": "HomeNet", "address": "10.0.0.2/24"},
                 "scan": scan}
         with patch.object(ControllerService, "network_view", lambda self: dict(view)), \
-                patch.object(ControllerService, "network_supported", lambda self: True):
+                patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
             body = c.get("/stacks").get_data(as_text=True)
         return re.findall(r'name="ssid" value="([^"]+)">.*?name="_slot" value="([^"]+)">Join', body, re.S)
     c = _client(web, tmp_path, [])
@@ -108,7 +108,7 @@ def test_network_page_addresses_use_the_configured_scheme_and_port(web, tmp_path
                     outcome={"uuid": "aaaa-1111", "ok": True, "ssid": "HomeNet", "address": "192.168.1.7/24",
                              "fqdn": fqdn, "console": "off"})
         with patch.object(ControllerService, "network_view", lambda self, v=view: v), \
-                patch.object(ControllerService, "network_supported", lambda self: True):
+                patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
             body = c.get("/stacks").get_data(as_text=True)
         doc = parse(body)
         seg = doc.within(doc.by_id("controller-network"))

@@ -20,7 +20,7 @@ def box(tmp_path, web):
     (tmp_path / "state").mkdir(exist_ok=True)
     svc = ControllerService(system=FakeSystem(files={"/proc/uptime": "100.0 200.0\n"}).system,
                             paths=Paths(runtime_root=tmp_path))
-    with patch.object(ControllerService, "network_supported", lambda self: True), \
+    with patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"), \
             patch.object(ControllerService, "_network_authorized", lambda self: True):
         yield svc, web(service_factory=lambda: svc)
 
@@ -70,7 +70,7 @@ def _ap_buttons(doc):
 
 @pytest.mark.parametrize("mode, due, button", [
     ("ap", {"old": "10.42.0.0/24", "new": "10.43.0.0/24"}, "Restart the AP on 10.43.0.0/24…"),
-    ("ap", {}, None), ("client", {}, "Back to AP mode…")], ids=["ap-elsewhere", "ap-in-place", "client"])
+    ("ap", {}, None), ("client", {}, "Switch access point on…")], ids=["ap-elsewhere", "ap-in-place", "client"])
 def test_the_ap_restarts_from_the_panel_only_while_it_runs_on_another_subnet(box, mode, due, button):
     svc, c = box
     doc = _panel(c, svc.network_view(), mode=mode, ap_restart=due, active={"name": "HomeNet"})
@@ -79,11 +79,11 @@ def test_the_ap_restarts_from_the_panel_only_while_it_runs_on_another_subnet(box
     assert (due["old"] in note.text) if due else note is None
 
 
-@pytest.mark.parametrize("restart, says", [(True, "restart the AP"), (False, "back to AP mode")])
+@pytest.mark.parametrize("restart, says", [(True, "restart the AP"), (False, "switch it on")])
 def test_the_question_page_names_a_restart_or_a_switch(box, csrf, restart, says):
     _, c = box
     asked = ActionResult(True, "Sure?", data={"restart": restart})
-    with patch.object(ControllerService, "network_ap_now", lambda self, apply=False: asked):
+    with patch.object(ControllerService, "network_ap_now", lambda self, apply=False, **_kw: asked):
         doc = htmlq.parse(c.post("/network/ap", data={"_csrf": csrf(c)}).get_data(as_text=True))
     assert [says in b.text for b in doc.find("button", class_="warnbtn")] == [True]
 

@@ -296,8 +296,8 @@ lhpc autostart on            # re-enable (the default)
 ### network
 The access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP profile's
 address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. Web: the **Network** panel.
-The command stores the setting; the box's Wi-Fi takes it at the next AP start from the panel (**Back to AP mode**
-or **Restart the AP**). If the console is out of reach, open it through an [SSH tunnel](ssh-tunnel.md).
+The command stores the setting; the box's Wi-Fi takes it at the next AP start from the panel (**Switch access
+point on** or **Restart the AP**). If the console is out of reach, open it through an [SSH tunnel](ssh-tunnel.md).
 
 ```
 lhpc network --ap-cidr 10.43.0.0/24 --confirm-phrase change-ap-subnet   # a private /16 to /28 subnet

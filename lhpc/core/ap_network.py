@@ -13,6 +13,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 import time
+from pathlib import Path
 
 from . import ap_subnet, open_ports, webserver
 from . import config as cfgmod
@@ -30,6 +31,11 @@ READ_S, MODIFY_S, UP_S, ADDRESS_WAIT_S = 5.0, 15.0, 45.0, 10.0
 def effective(svc) -> str:
     """The effective subnet text: the setting, else the default."""
     return svc.config().network.ap_cidr
+
+
+def _name(svc) -> str:
+    """The box's access point profile (`_ap_profile`); `lhpc-ap` on a box without one, where every read of it fails."""
+    return svc._ap_profile() or svc.AP_PROFILE
 
 
 def fw_ap_live(svc, iface: str, cidr: str) -> bool:
@@ -73,7 +79,7 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         cfg = svc.config()
     except cfgmod.ConfigError as exc:
         return _recover(svc, value, exc)        # only the default, from a broken state: the recovery needs no gate
-    if not (svc.network_supported() and svc._network_authorized()):        # the gate of every network write
+    if not (svc._ap_profile() and svc._network_authorized()):        # the gate of every network write
         return ActionResult(False, "Not changed: network controls are not available on this box",
                             data={"reason": "not-authorized"})
     if not cfg.network.valid:
@@ -127,9 +133,9 @@ def _way_to_the_ap(svc) -> str:
     act = svc._nm_active()
     if due := restart_due(svc, act):
         return f"the box's Wi-Fi stays on {due['old']} until you restart the AP in the Network panel"
-    if act.get("name") == svc.AP_PROFILE:
+    if act.get("name") == _name(svc):
         return "the box's Wi-Fi already runs on it"
-    return "switch to AP mode to apply it to the access point"
+    return "switch the access point on to apply it"
 
 
 def _recover(svc, value: str, exc: Exception) -> ActionResult:
@@ -159,7 +165,7 @@ def _profile(svc) -> tuple[str, str] | None:
     """The AP profile's (interface, address as stored), "" for what it does not name; None when it cannot be read.
     The same query as ap_firewall_gap uses (one nmcli shape)."""
     rc, out, _err = svc._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
-                                "connection", "show", svc.AP_PROFILE], timeout=READ_S)
+                                "connection", "show", _name(svc)], timeout=READ_S)
     if rc != 0:
         return None
     iface, _method, address = [*out.replace("\\", "").splitlines(), "", "", ""][:3]
@@ -170,16 +176,16 @@ def _ap_interface(svc) -> str:
     return (_profile(svc) or ("", ""))[0]
 
 
-def old_address(svc, profile: str) -> str:
+def old_address(svc, profile: str, act: dict | None = None) -> str:
     """The address the box's Wi-Fi has now, the one to come back to: the one the AP runs on, else its profile's."""
-    act = svc._nm_active(timeout=READ_S)
-    running = act.get("address") if act.get("name") == svc.AP_PROFILE else ""
+    act = svc._nm_active(timeout=READ_S) if act is None else act
+    running = act.get("address") if act.get("name") == _name(svc) else ""
     return running or profile.split(",")[0].strip() or NM_ADDRESS
 
 
 def restart_due(svc, act: dict) -> dict:
     """The subnet the box's Wi-Fi still runs on and the set one, {} unless the AP is on (`act`) and they differ."""
-    if act.get("name") != svc.AP_PROFILE or not act.get("address") or not svc.config().network.valid:
+    if act.get("name") != _name(svc) or not act.get("address") or not svc.config().network.valid:
         return {}
     on, net = ipaddress.ip_interface(act["address"]).network, ap_subnet.validate(effective(svc))
     return {} if on == net else {"old": str(on), "new": str(net)}
@@ -201,9 +207,18 @@ def _console_gap(bind, cidrs, old: ipaddress.IPv4Interface, net: ipaddress.IPv4N
     return ""
 
 
+def ssid(svc) -> str:
+    """The access point's name as devices see it; the box's name when the profile cannot be read."""
+    rc, out, _err = svc._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", _name(svc)])
+    return (svc._nm_split(out.strip())[0] if rc == 0 else "") or socket.gethostname()      # nmcli escapes ":"
+
+
 def console_refusal(svc) -> ActionResult | None:
     """None when a start of the AP on the set subnet leaves the console as reachable from the AP as it is, else the
-    refusal. Both the saved settings and what nginx was last proven to run count; nothing is opened by itself."""
+    refusal. Both the saved settings and what nginx was last proven to run count; nothing is opened by itself. The panel's
+    own access point is no way to the box before it is on: its question asks whether to open the console to it."""
+    if _name(svc) != svc.AP_PROFILE and svc._nm_active().get("name") != _name(svc):
+        return None
     ws, net = svc.config().webserver, ap_subnet.validate(effective(svc))
     old = ipaddress.ip_interface(old_address(svc, (_profile(svc) or ("", ""))[1]))
     if old.network == net:
@@ -227,7 +242,7 @@ def console_refusal(svc) -> ActionResult | None:
 def partial_gap(svc) -> dict:
     """The `ap_firewall_gap` of a firewall that is only partly installed or has an unfinished change."""
     return {"interface": "", "cidr": "", "saved": False, "live": False, "commands": svc._fw_apply_lines(),
-            "line": f"AP profile {svc.AP_PROFILE} present but the firewall is only partly installed or a change to it "
+            "line": f"AP profile {_name(svc)} present but the firewall is only partly installed or a change to it "
                     "is not finished: AP clients may get no DHCP/DNS"}
 
 
@@ -259,7 +274,7 @@ def _saves_rules_first(svc, iface: str, cand: str) -> bool:
         (svc._fw_applied_candidate() or {}).get("off") or svc._fw_ap_live(iface, cand)))
 
 
-def _config_refusal(svc) -> ActionResult | None:
+def config_refusal(svc) -> ActionResult | None:
     """The refusal while the local configuration cannot be read, else None."""
     if svc.config().network.valid:
         return None
@@ -270,7 +285,7 @@ def _config_refusal(svc) -> ActionResult | None:
 def question_warning(svc) -> str:
     """What the question before the switch to AP warns of: the refusal the gate would give, "" when it lets the switch go
     on. Where the gate saves the AP rules first, only their apply decides, so the question says what it depends on."""
-    if (refused := _config_refusal(svc) or console_refusal(svc)) is not None:
+    if (refused := config_refusal(svc) or console_refusal(svc)) is not None:
         return refused.summary
     refusal = firewall_refusal(svc)
     if refusal is None:
@@ -300,21 +315,21 @@ def _new_subnet_notes(svc) -> list[str]:
     return notes
 
 
-def question(svc, profile_known: bool) -> ActionResult:
+def question(svc) -> ActionResult:
     """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP."""
-    restart = svc._nm_active().get("name") == svc.AP_PROFILE
-    details = ["  [warn] the box's own Wi-Fi goes off for up to a minute — your session on it ends" if restart else
-               "  [warn] this box leaves the Wi-Fi NOW — your session on this network ends",
-               f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{socket.gethostname()}') and open "
+    act = svc._nm_active()
+    restart = act.get("name") == _name(svc)
+    details = [*(["  [warn] the box's own Wi-Fi goes off for up to a minute — your session on it ends"] if restart else
+                 ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
+               f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
                f"{svc._console_url(first_host(svc))}"]
     if not restart and svc._net_preferred().get("uuid"):
         details.append("  [note] the preferred-network flag is CLEARED — the box stays on its AP until you join a network "
                        "again")
-    if profile_known:
-        details += _new_subnet_notes(svc)
-        if warning := question_warning(svc):
-            details.append(f"  [warn] {warning}")
-    return ActionResult(True, f"Restart the AP on {effective(svc)}?" if restart else "Switch back to AP mode?",
+    details += _new_subnet_notes(svc)
+    if warning := question_warning(svc):
+        details.append(f"  [warn] {warning}")
+    return ActionResult(True, f"Restart the AP on {effective(svc)}?" if restart else "Switch the access point on?",
                         details=details, data={"restart": restart})
 
 
@@ -354,7 +369,7 @@ def firewall_refusal(svc) -> ActionResult | None:
 def ap_start_gate(svc) -> ActionResult | None:
     """The AP start's gate: the console's reach, the firewall step for the candidate, then the firewall's gate. None
     when the switch may go on, else the refusal. The AP profile is not touched either way."""
-    if (refused := _config_refusal(svc) or console_refusal(svc)) is not None:
+    if (refused := config_refusal(svc) or console_refusal(svc)) is not None:
         return refused
     cand = str(ap_subnet.validate(effective(svc)))
     iface = _ap_interface(svc)
@@ -365,30 +380,60 @@ def ap_start_gate(svc) -> ActionResult | None:
 
 def _set_address(svc, address: str) -> str:
     """Write `address` into the AP profile; "" or why not. A running AP keeps its own until it is started again."""
-    rc, _out, err = svc._nmcli(["connection", "modify", svc.AP_PROFILE, "ipv4.addresses", address], timeout=MODIFY_S)
+    rc, _out, err = svc._nmcli(["connection", "modify", _name(svc), "ipv4.addresses", address], timeout=MODIFY_S)
     return "" if rc == 0 else f"the AP profile's address could not be set: {err.strip()[:300]}"
 
 
-def _bring_up(svc, uuid: str, card: str) -> str:
-    rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", card], timeout=UP_S)
+def _bring_up(svc, uuid: str, card: str, pwfile: str = "") -> str:
+    try:
+        rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])],
+                                   timeout=UP_S)
+    finally:
+        if pwfile:                                 # nmcli reads it during `up`
+            svc._safe_unlink(Path(pwfile))
     return "" if rc == 0 else f"activation failed: {err.strip()[:300]}"
 
 
-def start(svc, uuid: str, outcome: dict) -> int:
-    """The detached helper's AP start, under its network lock: the set subnet's address into the profile, the AP up, its
-    address there. When that fails and the AP was on another subnet, the old address goes back and the AP starts on it.
+def set_address(svc) -> str:
+    """The access point's address on the set subnet, as its profile stores it."""
+    return ap_subnet.ap_address(ap_subnet.validate(effective(svc)))
+
+
+def drop_profile(svc, uuid: str) -> str:
+    """Remove the access point's profile that was made for a start which did not come; "" or what to add to its message."""
+    gone = svc._nmcli(["connection", "delete", uuid])[0] == 0
+    svc._net_cap_cache = None
+    svc._net_view_invalidate()
+    return "" if gone else " — but the access point's profile it made could not be removed"
+
+
+def start(svc, uuid: str, outcome: dict, pwfile: str = "", made: bool = False) -> int:
+    """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, and NetworkManager
+    joins the box's usual Wi-Fi by itself."""
+    rc = _start(svc, uuid, outcome, pwfile)
+    if rc and made:
+        outcome["error"] += drop_profile(svc, uuid)
+    return rc
+
+
+def _start(svc, uuid: str, outcome: dict, pwfile: str) -> int:
+    """Under the helper's network lock: the set subnet's address into the profile, the AP up, its
+    address there. When that fails and the AP was on another subnet, the old address goes back and the AP starts on it,
+    but for a panel-made AP that was off.
     The setting is read once more here: a change in the second since the gate's check goes unchecked."""
     net = ap_subnet.validate(effective(svc))
     wanted, read = ap_subnet.ap_address(net), _profile(svc)
     if read is None:
         outcome["error"] = "the AP profile could not be read — the AP was not started"
         return 1
-    card, profile, old = read[0] or "wlan0", read[1], old_address(svc, read[1])
+    name, act = _name(svc), svc._nm_active(timeout=READ_S)
+    card, profile, old = read[0] or "wlan0", read[1], old_address(svc, read[1], act)
+    home, was_on = name == svc.AP_PROFILE, act.get("name") == name
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
     if (profile or NM_ADDRESS) != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"
         return 1
-    why = _bring_up(svc, uuid, card)
+    why = _bring_up(svc, uuid, card, pwfile)
     deadline, addr = time.monotonic() + ADDRESS_WAIT_S, ""
     while not why and not addr:
         act = svc._nm_active(timeout=READ_S)
@@ -399,9 +444,11 @@ def start(svc, uuid: str, outcome: dict) -> int:
         else:
             time.sleep(2.0)
     if addr:
-        outcome.update(ok=True, address=addr, ssid=svc.AP_PROFILE, cidr=str(net))
+        outcome.update(ok=True, address=addr, ssid=name, cidr=str(net))
         return 0
-    if came_from == net:
+    if not home and (not was_on or came_from == net):
+        outcome["error"] = f"the access point did not start: {why}"
+    elif came_from == net:
         outcome["error"] = f"{why} — the box returns as its own AP"
     elif back := _set_address(svc, old) or _bring_up(svc, uuid, card):
         outcome["error"] = f"{why}; going back to {old} failed too: {back}"

@@ -158,7 +158,7 @@ def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
 
 def test_shared_ap_way_home_actions_are_required_and_granted(tmp_path):
     # Regression for the stranding bug: the box's own AP is an ipv4.method=shared connection,
-    # so re-activating it ("Back to AP mode") needs wifi.share.open/protected. If the preflight
+    # so re-activating it ("Switch access point on") needs wifi.share.open/protected. If the preflight
     # does not require them, the panel offers a control it cannot complete; if the rule does not
     # grant them, NM refuses the AP with "Not authorized to share connections via wifi" and the
     # box strands off-network. Pin BOTH: the actions are required, and everything the preflight
@@ -188,7 +188,7 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
     assert res.ok and "scanning is limited" in res.summary
     c = web(service_factory=lambda: svc)
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'id="network-join-ssid"' in body                # manual entry always there
         assert "Scan for networks" not in body                 # no dead button in AP mode
@@ -901,7 +901,7 @@ def test_service_construction_spawns_no_threads(tmp_path):
 # --- web ------------------------------------------------------------------------------------------
 
 
-VIEW = {"home": True, "authorized": True, "mode": "ap", "active": {},
+VIEW = {"home": True, "ap": "lhpc-ap", "authorized": True, "mode": "ap", "active": {},
         "stored": [{"uuid": "U1", "name": "HomeNet", "type": "802-11-wireless",
                     "autoconnect": False, "priority": "0", "preferred": False}],
         "preferred": {}, "hostname": "zero2w-ref", "outcome": {},
@@ -921,10 +921,11 @@ def test_web_404_when_unsupported(web, csrf, tmp_path):
 
 def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
     from unittest.mock import patch
-    _, c = _web(web, tmp_path)
+    svc, c = _web(web, tmp_path)
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24"])
     tok = csrf(c)
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         for probe in ("controller-network", "HomeNet", "Reconnect",
                       "allow console from that network", "zero2w-ref.local"):
@@ -1067,6 +1068,15 @@ def test_ap_now_clears_preference_and_spawns_finalize(tmp_path, monkeypatch):
     assert rec["op"] == "ap" and rec["uuid"] == "AP-UUID-1"
 
 
+def test_the_question_names_a_wifi_to_leave_only_on_a_box_that_joined_one(tmp_path):
+    for active, leaves in (("CL-UUID-2:HomeNet:802-11-wireless:wlan0\n", True), ("", False)):      # "": on the cable
+        svc = _svc(tmp_path / str(leaves))
+        _fake_nmcli(svc, _std_replies(active=active))
+        asked = svc.network_ap_now()
+        assert asked.summary == "Switch the access point on?"
+        assert ("leaves the Wi-Fi" in " ".join(asked.details)) is leaves
+
+
 def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
     from unittest.mock import patch
     _, c = _web(web, tmp_path)
@@ -1075,7 +1085,7 @@ def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
                    "active": {"uuid": "U1", "name": "HomeNet",
                               "address": "192.168.178.106/24"}}
     with patch.object(ControllerService, "network_view", lambda self: dict(client_view)), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'action="/network/ap"' in body               # button in client mode
         # ...but NOT in AP mode
@@ -1084,11 +1094,11 @@ def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
         # stage 1 -> confirm; stage 2 -> service spy
         r = c.post("/network/ap", data={"_csrf": tok})
         page = r.get_data(as_text=True)
-        assert r.status_code == 200 and "Switch back to AP mode?" in page
+        assert r.status_code == 200 and "Switch the access point on?" in page
         assert 'action="/network/ap"' in page
         seen = []
 
-        def fake(self, apply=False):
+        def fake(self, apply=False, **_kw):
             from lhpc.core.services import ActionResult
             seen.append(apply)
             return ActionResult(True, "switching")
@@ -1810,7 +1820,7 @@ def test_the_network_panel_shows_the_unusable_ap_banner(web, tmp_path):
                         "sudo bash /x/firewall-apply.sh"]}
     with patch.object(ControllerService, "network_view",
                       lambda self: {**VIEW, "ap_firewall": gap}), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'id="network-ap-firewall"' in body and "AP not usable:" in body
         assert "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24" in body

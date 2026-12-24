@@ -75,8 +75,8 @@ class _Svc:
             raise RuntimeError("cap exploded")
         return self.cap_result
 
-    def network_supported(self):
-        return self.ap_box
+    def _ap_profile(self):
+        return "lhpc-ap" if self.ap_box else ""
 
     def webserver_apply_pending(self):
         return False

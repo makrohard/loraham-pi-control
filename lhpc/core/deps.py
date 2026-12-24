@@ -299,7 +299,7 @@ def power_rule_install_cmd(user: str) -> str:
 
 # --- network controls (console Wi-Fi client mode with AP fallback) ---------------------------
 # The Network panel joins the box to an existing WLAN via NetworkManager and, when a join is
-# undone ("Back to AP mode"), re-activates the box's OWN AP so there is always a way home.
+# undone ("Switch access point on"), re-activates the box's OWN AP so there is always a way home.
 # Unprivileged nmcli can scan and list, but joining/saving profiles need `network-control` +
 # `settings.modify.system`, AND re-activating the AP — an `ipv4.method=shared` connection —
 # additionally needs `wifi.share.open`/`wifi.share.protected`. Without the share actions NM
@@ -2025,9 +2025,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "")
 
     # Network controls: the polkit rule that authorizes $OP for the console's Network panel
-    # (join Wi-Fi via NetworkManager). Same delivery as the power rule; the PANEL itself
-    # additionally gates on the lhpc-ap profile existing, so a box without the managed AP
-    # (desktop) never shows the feature even when the rule is present.
+    # (join Wi-Fi via NetworkManager, switch the access point on). Same delivery as the power rule;
+    # with the rule nothing changes by itself on a box without the `lhpc-ap` profile.
     out("# --- network controls: polkit rule for the console's Wi-Fi Network panel (opt-out) --------",
         'if [ -n "$NO_NETWORK" ]; then',
         '\techo "[bootstrap-deps] network controls: skipped (--no-network-controls)."',

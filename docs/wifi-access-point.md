@@ -9,6 +9,7 @@ between the two, with the AP as the automatic way home. The AP's subnet is a set
 
 - [The managed AP](#the-managed-ap)
 - [The Network panel](#the-network-panel)
+- [An access point on a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box)
 - [Creating `lhpc-ap` by hand](#creating-lhpc-ap-by-hand)
 - [Reaching the console over the AP](#reaching-the-console-over-the-ap)
 - [Troubleshooting](#troubleshooting)
@@ -28,9 +29,10 @@ one.
 ## The Network panel
 
 The panel (Apps page, **Network**) shows the box's cable, Wi-Fi cards, modem, USB network and VPN with state and
-address, on every box. Its actions below need `nmcli` and a Wi-Fi profile `lhpc-ap`
-([creating the profile](#creating-lhpc-ap-by-hand)), and the polkit rule `bootstrap-deps.sh` installs (opt-out
-`--no-network-controls`); the panel shows the install command when it is missing.
+address, on every box. Its actions below need `nmcli`, a Wi-Fi profile `lhpc-ap`
+([creating the profile](#creating-lhpc-ap-by-hand); without one, see
+[a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box)), and the polkit rule `bootstrap-deps.sh`
+installs (opt-out `--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Join** (SSID + password). **Scan** shows only while the box is not hosting its AP (the radio
   cannot survey other channels then). A confirm page comes first, because your AP session ends
@@ -58,12 +60,25 @@ address, on every box. Its actions below need `nmcli` and a Wi-Fi profile `lhpc-
   every 10 minutes. It looks once a minute whether the AP is idle (`iw` station table): automatic retries wait
   until three minutes after the last check that found a client or could not establish that the AP was idle.
   **Retry … now** forces an attempt. **Stop preferring** clears it.
-- **Reconnect** and **Forget** for stored networks; **Back to AP mode** switches now and
+- **Reconnect** and **Forget** for stored networks; **Switch access point on** switches now and
   clears the preference so the watchdog does not re-join.
-- **Change address range** stores the new AP subnet. While the AP is on, **Restart the AP** then moves the box's Wi-Fi to
-  it. If the console lets the old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the
+- **Change address range** stores the new AP subnet. While the AP is on, **Restart the AP** then moves the box's Wi-Fi
+  to it. If the console lets the old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the
   old one and press **Apply**: the AP start is refused until then. If the start fails, the box's Wi-Fi goes back to the
   old subnet.
+
+## An access point on a PC or a Desktop box
+
+On a box without `lhpc-ap`, **Switch access point on** in the panel makes one (profile `lhpc-hotspot`). It asks for a
+name and a password of 8 to 63 characters. It is off after a restart, and the box's own networks keep their settings: a
+network that connects automatically still does. If the first start fails, the profile is removed again.
+
+- It needs a Wi-Fi card that NetworkManager manages and that can be an access point, the package `dnsmasq-base` and the
+  polkit rule. The panel says what is missing.
+- When the card carries the box's only connection, a red warning says so first. The switch cuts that connection, and
+  nothing switches back by itself. After a restart the box joins it again if that network connects automatically.
+- **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
+  the tick, the console may be reachable only at the box itself.
 
 ## Creating `lhpc-ap` by hand
 
@@ -103,8 +118,8 @@ also name AP rules that are live but not saved (the next firewall apply would dr
 on …` that keeps them. When an unfinished firewall change or a partly installed firewall leaves open whether the rules
 are live, they say so, even if the firewall was off before.
 
-With the managed firewall installed, **Back to AP mode** goes on only with the AP rules live, also while the firewall
-is off. If the matching rules are live but not saved, it saves them before it changes the AP profile. While the firewall
+With the managed firewall installed, **Switch access point on** goes on only with the AP rules live, also while
+the firewall is off. If the matching rules are live but not saved, it saves them before it changes the AP profile. While the firewall
 is off, it also switches the AP rules for its subnet on and saves them, so that the AP's clients still get an address
 and DNS when you switch the firewall on again. If a necessary save fails, the switch stops. It also stops while a
 firewall change is unfinished or the firewall is only partly installed: try again in a minute, then run the commands

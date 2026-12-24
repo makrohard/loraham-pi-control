@@ -211,8 +211,8 @@ class _WatchSvc:
             raise RuntimeError("boom")
         return True
 
-    def network_supported(self):
-        return self.ap_box
+    def _ap_profile(self):
+        return "lhpc-ap" if self.ap_box else ""
 
     def webserver_apply_pending(self):
         return self.apply_pending

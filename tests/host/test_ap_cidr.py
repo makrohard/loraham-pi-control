@@ -928,8 +928,8 @@ def test_the_question_names_the_way_back_and_what_stays_behind_only_for_another_
 
 
 @pytest.mark.parametrize("on, says, never", [
-    ("10.42.0.1/24", f"on {OLD} until you restart", "switch to AP"), ("10.43.0.1/24", "already runs", "restart"),
-    ("", "switch to AP mode", "restart")], ids=["ap-on", "ap-already-there", "client"])
+    ("10.42.0.1/24", f"on {OLD} until you restart", "switch the access point"), ("10.43.0.1/24", "already runs", "restart"),
+    ("", "switch the access point on", "restart")], ids=["ap-on", "ap-already-there", "client"])
 def test_the_apply_says_how_the_wifi_gets_the_new_subnet(tmp_path, monkeypatch, on, says, never):
     svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=NEW)
     nm.on = on

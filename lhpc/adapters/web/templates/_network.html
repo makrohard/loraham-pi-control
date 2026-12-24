@@ -1,11 +1,12 @@
 {% from "_macros.html" import cmdbox, result_slot %}
 {# Network panel, on every box: its network devices, the box's own access point, the stored networks, Join. The actions
-   show on a box with the lhpc-ap profile (`nv.home`). The id sits on the
+   show on a box with the lhpc-ap profile (`nv.home`), the access point's also where the card can be one. The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
 {% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
 {% set cards = nv.devices|default([])|selectattr('kind', 'equalto', 'wifi')|list %}
 {% set wifi_on = cards|selectattr('address')|first %}{# also a Wi-Fi that NetworkManager does not manage #}
+{% set needs_right = nv.home or nv.can not in ('none', 'unmanaged') %}
 {% set local_only = ws_mon and not ws_mon.desired.remote_exposed %}
 <details class="advcfg" id="controller-network"{% if request.args.get('open') == 'network' %} open data-force-open="1"{% endif %}>
   <summary>Network
@@ -16,7 +17,7 @@
     {% if nv.mode == 'ap' %}<span class="pill pill-ok">AP on</span>
     {% elif nv.can == 'none' and not nv.home %}<span class="pill pill-off">no Wi-Fi</span>
     {% else %}<span class="pill pill-off">AP off</span>{% endif %}
-    {% if nv.home and not nv.authorized %}<span class="pill pill-warn">not authorized</span>{% endif %}
+    {% if needs_right and not nv.authorized %}<span class="pill pill-warn">not authorized</span>{% endif %}
     {% if nv.pending %}<span class="pill pill-warn">working…</span>{% endif %}
   </summary>
   <div class="body net">
@@ -35,10 +36,10 @@
       {% if not cards %}<tr><th>Wi-Fi</th><td>no Wi-Fi card found</td></tr>{% endif %}
       <tr><th>This page</th><td><code>{{ ws_scheme }}://{% if local_only %}127.0.0.1{% elif nv.mode == 'ap' and nv.active.address %}{{ nv.active.address.split('/')[0] }}{% else %}{{ nv.hostname }}.local{% endif %}:{{ ws_port }}</code>{% if local_only %} · only on this box{% endif %}</td></tr>
     </table>
-    {% if nv.home and not nv.authorized %}
+    {% if needs_right and not nv.authorized %}
       <div class="depnote depnote-warn">
-        <strong>Not authorized:</strong> joining networks needs a polkit rule. Run this
-        yourself, then retry (takes effect within a minute):
+        <strong>Not authorized:</strong> LHPC may not change the network on this box yet. Run this once in a terminal
+        on the box; the buttons appear within a minute:
         {{ cmdbox('network-authorize', nv.install) }}
       </div>
     {% endif %}
@@ -60,6 +61,10 @@
             (your router announced no local DNS domain, so the plain address is the way in
             from phones; PC/iPhone can use <code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code>).
           {% endif %}
+        {% else %}
+          failed — {{ nv.outcome.error }}
+        {% endif %}
+        {% if nv.outcome.ok %}
           {% if nv.outcome.console == 'applied' %}Console allowed from {{ nv.outcome.cidr }}.{% endif %}
           {% if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}
             Console access from {{ nv.outcome.cidr }} needs ONE privileged firewall step
@@ -73,9 +78,7 @@
           {% if nv.outcome.console in ('refused', 'error') %}
             Console NOT extended: {{ nv.outcome.console_detail }}
           {% endif %}
-          {% if nv.outcome.console == 'off' %}Console stays AP-only (checkbox was off).{% endif %}
-        {% else %}
-          failed — {{ nv.outcome.error }}
+          {% if nv.outcome.console == 'off' and not ap_start %}Console stays AP-only (checkbox was off).{% endif %}
         {% endif %}
       </div>
     {% endif %}
@@ -98,6 +101,9 @@
         <p>Not possible while Wi-Fi is switched off on this box.</p>
       {% elif nv.can == 'no-ap' %}
         <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
+      {% elif nv.ap %}
+        <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% else %}Off{% endif %}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{% endif %}<br>
+          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% else %}Stays off until you switch it on.{% endif %}</span></p>
       {% else %}
         <p>Off · not set up yet</p>
       {% endif %}
@@ -113,14 +119,20 @@
       {% if nv.ap_restart %}
         <p id="network-ap-restart">The box's Wi-Fi still runs on <code>{{ nv.ap_restart.old }}</code>.</p>
       {% endif %}
-      {% if nv.home and nv.authorized and (nv.mode == 'client' or nv.ap_restart) %}
+      {% set can_on = nv.authorized and nv.mode != 'ap' and (nv.home or nv.can == 'ok') %}
+      {% if can_on and nv.cuts %}
+        <div class="depnote depnote-bad" id="network-cuts"><strong>Switching on cuts {{ nv.cuts.network }}, the only
+          connection of this box.</strong> You then reach it only over its access point.{% if not nv.home and not nv.cuts.joins %}
+          {{ nv.cuts.network }} is not set to connect automatically, so the box does not join it again by itself.{% endif %}</div>
+      {% endif %}
+      {% if can_on or (nv.authorized and nv.ap_restart) %}
         <form method="post" action="{{ url_for('network_action', op='ap') }}" class="btnrow mainrow">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-          <span class="act main"><button type="submit" class="act" name="_slot" value="slot-net-ap">{% if nv.ap_restart %}Restart the AP on {{ nv.ap_restart.new }}…{% else %}Back to AP mode…{% endif %}</button></span>
+          <span class="act main"><button type="submit" class="act" name="_slot" value="slot-net-ap">{% if nv.ap_restart %}Restart the AP on {{ nv.ap_restart.new }}…{% else %}Switch access point on…{% endif %}</button></span>
         </form>
         {{ result_slot('slot-net-ap') }}
       {% endif %}
-      {% if nv.home and nv.authorized and nv.ap_cidr %}
+      {% if nv.ap and nv.authorized and nv.ap_cidr %}
         {# The AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
         <details class="fold"><summary>Change the address range ({{ nv.ap_cidr }})…</summary>
           <form method="post" action="{{ url_for('network_action', op='ap-cidr') }}" id="network-ap-cidr">

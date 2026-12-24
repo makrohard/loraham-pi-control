@@ -117,7 +117,7 @@ def test_the_cadence_is_unchanged_when_a_task_fails(tmp_path, monkeypatch, ap_bo
     def broken(self):
         raise RuntimeError("broke")
     monkeypatch.setattr(ControllerService, "crl_refresh_if_expired", broken)
-    monkeypatch.setattr(ControllerService, "network_supported", lambda self: ap_box)
+    monkeypatch.setattr(ControllerService, "_ap_profile", lambda self: "lhpc-ap" if ap_box else "")
     monkeypatch.setattr(ControllerService, "webserver_apply_pending", lambda self: apply_pending)
     monkeypatch.setattr(ControllerService, "pki_normalise_pending",
                         lambda self: normalise_pending)

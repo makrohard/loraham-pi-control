@@ -630,8 +630,8 @@ class DemoService(ControllerService):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
                                                         apply=apply))
 
-    def network_ap_now(self, apply: bool = False):
-        return self._net_finish(super().network_ap_now(apply))
+    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True):
+        return self._net_finish(super().network_ap_now(apply, ssid=ssid, psk=psk, allow_console=allow_console))
 
     def _source_folders(self) -> dict:
         """{path: the components whose source is there}, fixed by the manifest."""
