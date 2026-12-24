@@ -628,21 +628,46 @@ def test_a_restart_waits_for_nothing_but_three_starts_of_the_last_minute(moving,
     assert starts == [1000.0] and moving.fake.held[8444] == "0.0.0.0"
 
 
-@pytest.mark.parametrize("meanwhile,recorded", [
-    ("nothing", "0.0.0.0"), ("saved", None), ("applied", "192.0.2.1"), ("applied, then saved back", "192.0.2.1")])
-def test_a_later_restart_leaves_no_record_that_nginx_may_not_run(moving, meanwhile, recorded):
-    """Other settings saved between the answer and the restart: nginx may run those or this Apply's, so the record from
-    before says nothing any more. One that a newer Apply wrote stays, also when this Apply's settings are saved again."""
-    _seed_meshcom_public(moving.paths)
-    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+def _press(moving, mode, **settings):
+    """An Apply of meshcom's page: its restart is still to run."""
+    config.save_stackweb_config(moving.paths, "meshcom@r1", mode=mode, port=8444, **settings)
     moving.post("/webserver/apply")
-    if meanwhile in ("saved", "applied"):
-        config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")   # the same listeners
-    if meanwhile.startswith("applied"):
-        _seed_applied(moving.paths, proxies=[("meshcom@r1", "192.0.2.1", 8444)])
-    moving.deferred[0][1]()
-    assert moving.fake.flipped
-    assert [p["bind"] for p in webserver.read_applied(moving.paths).get("proxies", [])] == ([recorded] if recorded else [])
+    return moving.deferred.pop()[1]
+
+
+def _recorded(moving):
+    return [(p["bind"], p["access_mode"]) for p in webserver.read_applied(moving.paths).get("proxies", [])]
+
+
+@pytest.mark.parametrize("order", ["in order", "the newer one first"])
+@pytest.mark.parametrize("meanwhile", ["nothing", "the first one's settings saved again"])
+def test_two_applies_that_wait_for_their_restart_record_what_nginx_loads(moving, order, meanwhile):
+    """nginx starts with the config file of the newer Apply, also when the older one's settings are saved again."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    first = _press(moving, "public", access_mode="auth-everywhere")
+    second = _press(moving, "public", access_mode="no-auth")
+    if meanwhile != "nothing":
+        config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="auth-everywhere")
+    for restart in (first, second) if order == "in order" else (second, first):
+        restart()
+    assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
+def test_settings_only_saved_during_a_restart_do_not_change_its_record(moving):
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    restart = _press(moving, "public", access_mode="auth-everywhere")
+    config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")       # the same listeners
+    restart()
+    assert _recorded(moving) == [("0.0.0.0", "auth-everywhere")]                          # what nginx loaded
+
+
+def test_a_restart_with_another_applys_config_leaves_no_record_of_its_own(moving):
+    """The newer Apply is not proven yet, so neither the older one nor the record from before both holds."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    first = _press(moving, "public", access_mode="auth-everywhere")
+    _press(moving, "public", access_mode="no-auth")
+    first()
+    assert _recorded(moving) == []
 
 
 _RESULT_PATH = re.compile(r"/webserver/applied/[\w-]+")

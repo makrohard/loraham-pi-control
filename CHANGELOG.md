@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Several Applies within a minute no longer leave a page open to the network that was set to local: the web server's
-  fourth restart waits until the minute is over
+- Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
+  shows the settings that nginx really runs
 
 ## 0.17.3
 

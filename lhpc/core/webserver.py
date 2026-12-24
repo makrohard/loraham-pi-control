@@ -998,6 +998,12 @@ _UPDATING_PAGE_HTML = """<!doctype html>
 """
 
 
+def live_config(paths: Paths) -> str:
+    """The text of the config file that nginx loads."""
+    from . import runtime_fs
+    return runtime_fs.read_text_regular(paths, paths.under(*NGINX_CONF))
+
+
 def promote_config(paths: Paths) -> Path:
     """Atomically promote the validated staged config to the live path (same-dir rename over
     the previous file). Only ever called AFTER a successful `nginx -t` on the staged file."""

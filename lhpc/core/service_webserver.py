@@ -199,21 +199,14 @@ class WebserverOpsMixin:
         except Exception:
             pass
 
-    def _record_if_still_saved(self, before, policy) -> None:
-        """`_record_applied` for a restart that ran after the answer. A record that is not `before` any more is a newer
-        Apply's and stays, whatever is saved. When other settings were saved meanwhile, nginx may run either: `before`
-        goes."""
-        if _ws.read_applied(self._paths) != before:
-            return
+    def _record_if_live(self, before, conf: str, policy) -> None:
+        """`_record_applied`, while nginx's config file is still `conf`, the one this Apply made. Another Apply can have
+        replaced it meanwhile: then `before`, the record from before this Apply, goes, and one that is newer stays."""
         try:
-            self._invalidate_config()
-            config = self.config()
-            if self._ws_policy(self._stack_web_proxies(config), config) == policy:
-                return self._record_applied(policy)
-        except Exception:
-            pass
-        try:
-            _ws.drop_applied(self._paths)
+            if _ws.live_config(self._paths) == conf:
+                self._record_applied(policy)
+            elif _ws.read_applied(self._paths) == before:
+                _ws.drop_applied(self._paths)
         except Exception:
             pass
 
@@ -1979,6 +1972,7 @@ class WebserverOpsMixin:
         # keeps the old one and logs false errors. So when the last applied snapshot shows that the listener is ours
         # (the same port on the other side), skip the reload: the restart below moves it. In any doubt, reload.
         applied = _ws.read_applied(self._paths)
+        record = functools.partial(self._record_if_live, applied, _ws.render_nginx_config(self._paths, cfg, proxies), policy)
 
         def _flipped(prev: dict, port, remote: bool) -> bool:
             return (prev.get("port") == int(port)
@@ -2014,13 +2008,11 @@ class WebserverOpsMixin:
 
         if _listeners_ok(ev):
             # Promoted, reloaded and the listeners match: record the policy. After a failure the old record stays.
-            self._record_applied(policy)
+            record()
             return ActionResult(True, "webserver configuration applied and nginx reloaded", data=ev)
         # The console's unit cannot reach the user bus (`InaccessiblePaths`): a compromised console must not command
         # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
         # whose Conflicts= and OnSuccess= stop and start nginx.
-        record = functools.partial(self._record_if_still_saved, applied, policy) if restart_later else \
-            functools.partial(self._record_applied, policy)
         if os.environ.get("INVOCATION_ID"):
             if (refused := webserver_restart.watcher_refusal(self)) is not None:
                 return refused
