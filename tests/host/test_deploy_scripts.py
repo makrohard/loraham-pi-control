@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -452,7 +453,19 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
     elif console == "no-service":
         assert "NOT running (no service enabled)" in end and "did NOT start" not in end, end
     else:
-        assert "running" in end.lower() and "did NOT start" not in end, end
+        runs = "The HTTPS console is RUNNING" if nginx or HOST_NGINX else "managed web service is running"
+        assert runs in end and "did NOT start" not in end and "NOT running" not in end, end
+
+
+def test_an_interrupted_wait_for_the_console_leaves_the_install(tmp_path):
+    home = tmp_path / "home"; home.mkdir()
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb)
+    (fb / "curl").write_text("#!/usr/bin/env bash\nkill -TERM $PPID\nexit 7\n")       # the installer, at its first look
+    (fb / "curl").chmod(0o755)
+    r = _run(INSTALL, [], home, fb)
+    assert r.returncode == -signal.SIGTERM and "rolling back" not in r.stderr, r.stdout + r.stderr
+    assert (_unit_dir(home) / "lhpc-web.service").read_text() and (home / "loraham-pi-control" / "venv").is_dir()
 
 
 @pytest.mark.parametrize("leaf,no_path", [("other", False), ("", False), ("", True)],

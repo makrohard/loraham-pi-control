@@ -353,25 +353,28 @@ if [ "$WITH_SERVICE" -eq 1 ]; then
 				MANUAL_STEPS="${LHPC} webserver init && ${LHPC} webserver start-service   # -> https://127.0.0.1:8443/ (local: no auth)"
 			fi
 		fi
-		# A started unit is only a launched process: ask the console itself, for a minute at most.
-		if [ "$SERVICE_UP" -eq 1 ]; then
-			end=$((SECONDS + 60))
-			while [ "$SECONDS" -lt "$end" ]; do
-				if curl -s -o /dev/null --max-time 2 --unix-socket "${TARGET_DIR}/state/run/lhpc-web.sock" http://localhost/healthz; then
-					WEB_ANSWERS=1
-					break
-				fi
-				! systemctl --user is-failed --quiet lhpc-web.service || break      # systemd gave up on it
-				sleep 1
-			done
-			[ "$WEB_ANSWERS" -eq 1 ] || warn "the web console did not start — see the end of this output."
-		fi
 	fi
 fi
 
 # --------------------------------------------------------------------------- done (disarm rollback)
 ROLLBACK_ARMED=0
 trap - EXIT
+
+# A started unit is only a launched process: ask the console itself, for about a minute. The install is
+# complete here: an interruption during the wait leaves it as it is.
+if [ "$SERVICE_UP" -eq 1 ]; then
+	end=$((SECONDS + 60))
+	while [ "$SECONDS" -lt "$end" ]; do
+		if curl -s -o /dev/null --max-time 2 --unix-socket "${TARGET_DIR}/state/run/lhpc-web.sock" http://localhost/healthz; then
+			WEB_ANSWERS=1
+			break
+		fi
+		! systemctl --user is-failed --quiet lhpc-web.service || break      # systemd gave up on it
+		sleep 1
+	done
+	[ "$WEB_ANSWERS" -eq 1 ] || warn "the web console did not start — see the end of this output."
+fi
+
 cat <<EOF
 
 Install complete — self-hosted controller at ${TARGET_DIR}
