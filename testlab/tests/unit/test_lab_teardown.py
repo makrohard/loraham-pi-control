@@ -557,3 +557,24 @@ def test_a_run_that_ends_early_leaves_no_fake_behind(tmp_path, ending):
             except OSError:
                 pass
         child.wait(timeout=5)
+
+
+def test_a_finished_run_puts_the_sigterm_handler_back(tmp_path):
+    """A program that runs these tests in its own process (`pytest.main`) keeps its own answer to SIGTERM."""
+    import subprocess
+    import sys
+    (tmp_path / "test_inner.py").write_text(
+        "import signal\n"
+        "def test_the_run_has_its_own_handler():\n"
+        "    assert signal.getsignal(signal.SIGTERM).__module__ == 'conftest'\n")
+    here = Path(__file__).parent.parent                        # testlab/tests: its conftest is the subject
+    env = dict(os.environ, PYTHONPATH=f"{here}:{os.environ.get('PYTHONPATH', '')}")
+    prog = ("import signal, sys, pytest\n"
+            "def mine(*_a): pass\n"
+            "signal.signal(signal.SIGTERM, mine)\n"
+            "rc = pytest.main(sys.argv[1:])\n"
+            "print('after the run:', int(rc), signal.getsignal(signal.SIGTERM) is mine)\n")
+    r = subprocess.run([sys.executable, "-c", prog, "-q", "-p", "no:cacheprovider", "-p", "conftest", "--rootdir",
+                        str(tmp_path), f"--basetemp={tmp_path / 'bt'}", str(tmp_path / "test_inner.py")],
+                       env=env, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60)
+    assert r.stdout.splitlines()[-1:] == ["after the run: 0 True"], r.stdout[-2000:] + r.stderr[-2000:]

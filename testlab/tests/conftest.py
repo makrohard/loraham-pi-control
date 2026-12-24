@@ -17,13 +17,13 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "slow: slow test (builds/containers)")
     config.addinivalue_line("markers", "lab_serial: the test resets a lab or runs a fake daemon: one such test at a time "
                                        "on the host (testlab/tests/conftest.py _lab_serial)")
-    _end_the_run_on_sigterm()
+    _end_the_run_on_sigterm(config)
 
 
-def _end_the_run_on_sigterm():
+def _end_the_run_on_sigterm(config):
     """A time limit (`timeout`) ends a run with SIGTERM, which by itself kills pytest before any teardown: a lab's fakes
     and its console, detached, lived on. The run ends as on Ctrl-C instead, teardowns included; a second SIGTERM does
-    not cut them short. A child a test forked ends by the signal as before."""
+    not cut them short. A child a test forked ends by the signal as before. The handler found is put back at the end."""
     run, ended = os.getpid(), []
 
     def end(signum, frame):
@@ -33,7 +33,8 @@ def _end_the_run_on_sigterm():
         elif not ended:
             ended.append(signum)
             raise KeyboardInterrupt("SIGTERM")
-    signal.signal(signal.SIGTERM, end)
+    was = signal.signal(signal.SIGTERM, end)
+    config.add_cleanup(lambda: signal.signal(signal.SIGTERM, was))
 
 
 @pytest.fixture(autouse=True)
