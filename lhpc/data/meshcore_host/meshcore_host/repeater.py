@@ -24,7 +24,7 @@ import logging
 import os
 from pathlib import Path
 
-from . import guards
+from . import guards, login
 from . import openhop_file as ofile
 from .config import ConfigError, HostConfig
 from .gps_feed import GpsFeed
@@ -251,6 +251,7 @@ class _Host:
                        chat_name=cfg.name if cfg.companion_on else "",
                        chat_pubkey=self.chat_pub, cli_lock=cfg.cli_lock,
                        restart_argv=cfg.restart_argv)
+        login.mount(cfg.jwt_secret)
         daemon = LhpcRepeaterDaemon(self.conf, radio=self.radio)
         # openHop's own file, set EXPLICITLY: an inherited $OPENHOP_REPEATER_CONFIG /
         # $PYMC_REPEATER_CONFIG is cleared so nothing can point a save somewhere else.

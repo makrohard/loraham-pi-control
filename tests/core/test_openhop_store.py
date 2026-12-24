@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from lhpc.core import openhop_store as ops
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
+from lhpc.data.meshcore_host.meshcore_host import login  # the other end of login_ticket
 from lhpc.data.meshcore_host.meshcore_host import openhop_file as ofile  # the host's one rule, see "check"
 
 
@@ -813,3 +815,17 @@ def test_w384p_the_changelog_move_keeps_the_repeater_identity(env):
     conf = helper.file()
     assert (conf["repeater.identity_key"], conf["repeater.security.admin_password"]) == (KEY, "Moved-Pass-12345")
     assert mi.secret_path(svc._paths, mi.REPEATER_IDENTITY_FILENAME, "r2").read_text().strip() == KEY
+
+
+def test_a_login_ticket_is_the_instances_and_the_host_takes_it_once(tmp_path, monkeypatch):
+    """Both real ends: LHPC's ticket on the host's check, for the instance whose secret signed it only."""
+    monkeypatch.setattr(time, "time", lambda: 1_800_000_000.5)      # one clock for both ends
+    paths = Paths(runtime_root=tmp_path)
+    assert ops.login_ticket(paths, "r2") == ""                       # no secret yet: none is made here
+    secret = {rid: mi.ensure_password(paths, mi.REPEATER_JWT_FILENAME, rid) for rid in ("r1", "r2")}
+    ticket = ops.login_ticket(paths, "r2")
+    assert secret["r2"] not in ticket and ticket != ops.login_ticket(paths, "r2")
+    assert login.Tickets(secret["r1"]).redeem(ticket) is False
+    host = login.Tickets(secret["r2"])
+    assert [host.redeem(ticket), host.redeem(ticket)] == [True, False]
+    assert ticket.split(".")[0] == "1800000030"

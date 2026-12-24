@@ -30,8 +30,8 @@ FILE_NAME = "config.yaml"
 # only the named keys, and the rest of it is the user's.
 OWNED_SECTIONS = ("radio_type", "radio")
 REMOVED_SECTIONS = ("radios", "kiss", "modem_usb", "modem_tcp")
-OWNED_KEYS = ("http.enabled", "http.host", "http.port", "storage.storage_dir", "glass.cert_store_dir", "setup_completed", "repeater.security.jwt_secret",
-              "repeater.security.jwt_expiry_minutes")
+OWNED_KEYS = ("http.enabled", "http.host", "http.port", "storage.storage_dir", "glass.cert_store_dir", "setup_completed",
+              "repeater.security.jwt_secret", "repeater.security.jwt_expiry_minutes")
 # While LHPC feeds the position (`use_gps`), the keys that make openHop read LHPC's file.
 GPS_KEYS = ("gps.enabled", "gps.source", "gps.source_path", "gps.poll_interval_seconds",
             "gps.stale_after_seconds", "gps.time_sync_enabled", "gps.persist_gps_fix_to_config")

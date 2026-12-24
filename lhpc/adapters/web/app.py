@@ -85,6 +85,7 @@ from lhpc.core import meshcore_mode as _meshcore_mode
 from lhpc.core import netbudget as _netbudget
 from lhpc.core import open_network as _open_network
 from lhpc.core import open_ports as _open_ports
+from lhpc.core import openhop_store as _openhop_store
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
 from lhpc.core import secrets_backup as _sb
@@ -2505,6 +2506,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         resp = Response(render_template("updating.html", version=__version__))
         resp.call_on_close(lambda: _defer(_UPDATE_QUEUE_DELAY_S, _queue_update))
         return resp
+
+    @app.get("/stacks/openhop-login/<page_id>")
+    def openhop_login(page_id: str):
+        """Opens an openHop dashboard logged in; 404 for any other page and while it is not proxied."""
+        address = _openhop_store.login_address(service, page_id, _url_host(request.host or ""))
+        if not address:
+            abort(404)
+        return redirect(address, 303)
 
     @app.get("/stacks/<stack_id>")
     def stack_detail(stack_id: str):

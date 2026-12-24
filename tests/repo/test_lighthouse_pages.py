@@ -17,6 +17,7 @@ EXEMPT = {
     "/auto-install/body": "a fragment the Install Stacks level fetches into /auto-install",
     "/doctor/result": "a fragment the Doctor level fetches into its page",
     "/stacks/<sid>/body": "a fragment a stack row fetches into /stacks when it opens",
+    "/stacks/openhop-login/<page_id>": "redirects to the openHop dashboard, another web server",
     "/stacks/<stack_id>": "redirects to the stack's row on /stacks",
     "/stacks/loraham-pi-control": "redirects to the web server row on /stacks",
     "/firewall/configure": "GET redirects to the firewall row on /stacks; the form posts",

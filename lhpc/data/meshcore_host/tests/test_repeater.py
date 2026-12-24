@@ -239,6 +239,8 @@ def test_the_host_reads_openhops_file_overlays_and_writes_it_back(tmp_path):
     assert next(iter(written)) == "lhpc_managed" and written["radio"]["frequency"] == 869618000
     assert written["mesh"] == {"default_region": "eu"} and written["repeater"]["mode"] == "monitor"
     assert oct(path.stat().st_mode & 0o777) == "0o600"
+    import cherrypy
+    assert "/lhpc/login" in cherrypy.tree.apps                   # the automatic login page, beside openHop's own
     assert host.daemon.radio is host.radio and host.daemon.radio_status == "degraded"
     host.radio.on_link_state(True, True)
     assert host.daemon.radio_status == "ok"

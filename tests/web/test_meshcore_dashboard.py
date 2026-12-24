@@ -201,3 +201,30 @@ def test_the_repeater_password_is_shown_when_minted_and_malformed_is_said(tmp_pa
     f.write_text(good + "\n")
     creds = svc.ui_credentials("meshcore", "meshcore-node")
     assert creds["value"] == good and creds["edit_command"] == f"nano {f}"
+
+
+def test_the_console_opens_the_proxied_dashboard_logged_in(tmp_path, web):
+    """The link shows on the dashboard's panel only, and only while the page is proxied; it leads to the live port at
+    the console's host with a ticket behind the `#`."""
+    from lhpc.core import meshcore_identity as mi
+    from lhpc.core.probes.backends import Listener
+    svc = _svc(tmp_path)
+    mi.ensure_password(svc._paths, mi.REPEATER_JWT_FILENAME, "r2")
+    dash = "meshcore-meshcore-node@r2"
+    for page, port in ((dash, 8582), ("meshcore@r2", 8460)):
+        save_stackweb_config(svc._paths, page, mode="lan", port=port, allowed_cidrs=["192.168.178.0/24"])
+    svc._invalidate_config()
+    client = web(service_factory=lambda: svc)
+    url = f"/stacks/openhop-login/{dash}"
+    assert client.get(url).status_code == 404                        # nothing listens
+    assert "/stacks/openhop-login/" not in client.get("/stacks/meshcore/body").get_data(as_text=True)
+    svc._system = FakeSystem(listeners=[Listener("ipv4", "127.0.0.1", 8133, 9), Listener("ipv4", "127.0.0.1", 8921, 9),
+                                        Listener("ipv4", "0.0.0.0", 8582, 9), Listener("ipv4", "0.0.0.0", 8460, 9)]).system
+    r = client.get(url)
+    address, _, ticket = r.headers["Location"].partition("#")
+    assert (r.status_code, address) == (303, "https://localhost:8582/lhpc/login")
+    assert len(ticket.split(".")) == 3
+    assert client.get("/stacks/openhop-login/meshcore@r2").status_code == 404
+    assert client.get("/stacks/openhop-login/nope").status_code == 404
+    page = client.get("/stacks/meshcore/body").get_data(as_text=True)
+    assert page.count(f'href="{url}"') == 1 and page.count("/stacks/openhop-login/") == 1

@@ -84,6 +84,8 @@ Breaking release!
   back when it connects to the radio again (the last two after a USB replug), and how to keep yours
 - MeshCore no longer puts the radio values of its start back when it connects to the radio again: those set live, `POWER`
   too, stay. A daemon started anew gets the last ones it read while the radio was READY
+- openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
+  separate password file); "Open it logged in" on its Web Proxies panel opens the dashboard without the password
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends

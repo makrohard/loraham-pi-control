@@ -9,8 +9,12 @@ file lacks, from LHPC's own stores or minted.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import secrets
 import subprocess
+import time
 from pathlib import Path
 
 from . import commands
@@ -36,6 +40,7 @@ CHAT_NAME_TAKEN = ("An openHop companion already uses this name with a different
 UNVERIFIED = ("The repeater stop is not verified; try again after the stop is verified. "
               "(lhpc status meshcore)")
 TIMEOUT_S = 20
+LOGIN_TICKET_S = 30
 
 
 class OneStoreError(ValueError):
@@ -367,6 +372,30 @@ def password_view(svc, comp, inst) -> dict | None:
     return {"user": comp.ui_user or "admin", "path": str(file_path(svc._paths, _inst(svc, inst))),
             "exists": exists, "value": value, "reason": reason, "edit_command": "",
             "note": comp.ui_password_note}
+
+
+def login_ticket(paths, rid: str) -> str:
+    """A ticket that logs a browser in to the openHop dashboard of instance `rid`, once and within LOGIN_TICKET_S, or ""
+    without a usable signing secret. Its other end is meshcore_host/login.py `Tickets`."""
+    try:
+        secret = _mci.read_secret(paths, _mci.REPEATER_JWT_FILENAME, rid)
+    except (OSError, ValueError):
+        return ""
+    if not secret:
+        return ""
+    signed = f"{int(time.time()) + LOGIN_TICKET_S}.{secrets.token_hex(16)}"
+    mac = hmac.new(secret.encode(), b"lhpc-login\0" + signed.encode(), hashlib.sha256).hexdigest()
+    return f"{signed}.{mac}"
+
+
+def login_address(svc, page_id: str, host: str) -> str:
+    """The address at `host` that opens an openHop dashboard logged in (`login_ticket`), or "" when the page is no
+    openHop dashboard or is not proxied now (the link: _stackweb.html). The ticket stands behind the `#`: no server gets
+    that part."""
+    view = svc.stack_web_view(page_id)
+    if not view or view["component_id"] != NODE_ID or view["posture"]["run"] != "proxied":
+        return ""
+    return f"{view['posture']['scheme']}://{host}:{view['live_port']}/lhpc/login#{login_ticket(svc._paths, view['rid'])}"
 
 
 def start_warnings(svc, target: str, inst) -> list:

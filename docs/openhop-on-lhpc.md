@@ -10,6 +10,7 @@ the clock and its own chat node. Everything else is set in openHop, the upstream
 - [Where the settings live](#where-the-settings-live)
 - [Who owns what](#who-owns-what)
 - [Name, behaviour, password, identity, duty cycle](#name-behaviour-password-identity-duty-cycle)
+- [Automatic login](#automatic-login)
 - [Position (GPS)](#position-gps)
 - [MQTT](#mqtt)
 - [Waev Outpost](#waev-outpost)
@@ -48,7 +49,7 @@ repeater is stopped: a running openHop rewrites the whole file on its next save.
 | HTTP bind (`127.0.0.1:8000`, reached through LHPC's proxy), storage folder | LHPC | — |
 | where the position comes from while `use_gps` is on; time sync (always off) | LHPC | LHPC GPS / Settings |
 | LHPC's chat node (`chat+repeater`): its key, port, name, advert name and location | LHPC | LHPC Settings (MeshCore) |
-| the dashboard's login-signing secret, first-run setup | LHPC | — |
+| the dashboard's login-signing secret, how long a login lasts (12 h), first-run setup | LHPC | — |
 | repeater name, behaviour (`forward`/`monitor`/`no_tx`), dashboard password, repeater identity, duty cycle | **one store** | openHop while running, LHPC Settings while stopped |
 | mesh (region, flood policy, path hash, loop detection), delays, advert rate limits | you | openHop |
 | policy engine, transport keys | you | openHop |
@@ -102,6 +103,15 @@ without a duty-cycle limit, and keeping your band's legal duty cycle is up to yo
 
 **Vanity key.** openHop's vanity key generator runs inside the repeater. Long prefixes can block
 it; prefer one to four hex characters.
+
+## Automatic login
+
+While the dashboard is running and proxied, its panel under the stack's Web Proxies has the link "Open it logged in". It
+opens openHop as its `admin`, without the password: whoever can open the LHPC console can use it.
+
+The link carries a ticket that works once and for 30 seconds. openHop's process checks it and issues its normal login. The
+ticket stands behind the `#` of the address, which a browser does not send to a server. With a ticket that is used or too
+old the login page appears, unless this browser is logged in already.
 
 ## Position (GPS)
 
