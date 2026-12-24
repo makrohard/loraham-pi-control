@@ -695,7 +695,9 @@ try:
     _kj = c.get("/api/logs/loraham-kiss-tnc").get_json()      # a no-radio window MAY now show the newer demo log
     assert _kj["path"].split("/logs/")[-1].startswith("start-loraham-kiss-tnc-"), _kj["path"]
     assert svc.start("meshcore", apply=True, band="868", stop_owners=True).ok      # a running node's CLI has its command
-    assert "meshcli-run.sh" in c.get("/stacks?open=meshcore").get_data(as_text=True)
+    _r = c.get("/stacks?open=meshcore")
+    _box = _re.search(r'<pre class="next" id="runc-meshcore-cli">([^<]*)</pre>', _r.get_data(as_text=True))
+    assert _r.status_code == 200 and _box and "meshcli-run.sh" in _box.group(1), "demo-cli: no command in the MeshCore CLI's box"
     R["demo_logs"] = f"{len(_prog)} program/build + {len(_prev)} preview windows, {len(_written)} demo logs own"
 except Exception:
     R["FATAL"] = traceback.format_exc()[-2500:]
