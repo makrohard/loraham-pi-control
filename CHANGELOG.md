@@ -28,6 +28,7 @@
   changed
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
   answered "Bad Request" before
+- "No enabled radio in the hardware list": its "configure" link opens the Hardware page
 
 How to fix
 
