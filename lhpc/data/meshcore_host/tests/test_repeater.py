@@ -244,6 +244,31 @@ def test_the_host_reads_openhops_file_overlays_and_writes_it_back(tmp_path):
     assert host.daemon.radio_status == "ok"
 
 
+def test_a_repeater_that_keeps_its_passwords_in_a_credentials_file_starts_again(tmp_path):
+    """openHop's own switch, through the controller's file helper and two host starts: LHPC sees a password that is
+    set, the password stays out of config.yaml, and openHop's loader still finds it."""
+    pytest.importorskip("repeater.main")
+    import yaml
+    from meshcore_host import openhop_file as ofile
+    path = ofile.path_in(tmp_path)
+    user = _user_file()
+    user["identities"]["room_servers"] = []             # openHop asks a room for a key before it keeps its passwords
+    user["repeater"]["security"] = {"admin_password": "p" * 15, "credentials_file": str(tmp_path / "credentials.json")}
+    ofile.write_atomic(path, ofile.dump(user))
+    cfg = _cfg(repeater_state_dir=str(tmp_path), gps_file=str(tmp_path / "gps.nmea"), cli_lock=str(tmp_path / "cli.lock"))
+    for _start in range(2):
+        rep._Host(cfg)
+        assert "admin_password" not in yaml.safe_load(path.read_text())["repeater"]["security"]
+        seen = ofile.get_keys(path, [ofile.PASSWORD_KEY])[ofile.PASSWORD_KEY]
+        assert seen == {"credentials_file": str(tmp_path / "credentials.json")}
+        conf, bad = ofile.load_checked(path)
+        assert bad is None and conf["repeater"]["security"]["admin_password"] == "p" * 15
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="change the dashboard password in openHop"):
+        ofile.set_keys(path, {ofile.PASSWORD_KEY: "another-password"})
+    assert path.read_bytes() == before
+
+
 def test_a_gps_file_that_is_not_lhpcs_refuses_before_upstream_initialize(tmp_path, monkeypatch):
     """Upstream's initialize() starts its GPS file reader, which parses the file at once: the
     ownership check runs first, so a foreign file refuses the start before upstream reads it."""

@@ -198,7 +198,9 @@ class _Host:
         guards.self_check()                                # before the first upstream load
         self.path = ofile.path_in(cfg.repeater_state_dir)
         self.conf = apply_overlay(load_openhop_config(cfg), cfg)
-        ofile.write_atomic(self.path, ofile.dump(self.conf))   # the file shows what runs
+        from repeater.credential_store import disk_config
+        # The file shows what runs, without the passwords openHop keeps in its credentials file.
+        ofile.write_atomic(self.path, ofile.dump(disk_config(self.conf)))
         self.chat_pub = chat_pubkey(cfg)
         self.nmea: NmeaFile | None = NmeaFile(cfg.gps_file) if cfg.use_gps else None
         self.radio = LoRaHAMRadio(

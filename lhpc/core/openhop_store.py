@@ -359,7 +359,9 @@ def password_view(svc, comp, inst) -> dict | None:
             "repeater.security.admin_password") or None
         exists, reason = value is not None, "" if value else "not set in openHop's config file"
         if isinstance(value, dict):
-            value, reason = None, "stored hashed by openHop; set a new one in its dashboard"
+            value, reason = None, ("kept in openHop's credentials file; set a new one in its dashboard"
+                                   if "credentials_file" in value else
+                                   "stored hashed by openHop; set a new one in its dashboard")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         exists, value, reason = False, None, f"openHop's config file is unreadable ({exc})"
     return {"user": comp.ui_user or "admin", "path": str(file_path(svc._paths, _inst(svc, inst))),

@@ -47,6 +47,9 @@ ONE_STORE = ("repeater.node_name", "repeater.mode", "repeater.security.admin_pas
              "repeater.identity_key", "duty_cycle")
 # Kept as bytes in the file (upstream's `LocalIdentity(seed=...)` takes bytes; YAML `!!binary`).
 _BYTES_KEYS = ("repeater.identity_key",)
+# openHop's switch that moves its login passwords out of config.yaml into a file of its own.
+PASSWORD_KEY = "repeater.security.admin_password"  # noqa: S105 - a key's name
+CREDENTIALS_KEY = "repeater.security.credentials_file"
 
 MARKER_NOTE = ("Set by LoRaHAM Pi Control at every start. Edits to the keys under \"keys\" are "
                "replaced; change them in LHPC Settings (MeshCore). Keys under \"lhpc_one_store\": "
@@ -173,6 +176,10 @@ def set_keys(path: Path, values: dict, use_gps: bool = True) -> None:
 def updated(path: Path, values: dict, use_gps: bool = True) -> str:
     """The file's text with exactly the named dotted keys set (nothing is written)."""
     conf = read(path)
+    if PASSWORD_KEY in values and get(conf, CREDENTIALS_KEY):
+        # openHop refuses to load a config whose password differs from its credentials file's
+        raise ValueError("openHop keeps its passwords in a file of its own (credentials_file): "
+                         "change the dashboard password in openHop")
     for key, value in values.items():
         stored = value
         if key in _BYTES_KEYS and isinstance(value, str):
@@ -267,10 +274,14 @@ def _refused(key: str, message: str) -> tuple:
 
 
 def get_keys(path: Path, keys: Iterable[str]) -> dict:
+    """The named keys' values, None for one the file lacks. A dashboard password that openHop keeps in its
+    credentials file is set but not here: a mapping that names the file, like a hash not a readable password."""
     conf = read(path)
     out = {}
     for key in keys:
         value = get(conf, key)
+        if key == PASSWORD_KEY and value is None and get(conf, CREDENTIALS_KEY):
+            value = {"credentials_file": str(get(conf, CREDENTIALS_KEY))}
         out[key] = value.hex() if isinstance(value, bytes) else value
     return out
 

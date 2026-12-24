@@ -85,7 +85,8 @@ LHPC's own rules apply to its writes: the name is required and should not be you
 password is 15-128 printable ASCII characters without spaces.
 openHop's own rules differ (its password change asks for 8 characters; a shorter password in
 the file still logs in). Newer openHop versions take no new password over 15 bytes, so 15 such
-characters fit both rules. A password openHop stored hashed is kept; LHPC cannot show it.
+characters fit both rules. A password openHop stored hashed, or in a file of its own
+(`repeater.security.credentials_file`), is kept; LHPC cannot show it, and you change it in openHop.
 
 A repeater name equal to the operator callsign, or a plain-text dashboard password outside LHPC's rule,
 set in openHop is kept, and the start shows it as a `[warning]` line, e.g. "Repeater name equals the

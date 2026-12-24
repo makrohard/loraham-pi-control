@@ -265,13 +265,17 @@ def test_the_password_section_reads_openhops_file_once_it_exists(env):
     assert creds["value"] is None and "unreadable" in creds["reason"]
 
 
-def test_a_password_openhop_hashed_is_named_and_not_warned_about(env):
+@pytest.mark.parametrize("password, reason", [
+    ({"version": 1, "argon2id": "$argon2id$..."}, "hashed by openHop"),
+    ({"credentials_file": "/x/credentials.json"}, "in openHop's credentials file"),   # the host helper's answer for it
+])
+def test_a_password_lhpc_cannot_read_is_named_and_not_warned_about(env, password, reason):
     svc, _helper = env
     _set_mode_repeater(svc, "Relay")
     ops.ensure(svc, None, "10", inst=None)
-    ops._set(svc, {"repeater.security.admin_password": {"version": 1, "argon2id": "$argon2id$..."}}, inst=None)
+    ops._set(svc, {"repeater.security.admin_password": password}, inst=None)
     creds = svc.ui_credentials(mm.STACK_ID, mm.NODE_ID)
-    assert creds["exists"] and creds["value"] is None and "hashed by openHop" in creds["reason"]
+    assert creds["exists"] and creds["value"] is None and reason in creds["reason"]
     assert ops.start_warnings(svc, mm.STACK_ID, inst=None) == []
 
 
