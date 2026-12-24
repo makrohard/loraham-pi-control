@@ -15,7 +15,7 @@ persistence, readiness and lifecycle. The node never drives SPI or GPIO itself.
 | Identity | `<runtime>/config/secrets/<rid>/meshcore_identity.key` (0600) → the config's `[identity] key`; repeater: its key and dashboard password live in openHop's own file `state/<rid>/openhop/config.yaml` (0600), the dashboard's login-signing secret in `openhop_repeater_jwt.txt`. Updates and `uninstall` keep them; `lhpc clean meshcore --purge` removes them, so a reinstall is a new node |
 | Endpoints | ports on r1, each + 133 per further radio: Companion TCP `:5000` (chat modes; binds loopback while `meshcore_allow` is a loopback address or network (inside 127.0.0.0/8), else `0.0.0.0` (IPv4); with its direct-access row ticked a LAN CIDR is restricted in secure-default and open in compatibility mode, `0.0.0.0/0` is open in both; unticked, the firewall drops it) · repeater dashboard `127.0.0.1:8000` (repeater modes) · Web UI backend `127.0.0.1:8788` — reached through the LHPC proxy or an [SSH tunnel](../ssh-tunnel.md) |
 | Persistence | chat: `<runtime>/state/<rid>/meshcore/companion.db` (contacts, channels, routes, prefs, queued messages) · repeater modes: `<runtime>/state/<rid>/openhop/` (openHop's own `config.yaml` and `policy.yaml`, its SQLite/RRD, Glass certificates, plugins; the hosted Companion persists there) · Web UI: `<runtime>/state/<rid>/meshcore-webui/` (a display cache, never the identity) |
-| Resources | `tcp.port.<port>` for 5000 / 8000 / 8788 (r1's; + 133 per further radio) exclusive · `loraham.daemon-socket.868` consumer · `loraham.profile.868` requirement `MANAGED` · `meshcore.companion-client` exclusive, advisory (webui and cli) |
+| Resources | `tcp.port.<port>` for 5000 / 8000 / 8788 (r1's; + 133 per further radio) exclusive · `loraham.daemon-socket.{radio:868}` consumer · `loraham.profile.868` requirement `MANAGED` · `meshcore.companion-client` exclusive, advisory (webui and cli) |
 | Depends on | `loraham-daemon` (868, MANAGED), `meshcore-gps`; the hardware setup must serve 868 |
 | Install channel | source only |
 
@@ -160,6 +160,7 @@ node log is the truth.
   failure, never replaced. On the first run LHPC adopts a key found in the generated config's
   `[identity] key`, else mints one. The public key survives restart, rebuild, update and reinstall.
 - TX is allowed only after the connect handshake verified the daemon READY and MANAGED.
+- MeshCore clients read the chat node's noise floor as 0 dBm: it reports none.
 - A stop can take about a minute and a half on a Pi Zero 2 W; that is not a hang.
 
 ## Conflicts

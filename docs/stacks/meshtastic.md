@@ -136,7 +136,7 @@ Position comes from the global setting ([GPS](../gps.md)); `use_gps` only opts t
 
 `lhpc meshtastic <args>` runs the managed Meshtastic CLI against this box's node — a guarded
 passthrough (`lhpc meshtastic --help` shows the upstream reference). With two instances running, name one:
-`lhpc meshtastic@r2 --info` talks to meshtastic@r2's node. The Dashboard lists it as the
+`lhpc meshtastic@r2 --info` talks to meshtastic@r2's node. The Home card lists it as the
 on-demand component *Meshtastic CLI*; it is never auto-started.
 
 ```text
@@ -192,5 +192,5 @@ Backend `spi`:
 - `spi.bus.0.unlocked`: `meshtastic + reticulum` is refused on any band pair
   ([architecture](../architecture.md#radios-bands-and-resource-claims)).
 
-Backend `daemon`: a client of its radio's daemon (`loraham.daemon-socket.<radio>` consumer), beside that radio's other
-daemon clients; only its TCP ports and its bridge's are its own.
+Backend `daemon`: a client of its radio's daemon, as every daemon stack: one app stack per radio
+([kiss](kiss.md#notes)).
