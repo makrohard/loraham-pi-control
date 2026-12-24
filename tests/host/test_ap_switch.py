@@ -884,11 +884,22 @@ def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
 def test_the_command_says_what_stands_in_the_way(cli, monkeypatch):
     cli.nm.can_ap = "no"
     assert "not possible: the Wi-Fi card cannot be an access point" in cli.run()[1]
+    rc, out = cli.run("--ap", "on")
+    assert rc == 1 and "on: the Wi-Fi card cannot be an access point" in out and "Network panel" not in out
+    assert "cannot be an access point" not in cli.run("--ap", "off")[1]
+    cli.nm.can_ap = "yes"
     monkeypatch.setattr(cli.svc, "_network_authorized", lambda: False)
     assert "49-lhpc-network.rules" in cli.run()[1]
     for switch in ("on", "off"):
         rc, out = cli.run("--ap", switch, "--yes")
         assert rc == 1 and "49-lhpc-network.rules" in out and not cli.asked()
+
+
+def test_the_command_says_a_running_access_point_is_on_whatever_its_card_reports(cli):
+    _made(cli.svc, cli.nm)
+    cli.nm.can_ap = "no"
+    rc, out = cli.run("--ap", "on")
+    assert rc == 0 and "on already" in out
 
 
 def test_the_command_sets_up_no_access_point(cli):

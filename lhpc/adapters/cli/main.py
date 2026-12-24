@@ -372,7 +372,10 @@ def _network_status(svc) -> int:
 
 def _network_switch(svc, on: bool, yes: bool) -> int:
     """`lhpc network --ap on|off`: the Network panel's buttons. A switch that cuts the box's only connection asks first."""
+    from lhpc.core.ap_switch import NOT_POSSIBLE
     view = svc.network_view()
+    if on and not view["ap"] and view["can"] in NOT_POSSIBLE:
+        return _render(ActionResult(False, f"Cannot switch the access point on: {NOT_POSSIBLE[view['can']]}"))
     if not view["authorized"]:
         return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
     if on and not view["ap"]:
