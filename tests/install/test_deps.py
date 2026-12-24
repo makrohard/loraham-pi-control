@@ -105,6 +105,22 @@ def test_doctor_ends_with_a_copyable_install_block(tmp_path):
     assert not any(ln.strip().startswith(("lhpc install", "lhpc build")) for ln in block)    # rule-10: absence over a namespace; no value is compared by its prefix; no actions
 
 
+def test_doctor_prints_a_short_script_once_and_the_time_set_up_not_at_all(tmp_path):
+    # The time set-up is a script of hundreds of lines, the clock rule's one of about twenty.
+    from lhpc.core import deps
+    res = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)).doctor()
+    text = "\n".join(res.details)
+    items, block = text.split("Install the missing dependencies:")
+    assert "clock discipline (chrony + gpsd): not installed" in items
+    assert "LHPC_TIME_SOURCE" not in text                  # the script's own end mark
+    assert deps.CLOCK_RULE_PATH not in items and deps.CLOCK_RULE_PATH in block
+    # the web's copy boxes keep both in full
+    clock_rule, time_set_up = (next(f["fixes"][0]["target"] for f in res.data["findings"] if what in f["text"])
+                               for what in ("time sync and clock authorization", "clock discipline (chrony + gpsd)"))
+    assert time_set_up == deps.time_source_install_cmd() and deps.CLOCK_RULE_PATH in clock_rule
+    assert {clock_rule, time_set_up} <= set(res.data["install_cmds"])
+
+
 def test_every_controller_dep_has_a_copyable_install_command(tmp_path):
     # Coverage invariant: no controller dependency is ever shown "missing" as a dead end — it must carry
     # EITHER a copyable install command OR an explanatory note (for genuinely un-installable-by-command

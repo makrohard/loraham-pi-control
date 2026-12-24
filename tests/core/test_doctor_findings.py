@@ -285,3 +285,18 @@ def test_every_finding_stays_inside_the_model(monkeypatch, tmp_path):
     assert {f["key"] for f in every if f["severity"] == "err"} <= ERR_KEYS
     assert set(usb_flow.DOCTOR_TEXTS) == set(usb_flow.DOCTOR_SEVERITY)
     assert set(usb_flow.DOCTOR_SEVERITY.values()) <= set(m.SEVERITIES)
+
+
+@pytest.mark.parametrize("lines, printed", [(1, True), (40, True), (41, False)])
+def test_the_install_block_names_a_long_script_instead_of_printing_it(lines, printed):
+    """intended: a command of up to 40 lines is printed whole; a longer script is one comment line saying its length and
+    where to copy it."""
+    from lhpc.core.doctor_findings import render
+    script = "\n".join(f"step {n}" for n in range(1, lines + 1))
+    head, *block = render([], [script, "sudo apt install -y nginx"])
+    assert head == "Install the missing dependencies:" and block[-1] == "  sudo apt install -y nginx"
+    if printed:
+        assert "\n".join(block[:-1]) == "  " + script
+    else:
+        assert len(block) == 2 and "step" not in block[0]
+        assert block[0].startswith("  # ") and f"{lines}-line" in block[0] and "Dependencies" in block[0]    # rule-10: a comment line, not a value

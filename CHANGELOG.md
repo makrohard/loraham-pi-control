@@ -7,6 +7,7 @@
 - A self-update and `lhpc source-check` also name Graywolf and the Meshtastic web page when LHPC brings a newer version
 - A build, update or start blocked by a terminal still open in a replaced source folder names that process and the way
   out, instead of a repair by hand
+- `lhpc doctor` no longer prints the long clock set-up script; Install › Dependencies has it to copy
 
 ## 0.17.2
 

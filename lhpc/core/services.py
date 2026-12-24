@@ -978,7 +978,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     required_missing = True
                     state, sev = (f"MISSING — {d['install']}" if d["install"] else "MISSING"), "err"
                 else:
-                    hint = f": {d['install']}" if d["install"] else ""
+                    hint = ": commands below" if "\n" in d["install"] else f": {d['install']}" if d["install"] else ""
                     state, sev = f"not installed (optional — {d['purpose']}{hint})", "info"
                 if not d["satisfied"]:
                     _add_cmd(d["install"])

@@ -115,9 +115,9 @@ sudo usermod -aG spi,gpio "$USER"                        # → applied by the re
 <!-- test:deps-manual:end -->
 
 The polkit rules (Reboot/Shut down, Network panel, Time page) and the clock packages are not in this list:
-`lhpc doctor` (or Apps → LoRaHAM Pi Control → Install → Dependencies) prints their commands while
-they are missing. The USB setup (udev rule, `plugdev`) is not in it either: the console's Hardware
-section gives it as one command.
+Apps → LoRaHAM Pi Control → Install → Dependencies has their commands while they are missing;
+`lhpc doctor` prints them too, except the long clock set-up script. The USB setup (udev rule, `plugdev`)
+is not in it either: the console's Hardware section gives it as one command.
 </details>
 
 ## 5. Install lhpc

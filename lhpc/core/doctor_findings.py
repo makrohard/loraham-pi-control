@@ -11,6 +11,7 @@ GROUPS = ("system", "certs", "packages", "hardware", "stacks", "boot", "gps", "m
 LINKS = ("operator", "gps", "install-stacks", "hardware-usb", "firewall")      # web pages (the web maps them to URLs)
 ACTIONS = ("build", "install", "update", "reissue", "repair-integration")     # ops the web maps to its routes
 FIX_KINDS = ("run", "copy", "link")
+MAX_SCRIPT_LINES = 40      # a longer install script is named in the CLI text, not printed
 
 
 @dataclasses.dataclass(frozen=True)
@@ -46,6 +47,11 @@ def run_fix(cmd: str) -> Fix:
 def render(findings, install_cmds) -> list[str]:
     """The CLI lines: each finding's prefix + text and its continuation lines (an empty line before a block),
     then the install block last."""
+    def shown(cmd):
+        n = len(cmd.splitlines())
+        return cmd if n <= MAX_SCRIPT_LINES else (
+            f"# a {n}-line script: copy it in the console, Apps › LoRaHAM Pi Control › Install › Dependencies")
+
     lines = []
     for f in findings:
         if f.block:
@@ -54,7 +60,7 @@ def render(findings, install_cmds) -> list[str]:
         lines.extend(f.more)
     if install_cmds:
         lines.append("Install the missing dependencies:")
-        lines.extend(f"  {cmd}" for cmd in install_cmds)
+        lines.extend(f"  {shown(cmd)}" for cmd in install_cmds)
     return lines
 
 

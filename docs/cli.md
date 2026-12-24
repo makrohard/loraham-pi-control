@@ -67,6 +67,7 @@ A line below names the next step for an expired server certificate (`lhpc webser
 that does not answer (`loginctl enable-linger <user>`; the web Doctor of a managed console that cannot reach the
 user bus says it cannot check it) and observed resource conflicts (`lhpc status`). A missing
 `/dev/gpiochip0` is information on a PC and a warning on a Pi, with the HAT and `dtparam=spi=on` check.
+The install commands of what is missing come last; a script of more than 40 lines is named there, not printed.
 The web console returns the same checks as JSON at `GET /api/doctor` (read-only; one doctor run per request).
 Web: *Apps › LoRaHAM Pi Control › Doctor* ([the console's Doctor](operations.md#operating-the-console)).
 
