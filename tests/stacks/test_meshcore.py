@@ -679,6 +679,17 @@ def test_meshcore_cli_builds_against_its_constraints_closure(tmp_path):
     assert pins["dbus-fast"] == _pins("meshcore-webui-constraints.txt")["dbus-fast"]
 
 
+def test_the_meshcore_build_installs_pinned_radio_packages(tmp_path):
+    # openHop needs both to drive an SX1262 itself; its core names them only in an extra.
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    comp = next(c for s in svc.stacks() for c in s.components if c.id == "meshcore-node")
+    pip = next(s["argv"] for s in comp.build_steps
+               if "{asset}/openhop-repeater-constraints.txt" in s["argv"])
+    asked = {a.lower().replace("_", "-") for a in pip[pip.index("-c") + 2:]}
+    assert {"python-periphery", "pyusb"} <= asked
+    assert asked <= set(_pins("openhop-repeater-constraints.txt"))
+
+
 def test_manual_command_carries_saved_settings(tmp_path):
     # The copy-paste command of an interactive component comes from the SAME spec as a start: the
     # saved Settings, not the manifest defaults (it printed `-p 5000` and no `-D` after a save).

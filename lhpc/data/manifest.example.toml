@@ -2650,7 +2650,8 @@ main = "meshcore-node"
   # the `meshcore_host` package-data asset and is installed into the same venv — so the checkout
   # stays an unmodified upstream tree, never a fork.
   # This node reaches the radio over the loraham daemon's unix sockets and NEVER drives
-  # SPI/GPIO itself: no GPIO bindings, no SPI deps. --system-site-packages keeps any system
+  # SPI/GPIO itself. openHop's packages for a radio it drives itself (python-periphery, pyusb)
+  # are in the venv, unused here. --system-site-packages keeps any system
   # packages reusable; openhop's deps (pycryptodome, PyNaCl, pyyaml) are wheels on aarch64.
   build_steps = [
     { argv = ["python3", "-m", "venv", "--system-site-packages", ".venv"] },
@@ -2661,7 +2662,7 @@ main = "meshcore-node"
     # constraints file FIRST, then the checkout is installed with --no-deps (its pyproject names
     # openhop_core's moving `dev` branch, not the pinned core) and --no-build-isolation (so pip cannot fetch
     # unconstrained build requirements into a throwaway env). One venv, one core.
-    { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "argon2-cffi", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "ws4py", "pyyaml", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
+    { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "argon2-cffi", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "ws4py", "pyyaml", "python-periphery", "pyusb", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
     { argv = [".venv/bin/pip", "install", "--no-deps", "--no-build-isolation", "{runtime}/src/openhop-repeater"], announce = "[install] openHop repeater (pinned checkout) into {source}/.venv — same pinned core as the node" },
   ]
 
