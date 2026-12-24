@@ -938,10 +938,13 @@ def publish(paths: Paths, stack_id: str, stage_dir, files, txn: str) -> None:
 def commit(paths: Paths) -> bool:
     """THE commit point — only after probes passed and the new receipt is durable. `committed`
     must be DURABLE before any backup is dropped: until it is, recovery must still be able to
-    unwind (deleted backups + a half-written journal is unrecoverable)."""
+    unwind (deleted backups + a half-written journal is unrecoverable). The installed files (a pip-made venv
+    too) are written to disk before that: a power cut after it would else leave empty new files under a valid
+    receipt, with the old ones gone."""
     j, state = read_journal(paths)
     if state != "valid" or j is None:
         return state == "absent"
+    os.sync()
     if not write_journal(paths, {**j, "state": "committed"}):
         return False                       # keep the backups — the caller unwinds
     return drop_txn(paths, j)

@@ -359,6 +359,21 @@ def test_backups_survive_until_commit_then_go(tmp_path):
     assert list((tmp_path / "state" / "binary").glob(".backup-*")) == []
 
 
+def test_commit_writes_the_new_files_to_disk_before_the_old_ones_go(tmp_path, monkeypatch):
+    """A power cut after the commit must not leave empty program files under a valid receipt: the sync runs
+    while the journal can still unwind and the backups are there."""
+    paths = _paths(tmp_path)
+    (tmp_path / "src" / "demo" / "bin").mkdir(parents=True)
+    (tmp_path / "src" / "demo" / "bin" / "demo").write_bytes(b"OLD")
+    _open(paths, txn="txnS")
+    bi.publish(paths, "demo", _staged(tmp_path), ["src/demo/bin/demo"], "txnS")
+    seen = []
+    monkeypatch.setattr(bi.os, "sync", lambda: seen.append(
+        (bi.read_journal(paths)[0]["state"], len(list((tmp_path / "state" / "binary").glob(".backup-*"))))))
+    assert bi.commit(paths)
+    assert seen == [("publishing", 1)]
+
+
 def test_rollback_restores_the_previous_binary(tmp_path):
     """THE destructive-update regression: a probe/receipt failure after promotion must put the
     previous artifact back (its backup must still exist at that point)."""

@@ -41,6 +41,8 @@
   installed ("partially installed"); on a box where that happened, run the command once more
 - A USB or SPI group that was just granted: the USB setup, `lhpc doctor`, the Hardware page and the bootstrap now say
   "reboot the box"; logging out and in does not bring it to the running console
+- A power cut right after a prebuilt binary was installed or updated no longer leaves empty program files, with a
+  stack that does not start
 
 How to fix
 
