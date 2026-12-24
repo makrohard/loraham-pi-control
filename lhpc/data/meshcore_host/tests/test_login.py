@@ -97,6 +97,11 @@ def test_a_get_never_exchanges(site):
     assert site("GET", "/lhpc/login/exchange")[0] == 405
 
 
+def test_the_page_refuses_to_open_in_a_frame(site):
+    """Another site that frames the console's link would hold openHop's dashboard, logged in."""
+    assert site("GET", "/lhpc/login")[1]["X-Frame-Options"] == "DENY"
+
+
 def test_the_page_uses_the_names_openhops_dashboard_reads(site):
     """The page stores the token and the client id where the pinned dashboard looks for them."""
     import repeater

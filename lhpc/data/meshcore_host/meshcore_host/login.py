@@ -97,5 +97,6 @@ def mount(secret: str) -> None:
     cherrypy.tree.mount(LoginPage(secret), PATH, {"/": {
         "tools.trailing_slash.on": False,                  # its redirect would name the address behind the proxy
         "tools.response_headers.on": True,
-        "tools.response_headers.headers": [("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer")],
+        "tools.response_headers.headers": [("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
+                                           ("X-Frame-Options", "DENY")],
     }})
