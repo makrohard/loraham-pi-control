@@ -198,8 +198,8 @@ class ConfigFilesMixin:
                     stored.get("mode", _meshcore_mode.DEFAULT_MODE))
             values, secret_error = _values(c, fc, inst, stored, rendered_mode)
             members = []                    # the node's other interfaces, each from its own store and band
-            if not secret_error and c.id == _reticulum_interfaces.NODE_ID and inst is not None and inst.rid:
-                secret_error = _radio_start.ensure_rf_dir(self, inst.rid)   # each interface writes logs/<rid>/
+            if not secret_error and c.id in (_reticulum_interfaces.NODE_ID, MESHCORE_COMPONENT) and inst is not None and inst.rid:
+                secret_error = _radio_start.ensure_rf_dir(self, inst.rid)   # they write logs/<rid>/ and may run without its daemon
                 for m in _instances.node_members(self, self._owner_stack_id(target), inst.rid):
                     if m_why := _radio_start.ensure_rf_dir(self, m.rid):
                         written.append(ConfigWrite(c.id, m.rid, "member-skipped", m_why))

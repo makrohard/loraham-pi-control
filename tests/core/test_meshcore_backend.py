@@ -170,6 +170,22 @@ def test_the_file_names_the_board_the_stick_and_openhops_own_power(tmp_path, plu
             assert "txpower" not in t and t["preset"] == "eu_uk_narrow"
 
 
+def test_the_nodes_rf_log_has_its_folder_without_a_daemon_start(tmp_path, plugged_in):
+    with _box(tmp_path) as svc:
+        assert not (tmp_path / "logs" / "r3").exists()                  # no daemon has run on this radio
+        log = _radio_table(svc, tmp_path, "r3")["rf_log_path"]
+        assert log == str(tmp_path / "logs" / "r3" / "rf-meshcore.log")
+        assert (tmp_path / "logs" / "r3").is_dir()
+
+
+def test_a_folder_the_rf_log_cannot_use_fails_the_config_by_name(tmp_path, plugged_in):
+    with _box(tmp_path) as svc:
+        (tmp_path / "logs").mkdir(exist_ok=True)
+        (tmp_path / "logs" / "r3").write_text("")
+        failed = [w.detail for w in svc.write_config_files("meshcore", inst=_inst(svc, "meshcore", "r3")) if w.status == "failed"]
+        assert len(failed) == 1 and "logs/r3" in failed[0]
+
+
 def test_a_saved_power_arrives_as_it_is_and_leaves_the_daemons_alone(tmp_path, plugged_in):
     with _box(tmp_path, spi=("r2",)) as svc:
         for rid in ("r1", "r2"):
