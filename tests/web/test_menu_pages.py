@@ -460,7 +460,7 @@ def _one_crumb_heading(body):
     doc = parse(body)
     crumbs = _crumbs(doc)
     h2 = [h.text for h in doc.find("h2")]
-    assert len(h2) == 1 and [h.text for h in doc.within(crumbs).find("h2")] == h2, h2
+    assert len(h2) == 1 and [h.text for h in doc.within(crumbs).find("h2", class_="here")] == h2, h2
     assert crumbs.text.endswith(h2[0]) and not doc.find("h1", class_="visually-hidden")
 
 

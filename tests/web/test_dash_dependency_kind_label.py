@@ -62,4 +62,7 @@ def test_library_and_firmware_rows_show_their_kind_not_a_state(home):
 
 def test_the_apps_page_keeps_its_rows(home):
     doc = parse(home.get("/stacks?open=meshtastic").get_data(as_text=True))
-    assert doc.find("span", class_="badge") and not doc.find("span", class_="badge-kind")
+    row = doc.within(doc.by_id("comp-meshtastic-web")).find("summary")[0]              # a library, "library" on Home
+    assert [(b.text, sorted(b.classes)) for b in doc.within(row).find("span", class_="badge")] == [
+        ("not-applicable", ["badge", "badge-not-applicable"])]                         # here: its state
+    assert not doc.find("span", class_="badge-kind")

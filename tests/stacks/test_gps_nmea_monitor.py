@@ -827,16 +827,18 @@ def _acquire(svc, key, op):
 def test_a_start_waits_for_the_monitors_bounded_claim(tmp_path, monkeypatch, fake_clock, mode):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     key = "claim.gps.serial.dev.4:64"
-    waits = []
+    t0 = fake_clock.monotonic()
+
+    def waited():
+        return round(fake_clock.monotonic() - t0, 6)
     with _held_by_a_child(tmp_path, key, mode) as release:
-        def sleep(s):                                       # the start waits: the third time, the claim is released
-            waits.append(s)
+        def sleep(s):                                       # the start waits: after one second the claim is released
             fake_clock.advance(s)
-            if len(waits) == 3:
+            if waited() >= 1:
                 release()
         monkeypatch.setattr(service_admission, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic, sleep=sleep))
         assert _acquire(svc, key, "start")
-    assert len(waits) == 3
+    assert 1 <= waited() < 4
 
 
 def test_a_start_still_fails_fast_on_another_external_operation(tmp_path, monkeypatch, fake_clock):

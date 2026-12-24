@@ -158,7 +158,7 @@ def test_each_hardware_page_says_where_it_sits(web, tmp_path, monkeypatch, url, 
     row = parse(c.get("/stacks/daemon/menu/stackrow-daemon").get_data(as_text=True)).find("nav", class_="crumbs")[0]
     assert row.text == "Home › Apps › LoRaHAM daemon"
     assert [a.text for a in doc.within(nav).find("a")][:3] == ["Home", "Apps", "LoRaHAM daemon"]
-    assert [h.text for h in doc.within(nav).find("h2")] == [here] and nav.text.endswith(f"› {here}"), nav.text
+    assert [h.text for h in doc.within(nav).find("h2", class_="here")] == [here] and nav.text.endswith(f"› {here}"), nav.text
 
 
 @pytest.mark.parametrize("url", ["/hardware", "/hardware/add", "/hardware/radio/r2", "/hardware/remove/r2"])
@@ -167,8 +167,9 @@ def test_each_hardware_page_has_one_heading_after_all_menus(web, tmp_path, monke
     # "All menus" stands right before the crumbs' <nav>
     doc = parse(_box(web, tmp_path, monkeypatch).get(url).get_data(as_text=True))
     line, nav = doc.find("div", class_="crumbline")[0], doc.find("nav", class_="crumbs")[0]
-    assert len(doc.find("h2")) == 1 and doc.within(nav).find("h2"), [h.text for h in doc.find("h2")]
+    assert len(doc.find("h2")) == 1 and doc.within(nav).find("h2", class_="here"), [h.text for h in doc.find("h2")]
     assert line.text == f"All menus · {nav.text}"
+    assert [s["aria-hidden"] for s in doc.within(line).find("span", class_="crumbs-sep")] == ["true"]
     assert [a["href"] for a in doc.within(line).find("a") if a.text == "All menus"] == ["/stacks/menus"]
 
 

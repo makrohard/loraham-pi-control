@@ -279,7 +279,7 @@ def test_a_log_page_has_the_trees_crumbs_and_one_heading(tmp_path, web, url, wan
     doc = parse(body)
     line, nav = doc.find("div", class_="crumbline")[0], doc.find("nav", class_="crumbs")[0]
     assert nav.text == " › ".join(["Home", "Apps", *names]) and line.text == f"All menus · {nav.text}"
-    assert [h.text for h in doc.find("h2")] == [names[-1]] == [h.text for h in doc.within(nav).find("h2")]
+    assert [h.text for h in doc.find("h2")] == [names[-1]] == [h.text for h in doc.within(nav).find("h2", class_="here")]
     assert urlsplit(doc.within(line).find("a")[0]["href"]).path == "/stacks/menus"
     crumb_links = [a["href"] for a in doc.within(nav).find("a")][2:]
     assert all(h.startswith(("/stacks/", "/logs/", "/controller/", "/webserver/", "/firewall/")) for h in crumb_links)

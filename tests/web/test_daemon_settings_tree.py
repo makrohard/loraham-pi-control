@@ -126,7 +126,8 @@ def test_no_duplicate_badge_ids_on_the_daemon_body(web, tmp_path):
     body = c.get("/stacks/daemon/body?radio=r1").get_data(as_text=True)
     ids = re.findall(r'id="(hw-badge-[^"]+)"', body)
     assert ids and len(ids) == len(set(ids))
-    assert len(parse(body).find("span", class_="dbadge", **{"data-rid": "r1"})) == 2      # Monitor + Live, no id
+    badges = parse(body).find("span", class_="dbadge", **{"data-rid": "r1"})
+    assert [b.has_class("badge") for b in badges] == [True, True]                        # Monitor + Live, no id
 
 
 @pytest.mark.parametrize("path", ["/stacks/daemon/body", "/stacks/daemon/menu/stack-settings-daemon"])

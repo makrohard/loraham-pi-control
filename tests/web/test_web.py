@@ -730,22 +730,26 @@ def test_install_confirm_shows_missing_system_deps(web, csrf):
 
 @pytest.mark.needs_session  # spawns a real process; identity_complete needs sid>0 (skips under sid==0)
 def test_install_runs_as_live_logged_job(web, csrf, monkeypatch, real_spawn):
-    launched = []
+    launched, admitted = [], []
 
     def spawn(self, argv, log_path, cwd=None, env=None):
         launched.append(argv)                       # a stand-in: the real child would install, and clone from the net
         return real_spawn(argv, log_path, cwd, env)
+
+    def admit(self, log, attempt_id):
+        admitted.append(attempt_id)
+        return "admitted", ""
     monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
-    monkeypatch.setattr(ControllerService, "_web_admit_handshake", lambda self, log, attempt_id: ("admitted", ""))
+    monkeypatch.setattr(ControllerService, "_web_admit_handshake", admit)
     c = web()
     token = csrf(c)
     r = c.post("/action", data={"_csrf": token, "op": "install",
                                 "target": "kiss", "confirmed": "yes"})
     assert r.status_code == 302 and "/logs/" in r.headers["Location"]
     assert "job=" in r.headers["Location"]
-    (argv,) = launched
-    assert argv[:-1] == [sys.executable, "-m", "lhpc", "install", "kiss", "--yes", "--source", "pinned",
-                         "--web-result", "install-kiss.log", "--attempt-id"]
+    (argv,), (attempt_id,) = launched, admitted                             # the page waits for the run it started
+    assert attempt_id and argv == [sys.executable, "-m", "lhpc", "install", "kiss", "--yes", "--source", "pinned",
+                                   "--web-result", "install-kiss.log", "--attempt-id", attempt_id]
 
 
 @pytest.mark.contract

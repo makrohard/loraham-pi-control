@@ -183,5 +183,6 @@ def test_web_proxies_all_stacks_is_a_display_name_only(tmp_path, web):
     html = r.get_data(as_text=True)
     doc = parse(html)
     assert "Stacks Web Proxies" not in html and "Web Proxies All Stacks" in [s.text for s in doc.find("summary")]
-    assert [h.text for h in doc.within(doc.find("nav", class_="crumbs")[0]).find("h2")] == ["Web Proxies All Stacks"]
+    crumbs = doc.within(doc.find("nav", class_="crumbs")[0])
+    assert [h.text for h in crumbs.find("h2", class_="here")] == ["Web Proxies All Stacks"]
     assert doc.present("ws-stackwebs")
