@@ -26,7 +26,8 @@ VERSION="${2:?usage: graywolf-fetch.sh <dest-dir> <version> [--from-upstream]}"
 FROM_UPSTREAM=""
 [ "${3:-}" = "--from-upstream" ] && FROM_UPSTREAM=1
 
-# GRAYWOLF_BASE_URL: the test lab serves a pre-fetched copy (file://…); the sha256 check is unchanged.
+# GRAYWOLF_BASE_URL: the test lab serves a pre-fetched copy (file://…) of a pinned release; the sha256 check against the
+# table is unchanged.
 BASE_URL="${GRAYWOLF_BASE_URL:-https://github.com/chrissnell/graywolf/releases/download}"
 
 # sha256 of the upstream release assets, from the release's own checksums.txt.
@@ -65,10 +66,12 @@ if [ -z "$EXPECTED" ] && [ -n "$FROM_UPSTREAM" ]; then
     echo "[graywolf-fetch] upstream mode: reading ${CK_URL}"
     # Into a file, not $(curl): a repeated try replaces what the broken one left, instead of adding to it.
     SUMS_FILE="$(mktemp)"
+    trap 'rm -f "$SUMS_FILE"' EXIT
     curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 20 --speed-limit 1 --speed-time 60 -o "$SUMS_FILE" "$CK_URL" \
         || : >"$SUMS_FILE"
     CK="$(cat "$SUMS_FILE")"
     rm -f "$SUMS_FILE"
+    trap - EXIT
     [ -n "$CK" ] || die "could not fetch upstream checksums.txt for graywolf ${VERSION}"
     # Strip a trailing CR (CRLF-published checksums.txt) before matching the exact .deb name,
     # so a legitimate update is not aborted by line endings; a rename still cannot smuggle a

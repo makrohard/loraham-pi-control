@@ -823,8 +823,8 @@ class MaintenanceOpsMixin:
         dest = str(self._paths.under(*(main.build_root or "build/tools/graywolf").split("/")))
         script = str(asset_path("scripts/graywolf-fetch.sh"))
         r = self._system.runner.run(["bash", script, dest, version, "--from-upstream"],
-                                    getattr(main, "build_timeout", UPSTREAM_FETCH_TIMEOUT_S)
-                                    or UPSTREAM_FETCH_TIMEOUT_S)
+                                    getattr(main, "build_timeout", None) or UPSTREAM_FETCH_TIMEOUT_S,
+                                    env={"GRAYWOLF_BASE_URL": ""})     # a local copy would bring its own checksums
         if getattr(r, "returncode", 1) != 0:
             return ActionResult(False, f"upstream fetch failed for '{target}' ({version}) — "
                                        "the install was left unchanged",

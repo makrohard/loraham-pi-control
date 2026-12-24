@@ -3,6 +3,7 @@ lab's slow-build serves a pre-fetched copy, so the timed fetch measures local wo
 runs for real with `curl`, `dpkg` and `dpkg-deb` replaced on PATH by recorders: no network, and
 the URL it asked for is read back exactly.
 """
+import signal
 import subprocess
 
 import pytest
@@ -31,12 +32,27 @@ def _fetch(tmp_path, env_extra):
 
 @pytest.mark.parametrize("env_extra, url", [
     ({}, "https://github.com/chrissnell/graywolf/releases/download/v0.14.14/graywolf_0.14.14_arm64.deb"),
+    ({"GRAYWOLF_BASE_URL": ""}, "https://github.com/chrissnell/graywolf/releases/download/v0.14.14/graywolf_0.14.14_arm64.deb"),
     ({"GRAYWOLF_BASE_URL": "file:///srv/gw"}, "file:///srv/gw/v0.14.14/graywolf_0.14.14_arm64.deb"),
-], ids=["default-github", "base-url-override"])
+], ids=["default-github", "cleared", "base-url-override"])
 def test_the_download_base_is_github_unless_overridden(tmp_path, env_extra, url):
     r, curl_args = _fetch(tmp_path, env_extra)
     assert r.returncode == 1 and "download failed" in r.stderr
     assert curl_args[-1] == url
+
+
+def test_an_interrupted_checksum_download_leaves_no_temporary_file(tmp_path):
+    shims, tmp = tmp_path / "shims", tmp_path / "tmp"
+    shims.mkdir()
+    tmp.mkdir()
+    for name, body in {**SHIMS, "curl": '#!/bin/sh\nls "$TMPDIR" >"$SEEN"\nkill -TERM $PPID\nexit 22\n'}.items():
+        (shims / name).write_text(body)
+        (shims / name).chmod(0o755)
+    r = subprocess.run(["bash", str(asset_path("scripts/graywolf-fetch.sh")), str(tmp_path / "gw"), "0.15.0", "--from-upstream"],
+                       capture_output=True, text=True, check=False,
+                       env={"PATH": f"{shims}:/usr/bin:/bin", "TMPDIR": str(tmp), "SEEN": str(tmp_path / "seen")})
+    assert r.returncode == -signal.SIGTERM and (tmp_path / "seen").read_text().strip(), r.stderr
+    assert list(tmp.iterdir()) == []
 
 
 def test_upstream_checksum_lookup_survives_a_reader_that_stops_at_the_first_match(tmp_path):
