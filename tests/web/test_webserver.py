@@ -631,6 +631,36 @@ def test_a_restart_waits_for_nothing_but_three_starts_of_the_last_minute(moving,
     assert starts == [1000.0] and moving.fake.held[8444] == "0.0.0.0"
 
 
+def _meanwhile(monkeypatch, module, name, other):
+    """At the first call of `module.name`, `other` runs in its own thread, as another process would: until it is done or
+    waits for a lock that is held here. Returns the thread."""
+    moved_on, flock, real = threading.Event(), fcntl.flock, getattr(module, name)
+
+    def run():
+        try:
+            other()
+        finally:
+            moved_on.set()
+    thread = threading.Thread(target=run, daemon=True)
+
+    def seen_flock(fh, how):
+        if threading.current_thread() is thread and not how & (fcntl.LOCK_NB | fcntl.LOCK_UN):
+            try:
+                return flock(fh, how | fcntl.LOCK_NB)
+            except BlockingIOError:
+                moved_on.set()
+        return flock(fh, how)
+
+    def first_call(*a, **k):
+        if thread.ident is None:
+            thread.start()
+            assert moved_on.wait(20)
+        return real(*a, **k)
+    monkeypatch.setattr(fcntl, "flock", seen_flock)
+    monkeypatch.setattr(module, name, first_call)
+    return thread
+
+
 def _note_starts(moving, times):
     (moving.paths.runtime_root / "state" / "nginx-restart.times").write_text(json.dumps(times))
 
@@ -642,22 +672,7 @@ def test_two_processes_that_ask_at_once_share_the_last_start_of_the_minute(movin
     for at in (1000.0, 1010.0):
         fake_clock.now = at
         webserver_restart.leave_request(moving.paths)
-    moved_on = threading.Event()                                   # the second one waits for a lock, or is done
-    second = threading.Thread(target=lambda: (webserver_restart.leave_request(moving.paths), moved_on.set()), daemon=True)
-    flock, write = fcntl.flock, runtime_fs.atomic_write
-
-    def seen_flock(fh, how):
-        if threading.current_thread() is second:
-            moved_on.set()
-        return flock(fh, how)
-
-    def write_request(*a, **k):
-        if threading.current_thread() is not second:
-            second.start()
-            assert moved_on.wait(10)
-        return write(*a, **k)
-    monkeypatch.setattr(fcntl, "flock", seen_flock)
-    monkeypatch.setattr(runtime_fs, "atomic_write", write_request)
+    second = _meanwhile(monkeypatch, runtime_fs, "atomic_write", lambda: webserver_restart.leave_request(moving.paths))
     webserver_restart.leave_request(moving.paths)
     second.join(10)
     assert len(starts) == 4 and starts[3] - starts[0] >= 60
@@ -767,6 +782,44 @@ def test_a_restart_with_another_applys_config_leaves_no_record_of_its_own(moving
     first = _press(moving, "public", access_mode="auth-everywhere")
     _press(moving, "public", access_mode="no-auth")
     first()
+    assert _recorded(moving) == []
+
+
+def _apply_no_auth(moving):
+    """Another process saves meshcom's page without a login and applies it; the listeners are the same."""
+    config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")
+    assert ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply().ok
+
+
+@pytest.mark.parametrize("step", ["record_applied", "write_evidence", "drop_applied"])
+def test_an_older_apply_or_a_verify_never_replaces_a_newer_record(moving, monkeypatch, step):
+    """Another process's Apply comes between the look at nginx's config file, or at the record, and the write."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    older = _press(moving, "public", access_mode="auth-everywhere")
+    if step == "drop_applied":                                     # the older one finds another config file
+        newer = _press(moving, "public", access_mode="no-auth")
+        other = _meanwhile(monkeypatch, webserver, step, newer)
+    else:
+        if step == "write_evidence":                               # a verify stores its result
+            older()
+            older = ControllerService(system=moving.fake.system, paths=moving.paths).webserver_verify
+        other = _meanwhile(monkeypatch, webserver, step, lambda: _apply_no_auth(moving))
+    older()
+    other.join(20)
+    assert other.ident and not other.is_alive()
+    assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
+def test_an_unreadable_config_file_leaves_no_record(moving, monkeypatch):
+    """The record from before would name listeners that nginx no longer has."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    restart = _press(moving, "public", access_mode="auth-everywhere")
+    assert webserver.read_applied(moving.paths)["proxies"]
+
+    def unreadable(paths):
+        raise OSError("input/output error")
+    monkeypatch.setattr(webserver, "live_config", unreadable)
+    restart()
     assert _recorded(moving) == []
 
 

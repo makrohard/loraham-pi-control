@@ -191,22 +191,22 @@ class WebserverOpsMixin:
         return _ws.verify(self._system, self._paths, cfg, proxies, probe_console=probe_console,
                           bypassable=self._upstream_bypassable, console_serving=console_serving)
 
-    def _record_applied(self, policy) -> None:
+    def _record_applied(self, before, conf: str, policy) -> None:
         """Store the policy as the one nginx runs. Call it only once the config is promoted, nginx reloaded or
-        (re)started, and the listeners match. A record that cannot be written does not fail the apply."""
-        try:
-            _ws.record_applied(self._paths, policy)
-        except Exception:
-            pass
+        (re)started, and the listeners match. A record that cannot be written does not fail the apply.
 
-    def _record_if_live(self, before, conf: str, policy) -> None:
-        """`_record_applied`, while nginx's config file is still `conf`, the one this Apply made. Another Apply can have
-        replaced it meanwhile: then `before`, the record from before this Apply, goes, and one that is newer stays."""
+        nginx's config file must still be `conf`, the one this Apply made. When another Apply replaced it meanwhile, or
+        it cannot be read, `before`, the record from before this Apply, goes, and one that is newer stays."""
         try:
-            if _ws.live_config(self._paths) == conf:
-                self._record_applied(policy)
-            elif _ws.read_applied(self._paths) == before:
-                _ws.drop_applied(self._paths)
+            with _ws.live_lock(self._paths):
+                try:
+                    ours = _ws.live_config(self._paths) == conf
+                except (OSError, ValueError, PathContainmentError):
+                    ours = False
+                if ours:
+                    _ws.record_applied(self._paths, policy)
+                elif _ws.read_applied(self._paths) == before:
+                    _ws.drop_applied(self._paths)
         except Exception:
             pass
 
@@ -1597,12 +1597,13 @@ class WebserverOpsMixin:
                                    "listener_scope": console_scope,
                                    "remote_listener": "unknown" if unread else console_exposed,
                                    "remote_cessation_proven": proven}
-                _ws.write_evidence(self._paths, ev)
+                _ws.store_checks(self._paths, ev)
                 if console_exposed:
                     detail.append(f"  console listener still exposed on port {console_port}")
                 if proven:
-                    # An activation like an apply: record the policy, after write_evidence, which would overwrite it.
-                    self._record_applied(self._ws_policy(proxies, config))
+                    # An activation like an apply: record the policy.
+                    self._record_applied(applied, _ws.render_nginx_config(self._paths, cfg, proxies),
+                                         self._ws_policy(proxies, config))
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
                                         "(loopback-only config reloaded and proven)",
                                         details=detail, data=ev)
@@ -1621,7 +1622,7 @@ class WebserverOpsMixin:
             return ActionResult(False, f"reset requested; nginx reload failed — remote access "
                                 f"not proven off ({rmsg})", details=detail, data=ev)
         ev["effective"] = {**ev.get("effective", {}), "remote_cessation_proven": False}
-        _ws.write_evidence(self._paths, ev)
+        _ws.store_checks(self._paths, ev)
         return ActionResult(False, "reset requested; nginx is not running — remote access "
                             "not proven off (start/repair the service to prove it)",
                             details=detail, next_commands=["lhpc webserver verify"], data=ev)
@@ -1977,7 +1978,7 @@ class WebserverOpsMixin:
         # keeps the old one and logs false errors. So when the last applied snapshot shows that the listener is ours
         # (the same port on the other side), skip the reload: the restart below moves it. In any doubt, reload.
         applied = _ws.read_applied(self._paths)
-        record = functools.partial(self._record_if_live, applied, _ws.render_nginx_config(self._paths, cfg, proxies), policy)
+        record = functools.partial(self._record_applied, applied, _ws.render_nginx_config(self._paths, cfg, proxies), policy)
 
         def _flipped(prev: dict, port, remote: bool) -> bool:
             return (prev.get("port") == int(port)
@@ -2139,6 +2140,7 @@ class WebserverOpsMixin:
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config invalid — not starting ({msg})")
+        applied = _ws.read_applied(self._paths)
         _ws.promote_config(self._paths)
         was_running = _ws.nginx_master_active(self._paths)
         bound = _ws.NGINX_START_TIMEOUT_S
@@ -2164,7 +2166,8 @@ class WebserverOpsMixin:
             return ActionResult(False, f"nginx started but its listeners do not match the "
                                 f"configuration (console listener '{scope}')",
                                 next_commands=["lhpc webserver logs"], data=ev)
-        self._record_applied(self._ws_policy(proxies, config))
+        self._record_applied(applied, _ws.render_nginx_config(self._paths, cfg, proxies),
+                             self._ws_policy(proxies, config))
         # From the console's own scheme and exposure: no fixed https, and not the bind address 0.0.0.0.
         urls = _ws.console_urls(cfg)
         return ActionResult(True, f"nginx enabled + started — console at {urls[0]}",

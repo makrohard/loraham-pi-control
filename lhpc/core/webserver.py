@@ -393,8 +393,15 @@ def read_applied(paths: Paths) -> dict:
     return snap
 
 
+def live_lock(paths: Paths):
+    """nginx's config file and the applied record are changed, and compared with each other, under this one lock. It
+    covers file work only, no reload, restart or wait. It is not reentrant."""
+    from . import reslock
+    return reslock.operation_lock(paths, "webserver-live", "webserver-live", blocking=True)
+
+
 def drop_applied(paths: Paths) -> None:
-    """Forget the applied record: nginx runs something else and it is not known what."""
+    """Forget the applied record: nginx runs something else and it is not known what. Under `live_lock`."""
     write_evidence(paths, {k: v for k, v in read_evidence(paths).items() if k not in ("schema", "applied_snapshot")})
 
 
@@ -416,7 +423,7 @@ def saved_pages(policy: dict) -> list:
 
 def record_applied(paths: Paths, policy: dict) -> dict:
     """Store `policy` (`_ws_policy`) as the one nginx runs. Call it only once the activation is proven: a config that is
-    merely saved or verified must not be recorded."""
+    merely saved or verified must not be recorded. Under `live_lock`."""
     from . import proxy_rerender, runtime_fs
     proxy_rerender.clear(paths)                # nginx loaded this release's config: no re-render is owed
     runtime_fs.unlink(paths, paths.under(*proxy_rerender.REPLACED))
@@ -432,14 +439,15 @@ def record_applied(paths: Paths, policy: dict) -> dict:
 def forget_pages(paths: Paths, rid: str, moved: dict) -> None:
     """Radio `rid` is removed: its pages go from the record's saved settings, and one whose settings move ({old id: new
     id}) gets its new id there, so that a later page under a free id is not taken for one of an earlier Apply."""
-    snap = read_applied(paths)
-    if not snap:
-        return
-    pages = {p["stack_id"]: p for p in saved_pages(snap)}
-    left = {key: p for key, p in pages.items() if key.partition("@")[2] != rid}
-    left |= {new: {**pages[old], "stack_id": new} for old, new in moved.items() if old in pages}
-    ev = {k: v for k, v in read_evidence(paths).items() if k != "schema"}
-    write_evidence(paths, {**ev, "applied_snapshot": {**snap, "saved": list(left.values())}})
+    with live_lock(paths):
+        snap = read_applied(paths)
+        if not snap:
+            return
+        pages = {p["stack_id"]: p for p in saved_pages(snap)}
+        left = {key: p for key, p in pages.items() if key.partition("@")[2] != rid}
+        left |= {new: {**pages[old], "stack_id": new} for old, new in moved.items() if old in pages}
+        ev = {k: v for k, v in read_evidence(paths).items() if k != "schema"}
+        write_evidence(paths, {**ev, "applied_snapshot": {**snap, "saved": list(left.values())}})
 
 
 def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: str, port: int,
@@ -1027,9 +1035,10 @@ def promote_config(paths: Paths) -> Path:
     """Atomically promote the validated staged config to the live path (same-dir rename over
     the previous file). Only ever called AFTER a successful `nginx -t` on the staged file."""
     from . import proxy_rerender, runtime_fs
-    proxy_rerender.note_replaced(paths)
-    runtime_fs.rename_leaf(paths, paths.under(*NGINX_CONF_STAGED), paths.under(*NGINX_CONF),
-                           replace=True)
+    with live_lock(paths):
+        proxy_rerender.note_replaced(paths)
+        runtime_fs.rename_leaf(paths, paths.under(*NGINX_CONF_STAGED), paths.under(*NGINX_CONF),
+                               replace=True)
     return paths.under(*NGINX_CONF)
 
 
@@ -1137,6 +1146,17 @@ def write_evidence(paths: Paths, evidence: dict) -> None:
     payload = {"schema": EVIDENCE_SCHEMA, **evidence}
     runtime_fs.write_marker(paths, paths.under(*EVIDENCE),
                             json.dumps(payload, indent=2, sort_keys=True), mode=0o600)
+
+
+def store_checks(paths: Paths, evidence: dict) -> dict:
+    """Store what a verify found. The applied record in the file stays, also one that is newer than `evidence`."""
+    with live_lock(paths):
+        applied = read_evidence(paths).get("applied_snapshot")
+        kept = {k: v for k, v in evidence.items() if k != "applied_snapshot"}
+        if applied is not None:
+            kept["applied_snapshot"] = applied
+        write_evidence(paths, kept)
+    return kept
 
 
 def local_ip() -> str:
@@ -1386,14 +1406,9 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         "listener_scope": console_scope,
         "note": "listener scope proven from /proc; HTTPS cert / mTLS / revocation require integration proof",
     }
-    evidence = {
+    return store_checks(paths, {
         "checked_at": _now_iso(),
         "checks": checks,
         "effective": effective,
         "stack_proxies": proxies,
-    }
-    # read here, not before the checks: they take seconds, and a Remove can change the record meanwhile
-    if (applied := read_evidence(paths).get("applied_snapshot")) is not None:
-        evidence["applied_snapshot"] = applied
-    write_evidence(paths, evidence)
-    return evidence
+    })
