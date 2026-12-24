@@ -177,6 +177,7 @@ def test_a_cli_set_to_another_nodes_port_keeps_its_command(tmp_path, web, port, 
 CHAT, REPEATER, UNREADABLE = "chat", "repeater", None
 AT_DEFAULT = (CHAT, None, {})                       # runs on its default port, as its launch recorded
 R2_RECORDED, R3_RECORDED = (CHAT, None, {"5000": 5233}), (CHAT, "5100", {"5000": 5100})     # launched on 5366, both
+WEB_UI_LEFT = "stopped, its Web UI still runs"      # ... with the port recorded at their launch
 CLI_ON_R3 = ("r2", "5133", "127.0.0.1", 5266)       # r2's CLI, the port saved for it, its host, the port it connects to
 CLI_ON_5366 = ("r2", "5233", "127.0.0.1", 5366)     # ... where r3's node listens with its port moved to 5100
 
@@ -194,17 +195,19 @@ def _by_hand(tmp_path, rid, port):
 
 def _node(tmp_path, svc, rid, mode, saved, launch):
     """`rid`'s MeshCore node in `mode`, its port saved as `saved` (None: the default). `launch`: "stopped"; "running", with
-    no port recorded; or the ports its launch recorded, running too. While it runs, its saved mode is another one."""
-    runs = launch != "stopped"
+    no port recorded; the ports its launch recorded, running too; or WEB_UI_LEFT. While it runs, its saved mode is
+    another one."""
+    runs = launch not in ("stopped", WEB_UI_LEFT)
     other = CHAT if mode == REPEATER else REPEATER
     values = {"file_mode": other if runs else mode or CHAT, "file_repeater_name": "Relay 1", **({"port": _fits(saved)} if saved else {})}
     assert svc.save_config("meshcore", values, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
     if runs:
         _launched(tmp_path, rid, mode)
-    if isinstance(launch, dict):
-        radios_fixture.launch_record(tmp_path, "meshcore", "meshcore-node", rid, "868", 600 + int(rid[1:]))
+    if launch == WEB_UI_LEFT or isinstance(launch, dict):
+        cid, bases = ("meshcore-node", launch) if runs else ("meshcore-webui", {"5000": int(saved)})
+        radios_fixture.launch_record(tmp_path, "meshcore", cid, rid, "868", 600 + int(rid[1:]))
         (file,) = (tmp_path / "state" / "owned").glob(f"*__{rid}.json")
-        file.write_text(json.dumps({**json.loads(file.read_text()), "bases": launch}))
+        file.write_text(json.dumps({**json.loads(file.read_text()), "bases": bases}))
 
 
 @pytest.mark.parametrize("cli, r2, r3, lock", [
@@ -225,8 +228,8 @@ def _node(tmp_path, svc, rid, mode, saved, launch):
     (CLI_ON_5366, AT_DEFAULT, (REPEATER, "5150", {"5000": 5100}), "r2"),
     (CLI_ON_5366, AT_DEFAULT, (UNREADABLE, "5150", {"5000": 5100}), "r3"),
     (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", {}), "r2"),                             # not there yet: it still runs on 5266
-    # r2's own node counts as on the CLI's port too (the CLI's saved port is its node's). Both run: only one can listen
-    # there, the one known as chat; with both known or neither, r3's
+    # r2's own node counts as on the CLI's port too (the CLI's saved port is its node's). Both run: prefer the node known
+    # to be in chat mode; with both known or neither known, prefer r3
     (CLI_ON_R3, (CHAT, None, "running"), (CHAT, None, "running"), "r3"),
     (CLI_ON_R3, (CHAT, None, "running"), (UNREADABLE, None, "running"), "r2"),
     (CLI_ON_R3, (UNREADABLE, None, "running"), (CHAT, None, "running"), "r3"),
@@ -255,6 +258,7 @@ def _node(tmp_path, svc, rid, mode, saved, launch):
     (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", "stopped"), "r2"),
     (CLI_ON_R3, (CHAT, None, "running"), (CHAT, None, "stopped"), "r2"),
     (CLI_ON_R3, (UNREADABLE, None, "running"), (CHAT, None, "stopped"), "r2"),
+    (CLI_ON_5366, (CHAT, None, "running"), (CHAT, "5100", WEB_UI_LEFT), "r2"),
     (CLI_ON_5366, (CHAT, None, "stopped"), R3_RECORDED, "r3"),
     (CLI_ON_5366, (CHAT, None, "stopped"), (UNREADABLE, "5100", {"5000": 5100}), "r3"),
     (CLI_ON_R3, (CHAT, None, "stopped"), (CHAT, None, "running"), "r3"),
@@ -288,7 +292,7 @@ def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_
     radios_fixture.write(tmp_path, (radios_fixture.R3, radios_fixture.R2_868))
     nodes = {"r2": r2, "r3": r3}
     table = {500 + n: ["python", "-m", "meshcore_host", f"{tmp_path}/config/files/{r}/meshcore.toml"]
-             for n, r in enumerate(nodes) if nodes[r][2] != "stopped"}
+             for n, r in enumerate(nodes) if nodes[r][2] not in ("stopped", WEB_UI_LEFT)}
     system = FakeSystem(cmdlines_data=table).system
     svc = ControllerService(system=system, paths=Paths(runtime_root=tmp_path))
     for r, node in nodes.items():
