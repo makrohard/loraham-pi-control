@@ -1544,6 +1544,7 @@ def test_competing_save_blocks_until_start_completes_then_succeeds(tmp_path, mon
         svc.start("graywolf", apply=True)
     done.wait(3)                                                  # after the guard released, save runs
     assert done.is_set() and svc.stack_config("graywolf").get("call") == "DJ0XYZ"
+    assert not refused.unserved                                   # it went on with the lock, not without it
 
 
 @pytest.mark.slow
@@ -1571,6 +1572,7 @@ def test_restart_not_stopped_then_failed_by_concurrent_invalid_save(tmp_path, mo
     assert stops == [1]                                           # stopped ONCE (reached the start)
     saved.wait(3)
     assert saved.is_set()                                        # invalid save applied only AFTER restart
+    assert not refused.unserved                                  # it went on with the lock, not without it
 
 
 def _svc_config_typed(tmp_path):

@@ -164,6 +164,7 @@ def test_concurrent_remote_save_blocks_behind_update(tmp_path, monkeypatch):
     assert state["blocked_while_locked"] is True           # save waited behind the update
     assert save_done.wait(5.0)                             # ...and completed after release
     assert save_result and save_result[0].ok
+    assert not refused.unserved                            # it went on with the lock, not without it
     cfg = _svc(tmp_path).config()                          # coherent shared-group result
     assert cfg.remotes.get("loraham-kiss-tnc") == _KISS_REMOTE
     assert cfg.remotes.get("loraham-kiss-serial") == _KISS_REMOTE

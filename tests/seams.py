@@ -29,24 +29,32 @@ def observe_refused_writes(monkeypatch):
     and only to watch: every call is passed through unchanged. Only config.py's calls route
     through the proxy (the guard itself flocks through its own import), so the event can only
     mean a writer met a held guard. Waiting on it, instead of sleeping and hoping the save
-    thread had reached the lock, is what lets the negative assertion below fail."""
+    thread had reached the lock, is what lets the negative assertion below fail.
+
+    `unserved` holds the lock files that were refused and not granted since. A writer that ignores the
+    refusal and goes on leaves its file there, so each user ends with `assert not refused.unserved`."""
     import fcntl as _fcntl
     import threading
 
     from lhpc.core import config as cfgmod
     refused = threading.Event()
+    refused.unserved = set()
 
     class _Watched:
         def __getattr__(self, name):
             return getattr(_fcntl, name)
 
         def flock(self, fh, op):
+            writer = op == (_fcntl.LOCK_EX | _fcntl.LOCK_NB)
             try:
-                return _fcntl.flock(fh, op)
+                _fcntl.flock(fh, op)
             except OSError:
-                if op == (_fcntl.LOCK_EX | _fcntl.LOCK_NB):
+                if writer:
+                    refused.unserved.add(fh)
                     refused.set()
                 raise
+            if writer:
+                refused.unserved.discard(fh)
 
     monkeypatch.setattr(cfgmod, "fcntl", _Watched())
     return refused

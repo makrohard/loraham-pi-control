@@ -173,7 +173,7 @@ def test_prep_contended_admission_returns_busy(tmp_path, monkeypatch):
 
     def hold():
         with other._admission_guard("build", "daemon"):
-            held.set(); release.wait()
+            held.set(); release.wait(30)      # the way out for a contender that waits without end, not the release
     t = threading.Thread(target=hold, daemon=True); t.start()
     try:
         assert held.wait(3)

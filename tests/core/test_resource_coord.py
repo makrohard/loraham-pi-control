@@ -130,7 +130,7 @@ def test_lifecycle_guard_is_thread_scoped(tmp_path):
     def holder():
         with svc._lifecycle_guard("start", "meshtastic", ""):
             started.set()
-            release.wait()
+            release.wait(30)      # the way out for a contender that waits without end, not the release
 
     t = threading.Thread(target=holder, daemon=True)
     t.start()
@@ -189,7 +189,7 @@ def test_a_busy_source_operation_names_what_it_is_working_on(tmp_path):
     def holder():
         with svc._source_operation_guard(["src/meshtastic-firmware"], op="build"):
             started.set()
-            release.wait()
+            release.wait(30)      # the way out for a contender that waits without end, not the release
 
     t = threading.Thread(target=holder, daemon=True)
     t.start()

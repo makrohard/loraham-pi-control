@@ -402,7 +402,7 @@ def test_clear_and_roll_share_the_lock(tmp_path, monkeypatch):
     # name), so it is spelled here on purpose: a rename must fail this test.
     fh = runtime_fs.open_lock(svc._paths, svc._paths.under("state", "locks", "rflog-rf-meshcore.log.lock"))
     fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    waiting, done = threading.Event(), threading.Event()
+    waiting, granted, done = threading.Event(), threading.Event(), threading.Event()
     result = {}
     real = fcntl.flock
 
@@ -411,7 +411,8 @@ def test_clear_and_roll_share_the_lock(tmp_path, monkeypatch):
             return real(fd, op | fcntl.LOCK_NB)
         except BlockingIOError:
             waiting.set()
-            return real(fd, op)
+            real(fd, op)
+            granted.set()
     monkeypatch.setattr(fcntl, "flock", watched)
 
     def clear():
@@ -422,6 +423,7 @@ def test_clear_and_roll_share_the_lock(tmp_path, monkeypatch):
     assert p.read_text() == "a\n"                          # nothing touched meanwhile
     fh.close()                                             # release
     assert done.wait(5) and result["r"].ok
+    assert granted.is_set()                                # it went on with the lock, not without it
     assert p.read_text() == "" and not (tmp_path / "logs" / "rf-meshcore.log.1").exists()
 
 
