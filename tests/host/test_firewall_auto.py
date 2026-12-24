@@ -1453,9 +1453,9 @@ def test_ap_rules_saved_for_another_access_point_are_saved_anew(box, other):
 @pytest.mark.parametrize("other", ["refused", "unreadable"])
 def test_back_to_ap_while_off_needs_no_save_when_its_rules_are_saved(box, monkeypatch, other):
     """The way back to the box's own Wi-Fi does not wait for other settings the firewall cannot take."""
-    calls = []
+    asked = []
     monkeypatch.setattr(ControllerService, "_nmcli",
-                        lambda svc, argv, **kw: calls.append(argv) or (0, "wlan0\nshared\n10.42.0.1/24\n", ""))
+                        lambda svc, argv, **kw: asked.append(argv) or (0, "wlan0\nshared\n10.42.0.1/24\n", ""))
     box.save(enabled=False, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
     box.go()
     assert _applied(box) and box.off()
@@ -1466,7 +1466,10 @@ def test_back_to_ap_while_off_needs_no_save_when_its_rules_are_saved(box, monkey
     else:
         _unreadable(box)
     assert box.status()["candidate"] is None
-    assert ap_network.ap_start_gate(box.svc()) is None and calls
+    saved = (box.paths.runtime_root / "config" / "local.toml").read_text()
+    assert ap_network.ap_start_gate(box.svc()) is None                         # let go on
+    assert (box.paths.runtime_root / "config" / "local.toml").read_text() == saved
+    assert any("show" in argv for argv in asked) and not any("modify" in argv or "up" in argv for argv in asked)
 
 
 def test_off_waits_for_its_apply_like_any_change(quiet):

@@ -218,6 +218,12 @@ def ssh_ports(fwcfg, etc_root) -> set[int]:
     return ports
 
 
+def covered(net, allowed) -> bool:
+    """Do the networks `allowed` let all of `net` in, one alone or several together (two /25 for a /24)? Those of the
+    other IP version do not count."""
+    return any(net.subnet_of(n) for n in ipaddress.collapse_addresses(n for n in allowed if n.version == net.version))
+
+
 def ssh_left_out(fwcfg, etc_root, old, new) -> list[int]:
     """The SSH ports the open-port rows open to (some of) the network `old` but not to all of `new`."""
     if not (fwcfg.enabled and fwcfg.mode == "secure-default"):
@@ -225,7 +231,7 @@ def ssh_left_out(fwcfg, etc_root, old, new) -> list[int]:
     rows, out = rows_of(fwcfg, etc_root), []
     for port in sorted(ssh_ports(fwcfg, etc_root)):
         nets = [n for n in _ssh_sources(rows, port) if n.version == old.version]
-        if any(n.overlaps(old) for n in nets) and not any(new.subnet_of(n) for n in nets):
+        if any(n.overlaps(old) for n in nets) and not covered(new, nets):
             out.append(port)
     return out
 

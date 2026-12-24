@@ -793,7 +793,8 @@ def test_the_ap_does_not_start_on_a_subnet_the_console_shuts_out(tmp_path, monke
 
 @pytest.mark.parametrize("saved, applied", [
     ([OLD, NEW], "same"), (["10.0.0.0/8"], "same"), (["192.168.178.0/24"], "same"), (None, None),
-], ids=["both", "wider", "old-not-let-in", "loopback"])
+    ([OLD, "10.43.0.0/25", "10.43.0.128/25"], "same"),
+], ids=["both", "wider", "old-not-let-in", "loopback", "two-halves"])
 def test_the_ap_starts_when_the_console_stays_as_reachable_as_it_is(tmp_path, monkeypatch, saved, applied):
     svc, nm, spawned, _ = _changed_box(tmp_path, monkeypatch)                    # controls for the refusals above
     if saved is not None:
@@ -989,8 +990,8 @@ def test_the_network_view_says_when_the_ap_runs_on_another_subnet(tmp_path, monk
 
 @pytest.mark.parametrize("enabled, source, named", [
     (True, OLD, True), (True, "10.42.0.7/32", True), (True, f"{OLD},10.43.0.0/25", True),
-    (True, f"{OLD},{NEW}", False), (True, "home", False), (True, "192.168.178.0/24", False), (False, OLD, False),
-], ids=["old-only", "one-device", "half-of-the-new", "both", "home", "never-let-in", "firewall-off"])
+    (True, f"{OLD},{NEW}", False), (True, f"{OLD},10.43.0.0/25,10.43.0.128/25", False), (True, "home", False), (True, "192.168.178.0/24", False), (False, OLD, False),
+], ids=["old-only", "one-device", "half-of-the-new", "both", "two-halves", "home", "never-let-in", "firewall-off"])
 def test_the_question_names_ssh_that_stays_with_the_old_subnet(tmp_path, monkeypatch, enabled, source, named):
     svc, _, _, _ = _changed_box(tmp_path, monkeypatch)
     cfgmod.save_firewall_config(svc._paths, enabled=enabled, mode="secure-default", open_ports=[
@@ -1013,10 +1014,11 @@ def test_the_question_names_the_way_back_and_what_stays_behind_only_for_another_
 
 @pytest.mark.parametrize("on, says, never", [
     ("10.42.0.1/24", f"on {OLD} until you restart", "switch the access point"), ("10.43.0.1/24", "already runs", "restart"),
-    ("", "switch the access point on", "restart")], ids=["ap-on", "ap-already-there", "client"])
+    ("no address", "not known", "already runs"), ("", "switch the access point on", "restart")],
+    ids=["ap-on", "ap-already-there", "ap-without-an-address", "client"])
 def test_the_apply_says_how_the_wifi_gets_the_new_subnet(tmp_path, monkeypatch, on, says, never):
     svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=NEW)
-    nm.on = on
+    nm.on, nm.waits = ("", True) if on == "no address" else (on, False)
     res = svc.network_set_ap_cidr(NEW, _phrase(svc))
     assert res.ok and says in res.summary and never not in res.summary
 

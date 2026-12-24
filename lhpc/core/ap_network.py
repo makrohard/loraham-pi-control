@@ -136,7 +136,8 @@ def _way_to_the_ap(svc) -> str:
     if due := restart_due(svc, act):
         return f"the box's Wi-Fi stays on {due['old']} until you restart the AP in the Network panel"
     if act.get("name") == _name(svc):
-        return "the box's Wi-Fi already runs on it"
+        return ("the box's Wi-Fi already runs on it" if act.get("address") else
+                "the address that the box's Wi-Fi has now is not known: look at the Network panel in a minute")
     return "switch the access point on to apply it"
 
 
@@ -215,7 +216,7 @@ def _console_gap(bind, cidrs, old: ipaddress.IPv4Interface, net: ipaddress.IPv4N
     if fixed:
         return f"it listens only on {bind}: set its Bind to 0.0.0.0"
     allowed = [n for n in map(ipaddress.ip_network, cidrs) if n.version == 4]
-    if any(n.overlaps(old.network) for n in allowed) and not any(net.subnet_of(n) for n in allowed):
+    if any(n.overlaps(old.network) for n in allowed) and not open_ports.covered(net, allowed):
         return f"add {net} to its Allowed CIDRs and keep {old.network}"
     return ""
 

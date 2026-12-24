@@ -74,6 +74,7 @@ def _ap_buttons(doc):
 def test_the_ap_restarts_from_the_panel_only_while_it_runs_on_another_subnet(box, mode, due, button):
     svc, c = box
     doc = _panel(c, svc.network_view(), mode=mode, ap_restart=due, active={"name": "HomeNet"})
+    assert doc.by_id("network-ap-cidr") is not None                    # the panel is there: its form is always shown
     assert _ap_buttons(doc) == ([button] if button else [])
     note = doc.by_id("network-ap-restart")
     assert (due["old"] in note.text) if due else note is None
@@ -95,7 +96,10 @@ def test_the_last_ap_start_is_not_shown_as_a_join(box, op, says, never):
     out = {"ok": True, "uuid": "U", "address": "10.43.0.1/24", "cidr": "10.43.0.0/24", "ssid": "X", "console": "off",
            **({"op": op} if op else {})}
     for outcome in (out, {**out, "ok": False, "error": "device busy"}):
-        text = _panel(c, svc.network_view(), outcome=outcome).text
+        doc = _panel(c, svc.network_view(), outcome=outcome)
+        [note] = [div for div in doc.find("div", class_="depnote") for title in doc.within(div).find("strong")[:1]
+                  if title.text.strip() in ("Last AP start:", "Last join:")]
+        text = note.text
         assert says in text and never not in text
         assert "device busy" in text if not outcome["ok"] else "10.43.0.1/24" in text
         assert not (op == "ap" and "router" in text)
