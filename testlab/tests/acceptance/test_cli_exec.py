@@ -4,10 +4,13 @@ shared state. The lab root keeps everything hermetic; slow lifecycle verbs are c
 by the chain test, not duplicated here."""
 from __future__ import annotations
 
+import argparse
 import re
 
 import pytest
 from lhpc_testlab.testing import run_lab, run_lhpc
+
+from lhpc.adapters.cli.main import build_parser
 
 # verb -> (argv, acceptable rcs). rc 2 = argparse refusal (malformed) asserted for all.
 SUCCESS = {
@@ -38,6 +41,12 @@ SUCCESS = {
     "self-update": (["self-update", "--help"], (0,)),
     "hmac": (["hmac", "--help"], (0,)),
     "help": (["help", "safety"], (0,)),
+    "backup": (["backup", "--help"], (0,)),
+    "restore": (["restore", "--help"], (0,)),
+    "kill": (["kill", "--help"], (0,)),
+    "network": (["network"], (0,)),
+    "rflog": (["rflog", "daemon@r1"], (0, 1)),
+    "meshtastic": (["meshtastic", "--help"], (0, 1)),     # 1: its CLI is not installed on this lab
 }
 MALFORMED = {
     "explain": ["explain"],                       # missing target
@@ -50,12 +59,18 @@ MALFORMED = {
 }
 
 
+def test_every_public_verb_is_listed():
+    subparsers = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    assert set(SUCCESS) == {verb for verb in subparsers.choices if not verb.startswith("_")}
+
+
 @pytest.mark.parametrize("verb", sorted(SUCCESS))
 def test_cli_verb_succeeds_or_refuses_honestly(lab, verb):
     argv, rcs = SUCCESS[verb]
     r = run_lhpc(lab.env, *argv, timeout=180)
     assert r.returncode in rcs, (verb, r.returncode, r.stdout[-400:], r.stderr[-400:])
     assert (r.stdout + r.stderr).strip()          # never silent
+    assert "Traceback" not in r.stderr, (verb, r.stderr[-400:])     # a crash is exit 1 too
 
 
 @pytest.mark.parametrize("verb", sorted(MALFORMED))
