@@ -87,7 +87,7 @@ directory it cannot read is named as not cleared; run logs untouched). CLI:
 
 For meshtastic, meshcore and reticulum the log page has a **Decrypt** toggle below the
 stack row; the CLI has `lhpc rflog <stack>@<rid> --decrypt [--follow]`. Both run a decoder
-(`lhpc/data/rfdecode/`) under the stack's own interpreter, with the keys of the log's own radio (`<rid>`):
+(`lhpc/data/rfdecode/`) under the stack's own interpreter, with this box's keys:
 
 - **meshtastic** (the managed CLI venv): channel traffic with the PSKs in
   `state/<rid>/meshtasticd/prefs/channels.proto` (LongFast's is public) and the node's AES-CTR; public-key
