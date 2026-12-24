@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import re
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -20,10 +19,7 @@ from lhpc.core import openhop_store as ops
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
-
-HOST = Path(__file__).resolve().parents[2] / "lhpc" / "data" / "meshcore_host"
-sys.path.insert(0, str(HOST))
-from meshcore_host import openhop_file as ofile  # noqa: E402  (the host's one rule, see "check")
+from lhpc.data.meshcore_host.meshcore_host import openhop_file as ofile  # the host's one rule, see "check"
 
 
 class _Helper:
