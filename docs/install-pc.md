@@ -19,7 +19,8 @@ sit at the PC: every step runs in a terminal there, as your own user with sudo r
 ## 1. Supported systems
 
 Debian 13 and Ubuntu 26.04 on amd64, a server or cloud install. On another distribution `bootstrap-deps.sh` warns
-and goes on. A PC has no SPI bus: Meshtastic's and Reticulum's `spi` backend do not run on it
+and goes on, and every stack builds from source: [prebuilt binaries](provenance.md#the-binary-channel) exist only for
+these two systems. A PC has no SPI bus: Meshtastic's and Reticulum's `spi` backend do not run on it
 ([doctor](cli.md#doctor) lists them). Meshtastic on the `daemon` backend is allowed on a PC: step 6 installs it as a
 prebuilt binary (tested on Debian 13, see [How this page is tested](#how-this-page-is-tested)).
 
@@ -86,7 +87,8 @@ sudo reboot
 
 ## 6. Install the stacks
 
-The daemon, Meshtastic and MeshCom come as prebuilt binaries; the rest is built from source. This takes a while.
+On the two supported systems the daemon, Meshtastic and MeshCom come as prebuilt binaries; everything else is built from
+source. This takes a while.
 
 ```bash
 lhpc auto-install --yes
