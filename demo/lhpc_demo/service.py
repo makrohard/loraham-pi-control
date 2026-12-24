@@ -622,7 +622,6 @@ class DemoService(ControllerService):
         """The Network panel of a first visit (the demo's Reset)."""
         self._nm.reset()
         self._safe_unlink(self._net_preferred_path())
-        self.network_set_ap_cidr("default", self.AP_CIDR_CONFIRM)
         self._net_scan_cache = ((), 0.0)
         self._net_view_invalidate()
 

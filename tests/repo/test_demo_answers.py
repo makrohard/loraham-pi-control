@@ -231,11 +231,13 @@ def network():
     did["ap-cidr"] = [press("/network/ap-cidr", typed={"ap_cidr": "10.55.0.0/24", "confirm_phrase": svc.AP_CIDR_CONFIRM})[0],
                       svc.ap_cidr()]
     did["ap"] = [press("/network/ap")[0], seen()]
+    did["warned"] = [svc.ap_firewall_gap()]
     press("/network/prefer", uuid=uuid["demo-wifi"])         # preferred, and the box is on its AP: it can be retried
     did["retry"] = [press("/network/retry")[0], seen()]
     did["forget"] = [press("/network/forget", uuid=uuid["demo-workshop"])[0], seen()]
     bridge.reset_state()
     did["reset"] = svc.network_view() == first
+    did["warned"].append(svc.ap_firewall_gap())
     return did
 
 def records():
@@ -289,14 +291,23 @@ def kill():
         svc.start("daemon", apply=True, band="433")
         page = f"/kill/{sid}?radio=r1"
         did.append([ask("GET", page)[0], press(f"/kill/{sid}", page=page)[0], alive()])
+    assert svc.run_action("start", "meshcore", apply=True, stop_owners=True, band="868").ok
+    assert svc.run_action("start", "meshcore-webui", apply=True).ok
+    page = "/kill/meshcore?radio=r2&component=meshcore-webui"
+    did.append([alive(), press("/kill/meshcore", page=page)[0], alive()])
     return did
+
+def after_reset():
+    # The names MeshCore's start asks for are part of the box a visitor first sees.
+    bridge.reset_state()
+    return svc.run_action("start", "meshcore", apply=True, stop_owners=True, band="868").ok
 
 part(forms)
 part(network)
 # A gpsd on a closed port: lhpc's own monitor then has all its fields, whether or not this machine runs a gpsd.
 assert svc.set_gps(source="gpsd", host="127.0.0.1", port=1).ok
 assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
-for fn in (records, radio_off, disk, views, restart, kill):
+for fn in (records, radio_off, disk, views, restart, kill, after_reset):
     part(fn)
 print(json.dumps(out, default=str))
 '''
@@ -349,6 +360,7 @@ def test_every_network_button_shows_its_result(views):
     assert views["forms"] == [f"/network/{op}" for op in ("ap", "ap-cidr", "connect", "forget", "prefer", "scan")]
     steps = dict(views["network"])
     assert steps.pop("reset", None) is True
+    assert steps.pop("warned") == [None, None]                   # the firewall has the AP's rules: on the set subnet, and reset
     assert {op: s[0] for op, s in steps.items()} == dict.fromkeys(("scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr"), 200)
     assert "demo-guest" in steps["scan"][1]                      # only in range, never stored
     both = ["demo-wifi", "demo-workshop"]
@@ -361,10 +373,16 @@ def test_every_network_button_shows_its_result(views):
 
 
 def test_kill_ends_the_processes_it_names(views):
-    before, stack, daemon = views["kill"]
+    before, stack, daemon, optional = views["kill"]
     assert before == ["graywolf", "loraham-daemon", "loraham-kiss-tnc"]
     assert stack == [200, 200, ["loraham-daemon", "loraham-kiss-tnc"]]
     assert daemon == [200, 200, []]
+    node = ["loraham-daemon", "meshcore-node"]
+    assert optional == [[*node, "meshcore-webui"], 200, node]    # an optional part ends alone
+
+
+def test_a_stack_starts_after_reset(views):
+    assert views["after_reset"] is True
 
 
 def test_the_simulated_processes_follow_the_hardware_list(views):
@@ -382,7 +400,8 @@ def test_the_simulated_launch_records_pass_lhpcs_own_check(views):
 
 
 def test_the_disk_row_has_its_level(views):
-    assert views["disk"]["root"].get("level") == "ok" and set(views["disk"]) == {"root"}
+    assert set(views["disk"]) == {"root"}
+    assert views["disk"]["root"].get("level") == "ok" and views["disk"]["root"]["total_inodes"] > 0
 
 
 def test_a_view_the_demo_makes_has_every_key_of_lhpcs(views):
