@@ -726,6 +726,7 @@ def test_normalisation_never_calls_webserver_apply(tmp_path, monkeypatch):
     assert applied == []
 
 
+@pytest.mark.wallclock("a real holder process keeps the lock until the test ends it")
 def test_normalisation_skips_while_another_process_holds_the_pki_lock(tmp_path, monkeypatch):
     # The lock is a cross-process flock, so the contention has to come from a second PROCESS: a
     # thread-level fake, or holding a recursive lock on the same thread, would prove nothing.

@@ -65,6 +65,8 @@ def _timeout_once_ready(monkeypatch, ready):
     monkeypatch.setattr(select, "poll", ExitWaitOnFakeClock)
 
 
+@pytest.mark.wallclock("a real parent and grandchild sleep until they are killed; the time limit itself is the "
+                       "fake clock's")
 def test_timeout_terminates_child_tree(tmp_path, monkeypatch):
     # A parent that spawns a grandchild sleep in the SAME session; on timeout the whole
     # group is killed, so the grandchild does not outlive the run.
@@ -140,6 +142,7 @@ def _wait_ended(pid: int, bound: float = 5.0) -> None:
 
 
 @pytest.mark.slow
+@pytest.mark.wallclock("a real leader sleeps until it is told to end; the time limit itself is the fake clock's")
 def test_timeout_kills_term_ignoring_child_that_outlives_parent(tmp_path, monkeypatch):
     # The parent spawns a child that IGNORES SIGTERM and, on its own SIGTERM, the parent
     # exits immediately — so the leader dies but the child survives in the original session.
@@ -164,6 +167,7 @@ def test_timeout_kills_term_ignoring_child_that_outlives_parent(tmp_path, monkey
 
 
 @pytest.mark.slow
+@pytest.mark.wallclock("a real leader and its child sleep until they are killed")
 def test_proctree_valid_token_kills_term_ignoring_child():
     # #13: a VALID token still kills a TERM-ignoring child that outlives its parent.
     import subprocess, sys, os
@@ -188,6 +192,7 @@ def test_proctree_valid_token_kills_term_ignoring_child():
     assert not proctree.session_members(p.pid, os.getpid())
 
 
+@pytest.mark.wallclock("a real child sleeps through the refused signals")
 def test_proctree_missing_or_incomplete_token_never_signals():
     # #11: no/incomplete token -> fail closed, UNVERIFIED, never signal.
     import subprocess, sys, os, dataclasses
@@ -217,6 +222,7 @@ def _raw_token(pid):
                                  sid=os.getsid(pid), pgid=os.getpgid(pid))
 
 
+@pytest.mark.wallclock("a real child sleeps through the refused signal")
 def test_proctree_wrong_token_does_not_signal():
     # #12: a live pid that is NOT a session leader + a WRONG start-time token -> neither the
     # token nor a session member matches -> nothing is signalled.
@@ -265,6 +271,7 @@ def test_runner_surfaces_termination_status_on_timeout():
 
 
 @pytest.mark.slow
+@pytest.mark.wallclock("a real leader and its descendant sleep until they are killed")
 def test_proctree_kills_setpgrp_descendant_in_session():
     # #12: a descendant that calls setpgrp() (new group, SAME session) and ignores TERM,
     # outliving its leader, is still reached — we signal EVERY group in the private session.
@@ -301,6 +308,7 @@ def test_proctree_kills_setpgrp_descendant_in_session():
             pass
 
 
+@pytest.mark.wallclock("a real leader and its escaped child sleep until the test ends them")
 def test_setsid_descendant_is_outside_proven_ownership():
     # §4: a descendant that calls setsid() LEAVES our private session and is OUTSIDE the
     # proven ownership set — session_members does not include it (documented behavior: we

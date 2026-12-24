@@ -238,6 +238,7 @@ def _gone(pid, bound=5.0):
         return True
 
 
+# wallclock: the real leader idles until the test ends it
 ZOMBIE = r"""
 import os, time
 pid = os.fork()
@@ -326,6 +327,7 @@ def test_an_ended_member_is_no_kill(tmp_path):
     assert life._pidfd_kill(_m(p.pid, 0), p.pid, p.pid) is False
 
 
+# wallclock: the real leader and its child save for the seconds the test gives them
 SLOW = r"""
 import os, signal, sys, time
 def child_term(s, f):
@@ -341,6 +343,7 @@ print(pid, flush=True)
 while True: time.sleep(0.05)
 """
 
+# wallclock: the real leader idles until the test ends it
 FORKS = r"""
 import multiprocessing, os, signal, threading, time
 signal.signal(signal.SIGTERM, lambda s, f: os._exit(0))

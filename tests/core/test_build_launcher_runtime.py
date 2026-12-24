@@ -446,7 +446,7 @@ def _dead_or_zombie(pid: int) -> bool:
         return True
 
 
-# The launcher's clock stands still until the step has named its child, then it is the real one: the step timeout can
+# wallclock: the launcher's clock stands still until the step has named its child, then it is the real one: the step timeout can
 # never end a step that is still starting.
 _CLOCK_FROM_CHILDPID = ("import os, runpy, sys, time\n_real, _t0 = time.monotonic, time.monotonic()\n"
                         "time.monotonic = lambda: _real() if os.path.exists(sys.argv[2]) else _t0\n"
@@ -484,6 +484,7 @@ def test_build_launcher_step_timeout_kills_child_group(tmp_path):
 
 # ---- F42: a web Build ends on a stall, not on the clock --------------------------------------------
 
+# wallclock: a real step that computes for 3 s
 _BUSY_3S = "import time\nt = time.time()\nwhile time.time() - t < 3: pass"
 
 
@@ -492,6 +493,7 @@ def _build_spec(tmp_path, argv, **kw):
 
 
 @pytest.mark.slow
+@pytest.mark.wallclock("a real step computes for 3 s, past its real 1 s spec timeout")
 def test_web_build_outlives_spec_step_timeout(tmp_path, monkeypatch):
     # The spec's 1 s (the manifest value) is below the 24 h guard, so it no longer ends a step that
     # keeps computing for 3 s; only a stall (1 s here) would.

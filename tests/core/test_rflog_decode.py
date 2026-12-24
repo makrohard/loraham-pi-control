@@ -177,6 +177,7 @@ def test_a_broken_decoder_is_one_typed_error_and_no_record(tmp_path, monkeypatch
     assert "secret" not in json.dumps(res) and "Traceback" not in json.dumps(res)
 
 
+@pytest.mark.wallclock("a real decoder sleeps past its real 0.5 s limit")
 def test_the_run_is_bounded_in_time_and_output(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     with monkeypatch.context() as short:               # for the hanging decoder only: 0.5 s is no time for one that answers
@@ -271,6 +272,7 @@ def test_the_cache_is_bounded_and_the_meshcore_mode_resets_it(tmp_path, monkeypa
     assert counter.read_text().splitlines() == ["3", "1", "2"]            # new mode: nothing reused
 
 
+@pytest.mark.wallclock("the real decoder runs for 0.4 s, so that the other polls arrive meanwhile")
 def test_simultaneous_identical_polls_share_one_decoder_run(tmp_path, monkeypatch):
     """Two browser polls arriving together: the second waits on the per-job lock and then finds
     the first's answers in the cache — one child, not two."""
@@ -328,6 +330,7 @@ def test_the_meshcore_decoder_follows_the_running_mode_until_a_restart(tmp_path,
 
 
 @pytest.mark.slow
+@pytest.mark.wallclock("each real decoder runs for 0.3 s, so that two at once would meet")
 def test_one_decoder_at_a_time_per_job(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     marker = tmp_path / "overlap"

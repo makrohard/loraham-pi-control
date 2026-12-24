@@ -12,6 +12,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 from lhpc.core import build_launcher_runtime as blr
 from lhpc.core import progress
 from lhpc.core.jobs import run_job
@@ -158,6 +160,7 @@ def test_the_web_launcher_prints_it_after_every_build_step(tmp_path, capfd, monk
     assert out.rstrip("\n").splitlines()[-1] == "[progress] longest quiet 12.5 s"
 
 
+@pytest.mark.wallclock("a real sleeping step is stopped at a real 0.5 s limit")
 def test_the_web_launcher_prints_it_for_a_stopped_build_step(tmp_path, capfd, monkeypatch):
     monkeypatch.setattr(progress.Watch, "longest_quiet", lambda self: 3.0)
     rc, reason, unverified = blr._run_step([sys.executable, "-c", "import time; time.sleep(30)"],

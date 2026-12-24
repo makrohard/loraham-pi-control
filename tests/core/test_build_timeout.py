@@ -137,6 +137,7 @@ def test_host_test_has_no_stall_rule(tmp_path, monkeypatch):
 
 
 @pytest.mark.slow
+@pytest.mark.wallclock("a real step computes for 3 s, past its real 1 s manifest value")
 def test_busy_build_outlives_its_manifest_value(tmp_path, monkeypatch):
     # A step that keeps computing for 3 s is not ended by its 1 s manifest value: only a stall
     # (1 s here) or the 24 h guard would end it.

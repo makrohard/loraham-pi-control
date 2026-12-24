@@ -148,6 +148,7 @@ def test_second_call_right_after_is_below(paths):
 
 # --- a real second process appending with O_APPEND -----------------------------------------------
 
+# wallclock: the real writer's pause between its lines (0 = none)
 _WRITER = r"""
 import os, sys, time
 stop, pause = sys.argv[1], float(sys.argv[2])
@@ -357,6 +358,7 @@ def test_directory_leaf_refused(paths):
     assert log.is_dir()
 
 
+@pytest.mark.wallclock("a real holder process keeps the lock until the test ends it")
 def test_busy_lock_does_nothing(paths):
     log = _log(paths)
     data = _lines(600)
