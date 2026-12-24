@@ -22,9 +22,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # the whole suite with branch coverage runs 20-30 min per lane on the hosted runners (0.11.11's
-    # CI: 29:49 on one lane); 30 min cut two lanes at 98 % on a slow runner, so the limit is twice that
-    timeout-minutes: 60
+    # the whole suite with branch coverage runs 24-54 min per lane on the hosted runners (84 green jobs to 2026-12-24,
+    # median 37); one commit took 26 min on one runner and 54 on the next, so the limit leaves room above the slowest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
