@@ -568,12 +568,28 @@ try {
       && !/\(live\)/.test(v.querySelector(".daemonview-text").textContent); }), { timeout: 30000 }, VIEWS);
   ok("r1's daemon stopped: every Monitor view says Daemon not running");
 
+  // The demo bar's Box: another box opens its Network panel, stays over a reload, and Reset demo shows the first one again.
+  const shows = (box, text) => page.waitForFunction(([box, text]) => {
+    const n = doc().querySelector("#controller-network > summary");
+    return document.getElementById("boxsel").value === box && !!n && n.textContent.includes(text); }, { timeout: 60000 }, [box, text]);
+  await page.evaluate(() => { const s = document.getElementById("boxsel"); s.value = "pc-cable"; s.dispatchEvent(new Event("change")); });
+  await shows("pc-cable", "no Wi-Fi");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await ready(page);
+  await render(page, "/stacks?open=network", "#controller-network");
+  await shows("pc-cable", "no Wi-Fi");
+  await page.evaluate(() => document.getElementById("resetbtn").click());
+  await render(page, "/stacks?open=network", "#controller-network");
+  await shows("pi", "demo-wifi");
+  ok("the chosen Box shows its Network panel, also after a reload; Reset demo shows the first box");
+
   // The notice of a failed set-up step, on the first load and on Reset: shown only when a step failed, and Home opens either
   // way. A stand-in gives the bridge's answer and passes the pages through. The page keeps it, so this is the last check.
   if (notices.length) throw new Error("a notice although every set-up step worked: " + JSON.stringify(notices));
   await page.evaluate(() => {
     const real = bridge, says = () => window.setUpSays;
-    bridge = { boot: says, reset_state: says, dump_state: () => real.dump_state(), handle: (...a) => real.handle(...a) };
+    bridge = { boot: says, reset_state: says, dump_state: () => real.dump_state(), boxes: () => real.boxes(),
+               handle: (...a) => real.handle(...a) };
     const standIn = bridge;
     window.loadPyodide = async () => ({ loadPackage() {}, pyimport: () => ({ install() {} }), runPythonAsync: () => standIn });
   });

@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 
+from . import network_sim
 from .app import build_app
 
 # Bump when the saved-state meaning changes so returning visitors with an older save get
@@ -33,7 +34,8 @@ def _seed(svc) -> str:
         *_step("radio board", svc.set_hardware_setup, "loraham"),
         *_seed_identities(svc),
         # The access point's firewall rules, as on a box with the lhpc-ap profile.
-        *_step("firewall", svc.firewall_configure, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24"),
+        *(_step("firewall", svc.firewall_configure, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
+          if svc.network_supported() else []),
         *_step("certificates", svc.webserver_init),         # the CAs and the server's, as a box's first start makes them
         *_step("web server", svc.webserver_start_service)]) or "ok"
 
@@ -61,7 +63,6 @@ def boot(state_json: str = "") -> str:
     os.environ.setdefault("LHPC_SYSTEM_PROVIDER", "lhpc_demo.provider:build")
     app, _svc = build_app()
     _client = app.test_client()
-    seeded = _seed(_svc)
     # Restore ONLY a current-schema save. A save with a missing or other _schema is discarded,
     # so the visitor gets the current default instead of a stale state.
     restored = None
@@ -71,8 +72,11 @@ def boot(state_json: str = "") -> str:
             if (isinstance(parsed, dict) and parsed.get("_schema") == _STATE_SCHEMA
                     and isinstance(parsed.get("stacks"), dict)):
                 restored = parsed["stacks"]
+                if parsed.get("box") in list(network_sim.BOXES):
+                    _svc._nm.reset(parsed["box"])
         except ValueError:
             restored = None
+    seeded = _seed(_svc)
     if restored is not None:
         _svc._demo = restored           # returning visitor's saved (current-schema) state
         _svc._write_logs()              # its running instances' logs, as their starts wrote them
@@ -119,7 +123,19 @@ def handle(method: str, path: str, form_json: str = "", cookies: str = "") -> st
 
 
 def dump_state() -> str:
-    return json.dumps({"_schema": _STATE_SCHEMA, "stacks": getattr(_svc, "_demo", {})})
+    return json.dumps({"_schema": _STATE_SCHEMA, "stacks": getattr(_svc, "_demo", {}), "box": _svc._nm.box})
+
+
+def boxes() -> str:
+    """The boxes of the demo bar's choice, and the one that is shown."""
+    return json.dumps({"boxes": {name: b["label"] for name, b in network_sim.BOXES.items()}, "box": _svc._nm.box})
+
+
+def set_box(name: str) -> str:
+    """Another box, as it is first seen; its stacks stay as the visitor left them. Answers as `boot`."""
+    state = {**json.loads(dump_state()), "box": str(name)}
+    shutil.rmtree(_svc.paths.runtime_root)
+    return boot(json.dumps(state))
 
 
 def reset_state() -> str:

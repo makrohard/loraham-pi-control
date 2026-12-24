@@ -99,6 +99,10 @@ elif STATE == "ap":                                          # out of range of i
     assert svc.network_prefer(uuid=svc._nm.find("demo-wifi")["connection.uuid"], on=True).ok
     svc._nm.up(svc._nm.find("lhpc-ap"))
     svc._net_view_invalidate()
+elif STATE in ("pc", "two"):                                 # another box, its access point made and on
+    bridge.set_box(STATE)
+    svc = bridge._svc
+    assert svc.network_ap_now(apply=True, ssid="demo-pc", psk="a-demo-wifi-key").ok and svc.network_view()["mode"] == "ap"
 
 ROWS = ["/stacks/controller/menu/controller-row",
         *(f"/stacks/{s.id}/menu/stackrow-{s.id}" for s in svc.stacks() if s.id != "loraham-pi-control")]
@@ -116,7 +120,8 @@ def page_key(url):
 def failed(status):
     return status >= 400
 
-todo = ROWS[:1] if STATE == "ap" else ["/", "/stacks", "/hardware", *ROWS]
+NETWORK = STATE in ("ap", "pc", "two")
+todo = ROWS[:1] if NETWORK else ["/", "/stacks", "/hardware", *ROWS]
 seen, found, bad = set(), {}, []
 while todo:
     url = todo.pop(0)
@@ -130,7 +135,7 @@ while todo:
         bad.append([STATE, "GET", url, status, list(errors)])
     if doc is None:
         continue
-    if STATE != "ap":
+    if not NETWORK:
         todo += [urljoin(url, a["href"]) for a in doc.find("a") if (a["href"] or "").startswith(("/", "?"))]
     for action, sent in buttons(doc):
         same = json.dumps([action.partition("?")[0], {k: v for k, v in sent.items() if k not in ("_csrf", "return", "_slot")}],
@@ -144,7 +149,7 @@ def files():
     return {path: (st.st_size, st.st_mtime_ns) for path, st in found.items()}
 files_was = files()
 def model():
-    return svc._demo, svc._nm._profiles, svc._nm._active, svc._nginx_listens, svc._radio_sets
+    return svc._demo, svc._nm._profiles, svc._nm._on, svc._nginx_listens, svc._radio_sets
 was = copy.deepcopy(model())
 with bridge._client.session_transaction() as s:
     session_was = dict(s)
@@ -154,7 +159,7 @@ def put_back():
     if files() != files_was:                                 # not after every button: a rewrite waits for the disk
         shutil.rmtree(root)
         shutil.copytree(root + ".was", root, symlinks=True)
-    svc._demo, svc._nm._profiles, svc._nm._active, svc._nginx_listens, svc._radio_sets = copy.deepcopy(was)
+    svc._demo, svc._nm._profiles, svc._nm._on, svc._nginx_listens, svc._radio_sets = copy.deepcopy(was)
     with bridge._client.session_transaction() as s:
         s.clear()
         s.update(session_was)
@@ -188,9 +193,9 @@ def press(action, sent, pressed=()):
             press(a, s, (*pressed, (a, len(s))))
             break
 
-CHANGED = {"idle": "/", "running": ("/action", "/kill/"), "ap": "/network/"}
+CHANGED = {"idle": "/", "running": ("/action", "/kill/")}
 for action, sent in found.values():
-    if not action.startswith(CHANGED[STATE]):
+    if not action.startswith(CHANGED.get(STATE, "/network/")):
         continue                                             # it does what it does on the idle box
     put_back()
     press(action, sent)
@@ -256,6 +261,43 @@ def network():
     did["reset"] = svc.network_view() == first
     did["warned"].append(svc.ap_firewall_gap())
     return did
+
+def boxes():
+    # Every box of the demo bar's choice: what its panel shows and offers, and its access point on, off and removed.
+    global svc
+    out = {"names": json.loads(bridge.boxes())["boxes"]}
+    def seen():
+        svc._net_view_invalidate()
+        v, cells = svc.network_view(), panel()
+        rows = cells.within(cells.by_id("network-devices")).find("tr")
+        return {"mode": v["mode"], "ap": v["ap"], "forms": forms(), "text": " ".join(cells.text.split()),
+                "devices": {cells.within(r).find("th")[0].text: " ".join(cells.within(r).find("td")[0].text.split()) for r in rows}}
+    def switch_on(**typed):
+        sent = next(s for a, s in buttons(panel()) if a.partition("?")[0] == "/network/ap")
+        page = ask("POST", "/network/ap", sent)[1]
+        status, _ = ask("POST", "/network/ap", {**next(s for a, s in buttons(page) if a == "/network/ap"), **typed})
+        return [status, page.text, seen()]
+    for name in out["names"]:
+        assert bridge.set_box(name) == "ok"
+        svc = bridge._svc
+        out[name] = {"first": seen()}
+    for name in ("pc", "two"):
+        bridge.set_box(name)
+        svc = bridge._svc
+        out[name]["on"] = switch_on(psk="a-demo-wifi-key")
+        out[name]["off"] = [press("/network/ap-off")[0], seen()]
+        out[name]["again"] = switch_on()
+        out[name]["removed"] = [press("/network/ap-remove")[0], seen()]
+    bridge.set_box("pi-cable")
+    svc = bridge._svc
+    out["pi-cable"]["off"] = [press("/network/ap-off")[0], seen()]
+    svc._d("kiss")["installed"] = False                          # another box keeps the stacks, a reload keeps the box
+    saved = bridge.dump_state()
+    bridge.boot(saved)
+    out["reload"] = [json.loads(bridge.boxes())["box"], bridge._svc.is_installed("kiss")]
+    reset()
+    out["reset"] = [json.loads(bridge.boxes())["box"], svc.is_installed("kiss")]
+    return out
 
 def gates():
     # What lhpc itself checks and changes around a switch: the firewall before the AP, the console's access on a join.
@@ -349,6 +391,7 @@ def after_reset():
 
 part(forms)
 part(network)
+part(boxes)
 part(gates)
 # With a gpsd set that nobody reaches, lhpc's own monitor has all its fields.
 assert svc.set_gps(source="gpsd", host="127.0.0.1", port=2947).ok
@@ -365,6 +408,8 @@ _MET = {
              *(f"/network/{op}" for op in ("scan", "connect", "prefer", "forget", "ap", "ap-cidr"))},
     "running": {"/action stop", "/action restart", "/kill/kiss", "/kill/meshcore"},
     "ap": {"/network/retry"},
+    "pc": {f"/network/{op}" for op in ("ap-off", "ap-remove", "ap-cidr", "connect", "forget")},
+    "two": {f"/network/{op}" for op in ("ap-off", "ap-remove", "scan", "connect", "forget")},
 }
 
 # Demo answers that lack a key of lhpc's, or that the comparison cannot make, each with why.
@@ -421,6 +466,40 @@ def test_every_network_button_shows_its_result(views):
     assert steps["ap-restart"][1:] == ["The box's Wi-Fi still runs on 10.55.0.0/24 .", "10.66.0.1/24", True]
     assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
     assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]
+
+
+def test_every_box_of_the_demo_shows_its_network_panel(views):
+    got = views["boxes"]
+    assert list(got["names"]) == ["pi", "pi-cable", "pc", "pc-cable", "two", "not-allowed"]
+    first = {name: got[name]["first"] for name in got["names"]}
+    assert {n: (f["mode"], f["ap"]) for n, f in first.items()} == {
+        "pi": ("client", "lhpc-ap"), "pi-cable": ("ap", "lhpc-ap"), "pc": ("client", ""), "pc-cable": ("off", ""),
+        "two": ("client", ""), "not-allowed": ("client", "")}
+    assert first["pc-cable"]["devices"]["Cable"] == "connected · 192.168.1.23/24 · eth0"
+    assert first["pc-cable"]["devices"]["Wi-Fi"] == "no Wi-Fi card found" and first["pc-cable"]["forms"] == []
+    assert first["two"]["devices"]["Wi-Fi card 2"] == "demo-wifi · 192.168.1.50/24 · wlan1"
+    assert first["not-allowed"]["forms"] == [] and "49-lhpc-network.rules" in first["not-allowed"]["text"]
+    assert "Switching on cuts demo-wifi" in first["pc"]["text"] and "Switching on cuts" not in first["two"]["text"]
+    assert got["pi-cable"]["off"][0] == 200 and got["pi-cable"]["off"][1]["mode"] == "off"
+
+
+@pytest.mark.parametrize("box, card, asks, wifi_1, wifi_2", [
+    ("pc", "Wi-Fi", False, "demo-wifi · 192.168.1.50/24 · wlan0", ""),
+    ("two", "Wi-Fi card 1", True, "not connected · wlan0", "demo-wifi · 192.168.1.50/24 · wlan1")])
+def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card, asks, wifi_1, wifi_2):
+    got = views["boxes"][box]
+    status, page, on = got["on"]
+    assert status == 200 and ("Wi-Fi card" in page) is asks and "Password" in page
+    assert (on["mode"], on["ap"], on["devices"][card]) == ("ap", "lhpc-hotspot", "used by the access point · wlan0")
+    assert got["off"][0] == 200 and (got["off"][1]["ap"], got["off"][1]["devices"][card]) == ("lhpc-hotspot", wifi_1)
+    assert "Password" not in got["again"][1] and got["again"][2]["mode"] == "ap"
+    assert got["removed"][0] == 200 and (got["removed"][1]["ap"], got["removed"][1]["devices"][card]) == ("", wifi_1)
+    for step in (on, got["off"][1], got["removed"][1]):
+        assert step["devices"].get("Wi-Fi card 2", "") == wifi_2
+
+
+def test_the_chosen_box_stays_over_a_reload_and_reset_shows_the_first_one(views):
+    assert views["boxes"]["reload"] == ["pi-cable", False] and views["boxes"]["reset"] == ["pi", True]
 
 
 def test_a_switch_passes_lhpcs_own_gates(views):

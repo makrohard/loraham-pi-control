@@ -121,11 +121,11 @@ class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
     daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), an installed stack
     has its source folders, and the Time page's two stored times read as on a Pi 5: its hardware clock, and
-    fake-hwclock's hourly save. nmcli is installed, and /sys/class/net holds the box's network devices (both:
+    fake-hwclock's hourly save. nmcli and dnsmasq are installed, and /sys/class/net holds the box's network devices (both:
     network_sim.py). Everything else: the stock fake."""
 
     _SAVED = "/etc/fake-hwclock.data"
-    _FILES = (_SAVED, "/usr/bin/nmcli")
+    _FILES = (_SAVED, "/usr/bin/nmcli", "/usr/sbin/dnsmasq")
 
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner

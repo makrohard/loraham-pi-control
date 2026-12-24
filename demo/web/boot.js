@@ -32,6 +32,7 @@ async function main() {
     await micropip.install(wheels, { keep_going: true });
     bridge = await py.runPythonAsync("import lhpc_demo.bridge as _b; _b");
     tell(bridge.boot(localStorage.getItem("lhpc_demo_state") || ""));
+    showBoxes();
     $("app").addEventListener("load", loaded);
     go("GET", "/");
     $("loader").style.display = "none";
@@ -40,6 +41,12 @@ async function main() {
     setStatus("failed to start: " + (e && e.message ? e.message : e));
     console.error(e);
   }
+}
+
+// The demo bar's choice of the simulated box (network_sim.py's BOXES).
+function showBoxes() {
+  const { boxes, box } = JSON.parse(bridge.boxes());
+  $("boxsel").replaceChildren(...Object.entries(boxes).map(([id, label]) => new Option(label, id, id === box, id === box)));
 }
 
 function persist() {
@@ -160,7 +167,15 @@ document.addEventListener("click", (e) => {
   if (!bridge) return;
   tell(bridge.reset_state());
   localStorage.removeItem("lhpc_demo_state");
+  showBoxes();
   go("GET", "/");
+});
+
+// Another box: its Network panel is what differs.
+$("boxsel").addEventListener("change", (e) => {
+  if (!bridge) return;
+  tell(bridge.set_box(e.target.value));
+  go("GET", "/stacks?open=network#controller-network");
 });
 
 main();
