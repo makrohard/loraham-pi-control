@@ -954,8 +954,8 @@ def test_reservation_clear_failure_on_early_refusal_is_typed(tmp_path, monkeypat
     assert not r.ok
     assert "cleanup INCOMPLETE" in r.summary and "acknowledge" in r.summary
     monkeypatch.undo()
-    assert _svc(tmp_path).auto_install_recovery_reason() == "" or \
-        "reservation" in _svc(tmp_path)._auto_install_gate()             # safe-side either way
+    # The reservation that could not be cleared still refuses a new run; its owner lives, so nothing is to acknowledge.
+    assert "reserved" in _svc(tmp_path)._auto_install_gate() and _svc(tmp_path).auto_install_recovery_reason() == ""
 
 
 def test_recovery_reason_from_stale_lease_with_absent_marker(tmp_path):
@@ -2156,9 +2156,8 @@ def test_runtime_blockers_report_unmet_start_prerequisites(tmp_path):
     svc = _svc(tmp_path)                                   # bare FakeSystem: nothing present
     mesh = next(s for s in svc.stacks() if s.id == "meshtastic")
     blockers = svc._auto_install_runtime_blockers(mesh)
-    assert blockers, "expected unmet prerequisites on a bare system"
-    blob = " ".join(blockers)
-    assert "meshtasticd" in blob or "spidev" in blob or "meshtastic-cli" in blob
+    for unmet in ("SPI device", "Managed Meshtastic Python CLI"):
+        assert any(unmet in b for b in blockers), (unmet, blockers)
 
 
 @pytest.mark.needs_session
@@ -2194,7 +2193,7 @@ def test_sourceless_row_keeps_an_inert_version_and_never_skews_the_summary(tmp_p
     versions = {sel[st.id]["version"] for st, w in scope if w.source}
     assert versions == set()                       # this fixture is entirely source-less
     r = svc.auto_install(apply=True, tests=False, selection=sel, emit=lambda s: None)
-    assert r.ok or r.summary                       # (ran; content asserted below)
+    assert r.ok, r.summary
     assert svc.auto_install_status()["source"] == "system"
 
 

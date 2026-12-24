@@ -911,8 +911,7 @@ def test_update_unaffected_for_source_stacks(tmp_path, monkeypatch, binary_recei
     svc = _svc(tmp_path, monkeypatch)
     binary_receipt(svc)                                 # daemon on binary
     res = svc.update("kiss", apply=False, source="pinned")   # a source stack
-    assert "only as source" not in res.summary
-    assert "is an install" not in res.summary
+    assert res.ok and res.data["changes"] == 1, res.summary          # its own update plan, no word of an install
 
 
 def test_freshness_current_and_behind(tmp_path, monkeypatch, binary_receipt, stub_pipeline):

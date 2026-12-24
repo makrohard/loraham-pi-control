@@ -57,4 +57,4 @@ def test_lhpc_never_writes_the_node_s_own_tx_power(tmp_path):
     # because no post-start step touches it; only the cap above limits it.
     comp = _comp(tmp_path)
     argv = [str(a) for step in comp.post_steps for a in step.get("argv", ())]
-    assert not any("tx_power" in a for a in argv)
+    assert argv and not any("tx_power" in a for a in argv)

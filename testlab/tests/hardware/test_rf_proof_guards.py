@@ -1342,8 +1342,9 @@ def test_an_inherited_context_flag_opens_nothing_even_when_sourced(tmp_path, cmd
 def test_the_recovery_runs_with_the_context_cleared(tmp_path):
     # red-before (3416e029): an exit inside pread/pset/tx left its local flag visible, so the recovery's undos ran with the
     # guard open (here: a power command in the journal ran)
-    r, evd = source_only(tmp_path, ': > "$EVD/undo.done"; printf "u1\\tPC\\ttouch \\"\\$RAN\\"; : POWER=20\\n" > "$EVD/undo.list"; '
-                                   'f() { local PCTX=set; recover; }; f')
+    r, evd = source_only(tmp_path, ': > "$EVD/undo.done"; printf "u1\\tPC\\ttouch \\"\\$RAN\\"; : POWER=10\\n" > "$EVD/undo.list"; '
+                                   'f() { local PCTX=set PAUTH; PAUTH=$(rt PC "$(cut -f3 "$EVD/undo.list")"); recover; }; f')
+    assert "POWER=10" in (evd / "UNRESOLVED.txt").read_text(), r.stderr    # the recovery took this undo up, and it was refused
     assert not (evd / "ran").exists(), r.stderr
 
 

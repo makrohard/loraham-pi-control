@@ -177,7 +177,8 @@ def test_start_licensed_with_call_passes_enforcement(tmp_path, set_call):
     svc = _svc(tmp_path)
     set_call(svc)
     res = svc.start("graywolf", apply=True)                                   # not blocked by enforcement
-    assert "callsign is required" not in res.summary
+    assert "enforce_fields" not in (res.data or {}), res.summary
+    assert res.results, res.summary                          # past the refusals: the launches were tried
 
 
 def test_dependency_param_override_channel(tmp_path):

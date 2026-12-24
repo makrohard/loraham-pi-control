@@ -272,12 +272,13 @@ def test_served_summary_excludes_failed(tmp_path):
     assert "433" not in d["occupied_bands"] and "433" not in d["usable_bands"]
 
 
-def test_dash_signature_D_segment_excludes_failed(tmp_path):
+@pytest.mark.parametrize("radio, served", [("READY", True), ("FAILED", False)])
+def test_dash_signature_D_segment_names_only_a_ready_band(tmp_path, radio, served):
     sys = FakeSystem(unix_replies={
-        "/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=FAILED TXMODE=MANAGED\n"}).system
+        "/fake/state/loraham/loraconf-r1.sock": f"STATUS RADIO={radio} TXMODE=MANAGED\n".encode()}).system
     sig = ControllerService(system=sys, paths=Paths(runtime_root=tmp_path)).dash_signature()
     dseg = next(s for s in sig.split(";") if s.startswith("D:"))
-    assert "433" not in dseg                            # a FAILED band is not "served"
+    assert ("433" in dseg) is served, sig               # a FAILED band is not "served"
 
 
 def test_radio_not_ready_hint_names_a_running_hardware_claimant(tmp_path, monkeypatch):

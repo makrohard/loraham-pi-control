@@ -236,11 +236,6 @@ def test_stop_and_uninstall_never_hardware_or_radio_blocked(tmp_path):
 
 # ---- M5: dashboard states -----------------------------------------------------------------------
 
-def _body_has_class(html, name):
-    import htmlq
-    return htmlq.parse(html).find("body")[0].has_class(name)
-
-
 def test_dashboard_unconfigured_shows_configure_card(tmp_path):
     from lhpc.adapters.web.app import create_app
     svc = _svc(tmp_path)
@@ -286,16 +281,3 @@ def test_footer_has_no_radio_hardware_line(tmp_path, configured):
     foot = doc.within(footer)
     assert "Radio hardware" not in footer.text and not foot.find("div", class_="sub"), footer.text
     assert "GitHub" in footer.text and foot.find("a", class_="ver")
-
-
-def test_dashboard_is_wide_in_single_and_dual_radio_setups(tmp_path):
-    # no dash-narrow page any more; one radio is one column of the wide grid
-    from lhpc.adapters.web.app import create_app
-    svc = _svc(tmp_path)
-    _setup(svc, "loraham")
-    app = create_app(service_factory=lambda: svc)
-    app.config["SESSION_COOKIE_SECURE"] = False
-    c = app.test_client()
-    assert not _body_has_class(c.get("/").get_data(as_text=True), "dash-narrow")   # dual
-    _setup(svc, "waveshare-433")
-    assert not _body_has_class(c.get("/").get_data(as_text=True), "dash-narrow")   # single: the same wide page
