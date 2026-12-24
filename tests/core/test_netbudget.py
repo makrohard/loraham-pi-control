@@ -61,3 +61,14 @@ def test_a_request_ends_unmarked_also_when_it_raises(clock):
     with pytest.raises(RuntimeError), netbudget.request():
         raise RuntimeError("route failed")
     assert (netbudget.fail_fast(), netbudget.limit(30.0)) == (False, 30.0)
+
+
+def test_a_broken_call_may_be_tried_again_after_the_pause_but_never_on_a_request_thread(monkeypatch):
+    slept = []
+    monkeypatch.setattr(netbudget.time, "sleep", slept.append)
+    monkeypatch.setattr(netbudget, "AGAIN_S", 3.0)
+    assert netbudget.wait_to_try_again() is True and slept == [3.0]
+    with netbudget.request():
+        assert netbudget.wait_to_try_again() is False and slept == [3.0]
+        with netbudget.patient():
+            assert netbudget.wait_to_try_again() is True and slept == [3.0, 3.0]

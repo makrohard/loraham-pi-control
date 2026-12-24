@@ -14,6 +14,7 @@ from .probes.backends import CommandResult
 
 REQUEST_NET_S = 45.0    # one request's network time, all its reads and commands together
 MIN_S = 1.0             # less than this left counts as spent: a command never starts with a 0 or tiny timeout
+AGAIN_S = 3.0           # the pause before a broken network call is tried once more
 clock = time.monotonic  # the one clock of the budget; tests hand it a fake clock
 _local = threading.local()
 
@@ -41,6 +42,14 @@ def patient():
 def fail_fast() -> bool:
     """True on a console request thread: one attempt, no retry waits."""
     return getattr(_local, "end", None) is not None
+
+
+def wait_to_try_again() -> bool:
+    """Whether a broken network call may be tried once more, after the pause; on a request thread at once False."""
+    if fail_fast():
+        return False
+    time.sleep(AGAIN_S)
+    return True
 
 
 def limit(timeout: float) -> float | None:
