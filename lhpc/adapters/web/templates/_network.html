@@ -8,6 +8,11 @@
 {% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
 {% set wifi_on = cards|selectattr('address')|rejectattr('device', 'equalto', ap_card)|first %}{# also a Wi-Fi that NetworkManager does not manage #}
 {% set join_cards = nv.join_cards|default([]) %}
+{% macro join_card(id, name='') %}
+  <select name="card" id="{{ id }}"{% if name %} aria-label="{{ name }}"{% endif %}>
+    {% for c in join_cards %}<option value="{{ c.device }}">{{ c.device }} ({{ c.label }})</option>{% endfor %}
+  </select>
+{% endmacro %}
 {% set can_scan = nv.mode != 'ap' or join_cards|length > 1 %}
 {% set needs_right = nv.home or nv.can not in ('none', 'unmanaged') %}
 {% set local_only = ws_mon and not ws_mon.desired.remote_exposed %}
@@ -96,7 +101,7 @@
         <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.active.address %} · {{ nv.active.address }}{% endif %}
           {% else %}Off{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}<br>
           <span class="muted">{% if nv.preferred %}After a restart the box joins {{ nv.preferred.ssid }}; the access point comes back
-            while that network is away.{% else %}Comes back after a restart, and when the joined network is lost.{% endif %}</span>{% endif %}</p>
+            {{ 'too, unless that network needs its card' if join_cards|length > 1 else 'while that network is away' }}.{% else %}Comes back after a restart, and when the joined network is lost.{% endif %}</span>{% endif %}</p>
       {% elif nv.can == 'none' %}
         <p>Not possible without a Wi-Fi card.<br>
           <span class="muted">Plug in a USB Wi-Fi stick and its settings appear here.</span></p>
@@ -221,12 +226,7 @@
         <form method="post" action="{{ url_for('network_action', op='connect') }}" id="network-join">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <div class="fields">
-            {% if join_cards|length > 1 %}
-              <label for="network-join-card">Wi-Fi card</label>
-              <select name="card" id="network-join-card">
-                {% for c in join_cards %}<option value="{{ c.device }}">{{ c.device }} ({{ c.label }})</option>{% endfor %}
-              </select>
-            {% endif %}
+            {% if join_cards|length > 1 %}<label for="network-join-card">Wi-Fi card</label>{{ join_card('network-join-card') }}{% endif %}
             <label for="network-join-ssid">Network name</label>
             <input type="text" name="ssid" id="network-join-ssid" autocomplete="off" required>
             <label class="wide"><input type="checkbox" name="allow_console" value="1" checked
@@ -253,6 +253,7 @@
                 <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                   <input type="hidden" name="ssid" value="{{ s.ssid }}">
+                  {% if join_cards|length > 1 %}{{ join_card('network-join-card-' ~ slot_key(s.ssid), 'Wi-Fi card for ' ~ s.ssid) }}{% endif %}
                   <label><input type="checkbox" name="allow_console" value="1" checked
                                 aria-label="Allow console from the joined network">
                     allow console from that network</label>

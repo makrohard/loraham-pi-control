@@ -328,9 +328,8 @@ def _new_subnet_notes(svc) -> list[str]:
 
 def question(svc) -> ActionResult:
     """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP."""
-    act = svc._nm_active()
-    restart = act.get("name") == _name(svc)
-    act = act if act and act["device"] == net_devices.wifi_card(svc) else {}       # a second card keeps its network
+    restart = svc._nm_active().get("name") == _name(svc)
+    act = svc._nm_active(only=net_devices.wifi_card(svc))       # a second card keeps its network
     preferred = svc._net_preferred().get("uuid")
     details = [*(["  [warn] the box's own Wi-Fi goes off for up to a minute — your session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),

@@ -26,8 +26,9 @@ def question(svc) -> ActionResult:
         return ap_network.question(svc)
     view = svc.network_view()
     cards = net_devices.choice(view, for_ap=True)
-    cuts = [{"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
-        view["devices"], c["device"], set(_comes_back(view))))]
+    # At most one card carries the box's only connection.
+    cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
+        view["devices"], c["device"], set(_comes_back(view))))), {})
     return ActionResult(True, "Switch the access point on?", data={
         "restart": False, "own": True, "make": not name, "ssid": view["ap_ssid"] or socket.gethostname(),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
@@ -183,7 +184,7 @@ def off_refusal(svc, view: dict) -> str:
     reachable over another connection, on a network the console lets in, or join a stored Wi-Fi by itself."""
     if _comes_back(view):
         return ""
-    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["card"]]
+    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"]["device"]]
     if not others:
         return "it is the only way to this box right now. Plug in a cable, or join a network below"
     nets = [str(ipaddress.ip_interface(d["address"]).network) for d in others]
@@ -223,7 +224,7 @@ def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
 
 
 def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
-    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["card"]]
+    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"]["device"]]
     details, back = [], _comes_back(view)
     if on:
         details.append(f"  [warn] devices on the Wi-Fi '{view['ap_ssid']}' are cut off")

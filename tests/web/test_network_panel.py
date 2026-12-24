@@ -149,7 +149,7 @@ def ask(panel, csrf, monkeypatch):
                 return refused or ActionResult(True, "switching")
             return ActionResult(True, "Switch the access point on?", data={
                 "restart": False, "own": True, "make": True, "ssid": "shack-pc", "url": "https://10.42.0.1:8443",
-                "cards": [{"device": "wlan0", "label": "free"}], "cuts": [], **plan})
+                "cards": [{"device": "wlan0", "label": "free"}], "cuts": {}, **plan})
         monkeypatch.setattr(ControllerService, "network_ap_now", ap_now)
         panel(_view(devices=[_row("wifi", "wlan0")]))
         return panel.client.post("/network/ap", data={"_csrf": csrf(panel.client), **(form or {})})
@@ -162,7 +162,7 @@ def _inputs(doc):
 
 
 def test_the_question_asks_for_name_and_password_once(ask):
-    doc = parse(ask(cuts=[{"card": "wlan0", "network": "HomeWiFi", "joins": True}]).get_data(as_text=True))
+    doc = parse(ask(cuts={"card": "wlan0", "network": "HomeWiFi", "joins": True}).get_data(as_text=True))
     fields = _inputs(doc)
     assert (fields["ssid"]["value"], fields["psk"]["value"], fields["allow_console"].has_attr("checked")) == ("shack-pc", "", True)
     assert "cuts HomeWiFi, the only connection" in " ".join(doc.by_id("network-cuts").text.split()) and ask.done == []
@@ -185,7 +185,7 @@ def _options(doc, field):
 
 def test_two_cards_give_a_choice_and_a_refusal_keeps_it(ask):
     cut = {"card": "wlan0", "network": "HomeWiFi", "joins": True}
-    doc = parse(ask(cards=CARDS, cuts=[cut]).get_data(as_text=True))
+    doc = parse(ask(cards=CARDS, cuts=cut).get_data(as_text=True))
     assert _options(doc, "network-ap-card") == [("wlan1", "wlan1 (free)"), ("wlan0", "wlan0 (connected to HomeWiFi)")]
     says = " ".join(doc.by_id("network-cuts").text.split())
     assert "on the Wi-Fi card wlan0 this cuts HomeWiFi" in says and "Pick another card" in says and "no internet" not in says
@@ -211,9 +211,17 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     assert "Scan for networks" in texts and not [t for t in texts if t.startswith("Retry")]
     assert [p.text for p in seg.find("span", class_="pill-ok")][:2] == ["Club", "AP on"]
     assert _options(seg, "network-join-card")[0] == ("wlan1", "wlan1 (free)")
+    assert "connected now" in seg.text and "comes back too, unless" not in " ".join(seg.text.split())
+    off = panel(_view(**{**on, "mode": "client", "active": {**on["active"], "uuid": "U2", "name": "Club", "device": "wlan1"}}, **preferred,
+                      devices=devices, join_cards=CARDS, scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
+    assert "the access point comes back too, unless that network needs its card" in " ".join(off.text.split())
+    asks = [[e["name"] for e in off.within(f).find("select")] for f in off.find("form") if f["action"].endswith("/connect")]
+    assert asks == [[], ["card"], ["card"]], "a stored network keeps its card; a typed and a scanned one ask for it"
     own = {**on, "home": False, "ap": "lhpc-hotspot", "stored": [{**NET, "uuid": "U2", "name": "Club", "autoconnect": True}]}
     assert ["Switching off takes" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
     one = panel(_view(**on, **preferred, devices=devices[:1], join_cards=CARDS[1:]))
+    alone = panel(_view(home=True, mode="client", **preferred, devices=devices[:1], join_cards=CARDS[1:], scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
+    assert not alone.find("select") and "comes back while that network is away" in " ".join(alone.text.split())
     assert one.by_id("network-join-card") is None and "Scan for networks" not in [b.text for b in one.find("button")]
     form = {"_csrf": csrf(panel.client), "ssid": "Club"}
     page = panel.client.post("/network/connect", data={**form, "card": "wlan1"}).get_data(as_text=True)

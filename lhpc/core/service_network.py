@@ -508,7 +508,7 @@ class NetworkOpsMixin:
                 "  [self-heal] wrong password / network gone -> the box is back as its "
                 "own AP within about a minute",
             ]
-            return ActionResult(True, f"Join Wi-Fi network '{label}'?",
+            return ActionResult(True, f"Join Wi-Fi network '{label}'{f' on the Wi-Fi card {card}' if card else ''}?",
                                 data={"own_ap": home, "card": card},
                                 details=details if home else ap_switch.join_details(self, label, bool(ssid), details[2], allow_console, card))
         if "connect" not in ap_switch.actions(self):
@@ -977,7 +977,7 @@ class NetworkOpsMixin:
             verb = "preferred" if on else "no longer preferred"
             return ActionResult(True, f"'{target['name']}' is {verb}. "
                                 + ("The box will return to it whenever it is reachable "
-                                   "(AP only while it is not)." if on else
+                                   f"({'the AP stays on' if net_devices.other_card(self, uuid) else 'AP only while it is not'})." if on else
                                    "The AP stays up after reboots and link loss."))
 
     def _net_apply_preference(self, conns: list, preferred_uuid: str) -> list:
