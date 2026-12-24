@@ -6,6 +6,7 @@ post-processed so Start/Stop are actually visible. No git, gcc, processes, or ha
 everything else (rendering, config, CSRF, routing) is the unmodified lhpc app."""
 from __future__ import annotations
 
+import json
 import re
 import time
 
@@ -137,6 +138,7 @@ class DemoService(ControllerService):
         self._nm = NetworkSim(self._system.runner, self.box_name(), self._NET_ACTIONS)
         self._system.runner = self._nm                                # ... and nmcli
         self._demo: dict[str, dict] = {}
+        self._projected: tuple = (None, [])                            # _projection's last (state, processes)
         self._comp2stack: dict[str, str] | None = None
         self._radio_sets: dict[str, dict[str, str]] = {}               # rid -> the radio params its daemon acked
 
@@ -352,12 +354,21 @@ class DemoService(ControllerService):
     def _projection(self) -> list:
         """[(stack, rid, band, component, pid, argv, endpoints)] of each process a box would run now, from the model by the ONE
         radio rule: a radio's daemon while `_radio_up`, and each process component of a running stack on its band's
-        radio (`_band_rid`). The procfs and the launch records the console reads are both rendered from it, at each
-        read. The argv is the component's process spec (what probes.process.matches accepts) and the option of each
-        start-time TCP port (the console reads a movable port from argv); the instance is named by
-        the record (lhpc's own launches are recorded; a daemon has no instance argv at all). `endpoints`: its
-        component's endpoints as (kind, address) rendered for its radio, the ones it serves while it runs. The pid is
-        above the kernel's highest (pid_max, 4194304): under CPython no process of the host has it."""
+        radio (`_band_rid`). The procfs and the launch records the console reads are both rendered from it: a page reads
+        it hundreds of times, so it is built once per state of the model and the hardware list. The argv is the
+        component's process spec (what probes.process.matches accepts) and the option of each start-time TCP port (the
+        console reads a movable port from argv); the instance is named by the record (lhpc's own launches are recorded; a
+        daemon has no instance argv at all). `endpoints`: its component's endpoints as (kind, address) rendered for its
+        radio, the ones it serves while it runs. The pid is above the kernel's highest (pid_max, 4194304): under CPython
+        no process of the host has it."""
+        from lhpc.core import radios
+        state = (radios.revision(self.paths), json.dumps(self._demo, sort_keys=True))
+        if self._projected[0] != state:
+            self._projected = (state, self._project())
+        return self._projected[1]
+
+    def _project(self) -> list:
+        """`_projection`, built."""
         import zlib
 
         from lhpc.core import commands, radios

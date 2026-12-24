@@ -80,6 +80,8 @@ def buttons(doc):
 
 _VIEWS = _BOOT + r'''
 import inspect
+from dataclasses import replace
+from lhpc.core import radios
 from lhpc.core.services import ControllerService
 from lhpc.core.snapshot_memo import SNAPSHOT_NEUTRAL
 
@@ -133,6 +135,16 @@ def records():
     lc = svc._lifecycle()
     return {r["component"]: lc._validate_owned_record(r["launch_id"] + ".json", r) for r in lc.owned_inventory()[0]}
 
+def radio_off():
+    # What runs on radio r1 as the hardware list says: with r1 on, off, and on again.
+    def on_r1():
+        return sorted({r["component"] for r in svc._lifecycle().owned_inventory()[0] if r["rid"] == "r1"})
+    rows, did = radios.load(svc._paths).radios, [on_r1()]
+    for now in ([replace(r, enabled=r.enabled and r.id != "r1") for r in rows], list(rows)):
+        assert radios.save(svc._paths, now) == []
+        did.append(on_r1())
+    return did
+
 def disk():
     return svc.system_stats()["disk"]
 
@@ -177,7 +189,7 @@ part(network)
 # A gpsd on a closed port: lhpc's own monitor then has all its fields, whether or not this machine runs a gpsd.
 assert svc.set_gps(source="gpsd", host="127.0.0.1", port=1).ok
 assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
-for fn in (records, disk, views, restart, kill):
+for fn in (records, radio_off, disk, views, restart, kill):
     part(fn)
 print(json.dumps(out, default=str))
 '''
@@ -231,6 +243,11 @@ def test_kill_ends_the_processes_it_names(views):
     assert before == ["graywolf", "loraham-daemon", "loraham-kiss-tnc"]
     assert stack == [200, 200, ["loraham-daemon", "loraham-kiss-tnc"]]
     assert daemon == [200, 200, []]
+
+
+def test_the_simulated_processes_follow_the_hardware_list(views):
+    on = ["graywolf", "loraham-daemon", "loraham-kiss-tnc"]
+    assert views["radio_off"] == [on, [], on]
 
 
 def test_restart_console_shows_the_restarting_page(views):
