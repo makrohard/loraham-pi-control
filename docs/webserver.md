@@ -341,6 +341,9 @@ client certificate ("400 The SSL certificate error").
 **The access log** (`logs/nginx-access.log`) records every non-2xx/3xx request and, on the console
 and on the stack web UIs, the first request of each TLS connection with a full handshake and a
 verified client certificate, with its subject (`CN=<label>`) as the user in nginx's `combined` layout.
+The query of an address is logged as `?...`: it can hold a login token (openHop's dashboard sends one).
+For the same reason `logs/nginx-error.log` leaves out nginx's `[error]` lines for requests to a stack web
+UI; the access log has a failed request with its status.
 
 ## Verifying effective state
 

@@ -88,21 +88,39 @@ def test_lan_proxy_reuses_the_console_client_ca():
     assert conf.count("/GOLDEN/config/tls/client-ca/crl.pem") == 2
 
 
+def _mapped(conf, target, **variables):
+    """Evaluate the rendered map of `$target` the way nginx does: its source string, then an exact key, then the regex
+    entries in order (the first match wins), else the default. A result's variables are filled in, a group without a
+    match as ""."""
+    def filled(text, values):
+        return re.sub(r"\$(\w+)", lambda m: values[m[1]] or "", text)
+    head, body = conf.split(f" ${target} {{")[0], conf.split(f" ${target} {{")[1].split("}")[0]
+    value = filled(head.rsplit("map ", 1)[1].strip().strip('"'), variables)
+    entries = {key.strip('"'): result.strip('"') for key, result in (
+        line.strip().rstrip(";").rsplit(None, 1) for line in body.strip().splitlines())}
+    default = entries.pop("default")
+    if value in entries:
+        return entries[value]
+    for key, result in entries.items():
+        if key.startswith("~") and (m := re.search(key[1:], value)):
+            return filled(result, variables | m.groupdict())
+    return filled(default, variables)
+
+
+def _access_line(request, referer):
+    """The request and the referer as the rendered log format writes them."""
+    conf = webserver.render_nginx_config(_paths(), WebserverConfig())
+    client = {"remote_addr": "A", "ssl_client_s_dn": "D", "time_local": "T", "status": "404", "body_bytes_sent": "0",
+              "http_user_agent": "U", "request": request, "http_referer": referer}
+    fmt = "".join(re.findall(r"'([^']*)'", conf.split("log_format lhpc ")[1].split(";")[0]))
+    line = re.sub(r"\$(\w+)", lambda m: _mapped(conf, m[1], **client) if f" {m[0]} {{" in conf else client[m[1]] or "-", fmt)
+    assert line.startswith("A - D [T] ") and line.endswith(' "U"')
+    return line.removeprefix("A - D [T] ").removesuffix(' "U"').replace(" 404 0 ", " ")
+
+
 def _loggable(conf, status, verify, reused, nreq):
-    """Evaluate the rendered `$lhpc_loggable` map the way nginx does: its source string, then the
-    regex entries in order (the first match wins), else the default."""
-    head, body = conf.split(" $lhpc_loggable {")[0], conf.split(" $lhpc_loggable {")[1].split("}")[0]
-    source = head.rsplit("map ", 1)[1].strip().strip('"')
-    value = (source.replace("$status", status).replace("$ssl_client_verify", verify)
-             .replace("$ssl_session_reused", reused).replace("$connection_requests", nreq))
-    default = None
-    for line in body.strip().splitlines():
-        key, result = line.strip().rstrip(";").rsplit(None, 1)
-        if key == "default":
-            default = result
-        elif re.search(key.strip('"')[1:], value):
-            return result
-    return default
+    return _mapped(conf, "lhpc_loggable", status=status, ssl_client_verify=verify, ssl_session_reused=reused,
+                   connection_requests=nreq)
 
 
 def test_the_access_log_keeps_failures_and_one_line_per_cert_login():
@@ -127,6 +145,36 @@ def test_the_access_log_keeps_failures_and_one_line_per_cert_login():
     assert "access_log /GOLDEN/logs/nginx-access.log lhpc if=$lhpc_loggable;" in conf
     # exactly one access_log: a nested one would cancel this inherited directive outright
     assert conf.count("access_log ") == 1
+
+
+@pytest.mark.parametrize("request_line, logged", [
+    ("GET /ws/packets?token=S3CRET HTTP/1.1", "GET /ws/packets?... HTTP/1.1"),
+    ("GET /a?b=1?token=S3CRET HTTP/1.0", "GET /a?... HTTP/1.0"),
+    ("GET /a?token=S3CRET", "GET /a?..."),                          # cut off or malformed: no version
+    ("GET /a?token=S3 CRET HTTP/1.1", "GET /a?... HTTP/1.1"),
+    ("GET /a/b.js HTTP/1.1", "GET /a/b.js HTTP/1.1")])
+def test_the_access_log_leaves_out_the_query_of_an_address(request_line, logged):
+    """openHop's dashboard sends its login token there."""
+    assert _access_line(request_line, "https://box:8444/x") == f'"{logged}" "https://box:8444/x"'
+
+
+@pytest.mark.parametrize("referer, logged", [
+    ("https://box:8444/x?token=S3CRET", "https://box:8444/x?..."), ("https://box:8444/x", "https://box:8444/x"), ("", "-")])
+def test_the_access_log_leaves_out_the_query_of_a_referer(referer, logged):
+    assert _access_line("GET / HTTP/1.1", referer) == f'"GET / HTTP/1.1" "{logged}"'
+
+
+def test_the_error_log_gets_no_line_for_a_failed_request_to_a_stack_page():
+    """Such a line quotes the whole address, a login token in it too, and nginx has no format for it. The console's own
+    lines stay."""
+    conf = webserver.render_nginx_config(
+        _paths(), WebserverConfig(), [_proxy(f"s{i}", mode="local", port=8444 + i) for i in range(2)])
+    console, *pages = conf.split("\n    server {\n")[1:]
+    assert "error_log" not in console and len(pages) == 2
+    for page in pages:
+        location = page.split("        location / {\n")[1].split("\n        }")[0]
+        assert "            error_log /GOLDEN/logs/nginx-error.log crit;" in location.splitlines()
+    assert "\nerror_log /GOLDEN/logs/nginx-error.log warn;\n" in conf
 
 
 def test_the_fallback_page_says_nothing_console_specific(tmp_path):

@@ -796,6 +796,9 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
         }}
 
         location / {{
+            # An error line quotes the whole address, a login token in it too (the access log's format cuts it).
+            # So only nginx's own faults are written here; the access log has the failed request itself.
+            error_log {_abs(paths, _ERR_LOG)} crit;
             if ($lhpc_need_auth_{tok}) {{ return 403; }}
 
             proxy_pass {s.upstream_scheme}://lhpc_ui_{tok};
@@ -860,9 +863,19 @@ http {{
     # handshake with a verified cert). A console page polls continuously, so routine success is the
     # bulk of the traffic and none of the evidence (6,836 of 6,919 lines on 2026-09-15). The
     # console's controller-logs pass caps the file (updater_units.CONTROLLER_LOGS). The format is
-    # `combined` with the certificate's subject as the user.
-    log_format lhpc '$remote_addr - $ssl_client_s_dn [$time_local] "$request" $status '
-                    '$body_bytes_sent "$http_referer" "$http_user_agent"';
+    # `combined` with the certificate's subject as the user, and "?..." for the query of an address:
+    # openHop's dashboard sends its login token there.
+    map $request $lhpc_request {{
+        "~^(?P<lhpc_path>[^?]*)[?].*?(?P<lhpc_http> HTTP/[0-9.]+)?$"  "$lhpc_path?...$lhpc_http";
+        default $request;
+    }}
+    map $http_referer $lhpc_referer {{
+        "~^(?P<lhpc_page>[^?]*)[?]"  "$lhpc_page?...";
+        ""  "-";
+        default $http_referer;
+    }}
+    log_format lhpc '$remote_addr - $ssl_client_s_dn [$time_local] "$lhpc_request" $status '
+                    '$body_bytes_sent "$lhpc_referer" "$http_user_agent"';
     map "$status:$ssl_client_verify:$ssl_session_reused:$connection_requests" $lhpc_loggable {{
         "~^[23][0-9][0-9]:SUCCESS:\\.:1$"  1;
         "~^[23]"  0;

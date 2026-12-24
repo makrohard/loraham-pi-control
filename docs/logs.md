@@ -111,7 +111,7 @@ frame the keys cannot open is `no-key`, one nobody could open `undecryptable`, a
 
 No key is copied or passed on argv or in the environment (the decoder opens the files itself, as
 `lhpc`; reading a SQLite store touches its `-wal`/`-shm` files). No decoded text is written
-(`logs/`, `state/`; the access log sees the URL only; `Cache-Control: no-store`). The console keeps
+(`logs/`, `state/`; the access log has the path only; `Cache-Control: no-store`). The console keeps
 at most 2000 decoded records per job in memory, gone with a restart; a `no-key` frame is retried
 after 30 s, so a key that appears later is picked up. The decoder is bounded (10 s wall clock,
 1 MB of accepted output, one run at a time per job; concurrent polls share it) and its protocol is
