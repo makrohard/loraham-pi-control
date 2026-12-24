@@ -3167,8 +3167,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     fields[api_key] = int(raw)
                 except ValueError:
                     flash(f"{form_key.replace('gps_', '')} must be a number", "warn")
-                    return redirect(url_for("stacks_overview", open="daemon", cfg="daemon")
-                                    + "#stack-settings-daemon")
+                    return redirect(url_for("stacks_overview") + "#gps-settings")
             elif api_key.startswith("fixed_") and not raw:
                 # Blank means UNCHANGED, not cleared: the form never renders the current
                 # coordinates back, so an empty box carries no intent to erase them. Switching
@@ -3178,8 +3177,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 fields[api_key] = raw
         result = service.set_gps(**fields)
         flash(result.summary, "ok" if result.ok else "warn")
-        return redirect(url_for("stacks_overview", open="daemon", cfg="daemon")
-                        + "#stack-settings-daemon")
+        return redirect(url_for("stacks_overview") + "#gps-settings")
 
     def _hw_list_ctx(view: dict) -> dict:
         """What `_hw_list.html` reads: the list `view`, the models, and each row's +20 dBm state (its radio's

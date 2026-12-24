@@ -50,6 +50,20 @@ def test_monitor_before_settings_and_the_form_where_it_was(web, tmp_path):
     assert any((s["src"] or "").split("?")[0].endswith("gps.js") for s in doc.find("script"))   # stacks.html loads it
 
 
+@pytest.mark.parametrize("fields, said", [({"gps_source": "gpsd", "gps_port": "abc"}, "port must be a number"),
+                                          ({"gps_source": "gpsd"}, "set to gpsd")], ids=["refused", "saved"])
+@pytest.mark.parametrize("page", ["gps-row", "gps-settings", None])
+def test_a_save_goes_back_to_the_form_and_shows_its_result_there(web, csrf, tmp_path, fields, said, page):
+    c, _ = _client(web, tmp_path)
+    ret = f"/stacks/controller/menu/{page}" if page else ""                 # None: sent from the Apps page
+    r = c.post("/gps", data={"_csrf": csrf(c), "_slot": "slot-gps", **({"return": ret} if ret else {}), **fields})
+    assert r.status_code == 302
+    where = r.headers["Location"]
+    assert where == (f"{ret}#{page}" if ret else "/stacks#gps-settings")
+    doc = parse(c.get(where.partition("#")[0]).get_data(as_text=True))
+    assert said in doc.within(doc.by_id("gps-settings")).text
+
+
 @pytest.mark.contract
 def test_api_gps_shape_for_off_fixed_and_unavailable(web, tmp_path):
     c, _ = _client(web, tmp_path, source="off")

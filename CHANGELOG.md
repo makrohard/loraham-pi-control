@@ -23,6 +23,7 @@
   it was built
 - A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
   console does not know the address
+- Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
 
 How to fix
 
