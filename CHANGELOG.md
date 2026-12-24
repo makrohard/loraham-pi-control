@@ -43,6 +43,7 @@
   "reboot the box"; logging out and in does not bring it to the running console
 - A power cut right after a prebuilt binary was installed or updated no longer leaves empty program files, with a
   stack that does not start
+- An install cut off by a dropped SSH session is rolled back, so the next install is no longer refused
 
 How to fix
 
