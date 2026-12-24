@@ -997,6 +997,24 @@ def _told(svc, held, stack_id, comp) -> set:
     return rids if rids and (comp.id == svc.DAEMON_ID or not unclaimed(svc, comp)) else set()
 
 
+def as_running(svc):
+    """-> f(stack_id, comp): the running `comp` with only the claims of the radios it is told on (`_told`): one keyed by
+    `backend` or `claims_if` stays when it is one of these radios' backend and transport. Not told on a radio, it keeps
+    what a start without a radio claims (on_radio)."""
+    held = functools.cache(lambda: _held_radios(svc))
+
+    def running(stack_id, comp):
+        if not any(r.backend or r.claims_if for r in comp.resources):
+            return comp
+        rids = _told(svc, held(), stack_id, comp)
+        if not rids:
+            return on_radio(svc, comp, "")
+        on = [(backend_of(svc, stack_id, comp, r) if keyed(comp) else "", transports(svc, (r,))) for r in rids]
+        return dataclasses.replace(comp, resources=tuple(r for r in comp.resources if any(
+            (not r.backend or r.backend == b) and (not r.claims_if or not t or r.claims_if in t) for b, t in on)))
+    return running
+
+
 def apart(svc, conflict) -> bool:
     """`conflict` is on a radio key and its two running holders are each told on radios (`_told`) and share none."""
     if not conflict.resource_key.startswith(resources.RADIO_KEY_PREFIX):

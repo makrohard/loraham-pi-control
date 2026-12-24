@@ -26,7 +26,7 @@ ARGV = {"loraham-daemon": lambda rid, band: ["loraham_daemon", "--radio", band, 
 
 
 @contextlib.contextmanager
-def _box(tmp_path, *holders, rows=radios_fixture.BOX_H):
+def _box(tmp_path, *holders, rows=radios_fixture.BOX_H, manifest=None):
     """A Box H service (`rows`) with `holders` running: (stack, component, rid, band[, record=True[, argv]]). Reticulum
     runs its direct-SPI node here (`backend = spi` on every radio, B1): the claims these checks judge."""
     radios_fixture.write(tmp_path, rows)
@@ -35,7 +35,8 @@ def _box(tmp_path, *holders, rows=radios_fixture.BOX_H):
              for _ in holders]
     try:
         table = {p.pid: (h[5] if len(h) > 5 else ARGV[h[1]](h[2], h[3])) for p, h in zip(procs, holders)}
-        svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
+        svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path),
+                                **({"manifest_path": manifest} if manifest else {}))
         assert svc.set_operator_identity(callsign="XX0XXA").ok
         for p, (sid, cid, rid, band, *rest) in zip(procs, holders):
             if not rest or rest[0]:
@@ -154,6 +155,66 @@ def test_a_holder_with_a_process_no_instance_claims_holds_the_whole_band(tmp_pat
         assert _conflicts(svc, DAEMON, "r4") == [
             "rns (exclusive) vs loraham-daemon (provider) on loraham.radio.868 (radios r2, r4) — both running; "
             "stop reticulum@r2 or use another radio"]
+
+
+# ---- the SPI bus claim, per radio in both gates and the status --------------------------------------------------------
+# Reticulum's bus claim is cooperative as shipped; made exclusive here it stands for a stack that takes no daemon lock.
+
+def _lone_bus(tmp_path):
+    from lhpc.core import manifest
+    text = manifest.default_manifest_path().read_text()
+    claim = 'key = "spi.bus.0"\nkind = "spi-bus"\nmode = "cooperative"'
+    assert text.count(claim) == 1                    # rns's; the daemon's is indented
+    path = tmp_path / "lone-bus.toml"
+    path.write_text(text.replace(claim, claim.replace("cooperative", "exclusive") + '\nclaims_if = "spi"'))
+    return path
+
+
+def _bus(svc, who, rid, band):
+    """The bus holders (the dry run's blockers, the in-run check) name for a start of `who` on `rid`, whose component is
+    the start's own (its run order)."""
+    inst = instances.copy_of(svc, who[0], rid)[0]
+    comp = next(c for _s, c in svc._run_order(who[0], inst) if c.id == who[1])
+    return ([b["holder"] for b in svc.run_blockers(who[0], band, inst=inst) if b["resource"] == "spi.bus.0"],
+            [m.split(" ")[0] for m in svc._running_conflicts(comp, band, inst) if " on spi.bus.0 " in m])
+
+
+def test_a_lone_bus_user_and_a_daemon_on_the_bus_refuse_each_other_in_both_gates(tmp_path):
+    man = _lone_bus(tmp_path)
+    with _box(tmp_path, (*DAEMON, "r1", "433"), manifest=man) as svc:
+        assert _bus(svc, RNS, "r2", "868") == (["loraham-daemon"], ["loraham-daemon"])
+    with _box(tmp_path, (*RNS, "r2", "868"), manifest=man) as svc:
+        assert _bus(svc, DAEMON, "r1", "433") == (["rns"], ["rns"])
+
+
+def test_a_daemon_on_a_usb_stick_is_no_bus_user_for_a_lone_one(tmp_path):
+    man = _lone_bus(tmp_path)
+    with _box(tmp_path, (*DAEMON, "r4", "868"), manifest=man) as svc:
+        assert _bus(svc, RNS, "r2", "868") == ([], [])
+    with _box(tmp_path, (*RNS, "r2", "868"), manifest=man) as svc:
+        assert _bus(svc, DAEMON, "r4", "868") == ([], [])
+    with _box(tmp_path, (*RNS, "r2", "868"), (*DAEMON, "r4", "868"), manifest=man) as svc:
+        assert [c for c in svc.observed_conflicts() if c.resource_key == "spi.bus.0"] == []
+
+
+def test_a_board_on_the_daemon_and_a_stick_driven_itself_make_no_bus_user(tmp_path):
+    # rns runs on r1 (SPI board, through the daemon) and on r4 (stick, itself): neither instance holds the bus alone
+    with _box(tmp_path, (*RNS, "r1", "433"), (*RNS, "r4", "868"), manifest=_lone_bus(tmp_path)) as svc:
+        radios_fixture.reticulum_backend(tmp_path, ["r1"], "daemon")
+        assert _bus(svc, DAEMON, "r2", "868") == ([], [])
+
+
+def test_a_daemon_that_does_not_name_its_radio_keeps_its_bus_claim(tmp_path):
+    with _box(tmp_path, (*DAEMON, "r4", "868", False, ["loraham_daemon", "--radio", "868"]),
+              manifest=_lone_bus(tmp_path)) as svc:
+        assert _bus(svc, RNS, "r2", "868") == (["loraham-daemon"], ["loraham-daemon"])
+
+
+def test_as_shipped_reticulum_and_the_daemon_share_the_bus_in_both_orders(tmp_path):
+    with _box(tmp_path, (*DAEMON, "r1", "433")) as svc:
+        assert _bus(svc, RNS, "r2", "868") == ([], [])
+    with _box(tmp_path, (*RNS, "r2", "868")) as svc:
+        assert _bus(svc, DAEMON, "r1", "433") == ([], [])
 
 
 # ---- box H as it is (11-21): r1-r5, r5 an ELECROW Meshstick 868 on USB -----------------------------------------------

@@ -82,7 +82,7 @@ class LifecycleOpsMixin:
             # Only the band(s) this component actually uses; an unknown band strips every radio claim.
             return resources_mod.limit_radio_claims(c, eff_bands)
 
-        running, running_ids = [], set()
+        running, running_ids, as_running = [], set(), instances.as_running(self)
         for ss in snap.stacks:
             for c in ss.stack.components:
                 if ss.components[c.id].run_state not in UP_STATES:
@@ -98,7 +98,7 @@ class LifecycleOpsMixin:
                         eff = {eb} if eb in known_bands.ALL else set()
                 else:
                     eff = {c.band} if c.band else set()
-                running.append(limited(c, eff))
+                running.append(as_running(ss.stack.id, limited(c, eff)))
                 running_ids.add(c.id)
         return limited, running, running_ids
 
@@ -246,29 +246,24 @@ class LifecycleOpsMixin:
         target_is_daemon = bool(target_stack and self.stack(target_stack)
                                 and self.stack(target_stack).main == self.DAEMON_ID)
         needed_bands = self._operation_bands(target, band, radio, "start")
-        # The exclusive and provider claims; the radio bands follow below. An advisory claim does not block: the
+        # The claimed keys with their modes; the radio bands follow below. An advisory claim does not block: the
         # conflict is shown, and the two sides arbitrate at run time.
-        claims: dict[str, str] = {}
+        claims: dict[str, set] = {resources_mod.radio_claim(b): {ResourceMode.EXCLUSIVE} for b in needed_bands}
         for _, c in order:
             for r in c.resources:
-                if r.advisory:
-                    continue
-                if (r.mode in (ResourceMode.EXCLUSIVE, ResourceMode.PROVIDER)
-                        and not r.key.startswith("loraham.radio.")):
-                    claims[instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst))] = c.id
-        for b in needed_bands:
-            claims.setdefault(resources_mod.radio_claim(b), target)
+                if not r.advisory and not r.key.startswith("loraham.radio."):
+                    claims.setdefault(instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst)), set()).add(r.mode)
         # The GPS receiver is in no manifest claim: the resolved plan names the device. The lock alone does not protect
         # it: it ends with the start, and a second stack would then open the same receiver.
         _gps_key = self._gps_device_claim(target, inst)
         if _gps_key:
-            claims.setdefault(_gps_key, target)
+            claims.setdefault(_gps_key, {ResourceMode.EXCLUSIVE})
 
         snap = self.build_snapshot()
         # The daemon holds its radio as a process, also with a dead CONF socket.
         served = self._daemon_claimed_bands()
         blockers, seen = [], set()
-        elsewhere = instances.elsewhere(self, commands.own_rid(inst))     # one app stack per radio
+        elsewhere, as_running = instances.elsewhere(self, commands.own_rid(inst)), instances.as_running(self)   # one app stack per radio
 
         def add(stack_id, holder, resource, rid=""):
             key = (stack_id, resource)
@@ -304,15 +299,18 @@ class LifecycleOpsMixin:
                                   else next((k for i in ri if (k := self._gps_device_claim(c.id, i))), ""))   # unknown: a GPS user
                     if _owner_gps and _owner_gps in claims:
                         add(sid, c.id, _owner_gps)
-                for r in c.resources:
-                    if r.advisory or r.mode not in (ResourceMode.EXCLUSIVE, ResourceMode.PROVIDER):
+                for r in as_running(sid, c).resources:
+                    if r.advisory:
                         continue
                     if r.key.startswith("loraham.radio."):
+                        if r.mode not in (ResourceMode.EXCLUSIVE, ResourceMode.PROVIDER):
+                            continue
                         rb = resources_mod.radio_band(r.key)
                         if rb in active and resources_mod.radio_claim(rb) in claims and not on_other_radio:
                             add(sid, c.id, resources_mod.radio_claim(rb))
                     else:                              # a running instance's derived key too
-                        [add(sid, c.id, k) for k in sorted(instances.running_claim_keys(self, sid, c, r) & claims.keys())]
+                        [add(sid, c.id, k) for k in sorted(instances.running_claim_keys(self, sid, c, r) & claims.keys())
+                         if any(resources_mod.conflicting(r.mode, m) for m in claims[k])]
                 # Another app stack on a band this start needs, the daemon's aside, as it provides the radio. Not for a
                 # start of the daemon: its clients use the radio it provides, and a stack that drives the radio itself
                 # is caught by its claim above.

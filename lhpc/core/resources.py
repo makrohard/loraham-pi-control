@@ -70,7 +70,7 @@ def limit_radio_claims(comp: Component, bands: set) -> Component:
     return dataclasses.replace(comp, resources=keep)
 
 
-def _conflicting(a: ResourceMode, b: ResourceMode) -> bool:
+def conflicting(a: ResourceMode, b: ResourceMode) -> bool:
     blocking = {ResourceMode.EXCLUSIVE, ResourceMode.COOPERATIVE, ResourceMode.PROVIDER}
     if a not in blocking or b not in blocking:
         return False
@@ -99,7 +99,7 @@ def interpret_conflicts(
                 id_b, claim_b = claimants[j]
                 if id_a == id_b:
                     continue
-                if not _conflicting(claim_a.mode, claim_b.mode):
+                if not conflicting(claim_a.mode, claim_b.mode):
                     continue
                 observed = id_a in running_ids and id_b in running_ids
                 name = claim_name(key, key_of) if key_of else key

@@ -21,6 +21,7 @@ READERS = {
     "core/instances.py::backend_extra": "the variant itself (for_backend and the run order's admission)",
     "core/instances.py::on_radio": "the radio's variant (claims_if, needs_if): the component it is given, C1 order + launch",
     "core/instances.py::_needed": "the variant itself (stack_as: needs_if by the radios saved on each backend)",
+    "core/instances.py::as_running.running": "a running component's claims by the radios it is told on",
     "core/lifecycle.py::Lifecycle.missing_requirements": "the component it is given",
     "core/manifest.py::_validate_graph": "load: the manifest as declared",
     "core/manifest.py::_validate_graph._visit": "load: the manifest as declared",
