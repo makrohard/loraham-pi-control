@@ -426,7 +426,7 @@ def test_an_entry_shows_the_newest_clone_build_or_test_log_and_no_log_yet_before
     pages = [a["href"] for a in doc.find("a", class_="pagelink")]
     assert f"/logs/radiolib?job={ai}" in pages                          # a logged entry: "page ›" to its log
     assert "/stacks/daemon/menu/build-libch341" in pages                # no log yet: its menu page (plan v4: one
-    #                                                                     "page ›" per level, test_u4_menu_pages)
+    #                                                                     "page ›" per level, test_menu_pages)
     r = c.get("/stacks/daemon/menu/build-radiolib")                     # its own page: the job log
     assert r.status_code == 302 and r.headers["Location"].endswith(f"/logs/radiolib?job={ai}")
     assert "no log yet" in _html(c, "/stacks/daemon/menu/build-libch341")   # none: its menu page says so
