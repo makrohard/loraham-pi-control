@@ -64,7 +64,7 @@ the last one). What LHPC carries or accepts meanwhile, and what retires it:
 LHPC maintains the forks `makrohard/LoRaHAM_Daemon` and `makrohard/LoRaHAM_Voice` itself; they are the
 pinned sources and wait for no upstream.
 
-The bot moves the other pinned sources, except those its policy marks `manual` (among them the Meshtastic
+The bot moves every pinned source, except those its policy marks `manual` (among them the Meshtastic
 firmware and bridge): it reports these, and a maintainer moves them
 ([bot README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md#what-it-moves)).
 
