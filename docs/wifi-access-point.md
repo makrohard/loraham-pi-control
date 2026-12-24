@@ -55,8 +55,9 @@ command when it is missing.
   `https://10.42.0.1:8443`).
 - **Prefer** (exactly one stored network): its profile gets `autoconnect yes`, priority 10,
   so NM picks it at boot when visible; while the box sits on the AP a watchdog retries it
-  every 10 minutes, but not while a client is associated with the AP (`iw` station table) or within
-  3 minutes after, and **Retry … now** forces an attempt. **Stop preferring** clears it.
+  every 10 minutes. It looks once a minute whether the AP is idle (`iw` station table): automatic retries wait
+  until three minutes after the last check that found a client or could not establish that the AP was idle.
+  **Retry … now** forces an attempt. **Stop preferring** clears it.
 - **Reconnect** and **Forget** for stored networks; **Back to AP mode** switches now and
   clears the preference so the watchdog does not re-join.
 

@@ -66,12 +66,16 @@ Decisions use the real TCP peer (`$remote_addr`); nginx blanks client-supplied
 values.
 
 Remote exposure needs a bind of `0.0.0.0`, at least one allowed source CIDR and a confirm
-phrase: `enable-remote` for a private range with a cert-requiring mode, `enable-remote-danger`
-for a public range (`0.0.0.0/0`), `no-auth` or plain `http` (the Monitor then
-warns in red for `no-auth`, in yellow when it is https and the verified firewall limits it to the allowed range, and in yellow for a public range). `lhpc webserver configure`
-asks for the second phrase when its change,
+phrase: `enable-remote-danger` for a public range (`0.0.0.0/0`), `no-auth` or plain `http`,
+`enable-remote` for the rest. `lhpc webserver configure` asks for `enable-remote-danger` when its change,
 of the access mode or of the bind, newly opens the console to the network with `no-auth`. IPv6 CIDRs are rejected; `::1`
 counts for local access only.
+
+The Monitor shows a listener reachable from other machines by its worst point:
+
+- **red**: plain `http`, or `no-auth` (one exception below);
+- **yellow**: `no-auth` over https when the verified firewall limits it to an allowed range that is not public;
+  a public range with client certificates over https.
 
 With the managed firewall in use, exposure (`apply` and the boot-time bind) is gated on its live
 receipt ([the three status dimensions](firewall.md#the-three-status-dimensions-and-why-green-is-strict)).

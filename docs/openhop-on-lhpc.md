@@ -69,7 +69,8 @@ display an error's text). Sending an unchanged value passes, so those pages save
 
 ## Name, behaviour, password, identity, duty cycle
 
-These five live only in openHop's file, so LHPC and openHop never show different values:
+openHop's file is authoritative for these five after the first repeater-mode start, and LHPC Settings shows
+its values:
 
 - **Repeater running:** change them in openHop. LHPC Settings shows the file's values and
   refuses a save with "the repeater is running: change it in openHop".
