@@ -88,7 +88,8 @@ def test_get_stacks_never_probes_even_with_a_populated_cache(web, tmp_path):
     ds = _repo(tmp_path, "src/loraham-daemon")
     su.record(Paths(runtime_root=tmp_path), {"loraham-daemon": {**_entry_for(su.BEHIND, A), "lane_key": _key(tmp_path)}}, now=1000)
     fake = FakeSystem(commands=_git_src(ds, A), paths=_fs_paths(ds))
-    web(system=fake.system).get("/stacks")
+    r = web(system=fake.system).get("/stacks")
+    assert htmlq.parse(r.get_data(as_text=True)).find("a", class_="update-link")     # anchor: the cached state is shown
     assert not _probed(fake)
 
 

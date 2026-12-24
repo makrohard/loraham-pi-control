@@ -301,7 +301,8 @@ def test_a_log_pages_crumbs_follow_the_entrys_label(tmp_path, web, monkeypatch):
 
 def test_the_firewall_log_has_no_back_link(tmp_path, web):
     c, _svc = _client(web, tmp_path)
-    assert "← Firewall" not in _html(c, "/firewall/logs")
+    html = _html(c, "/firewall/logs")
+    assert parse(html).present("log-card") and "← Firewall" not in html
 
 
 # ---- the Apps page's "logs" links go; Home keeps its (plan §2b, v4 B1) ----------------------------------------------

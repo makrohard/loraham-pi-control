@@ -686,7 +686,7 @@ def test_spawn_param_ignored_when_marker_matches(tmp_path, web):
     (logs / f"auto-install-{rid[:8]}.log").write_text("normal run output\n")
     c, svc = _client(web, tmp_path)
     body = c.get(f"/auto-install?spawn={rid}").data.decode()
-    assert "Run could not start" not in body
+    assert 'id="ai-complog"' in body and "Run could not start" not in body      # the run's own card stands there
 
 
 @pytest.mark.needs_session

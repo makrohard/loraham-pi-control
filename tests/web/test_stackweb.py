@@ -1078,8 +1078,9 @@ def test_panel_renders_with_the_bypass_warning(tmp_path, web):
 
 def test_panel_absent_for_a_stack_without_a_web_ui(tmp_path, web):
     c, _ = _app(web, tmp_path)
-    body = c.get("/stacks").get_data(as_text=True)
-    assert 'id="stack-webserver-daemon"' not in body
+    doc = parse(c.get("/stacks?open=daemon").get_data(as_text=True))       # the panel would be in the deferred body
+    assert doc.present("stack-settings-daemon")
+    assert not [d["id"] for d in doc.find("details") if "stack-webserver-daemon" in (d["id"] or "")]
 
 
 def _fake(tmp_path, listeners=(), nginx_ok=True):

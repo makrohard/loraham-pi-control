@@ -461,8 +461,9 @@ def test_a_refused_reset_keeps_the_live_values_in_the_fields(box):
 def test_reset_forgets_what_was_applied(box):
     b = box("meshcore")
     b.post("/apply", b.form(CADWAIT="500"))
+    assert b.again()["applied_CADWAIT"] == "500"
     b.post("/reset", b.again())
-    assert "applied_CADWAIT" not in b.again()
+    assert "dp_CADWAIT" in b.again() and "applied_CADWAIT" not in b.again()
 
 
 # ---- Stack defaults ----

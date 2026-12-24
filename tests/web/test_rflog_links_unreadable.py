@@ -24,7 +24,9 @@ def test_a_logs_path_that_cannot_be_listed_is_named_not_shown_as_no_files(web, t
 def test_an_absent_logs_directory_has_no_files_and_no_warning(web, tmp_path, daemon_record):
     radios_fixture.write(tmp_path)
     assert not (tmp_path / "logs").exists()
-    assert "cannot be listed" not in _dashboard(web, tmp_path, daemon_record)                    # no warning of any error kind
+    page = _dashboard(web, tmp_path, daemon_record)
+    assert page.count("RF log:") == 2, page.count("RF log:")      # anchor: the rows the warning would stand in
+    assert "cannot be listed" not in page                         # no warning of any error kind
 
 
 def test_a_readable_logs_directory_links_its_radios_file(web, tmp_path, daemon_record):

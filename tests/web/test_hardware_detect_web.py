@@ -20,11 +20,11 @@ def _box(web, tmp_path, monkeypatch, procs=()):
     return web()
 
 
-def _detect(client, csrf, page="/hardware/radio/r2", **form):
+def _detect(client, csrf, page="/hardware/radio/r2", show="", **form):
     token = csrf(client, page)
     resp = client.post("/hardware/detect", data={"_csrf": token, "back": page, **form})
     assert resp.status_code == 302, resp.status_code
-    return resp.headers["Location"], " ".join(html.unescape(client.get(page).get_data(as_text=True)).split())
+    return resp.headers["Location"], " ".join(html.unescape(client.get(show or page).get_data(as_text=True)).split())
 
 
 def _result(page, key):
@@ -59,14 +59,17 @@ def test_the_result_line_shows_next_to_its_button(web, tmp_path, monkeypatch, cs
     monkeypatch.setattr(run, "detect_radio", lambda svc, rid: run.Detected(outcome, line, "sx127x"))
     _where, page = _detect(c, csrf, kind="radio", rid="r2")
     assert _result(page, "r2") == (outcome, css, line)
-    assert "r2: " not in c.get("/hardware/radio/r1").get_data(as_text=True)    # only on the page it was pressed on
+    _where, page = _detect(c, csrf, show="/hardware/radio/r1", kind="radio", rid="r2")
+    assert _result(page, "r1") is None and line not in page                    # only beside the button that was pressed
 
 
 def test_the_result_shows_once(web, tmp_path, monkeypatch, csrf):
     c = _box(web, tmp_path, monkeypatch)
     monkeypatch.setattr(run, "detect_radio", lambda svc, rid: run.Detected("found", "r2: SX127x found", "sx127x"))
-    _detect(c, csrf, kind="radio", rid="r2")
-    assert "r2: SX127x found" not in c.get("/hardware").get_data(as_text=True)
+    _where, page = _detect(c, csrf, kind="radio", rid="r2")
+    assert _result(page, "r2") == ("found", "ok", "r2: SX127x found")
+    again = c.get("/hardware/radio/r2").get_data(as_text=True)
+    assert _result(again, "r2") is None and "r2: SX127x found" not in again
 
 
 def test_an_addable_stick_has_detect_and_its_result(web, tmp_path, monkeypatch, csrf):

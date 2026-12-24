@@ -82,7 +82,7 @@ def test_an_unsafe_task_is_listed(web, tmp_path, monkeypatch):
 
 def test_nothing_is_listed_for_a_stack_the_operator_stopped(web, tmp_path, monkeypatch):
     page = _home(web, _svc(tmp_path, monkeypatch))
-    assert 'id="needs-attention"' not in page     # W285: Home keeps its radio cards (DEC-W57's removal withdrawn)
+    assert 'id="radio-r2"' in page and 'id="needs-attention"' not in page     # Home keeps its radio cards
 
 
 def test_one_x_hides_the_set_until_it_changes(web, tmp_path, monkeypatch, csrf):

@@ -1383,6 +1383,7 @@ def test_an_up_to_date_console_offers_no_update_confirm(tmp_path, monkeypatch, w
 
 def test_clean_tree_confirm_shows_neither_banner_nor_checkbox(tmp_path, monkeypatch, web, csrf):
     body = _confirm_body(web, csrf, tmp_path, monkeypatch)      # clean + fast-forwardable (the normal case)
+    assert 'name="confirmed"' in body                           # anchor: this is the confirm page
     assert 'name="overwrite"' not in body
     assert "Local changes are present" not in body
     assert "These paths would be discarded" not in body
@@ -1841,9 +1842,10 @@ def test_restart_required_chip_on_stack_page_and_dashboard(tmp_path, web):
 
 
 def test_no_chip_without_flag(web):
-    c = web()
-    assert "Restart required" not in c.get("/stacks").get_data(as_text=True)
-    assert "Restart required" not in c.get("/").get_data(as_text=True)
+    c = web(cmdlines={555: ["loraham_chat"]})                   # the box of the test above, without its flag
+    body, dash = (c.get(url).get_data(as_text=True) for url in ("/stacks?open=chat", "/"))
+    assert 'id="stack-settings-chat"' in body and "Restart required" not in body       # the lazy body is on the page
+    assert "LoRaHAM Chat ✓ running" in parse(dash).text and "Restart required" not in dash
 
 
 # --- M7: Clean all confirm flow (typed stack id, zero mutation on mismatch) -------------------
@@ -2567,6 +2569,8 @@ def test_the_gps_card_never_renders_a_coordinate(tmp_path, web):
     save_gps(svc._paths, source="fixed", fixed_lat="51.4779", fixed_lon="-0.0015", fixed_alt="45")
     svc._invalidate_config()
     body = web(guard=ReadOnlyGuard).get("/stacks").get_data(as_text=True)
+    fields = [parse(body).find("input", name=name)[0] for name in ("gps_lat", "gps_lon")]
+    assert [f["placeholder"] for f in fields] == ["set — blank keeps it"] * 2             # anchor: both are set
     for coord in ("51.4779", "-0.0015"):
         assert coord not in body, f"{coord} leaked into the page"
 

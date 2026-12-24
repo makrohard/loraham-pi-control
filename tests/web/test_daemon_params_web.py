@@ -61,7 +61,9 @@ def test_apply_live_rejected_server_side_when_not_running(tmp_path):
 
 def test_meshtastic_has_no_daemon_panel(web):
     body = web().get("/stacks?open=meshtastic").get_data(as_text=True)   # force its lazy body inline
-    assert "Daemon radio parameters" not in _row(body, "meshtastic").text   # direct-SPI: no daemon panel
+    row = _row(body, "meshtastic")
+    assert row.present("stack-settings-meshtastic")                         # anchor: the row's body is on the page
+    assert "Daemon radio parameters" not in row.text                        # direct-SPI: no daemon panel
 
 
 def test_daemon_panel_follows_upper_band_switch(web):
@@ -134,10 +136,11 @@ def test_dp1_no_longer_opens_every_daemon_panel(web):
 def test_save_rejects_out_of_range(web, csrf):
     c = web()
     tok = csrf(c)
-    c.post("/stacks/meshcom/daemon-params",
-           data={"_csrf": tok, "radio": "r1", "dp_CADIDLE": "99999", "dp_CADWAIT": ""})
+    r = c.post("/stacks/meshcom/daemon-params",
+               data={"_csrf": tok, "radio": "r1", "dp_CADIDLE": "99999", "dp_CADWAIT": ""})
+    assert r.status_code == 302
     body = c.get("/stacks?open=meshcom").get_data(as_text=True)   # meshcom panel force-opened (lazy body)
-    assert 'value="99999"' not in body                       # rejected, not stored
+    assert 'name="dp_CADIDLE"' in body and 'value="99999"' not in body       # rejected, not stored
 
 
 @pytest.mark.contract

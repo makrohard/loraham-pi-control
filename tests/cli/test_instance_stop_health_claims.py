@@ -36,10 +36,12 @@ def test_b3_a_disabled_radios_instance_is_stopped(box, tmp_path, capsys):
 
 
 def test_b4_a_running_instance_without_its_readiness_port_is_not_already_healthy(box, tmp_path):
-    # kiss@r3's process runs and r3's daemon is READY, but 127.0.0.1:8267 does not listen: the start runs.
+    # kiss@r3's process runs and r3's daemon is READY, but 127.0.0.1:8267 does not listen: no second launch,
+    # and the start says to stop it first.
     run = box((R1, R2_868, R3), procs={4200: kiss_on("r3", tmp_path)})
     rc, out, launches = run("start", "kiss@r3")
     assert "already healthy" not in out, out
+    assert launches == [] and "lhpc stack stop kiss@r3" in out, (launches, out)
 
 
 def test_b4_the_bare_stacks_degraded_state_is_kept(box, tmp_path):

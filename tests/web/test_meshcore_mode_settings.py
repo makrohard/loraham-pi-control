@@ -139,6 +139,7 @@ def test_the_running_hint_shows_only_when_running_and_saved_differ(tmp_path, web
 def test_a_stack_without_a_mode_param_shows_no_mode_block(tmp_path, web):
     _box(tmp_path)
     doc = parse(web().get("/stacks?open=kiss&cfg=kiss&radio=r3").get_data(as_text=True))
+    assert doc.present("cfg-form-kiss")                                    # anchor: KISS's settings form is on the page
     assert not doc.find("section", class_="cfgmode")
 
 

@@ -109,7 +109,7 @@ def test_r7_the_meshtastic_stacks_channel_refusal_names_the_web_client_control(w
 def test_r8_control_another_stack_has_no_web_client_control(web, tmp_path):
     client, _svc = _console(web, tmp_path)
     doc = parse(client.get("/stacks/kiss/body").get_data(as_text=True))
-    assert not doc.present("webclient-line")
+    assert doc.present("stack-install-kiss") and not doc.present("webclient-line")
 
 
 def _fields(doc, form):
