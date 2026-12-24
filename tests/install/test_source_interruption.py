@@ -246,10 +246,10 @@ def test_a_directory_on_a_recycled_inode_in_carrying_is_never_removed(tmp_path, 
 
     def power_loss(src_fd, dst_fd, rels):
         raise _PowerLoss()                                   # stops before the carry writes
-    monkeypatch.setattr(source_fs, "carry_extras", power_loss)
-    with pytest.raises(_PowerLoss):
-        run()
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        faults.setattr(source_fs, "carry_extras", power_loss)
+        with pytest.raises(_PowerLoss):
+            run()
     jf = next(p for p in (root / "state" / "source-txn").iterdir() if p.suffix == ".json")
     j = json.loads(jf.read_text())
     assert j["state"] == "carrying"

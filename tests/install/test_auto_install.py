@@ -652,11 +652,11 @@ def test_spawn_failure_removes_reservation(tmp_path, monkeypatch):
 @pytest.mark.needs_session
 def test_spawn_failure_with_stuck_reservation_is_recovery_blocked(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
-    _spawnable(svc, monkeypatch, spawn_ok=False)
-    monkeypatch.setattr(ai_mod, "clear_reservation", lambda paths: False)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    assert ln is None and "acknowledge" in err                   # explicit recovery-blocked
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _spawnable(svc, faults, spawn_ok=False)
+        faults.setattr(ai_mod, "clear_reservation", lambda paths: False)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
+        assert ln is None and "acknowledge" in err                   # explicit recovery-blocked
     gate = _svc(tmp_path)._auto_install_gate()
     assert "acknowledge" in gate                                 # blocked for new runs
     assert "no child process remains" in gate                    # ...with truthful proof
@@ -840,17 +840,17 @@ def test_bind_persist_failure_sigterm_proven_clears_reservation(tmp_path, monkey
     # reservation is safely removed — a later run can start. NO SIGKILL is ever sent.
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    monkeypatch.setattr(ai_mod, "bind_reservation",
-                        lambda *a, **k: False)                   # persist fails
-    sent = _record_signals(monkeypatch)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    assert ln is None and "was stopped" in err
-    import signal as _signal
-    assert _signal.SIGKILL not in sent                           # NEVER SIGKILL
-    assert _signal.SIGTERM in sent
-    kids[0].wait(timeout=5)
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        faults.setattr(ai_mod, "bind_reservation",
+                       lambda *a, **k: False)                   # persist fails
+        sent = _record_signals(faults)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
+        assert ln is None and "was stopped" in err
+        import signal as _signal
+        assert _signal.SIGKILL not in sent                           # NEVER SIGKILL
+        assert _signal.SIGTERM in sent
+        kids[0].wait(timeout=5)
     assert ai_mod.read_reservation(svc._paths)[0] == "absent"  # cleared after proof
     svc2 = _svc(tmp_path)
     _spawnable(svc2, monkeypatch)
@@ -866,21 +866,21 @@ def test_identity_capture_failure_unproven_is_recovery_blocked(tmp_path, monkeyp
     from lhpc.core import procident
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    real_ident = procident.proc_identity
-    monkeypatch.setattr(procident, "proc_identity",
-                        lambda pid: real_ident(pid) if pid == os.getpid() else None)
-    sent = _record_signals(monkeypatch)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    assert ln is None
-    assert "ORPHAN RISK" in err and "acknowledge" in err          # truthful, actionable
-    assert "no untracked child" not in err                        # never a false claim
-    import signal as _signal
-    assert _signal.SIGKILL not in sent                            # NEVER SIGKILL
-    assert kids[0].poll() is None                                 # child really alive
-    assert ai_mod.read_reservation(svc._paths)[0] == "valid"    # evidence retained
-    assert _svc(tmp_path)._auto_install_gate() != ""                      # new runs blocked
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        real_ident = procident.proc_identity
+        faults.setattr(procident, "proc_identity",
+                       lambda pid: real_ident(pid) if pid == os.getpid() else None)
+        sent = _record_signals(faults)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
+        assert ln is None
+        assert "ORPHAN RISK" in err and "acknowledge" in err          # truthful, actionable
+        assert "no untracked child" not in err                        # never a false claim
+        import signal as _signal
+        assert _signal.SIGKILL not in sent                            # NEVER SIGKILL
+        assert kids[0].poll() is None                                 # child really alive
+        assert ai_mod.read_reservation(svc._paths)[0] == "valid"    # evidence retained
+        assert _svc(tmp_path)._auto_install_gate() != ""                      # new runs blocked
     kids[0].terminate()                                           # test cleanup
     kids[0].wait(timeout=5)
 
@@ -891,16 +891,16 @@ def test_job_tracking_failure_sigterm_proven(tmp_path, monkeypatch):
     # also SIGTERM-only; proven exit clears the reservation.
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    monkeypatch.setattr(jobs, "write_job_marker",
-                        lambda paths, *a, **k: False)              # tracking fails
-    sent = _record_signals(monkeypatch)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    assert ln is None and "was stopped" in err, err
-    import signal as _signal
-    assert _signal.SIGKILL not in sent
-    kids[0].wait(timeout=5)
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        faults.setattr(jobs, "write_job_marker",
+                       lambda paths, *a, **k: False)              # tracking fails
+        sent = _record_signals(faults)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
+        assert ln is None and "was stopped" in err, err
+        import signal as _signal
+        assert _signal.SIGKILL not in sent
+        kids[0].wait(timeout=5)
     assert ai_mod.read_reservation(svc._paths)[0] == "absent"
 
 
@@ -949,11 +949,11 @@ def test_reservation_clear_failure_on_early_refusal_is_typed(tmp_path, monkeypat
     # Pre-boundary running refusal + reservation clear failure: the result is a TYPED
     # incomplete (never only the original refusal), and status stays safe-side.
     svc = _svc(tmp_path, cmdlines={555: ["loraham-kiss-tnc"]})
-    monkeypatch.setattr(ai_mod, "clear_reservation", lambda paths: False)
-    r = svc.auto_install(apply=True, emit=lambda s: None)
-    assert not r.ok
-    assert "cleanup INCOMPLETE" in r.summary and "acknowledge" in r.summary
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        faults.setattr(ai_mod, "clear_reservation", lambda paths: False)
+        r = svc.auto_install(apply=True, emit=lambda s: None)
+        assert not r.ok
+        assert "cleanup INCOMPLETE" in r.summary and "acknowledge" in r.summary
     # The reservation that could not be cleared still refuses a new run; its owner lives, so nothing is to acknowledge.
     assert "reserved" in _svc(tmp_path)._auto_install_gate() and _svc(tmp_path).auto_install_recovery_reason() == ""
 
@@ -1156,12 +1156,12 @@ def test_orphan_risk_phase_requires_confirmed_ack(tmp_path, monkeypatch):
     from lhpc.core import procident
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    real_ident = procident.proc_identity
-    monkeypatch.setattr(procident, "proc_identity",
-                        lambda pid: real_ident(pid) if pid == os.getpid() else None)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        real_ident = procident.proc_identity
+        faults.setattr(procident, "proc_identity",
+                       lambda pid: real_ident(pid) if pid == os.getpid() else None)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
     assert ln is None and "ORPHAN RISK" in err
     st, res = ai_mod.read_reservation(svc._paths)
     assert st == "valid" and res["phase"] == "orphan-risk"       # terminal phase
@@ -1186,12 +1186,12 @@ def test_unverified_tracking_is_orphan_risk_whatever_its_message_says(tmp_path, 
     # message is reworded (no 'ORPHAN RISK' in it) still leaves the confirmed-recovery record.
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    monkeypatch.setattr(svc, "_track_or_terminate",
-                        lambda *a, **k: (jobs.TrackOutcome.TERMINATION_UNVERIFIED,
-                                         "reworded: the stop was not proven"))
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        faults.setattr(svc, "_track_or_terminate",
+                       lambda *a, **k: (jobs.TrackOutcome.TERMINATION_UNVERIFIED,
+                                        "reworded: the stop was not proven"))
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
     assert ln is None
     st, res = ai_mod.read_reservation(svc._paths)
     assert st == "valid" and res["phase"] == "orphan-risk" and res["pid"] == kids[0].pid
@@ -1224,10 +1224,10 @@ def test_rebind_write_failure_yields_orphan_risk(tmp_path, monkeypatch):
                 break
             time.sleep(0.05)
         return name + ".log", p.pid
-    monkeypatch.setattr(Lifecycle, "spawn_job", fake_spawn)
-    monkeypatch.setattr(ai_mod, "bind_reservation", lambda *a, **k: False)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        faults.setattr(Lifecycle, "spawn_job", fake_spawn)
+        faults.setattr(ai_mod, "bind_reservation", lambda *a, **k: False)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
     assert ln is None and "ORPHAN RISK" in err
     st, res = ai_mod.read_reservation(svc._paths)
     assert st == "valid" and res["phase"] == "orphan-risk" and res["pid"] == kids[0].pid
@@ -1384,16 +1384,16 @@ def test_identity_lookup_exception_settles_unproven(tmp_path, monkeypatch):
     from lhpc.core import procident
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    real_ident = procident.proc_identity
-    def ident(pid):
-        if pid == os.getpid():
-            return real_ident(pid)
-        raise RuntimeError("proc read exploded")
-    monkeypatch.setattr(procident, "proc_identity", ident)
-    sent = _record_signals(monkeypatch)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        real_ident = procident.proc_identity
+        def ident(pid):
+            if pid == os.getpid():
+                return real_ident(pid)
+            raise RuntimeError("proc read exploded")
+        faults.setattr(procident, "proc_identity", ident)
+        sent = _record_signals(faults)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
     import signal as _signal
     assert ln is None and "ORPHAN RISK" in err
     assert _signal.SIGKILL not in sent
@@ -1409,13 +1409,13 @@ def test_identity_lookup_exception_settles_unproven(tmp_path, monkeypatch):
 def test_tracker_exception_settles(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    def boom(life, ln, pid, cid, op):
-        raise RuntimeError("marker io exploded")
-    monkeypatch.setattr(svc, "_track_or_terminate", boom)
-    sent = _record_signals(monkeypatch)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        def boom(life, ln, pid, cid, op):
+            raise RuntimeError("marker io exploded")
+        faults.setattr(svc, "_track_or_terminate", boom)
+        sent = _record_signals(faults)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
     import signal as _signal
     assert ln is None and "auto-install start failed" in err
     assert _signal.SIGKILL not in sent
@@ -1432,13 +1432,13 @@ def test_orphan_risk_persistence_failure_leaves_blocking_residual(tmp_path, monk
     from lhpc.core import procident
     svc = _svc(tmp_path)
     kids = []
-    _real_child_spawn(svc, monkeypatch, kids)
-    real_ident = procident.proc_identity
-    monkeypatch.setattr(procident, "proc_identity",
-                        lambda pid: real_ident(pid) if pid == os.getpid() else None)
-    monkeypatch.setattr(ai_mod, "write_orphan_risk", lambda *a, **k: False)
-    ln, err = svc.spawn_auto_install_job(_sel(svc))
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        _real_child_spawn(svc, faults, kids)
+        real_ident = procident.proc_identity
+        faults.setattr(procident, "proc_identity",
+                       lambda pid: real_ident(pid) if pid == os.getpid() else None)
+        faults.setattr(ai_mod, "write_orphan_risk", lambda *a, **k: False)
+        ln, err = svc.spawn_auto_install_job(_sel(svc))
     assert ln is None
     assert "ORPHAN RISK" in err and "record not saved" in err.lower()
     assert "inspect/terminate" in err.lower() and "acknowledge" in err.lower()

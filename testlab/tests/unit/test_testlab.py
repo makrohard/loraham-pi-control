@@ -1487,28 +1487,28 @@ def test_a_simulated_reboot_refuses_while_the_old_group_is_not_proven_gone(tmp_p
     proc, child, _launch_id = _owned_group_with_descendant(tmp_path, boot1)
     real_killpg = os.killpg                  # ops.os IS os: the fakes must not call themselves
     try:
-        if fault == "leader-only":
-            monkeypatch.setattr(ops.os, "killpg", lambda pgid, sig: os.kill(pgid, sig)
-                                if sig else real_killpg(pgid, sig))
-        elif fault == "eperm":
-            def eperm(pgid, sig):
-                if sig:
-                    raise PermissionError(1, "Operation not permitted")
-                return real_killpg(pgid, sig)
-            monkeypatch.setattr(ops.os, "killpg", eperm)
-        else:
-            (tmp_path / "state" / "owned" / "broken.json").write_text("{not json")
-        from lhpc.core.lifecycle import Lifecycle
-        monkeypatch.setattr(Lifecycle, "STOP_WAIT_S", 0.5)
-        assert ops.power(ControllerService(paths=paths), "reboot") != 0
-        assert supervisor.boot_file(paths).read_text().strip() == boot1
-        err = capsys.readouterr().err
-        want = "broken.json" if fault == "malformed-record" else f"pgid {proc.pid}"
-        assert want in err, err
-        if fault == "leader-only":
-            assert not _gone(child)
+        with monkeypatch.context() as faults:
+            if fault == "leader-only":
+                faults.setattr(ops.os, "killpg", lambda pgid, sig: os.kill(pgid, sig)
+                               if sig else real_killpg(pgid, sig))
+            elif fault == "eperm":
+                def eperm(pgid, sig):
+                    if sig:
+                        raise PermissionError(1, "Operation not permitted")
+                    return real_killpg(pgid, sig)
+                faults.setattr(ops.os, "killpg", eperm)
+            else:
+                (tmp_path / "state" / "owned" / "broken.json").write_text("{not json")
+            from lhpc.core.lifecycle import Lifecycle
+            faults.setattr(Lifecycle, "STOP_WAIT_S", 0.5)
+            assert ops.power(ControllerService(paths=paths), "reboot") != 0
+            assert supervisor.boot_file(paths).read_text().strip() == boot1
+            err = capsys.readouterr().err
+            want = "broken.json" if fault == "malformed-record" else f"pgid {proc.pid}"
+            assert want in err, err
+            if fault == "leader-only":
+                assert not _gone(child)
     finally:
-        monkeypatch.undo()
         _reap_group(proc)
     if fault == "malformed-record":
         assert proc.returncode == -signal.SIGKILL      # the provable group was still killed
@@ -1535,7 +1535,6 @@ def test_a_dead_leader_with_a_live_descendant_keeps_the_boot_id(tmp_path, monkey
         assert f"pgid {proc.pid}" in capsys.readouterr().err
         assert not _gone(child)                         # nothing signalled the descendant
     finally:
-        monkeypatch.undo()
         _reap_group(proc)
 
 

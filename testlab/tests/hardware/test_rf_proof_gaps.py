@@ -883,9 +883,9 @@ def run_reader(tmp_path, monkeypatch, run, answers):
     sd = tmp_path / "s"
     sd.mkdir()
     srv = socket.socket(socket.AF_UNIX)
-    monkeypatch.chdir(sd)
-    srv.bind("loraconf-r9.sock")
-    monkeypatch.undo()
+    with monkeypatch.context() as there:
+        there.chdir(sd)
+        srv.bind("loraconf-r9.sock")
     srv.listen(len(answers))
     got = []
 

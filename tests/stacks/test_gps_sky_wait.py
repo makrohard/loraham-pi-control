@@ -14,6 +14,8 @@ import pytest
 
 from lhpc.core import gps as _gps
 
+_SHIPPED_MEMO_S, _SHIPPED_WAIT_S = _gps.SKY_MEMO_S, _gps.SKY_WAIT_S     # before the isolation fixture sets its own
+
 VERSION = b'{"class":"VERSION","release":"3.25","proto_major":3,"proto_minor":15}\n'
 DEV_A = b'{"class":"DEVICES","devices":[{"path":"/dev/ttyACM0","driver":"u-blox"}]}\n'
 
@@ -184,10 +186,9 @@ def test_a_tpv_that_ends_the_wait_is_not_taken_and_the_kept_time_ages_on(fake_cl
     assert r["time_age"] == pytest.approx(3.2, abs=1e-9)
 
 
-def test_the_memo_covers_the_measured_worst_miss(monkeypatch):
+def test_the_memo_covers_the_measured_worst_miss():
     # ~27 s measured (a 5.5 s read cycle against the 5.0 s list period); the wait covers a period.
-    monkeypatch.undo()              # the shipped values, not the isolation fixture's
-    assert _gps.SKY_MEMO_S >= 30.0 and _gps.SKY_WAIT_S >= 6.0
+    assert _SHIPPED_MEMO_S >= 30.0 and _SHIPPED_WAIT_S >= 6.0
 
 
 # --- the field cadence ---------------------------------------------------------------------------

@@ -2133,18 +2133,18 @@ def test_stale_units_after_an_applied_update_are_the_named_state_units_stale(
     svc, _fake = op_svc(_WEB_INACTIVE, invocation=(path != "operator"))
     if path != "operator":
         _write_request(tmp_path, "normal")
-    monkeypatch.setattr(ControllerService, "self_update_apply",
-                        lambda self, *, force=False, stop_console=None: ActionResult(True, "applied", data={}))
-    monkeypatch.setattr(ControllerService, "_refresh_units_post_update",
-                        lambda self: (False, "units still not canonical"))
-    res = (svc.self_update_apply_operator() if path == "operator"
-           else svc.self_update_run_service())
-    assert res.ok is False and "units-stale" in res.summary, res.summary
-    assert res.next_commands == ["lhpc self-update --repair-integration"]
-    assert svc.units_stale()                                      # journaled
-    assert any("units-stale" in d and "lhpc self-update --repair-integration" in d
-               for d in svc.status().details), svc.status().details
-    monkeypatch.undo()
+    with monkeypatch.context() as faults:
+        faults.setattr(ControllerService, "self_update_apply",
+                       lambda self, *, force=False, stop_console=None: ActionResult(True, "applied", data={}))
+        faults.setattr(ControllerService, "_refresh_units_post_update",
+                       lambda self: (False, "units still not canonical"))
+        res = (svc.self_update_apply_operator() if path == "operator"
+               else svc.self_update_run_service())
+        assert res.ok is False and "units-stale" in res.summary, res.summary
+        assert res.next_commands == ["lhpc self-update --repair-integration"]
+        assert svc.units_stale()                                      # journaled
+        assert any("units-stale" in d and "lhpc self-update --repair-integration" in d
+                   for d in svc.status().details), svc.status().details
     monkeypatch.setattr(ControllerService, "_repair_integration_steps",
                         lambda self, *, restart=True: ActionResult(False, "refused"))
     assert not svc.self_update_repair_integration(restart=False).ok

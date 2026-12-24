@@ -5090,11 +5090,12 @@ def test_an_update_whose_build_does_not_happen_ends_in_needs_rebuild(
     fails = how == "the build fails"
     svc = _built_svc(tmp_path, git, make_repo,
                      build_sh=("exit 3\n" if fails else "printf built > out.bin\n"))
-    if not fails:
-        monkeypatch.setattr(ControllerService, "build",
-                            lambda self, sid, apply=False, **kw: ActionResult(
-                                False, "an uninstall is pending", data={"admission_blocked": "x"}))
-    res = svc.update("s", apply=True, source="dev")
+    with monkeypatch.context() as faults:
+        if not fails:
+            faults.setattr(ControllerService, "build",
+                           lambda self, sid, apply=False, **kw: ActionResult(
+                               False, "an uninstall is pending", data={"admission_blocked": "x"}))
+        res = svc.update("s", apply=True, source="dev")
     assert res.ok is False and "needs-rebuild" in res.summary, res.summary
     assert res.next_commands == ["lhpc build s --yes"]
     assert res.data["state"] == "needs-rebuild"
@@ -5104,7 +5105,6 @@ def test_an_update_whose_build_does_not_happen_ends_in_needs_rebuild(
         assert not svc.build("s", apply=True).ok        # still failing: the state stays
         assert any(d.endswith(" needs-rebuild") for d in svc.status_versions().details)
         return
-    monkeypatch.undo()
     assert svc.build("s", apply=True).ok                                # the one remedy
     assert not any("needs-rebuild" in d for d in svc.status_versions().details)
 
