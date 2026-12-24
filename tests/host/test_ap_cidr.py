@@ -474,7 +474,7 @@ _PERMS = ("org.freedesktop.NetworkManager.network-control:yes\n"
 class _FakeNm:
     """nmcli with its state: the lhpc-ap profile's ipv4.addresses ("" = NM's shared default) and the address the
     AP runs on. With `on` empty the box is a client of HomeNet (192.168.178.0/24) on wlan0. `ups` holds what the
-    next AP starts do: "ok" (also when it is empty), "fails", "no address"."""
+    next AP starts do: "ok" (also when it is empty), "fails", "no address", "old address"."""
 
     def __init__(self, addr="", on="", ups=()):
         self.addr, self.on, self.ups = addr, on, list(ups)
@@ -524,6 +524,8 @@ class _FakeNm:
         if "up" in args and AP_UUID in args:
             does = self.ups.pop(0) if self.ups else "ok"
             self.waits, self.on = does == "no address", (self.addr or "10.42.0.1/24") if does == "ok" else ""
+            if does == "old address":
+                self.on = "10.42.0.1/24"
             return (4, "", "device busy") if does == "fails" else (0, "", "")
         if "reapply" in args or "up" in args:
             return 0, "", ""
@@ -832,7 +834,7 @@ def _no_space(*_args, **_kw):
                                                ("", "", "10.42.0.1/24"),
                                                ("10.42.0.1/24", "10.43.0.1/24", "10.42.0.1/24")],
                          ids=["ap-on", "client", "no-address-named", "profile-edited-by-hand"])
-@pytest.mark.parametrize("fault", ["fails", "no address"])
+@pytest.mark.parametrize("fault", ["fails", "no address", "old address"])
 def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, fault, on, profile, back):
     svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on, addr=profile, ups=[fault])
     assert svc.network_ap_now(apply=True).ok
