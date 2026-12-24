@@ -230,6 +230,13 @@ def _isolated_runtime_root(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_pause_before_a_network_call_is_tried_again(monkeypatch):
+    """No test waits out the pause of `netbudget.wait_to_try_again` in real time."""
+    from lhpc.core import netbudget
+    monkeypatch.setattr(netbudget, "AGAIN_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_ci_branch(monkeypatch):
     """HERMETIC: tools/check_houserules.py judges the branch CI names (GITHUB_HEAD_REF, else GITHUB_REF_NAME), and
     every checker a test starts inherits the environment: the runner's own branch must never decide a test. A test

@@ -162,6 +162,60 @@ def box(tmp_path, git, make_repo, monkeypatch):
     return b
 
 
+@pytest.fixture
+def broken(box, monkeypatch):
+    """`broken(match, answers)`: the first real-runner calls whose argv `match` accepts get `answers`, one each, the
+    later ones really run; returns the list of `(argv, env, answer or None)` of every such call."""
+    def _plant(match, answers):
+        seen, left = [], list(answers)
+        for name in ("run", "run_streaming"):
+            real = getattr(backends.RealCommandRunner, name)
+
+            def call(self, argv, *a, _real=real, **kw):
+                if not match(argv):
+                    return _real(self, argv, *a, **kw)
+                seen.append((argv, kw.get("env"), left.pop(0) if left else None))
+                return seen[-1][2] or _real(self, argv, *a, **kw)
+            monkeypatch.setattr(backends.RealCommandRunner, name, call)
+        return seen
+    return _plant
+
+
+BROKE = CommandResult(128, "", "fatal: early EOF")
+
+
+def _is_clone(argv):
+    return argv[:2] == ["git", "clone"]
+
+
+@pytest.mark.parametrize("lane", ["stable", "dev", "pinned"])
+def test_an_install_whose_clone_breaks_off_clones_once_more(box, broken, lane):
+    clones = broken(_is_clone, [BROKE])
+    assert box.cli("install", "s", "--source", lane, "--yes") == 0
+    assert len(clones) == 2 and clones[1][2] is None and (box.dest / "f").exists()
+    # git itself ends a clone that hangs, on both tries, so a hanging one is tried again too
+    assert all(int(env["GIT_HTTP_LOW_SPEED_LIMIT"]) >= 1 and int(env["GIT_HTTP_LOW_SPEED_TIME"]) >= 60
+               for _argv, env, _r in clones), clones
+    log = (box.rt / "logs" / "adopt-app.log").read_text()
+    assert "exit 128" in log and "once more" in log, log
+
+
+@pytest.mark.parametrize("answers, tries", [
+    ([BROKE] * 3, 2), ([CommandResult(124, "", "", timed_out=True)] * 3, 1)], ids=["breaks off again", "out of time"])
+def test_a_clone_is_tried_at_most_twice_and_not_after_its_whole_time(box, broken, answers, tries):
+    clones = broken(_is_clone, answers)
+    assert box.cli("install", "s", "--source", "pinned", "--yes") != 0
+    assert len(clones) == tries and not box.dest.exists(), clones
+
+
+def test_the_clone_without_a_log_gets_the_same_stall_limit_and_second_try(box, broken, tmp_path):
+    clones = broken(_is_clone, [BROKE])
+    svc = box.svc()
+    comp = svc.stack("s").components[0]
+    assert svc._installer()._clone(comp.source, tmp_path / "c", "dev")
+    assert [bool(env and env["GIT_HTTP_LOW_SPEED_TIME"]) for _a, env, _r in clones] == [True, True]
+
+
 def test_the_latest_release_beats_an_older_plain_tag_for_install_and_check(box):
     box.release = "v2.8.0.7239fe8"
     assert box.cli("install", "s", "--source", "stable", "--yes") == 0

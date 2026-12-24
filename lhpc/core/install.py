@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import (
     build_plan,
+    netbudget,
     provenance,
     reslock,
     runtime_fs,
@@ -161,6 +162,10 @@ class PlanAction:
     status: str = "planned"   # planned | exists | done | failed | skipped
     detail: str = ""
     provenance: str = ""      # provenance state of an activated source (see provenance.py)
+
+
+# git ends a clone that brought no byte for two minutes (a server at work sends a keep-alive every 5 s).
+_CLONE_ENV = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": "120"}
 
 
 def new_source_active(act: PlanAction) -> bool:
@@ -2508,12 +2513,25 @@ class Installer:
             # it: git is silent off-TTY, so a multi-minute clone over slow Wi-Fi otherwise looks
             # hung with its output buffered invisibly until completion. The
             # checkout and rev-parse steps stay on the buffered run().
-            t0 = time.monotonic()
-            if log_fh is not None and run_streaming is not None:
-                res = run_streaming([*argv[:2], "--progress", *argv[2:]], timeout, log_fh)
-            else:
-                res = run(argv, timeout)
-            took("clone", t0)
+            def attempt():
+                t0 = time.monotonic()
+                if log_fh is not None and run_streaming is not None:
+                    res = run_streaming([*argv[:2], "--progress", *argv[2:]], timeout, log_fh, env=_CLONE_ENV)
+                else:
+                    res = run(argv, timeout, env=_CLONE_ENV)
+                took("clone", t0)
+                return res
+
+            res = attempt()
+            # A clone that broke off is tried once more (git left `dest` empty); one that used up its whole time is not.
+            if res.returncode != 0 and not (res.timed_out or res.not_found) and netbudget.wait_to_try_again():
+                if log_fh is not None:
+                    try:
+                        log_fh.write(f"\n[git] clone failed (exit {res.returncode}); trying once more\n")
+                        log_fh.flush()
+                    except (OSError, ValueError):
+                        pass
+                res = attempt()
             if res.returncode != 0 and log_fh is not None and getattr(res, "timed_out", False):
                 # git's own output is already in the log; a KILLED clone would otherwise just
                 # stop mid-progress with no reason given.

@@ -1962,7 +1962,7 @@ def test_clone_buffered_fallback_without_streaming_runner(tmp_path):
     from lhpc.core.config import Config
     calls = []
     class _R:
-        def run(self, argv, timeout=None):
+        def run(self, argv, timeout=None, env=None):
             calls.append(tuple(argv))
             return type("C", (), {"returncode": 0, "stdout": "", "stderr": ""})()
     inst = Installer(Paths(runtime_root=tmp_path), (), Config(values={}),
@@ -1978,7 +1978,7 @@ def test_clone_without_log_fh_stays_buffered(tmp_path):
     from lhpc.core.config import Config
     calls = []
     class _R:
-        def run(self, argv, timeout=None):
+        def run(self, argv, timeout=None, env=None):
             calls.append(tuple(argv))
             return type("C", (), {"returncode": 0, "stdout": "", "stderr": ""})()
         def run_streaming(self, *a, **k):
