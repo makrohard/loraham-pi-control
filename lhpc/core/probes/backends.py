@@ -196,9 +196,10 @@ _FIXED_ENV = {
 # LHPC_QEMU_MIN_FREE_INODES is build-qemu.sh's inode-preflight knob: btrfs/xfs/overlay can report `df -i` favail as 0,
 # where the default 200000 check aborts; unset (a real Pi), the guard is unchanged. LHPC_MESHTASTIC_WEB_TARBALL is
 # meshtastic-web-assets.sh's offline input (a local build.tar, verified against the same sha256 pin; the test lab
-# sets it). GRAYWOLF_BASE_URL is graywolf-fetch.sh's download base, for a local copy (the recorded sha256 is
-# checked all the same; the test lab sets it). PLATFORMIO_BUILD_CACHE_DIR is PlatformIO's build cache: set, every
-# PlatformIO build shares it; unset, no cache. The test lab keys one by the develop sha.
+# sets it). GRAYWOLF_BASE_URL is graywolf-fetch.sh's download base, for a local copy of a pinned release (its
+# recorded sha256 is checked all the same; the test lab sets it). An update to a newer upstream release clears it.
+# PLATFORMIO_BUILD_CACHE_DIR is PlatformIO's build cache: set, every PlatformIO build shares it; unset, no cache. The
+# test lab keys one by the develop sha.
 for _k in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS",
            "PLATFORMIO_CORE_DIR", "IDF_TOOLS_PATH", "XDG_CACHE_HOME", "PIP_CACHE_DIR", "TMPDIR",
            "LHPC_QEMU_MIN_FREE_INODES", "LHPC_MESHTASTIC_WEB_TARBALL", "GRAYWOLF_BASE_URL",

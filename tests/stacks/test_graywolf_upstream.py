@@ -98,13 +98,14 @@ def test_upstream_update_fetches_verifies_and_remarks_built(tmp_path, monkeypatc
     gate stays satisfied. Refuses when not actually behind."""
     svc = _svc(tmp_path, installed="0.14.12")
     _cache(svc, "0.15.0")
-    calls = []
+    calls, envs = [], []
 
     class R:
         returncode = 0; stdout = ""; stderr = ""
 
-    def fake_run(argv, timeout=None):
+    def fake_run(argv, timeout=None, env=None):
         calls.append(argv)
+        envs.append(env)
         # emulate the fetch script swapping the tree: new stamp, marker removed
         if "graywolf-fetch.sh" in " ".join(argv):
             d = tmp_path / "build" / "tools" / "graywolf"
@@ -120,6 +121,7 @@ def test_upstream_update_fetches_verifies_and_remarks_built(tmp_path, monkeypatc
     # the fetch ran with --from-upstream for the cached version
     fetch = next(a for a in calls if "graywolf-fetch.sh" in " ".join(a))
     assert fetch[-1] == "--from-upstream" and "0.15.0" in fetch
+    assert envs[calls.index(fetch)] == {"GRAYWOLF_BASE_URL": ""}      # never a local copy that brings its own checksums
     # re-marked built -> the start gate is satisfied again
     assert svc.is_built(svc.stack("graywolf").main_component) is True
     # displayed version moved, no lingering update prompt
@@ -214,7 +216,7 @@ def test_update_reports_a_failed_restart_as_not_ok(tmp_path, monkeypatch):
     class R:
         returncode = 0; stdout = ""; stderr = ""
 
-    def fake_run(argv, timeout=None):
+    def fake_run(argv, timeout=None, env=None):
         if "graywolf-fetch.sh" in " ".join(argv):
             (tmp_path / "build" / "tools" / "graywolf" / ".lhpc-graywolf-version").write_text(
                 "0.15.0 arm64\n")
@@ -251,7 +253,7 @@ def test_upstream_update_holds_task_admission(tmp_path, monkeypatch):
 
     class R:
         returncode = 0; stdout = ""; stderr = ""
-    def fake_run(argv, timeout=None):
+    def fake_run(argv, timeout=None, env=None):
         if "graywolf-fetch.sh" in " ".join(argv):
             (tmp_path / "build" / "tools" / "graywolf" / ".lhpc-graywolf-version").write_text("0.15.0 arm64\n")
             (svc._lifecycle().source_dir(svc.stack("graywolf").main_component)
@@ -318,7 +320,7 @@ def test_update_skips_restart_when_stopped_during_fetch(tmp_path, monkeypatch):
     class R:
         returncode = 0; stdout = ""; stderr = ""
 
-    def fake_run(argv, timeout=None):
+    def fake_run(argv, timeout=None, env=None):
         if "graywolf-fetch.sh" in " ".join(argv):
             (tmp_path / "build" / "tools" / "graywolf"
              / ".lhpc-graywolf-version").write_text("0.15.0 arm64\n")
