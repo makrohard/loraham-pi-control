@@ -67,7 +67,8 @@ def test_the_acquisition_and_its_offline_proof_come_before_the_lane():
     proof = _step("Prove the lane's packages, Chromium and web client are complete (no network)")
     assert "--network none" in proof and ". .github/scripts/lab-lane-install.sh" in proof
     acquire = _step("Acquire the lane's Python packages, Chromium and web client (transfer backoff)")
-    assert 'sha256sum -c' in acquire and "mirror-sources.py web-tarball" in acquire
+    assert 'echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -' in [ln.strip() for ln in acquire.splitlines()]
+    assert "mirror-sources.py web-tarball" in acquire
 
 
 def test_the_slow_build_lane_installs_with_no_index():
@@ -83,7 +84,7 @@ def test_the_slow_build_lane_reads_the_web_client_from_a_copy():
     acquire = _step("Acquire the timed operations' transfers (timed, recorded, never judged)")
     assert 'backoff curl -fsSL -o xfer/meshtastic-web/build.tar "$web_url"' in acquire
     assert "mirror-sources.py web-tarball" in acquire
-    assert 'echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -' in acquire
+    assert 'echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -' in [ln.strip() for ln in acquire.splitlines()]
     lane = _step("Slow-target build")
     assert "export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar" in [ln.strip() for ln in lane.splitlines()]
     assert '-v "$PWD/xfer":/xfer:ro' in lane
