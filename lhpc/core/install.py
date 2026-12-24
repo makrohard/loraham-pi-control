@@ -164,7 +164,7 @@ class PlanAction:
     provenance: str = ""      # provenance state of an activated source (see provenance.py)
 
 
-# git ends a clone that brought no byte for two minutes (a server at work sends a keep-alive every 5 s).
+# git ends an HTTP clone that brought no byte for two minutes.
 _CLONE_ENV = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": "120"}
 
 
@@ -2524,7 +2524,7 @@ class Installer:
                 return res
 
             res = attempt()
-            # A clone that broke off is tried once more (git left `dest` empty); one that used up its whole time is not.
+            # A clone that broke off is tried once more; one that used up its whole time is not.
             if res.returncode != 0 and not (res.timed_out or res.not_found) and netbudget.wait_to_try_again():
                 if log_fh is not None:
                     try:
