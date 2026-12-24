@@ -1355,13 +1355,14 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
     under the new boot id. (It stopped and restarted the stacks by hand, so boot restore never ran
     in the lab.) The console request that triggered the reboot may still hold its admission for a
     moment; the restore then runs once it is released, as the unit does after a real boot: another
-    process holds it here until the reboot has been refused once. It is a fresh interpreter, not
-    `os.fork()`: an xdist worker has threads, and a fork can deadlock there. The
+    process holds it here until the reboot has been refused three times (one retry is no wait). It is
+    a fresh interpreter, not `os.fork()`: an xdist worker has threads, and a fork can deadlock there. The
     group holds a descendant too, and the kill reaches it 0.3 s after the leader (members of a
     group end at different moments): the leader AND the descendant are proven gone before the new
     boot id is written — a reboot that waits for the leader only (the code before this fix)
-    writes it while the descendant still runs. The restore's replacement is a NEW process: its
-    launch is observed (pid and process group at spawn), after the new boot id."""
+    writes it while the descendant still runs. What starts after the new boot id is a NEW process in a
+    group of its own: here the lab's fake gpsd. The restore's own start is refused in this bare lab,
+    so its item may end `failed`; that it ran and used the ownership record is what is asserted."""
     import signal
     import time
 
@@ -1403,13 +1404,14 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
     holder, refused, real_guard = None, [], ControllerService._admission_guard
 
     @contextlib.contextmanager
-    def guard(self, op, target=""):               # the real one; its first refusal ends the console request
+    def guard(self, op, target=""):               # the real one; its 3rd refusal ends the console request
         with contextlib.ExitStack() as stack:
             try:
                 stack.enter_context(real_guard(self, op, target))
             except (ResourceBusy, AdmissionRefused):
                 refused.append(op)
-                holder.stdin.close()
+                if len(refused) == 3:
+                    holder.stdin.close()
                 raise
             yield
     try:
@@ -1423,10 +1425,10 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
         assert events[0] == ("advance", True, True), events     # the old group gone first
         spawned = [(pid, pgid) for kind, pid, pgid in events[1:] if kind == "spawn"]
         assert spawned and all(pid not in (proc.pid, child) and pgid == pid
-                               for pid, pgid in spawned), events   # a new process, own group
+                               for pid, pgid in spawned), events   # the gpsd: new, own group
         assert proc.wait(timeout=10) == -signal.SIGKILL
         if holder:
-            assert "boot-restore" in refused, refused     # the reboot met the held admission, and waited
+            assert refused == ["boot-restore"] * len(refused) and len(refused) >= 3, refused   # it met it, and waited
             assert holder.wait(timeout=10) == 0
     finally:
         if holder:
