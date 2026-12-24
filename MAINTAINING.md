@@ -36,7 +36,7 @@ and a linked document disagree, the linked document is right.
 |---|---|---|
 | [loraham-pi-control](https://github.com/makrohard/loraham-pi-control) | the controller; its manifest pins every source a box installs; the version everything is named after | [docs/maintenance.md](docs/maintenance.md), [docs/test-matrix.md](docs/test-matrix.md) |
 | [lhpc-binaries](https://github.com/makrohard/lhpc-binaries) | prebuilt builds of the long compiles (daemon, meshtastic, meshcom) for the Pi (aarch64) and the PC (amd64: Debian 13, Ubuntu 26.04), built from a controller commit | [README](https://github.com/makrohard/lhpc-binaries/blob/main/README.md#updating-a-binary) |
-| [loraham-images](https://github.com/makrohard/loraham-images) | the Raspberry Pi OS images and the PC image with the released controller preinstalled, built on a `v*` tag; the Pi images are refreshed monthly | [docs/maintenance.md](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md) |
+| [loraham-images](https://github.com/makrohard/loraham-images) | the Raspberry Pi OS images and, unless withheld, the PC image, with the released controller preinstalled, built on a `v*` tag; the Pi images are refreshed monthly | [docs/maintenance.md](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md) |
 | [lhpc-release-bot](https://github.com/makrohard/lhpc-release-bot) | the weekly pin patch: watch upstream, repin, rebuild binaries, prove, release, image | [README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md) |
 | [LoRaHAM_Daemon](https://github.com/makrohard/LoRaHAM_Daemon) | the radio daemon; its pins are moved by hand, never by the bot | [CONTRIBUTING](https://github.com/makrohard/LoRaHAM_Daemon/blob/main/CONTRIBUTING.md) |
 
@@ -64,8 +64,8 @@ the last one). What LHPC carries or accepts meanwhile, and what retires it:
 LHPC maintains the forks `makrohard/LoRaHAM_Daemon` and `makrohard/LoRaHAM_Voice` itself; they are the
 pinned sources and wait for no upstream.
 
-The bot moves every pinned source, except those its policy marks `manual` (among them the Meshtastic
-firmware and bridge): it reports these, and a maintainer moves them
+The bot tracks every pinned source and can move eligible non-manual pins. Those its policy marks `manual`
+(among them the Meshtastic firmware and bridge) it only reports, and a maintainer moves them
 ([bot README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md#what-it-moves)).
 
 ## House rules

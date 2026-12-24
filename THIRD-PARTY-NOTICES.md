@@ -117,7 +117,7 @@ Built into the chunks under `meshcore-webui-dist/assets/` and `sw.js`:
 | react-hook-form, @hookform/resolvers | 7.76.1, 5.2.2 | MIT | Copyright (c) 2019-present Beier(Bill) Luo |
 | web-haptics | 0.0.6 | MIT | Copyright (c) 2025 Lochie Axon |
 | ios-haptics | 0.1.5 | MIT | Copyright (c) 2025 tijn |
-| workbox | 7.4.1 | MIT | Copyright 2018 Google LLC |
+| workbox | 7.4.0 | MIT | Copyright 2018 Google LLC |
 | tailwindcss (CSS output), tw-animate-css | 4.3.0, 1.4.0 | MIT | Copyright (c) Tailwind Labs, Inc.; Copyright (c) 2025 Wombosvideo |
 
 ## In the repository, not in the wheel

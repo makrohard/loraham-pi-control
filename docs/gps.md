@@ -42,7 +42,7 @@ RMC date it reads `12:34:56 (date unavailable)`), satellites used of seen, a **S
 | `gpsd device present, no position data yet` | a device is listed but produced no position report in the 2.5 s budget — a listed path may be RTCM or AIS, so it is not called a receiver until it reports |
 | `several position sources` | two gpsd devices produced positions, or, with no device-tagged report, an untagged one sits beside several devices; nothing is merged and the NMEA pane is disabled |
 | `gpsd unavailable` | no connection, protocol failure, or an unsupported protocol major |
-| `no NMEA data` | a direct receiver sent no navigation sentence and no satellite list yet: silent, or in [binary mode](#a-u-blox-that-has-met-gpsd-stays-in-binary-mode) |
+| `no NMEA data` | a direct receiver sent no navigation sentence, and there is no current satellite list: silent, or in [binary mode](#a-u-blox-that-has-met-gpsd-stays-in-binary-mode) |
 | `stale` | a direct receiver sent no navigation sentence for 20 s |
 | `fixed position (configured)` | the manual source; altitude is MSL (that is how the fixed feed emits it) |
 | `held` | a direct receiver is read by something else right now (below) |

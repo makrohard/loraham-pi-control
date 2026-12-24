@@ -2555,7 +2555,7 @@ main = "meshcom-qemu"
     # code) and changes no MeshCom file; its apply-overlay.sh refuses the build when a tracked
     # MeshCom file is modified, so a pin move needs no overlay rebase unless upstream adds a file
     # at the overlay's paths. The variant builds at TX_OUTPUT_POWER 14, a fresh node's power; the
-    # tx power post-step of meshcom-qemu then sets the instance's POWER.
+    # tx power post-step of meshcom-qemu then requests the instance's POWER (not reached: a warning).
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"

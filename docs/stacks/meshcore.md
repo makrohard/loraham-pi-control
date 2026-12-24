@@ -50,9 +50,9 @@ Controller-owned, not settings rows: the chat node's private key, `db`, the GPS 
 `presets_file`, and in the repeater modes the GPS file, the companion-slot lock and the restart command. The
 daemon-side radio parameters live in [daemon](daemon.md).
 
-**Kept in openHop's file (one store).** In the repeater modes the repeater name, its behaviour, the duty cycle
-(`airtime`), the dashboard password and the repeater's identity live only in openHop's own
-`state/<rid>/openhop/config.yaml`; where to change them, and when:
+**Kept in openHop's file (one store).** After the first repeater-mode start openHop's own
+`state/<rid>/openhop/config.yaml` is authoritative for the repeater name, its behaviour, the duty cycle
+(`airtime`), the dashboard password and the repeater's identity; where to change them, and when:
 [openHop on LHPC](../openhop-on-lhpc.md#name-behaviour-password-identity-duty-cycle).
 
 ## Mode

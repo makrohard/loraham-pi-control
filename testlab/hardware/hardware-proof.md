@@ -70,8 +70,9 @@ daemon's STATUS and STATS from before and after the send in the evidence (`<row>
 
 The Reticulum rows tell the box's announce by its LXMF address, read only from MeshChat's identity before each
 exchange (its display name is only logged; the address is masked in the evidence like the passwords, and the end scan checks
-it). They prove the shipped defaults: each reads `rnode_framing` (it must be `yes`) and the radio's `backend` (row 5 and
-the Zero in row 13 `spi`, row 12 and box H in row 13 `daemon`), else STOP; the kit sets neither. The PC listens before the MeshChat start, whose own announce it
+it). Each checks the default framing and the backend it requires: it reads `rnode_framing` (it must be `yes`, the product's
+default) and the radio's `backend` (row 5 and the Zero in row 13 `spi`, row 12 and box H in row 13 `daemon`, the product's
+default), else STOP; the kit sets neither. The PC listens before the MeshChat start, whose own announce it
 must hear (the kit asks for none; the start is counted as that send: 2 frames, MeshChat's LXMF and audio-call announces,
 on every radio of the node).
 The PC announces at launch and once more after the release (its TX checks passed again), right before its message: the
@@ -266,8 +267,9 @@ LANE=fast INTHEAD=<sha> INTCI=<run> FORMS_HEAD=<sha> FORMS_OK="<form> ..." \
 ```
 
 Live needs the boxes' installed commit (`INTHEAD`, 40 hex; `INTHEAD_H` when box H's differs), a green CI run of it (`INTCI`)
-and every command form of the chosen rows, confirmed at that commit (`FORMS_OK`, `FORMS_HEAD`); one missing is a STOP. The
-head of `rf-proof.sh` lists every input.
+and every command form of the chosen rows, confirmed at that commit (`FORMS_OK`, `FORMS_HEAD`); a missing required form is
+a STOP. Only `rt_send` is optional, in rows 5 and 12: without it their box -> peer is NOT RUN (row 13 requires it). Replace
+every `<...>` before you run the command. The head of `rf-proof.sh` lists every input.
 
 Dry prints every command it would run (`[dry] <H|Z|PC> > <file>: <command>`), the `REPORT`, `COVERAGE`, `BUDGET` and
 `TX` lines and one `FRAME` line per frame a real run would send; it ends with its self-checks
