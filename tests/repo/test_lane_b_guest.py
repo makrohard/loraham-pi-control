@@ -1,5 +1,5 @@
 """The lane-B guest helpers (.github/lane-b/*.sh) as the jobs run them, against a stubbed guest: each must fail
-closed without a VM (the reboot counts only with a new boot id)."""
+closed without a VM (the reboot counts only with a new boot mark)."""
 import os
 import re
 import subprocess
@@ -10,35 +10,51 @@ import repo_paths
 
 LANE = repo_paths.REPO / ".github" / "lane-b"
 _B0, _B1 = "0f6a1c2e-1111-4a5b-8c9d-000000000000", "7d2e9b40-2222-4c6d-9e0f-111111111111"
+_READ = "cat /proc/sys/kernel/random/boot_id /proc/1/stat"             # guest.sh's boot_mark
+
+
+def _boot(boot_id, start, cpu=14):
+    """What the guest answers to _READ: PID 1 started at `start` and has used `cpu` ticks so far."""
+    return f"{boot_id}\n1 (init (x) y) S 0 1 1 0 -1 4194560 10 11 12 13 {cpu} 15 16 17 20 0 1 0 {start} 23068672 2920"
 
 
 def _wait_reboot(tmp_path, answers, bound):
-    """guest.sh's wait_reboot against a stubbed guest: each ssh call takes the next 'rc value' answer (the last one
+    """guest.sh's wait_reboot against a stubbed guest: each ssh call takes the next (rc, value) answer (the last one
     repeats); sleep is a no-op, so the bound is reached by the clock only when it is 0."""
-    (tmp_path / "answers").write_text("".join(f"{rc} {v}\n" for rc, v in answers))
+    (tmp_path / "answers").write_text("".join(f"{rc} {v}\n".replace("\n1 (", "\\n1 (") for rc, v in answers))
     script = f"""set -euo pipefail
 WORK={tmp_path}; EV={tmp_path}; . {LANE / "guest.sh"}
 sleep() {{ :; }}
 g() {{ local n a; n=$(( $(cat {tmp_path}/n 2>/dev/null || echo 0) + 1 )); echo "$n" > {tmp_path}/n   # g runs in $( )
       a=$(sed -n "${{n}}p" {tmp_path}/answers); [ -n "$a" ] || a=$(tail -n 1 {tmp_path}/answers)
-      [ "${{a%% *}}" = 0 ] || return "${{a%% *}}"; echo "${{a#* }}"; }}
-b=$(wait_reboot {bound} {_B0}); echo "after=$b"
+      [ "${{a%% *}}" = 0 ] || return "${{a%% *}}"; printf '%b\\n' "${{a#* }}"; }}
+b=$(wait_reboot {bound} "{_B0} 9"); echo "after=$b"
 """
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
 
 
 @pytest.mark.parametrize("answers, bound, after", [
-    ([(0, _B0)], 0, None),                                      # the same boot answers: no reboot happened
+    ([(0, _boot(_B0, 9)), (0, _boot(_B0, 9, cpu=99))], 0, None),    # the same boot answers: no reboot happened
     ([(255, ""), (255, "")], 0, None),                          # no answer at all: not a reboot either
-    ([(255, ""), (0, _B0), (255, ""), (0, _B1)], 600, _B1),     # down, the old boot still, down, a new boot
-    ([(0, "")], 0, None),                                       # an empty read is not a boot id
+    ([(255, ""), (0, _boot(_B0, 9)), (255, ""), (0, _boot(_B1, 9))], 600, f"{_B1} 9"),    # down, the old boot still, a new one
+    ([(0, _boot(_B0, 9)), (0, _boot(_B0, 7001))], 600, f"{_B0} 7001"),    # WSL2: the shared kernel stays, PID 1 is new
+    ([(0, "")], 0, None), ([(0, _B1)], 0, None),                # an empty or half read is no boot mark
 ])
-def test_the_reboot_counts_only_with_a_new_boot_id(tmp_path, answers, bound, after):
+def test_the_reboot_counts_only_with_a_new_boot_mark(tmp_path, answers, bound, after):
     p = _wait_reboot(tmp_path, answers, bound)
     if after is None:
         assert p.returncode != 0 and "after=" not in p.stdout, p.stdout + p.stderr
     else:
-        assert p.returncode == 0 and f"after={after}" in p.stdout, p.stdout + p.stderr
+        assert p.returncode == 0 and f"after={after}\n" in p.stdout, p.stdout + p.stderr
+
+
+def test_the_boot_mark_reads_what_a_real_kernel_answers(tmp_path):
+    """boot_mark with this host as the guest."""
+    script = f"set -euo pipefail; WORK={tmp_path}; . {LANE / 'guest.sh'}; g() {{ bash -c \"$*\"; }}; boot_mark"
+    p = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+    boot_id = open("/proc/sys/kernel/random/boot_id").read().strip()
+    start = open("/proc/1/stat").read().rpartition(")")[2].split()[22 - 3]
+    assert (p.returncode, p.stdout) == (0, f"{boot_id} {start}\n"), p.stderr
 
 
 def test_every_guest_call_and_copy_ends_on_a_silent_guest(tmp_path):
@@ -90,10 +106,10 @@ def test_the_guest_is_up_only_on_the_status_systemctl_gives_with_that_state(tmp_
         assert p.returncode != 0 and "up=" not in p.stdout, p.stdout + p.stderr
 
 
-def test_the_reboot_step_reads_the_boot_id_before_and_waits_for_a_new_one():
+def test_the_reboot_step_reads_the_boot_mark_before_and_waits_for_a_new_one():
     lines = (LANE / "topic.sh").read_text().splitlines()
     at = [next(i for i, ln in enumerate(lines) if ln.startswith(s)) for s in (
-        'b0=$(g cat /proc/sys/kernel/random/boot_id) && [ -n "$b0" ] || fail', "t0=$(now); g 'sudo systemctl reboot'",
+        'b0=$(boot_mark) || fail', "t0=$(now); g 'sudo systemctl reboot'",
         'b1=$(wait_reboot "$BOUND" "$b0") || fail')]
     assert at == sorted(at) and at[2] == at[1] + 1
 
@@ -159,12 +175,12 @@ def _topic(tmp_path, fault):
     (ws / ".github" / "scripts" / "lane_b.py").write_text((LANE.parent / "scripts" / "lane_b.py").read_text())
     (ws / ".github" / "lane-b" / "guest.sh").write_text((LANE / "guest.sh").read_text() + f"""
 prepare() {{ :; }}; boot() {{ :; }}; gcp() {{ :; }}; start_samplers() {{ :; }}; collect_samples() {{ :; }}
-wait_ssh() {{ echo 1; }}; wait_up() {{ echo "1 running"; }}; wait_reboot() {{ echo {_B1}; }}
+wait_ssh() {{ echo 1; }}; wait_up() {{ echo "1 running"; }}; wait_reboot() {{ echo "{_B1} 9"; }}
 g() {{ local c="$*" f={fault!r}
   case "$c" in
     "uname -m") echo aarch64;; "uname -r") echo 6.12.0-guest;; "cat /etc/os-release") echo VERSION_CODENAME=trixie;;
     "test -f /etc/rpi-issue"*) echo yes;; *"bash guest-install.sh "*) echo t_deps=1; echo t_install=1;;
-    "cat /proc/sys/kernel/random/boot_id") [ "$f" = bootid ] && return 255; echo {_B0};;
+    "{_READ}") [ "$f" = bootid ] && return 255; echo "{_boot(_B0, 9)}";;
     *"# installs the units' ~/install-doc.md") [ "$f" = unitsline ] && return 255; echo "lhpc self-update --repair-integration   # installs the units";;
     *"command -v lhpc"*) [ "$f" = commandv ] && return 255; echo /home/lhpc/.local/bin/lhpc;;
     *"is-active lhpc-web.service lhpc-nginx.service"*)
@@ -190,4 +206,6 @@ def test_a_failed_observation_is_never_a_pass(tmp_path, fault):
         assert p.returncode != 0 and "ROW TOPIC: PASS" not in p.stdout, p.stdout + p.stderr
     else:
         assert p.returncode == 0 and "ROW TOPIC: PASS" in p.stdout, p.stdout + p.stderr
+        measured = (tmp_path / "ev" / "measurements.txt").read_text().splitlines()
+        assert {f"boot_id_before={_B0}", f"boot_id_after={_B1}"} <= set(measured)
 

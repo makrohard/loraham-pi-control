@@ -164,10 +164,18 @@ wait_ssh() { local t0 n i=0; t0=$(now) || return 1
     [ $(( n - t0 )) -lt "$1" ] && [ "$i" -le $(( $1 / 5 + 1 )) ] || return 1; sleep 5; done
   n=$(now) || return 1; echo $(( n - t0 )); }
 
-# Polls until the guest answers with a boot id other than $2, i.e. it has rebooted; prints the new id. An ssh that
-# fails, an empty read and the old id all keep polling; returns 1 at the bound.
+# The mark of the guest's present boot: "<kernel boot id> <start time of PID 1>". A reboot in WSL2 starts a new PID 1
+# and keeps the boot id: its distros share one kernel. (Field 22 of the stat line; the name in field 2 may hold blanks.)
+boot_mark() { local r; local -a s
+  r=$(g cat /proc/sys/kernel/random/boot_id /proc/1/stat) || return 1
+  read -r -a s <<< "${r##*) }"                       # from field 3 on
+  [ "${#s[@]}" -ge 20 ] || return 1
+  echo "${r%%$'\n'*} ${s[19]}"; }
+
+# Polls until the guest answers with a boot mark other than $2, i.e. it has rebooted; prints the new mark. An ssh that
+# fails, an incomplete read and the old mark all keep polling; returns 1 at the bound.
 wait_reboot() { local t0 n b i=0; t0=$(now) || return 1
-  until b=$(g cat /proc/sys/kernel/random/boot_id) && [ -n "$b" ] && [ "$b" != "$2" ]; do
+  until b=$(boot_mark) && [ "$b" != "$2" ]; do
     n=$(now) || return 1; i=$(( i + 1 ))
     [ $(( n - t0 )) -lt "$1" ] && [ "$i" -le $(( $1 / 5 + 1 )) ] || return 1; sleep 5; done; echo "$b"; }
 

@@ -42,10 +42,10 @@ g "$@"
 
 
 def test_the_ssh_options_are_dropped_and_the_words_run_joined_as_ssh_runs_them(tmp_path):
-    p, argv, _ = _g(tmp_path, ["cat", "/proc/sys/kernel/random/boot_id"])
+    p, argv, _ = _g(tmp_path, ["cat", "/proc/sys/kernel/random/boot_id", "/proc/1/stat"])
     assert p.returncode == 0, p.stderr
     assert argv == ["-d", "Debian", "-u", "lhpc", "--cd", "~", "-e", "bash", "-c",
-                    "cat /proc/sys/kernel/random/boot_id"]
+                    "cat /proc/sys/kernel/random/boot_id /proc/1/stat"]
 
 
 def test_a_guest_side_dollar_reaches_the_guest_verbatim(tmp_path):

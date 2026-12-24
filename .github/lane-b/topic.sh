@@ -36,12 +36,12 @@ g 'cat sampler.log 2>/dev/null; true' > "$EV/guest/systemctl-samples.txt" 2>&1 |
 collect_samples
 [ "$irc" -eq 0 ] || fail "the install at $FROM, rc $irc (see install.txt; guest/systemctl-samples.txt, runner-load.txt)"
 t1=$(now); m install_s $(( t1 - t0 )); grep -E '^t_' "$EV/install.txt" | tee -a "$EV/measurements.txt"
-b0=$(g cat /proc/sys/kernel/random/boot_id) && [ -n "$b0" ] || fail "the boot id before the reboot could not be read"
-# The reboot's own rc says nothing (ssh drops as the guest goes down); a new boot id says it happened.
+b0=$(boot_mark) || fail "the boot mark before the reboot could not be read"
+# The reboot's own rc says nothing (ssh drops as the guest goes down); a new boot mark says it happened.
 t0=$(now); g 'sudo systemctl reboot' || true
-b1=$(wait_reboot "$BOUND" "$b0") || fail "no new boot id within $BOUND s: the guest did not reboot"
+b1=$(wait_reboot "$BOUND" "$b0") || fail "no new boot within $BOUND s: the guest did not reboot"
 wait_up "$BOUND" > /dev/null || fail "not up after the reboot"
-t1=$(now); m reboot_s $(( t1 - t0 )); m boot_id_before "$b0"; m boot_id_after "$b1"
+t1=$(now); m reboot_s $(( t1 - t0 )); m boot_id_before "${b0%% *}"; m boot_id_after "${b1%% *}"
 line=$(g "grep -m1 '# installs the units' ~/install-doc.md" | sed 's/ *#.*$//')
 printf '%s\n' "$line" > "$EV/units-line.txt"
 case "$line" in "lhpc self-update --repair-integration"*) ;; *) fail "the install doc at $FROM has no units line" ;; esac
