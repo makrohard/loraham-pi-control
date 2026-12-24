@@ -105,16 +105,17 @@ lhpc config reticulum@<rid> backend spi
 The Reticulum rows' prerequisite on each of their boxes: MeshChat started there once (its first start writes
 `state/meshchat/identity`, which the rows read before their own start); R0 reads it and a row whose box has none is NOT
 RUN with that reason.
-Row 13 runs in six steps; MeshChat starts once and runs to the row's end:
+Row 13 runs in six steps; box H's MeshChat starts once and runs to the row's end:
 
 1. The owner starts as in row 12, without the kit's call: the PC's message arrives. The box sends no message here (row 12
    and step 3 prove that direction).
 2. The member joins (`lhpc stack start reticulum@<rid> --join`): the node keeps its pid and start time, the member's
    interface is up and MeshChat answers.
 3. The member and the Zero's board 868 send one message each way, both on 868.3 MHz (the RNode, on 868.5, hears neither);
-   the kit sets the member's frequency before its join and the Zero's here, and restores both. Each announce must be heard by the other side first (`rt_rfseen`: an RX line holding its LXMF address
-   in the step's part of the RF log, 20 s): the Zero's start announce on the member, then box H's call, sent once the Zero
-   has sent nothing for 2 s (after 20 s it goes anyway), on the Zero. An announce not heard is the step's FAIL with that
+   the kit sets the member's frequency before its join and the Zero's here, and restores both. Each announce must be
+   heard by the other side first (`rt_rfseen`: an RX line holding its LXMF address in the step's part of the RF log,
+   20 s): the Zero's start announce on the member, then box H's call, sent once the Zero has sent nothing for 2 s (after
+   20 s it goes anyway), on the Zero. An announce not heard is the step's FAIL with that
    side's RX/TX lines copied, never retried; a NO-PATH after both were heard is a FAIL too. The member's own RF log must
    gain an RX line and at least 3 TX lines: the announce's 2 and the exchange. Then the Zero's node stops.
 4. The member stops: the node keeps its pid, the member's interface is gone. One more message from the PC over the owner,

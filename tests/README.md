@@ -272,7 +272,8 @@ in full, the line links to it. The mark after a rule says what enforces it:
   **CI WARN** for `requests.`, `urllib.request` or `socket.create_connection`
 - **D7** A suite that uses git never runs under `git rebase --exec` or with an inherited `GIT_*` environment.
 - **D8** With a hardware list, a fake answers on no band-form daemon socket (`lora433.sock`, `loraconf868.sock`): the
-  daemon serves `lora-<rid>.sock` and `loraconf-<rid>.sock` only. An exception is named in `DELIBERATE` of `tests/band_socket_guard.py`. **test**
+  daemon serves its radios' sockets only (`lora-<rid>.sock`, `loraf-<rid>.sock`, `loraconf-<rid>.sock`). An exception
+  is named in `DELIBERATE` of `tests/band_socket_guard.py`. **test**
 - **D9** A real Waitress server in a test comes from the one helper, `_served` in `web/test_console_offline.py`. **test**
 
 ### E. A test must be able to fail
@@ -332,7 +333,7 @@ What a machine enforces of these rules today. The checker's other rows (changelo
 | checker `markers` row | a new test that builds a venv, runs `pip install` or loops on `monotonic`, without `slow` (F3) | CI WARN |
 | checker `wallclock` row | a real clock on an added line without `wallclock` (C1) | CI HARD |
 | checker `modules` row | the service family over a budget, or grown without a budget raise that carries its reason ([rule 13](#the-rules)) | CI HARD |
-| `repo/test_suite_hygiene.py` | in a `tests/` module other than `conftest.py`: an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`, `selenium` or `pyppeteer` (D5); a radio list rewritten under an open page (B8); a raised web admission bound (C15); a second real Waitress server (D9) | test |
+| `repo/test_suite_hygiene.py` | an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`, `selenium` or `pyppeteer`, in a `tests/` module other than `conftest.py` (D5); a radio list rewritten under an open page (B8); a raised web admission bound (C15); a second real Waitress server (D9) | test |
 | `tests/conftest.py`, `pyproject.toml` | a fake called in a way the real signature refuses (D4); an unknown marker (F1); an unhandled exception in a test's thread (C8); a fake spawn's pid that may be a host process (C12) | test |
 | `tests/af_unix_path_guard.py` (+ its copies in `testlab/tests/`, `lhpc/data/meshcore_host/tests/`) | a literal absolute AF_UNIX path under the basetemp in a bind/connect/connect_ex of the test process, also when the code under test catches the refusal (C9) | test |
 | `tests/af_unix_path_guard.py` (this tree only) | a TCP connect/connect_ex of the test process to a host other than `localhost` or a loopback literal, also when caught (D6) | test |
