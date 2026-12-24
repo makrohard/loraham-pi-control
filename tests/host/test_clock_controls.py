@@ -116,10 +116,10 @@ class Box:
 
 @pytest.fixture
 def box(tmp_path, monkeypatch, fake_clock):
-    monkeypatch.setenv("TZ", "UTC")
-    time.tzset()
-    yield lambda **kw: Box(tmp_path, monkeypatch, fake_clock, **kw)
-    monkeypatch.undo()
+    with monkeypatch.context() as zone:
+        zone.setenv("TZ", "UTC")
+        time.tzset()
+        yield lambda **kw: Box(tmp_path, monkeypatch, fake_clock, **kw)
     time.tzset()
 
 

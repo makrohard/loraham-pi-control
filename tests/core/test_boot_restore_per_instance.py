@@ -263,12 +263,12 @@ def test_an_unreadable_intents_skip_keeps_its_evidence_for_a_later_boot(tmp_path
     starts = []
     svc = _service(tmp_path, monkeypatch, [HAT433, HAT868, USB433], starts)
     rec = _record(tmp_path, rid="r3", band="433", pid=999961, at=1000)
-    monkeypatch.setattr(ControllerService, "_stop_intent_stacks", lambda self: None)
-    assert svc.boot_restore_run().ok
-    assert starts == [] and _skips(tmp_path) == [("kiss@r3", sbr.BootRestoreOpsMixin.INTENTS_UNREADABLE_REASON)]
-    assert f"{rec['launch_id']}.json" in _owned(tmp_path)
+    with monkeypatch.context() as fault:
+        fault.setattr(ControllerService, "_stop_intent_stacks", lambda self: None)
+        assert svc.boot_restore_run().ok
+        assert starts == [] and _skips(tmp_path) == [("kiss@r3", sbr.BootRestoreOpsMixin.INTENTS_UNREADABLE_REASON)]
+        assert f"{rec['launch_id']}.json" in _owned(tmp_path)
 
-    monkeypatch.undo()
     svc = _service(tmp_path, monkeypatch, [HAT433, HAT868, USB433], starts)
     monkeypatch.setattr(sbr, "current_boot_id", lambda: "NEXTBOOT")
     assert svc.boot_restore_run().ok

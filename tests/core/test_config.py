@@ -596,11 +596,11 @@ def test_failure_after_first_replacement_restores_all(tmp_path, monkeypatch):
         if calls["n"] == 3:
             raise OSError("simulated mid-transaction failure")
         return real(paths, path, text, mode)
-    monkeypatch.setattr(cfgmod, "_atomic_write", flaky)
-    r = svc.save_config_bundle("daemon", values={"radio": "433"},
-                               remotes={"loraham-daemon": "", "radiolib": ""})
-    assert not r.ok
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(cfgmod, "_atomic_write", flaky)
+        r = svc.save_config_bundle("daemon", values={"radio": "433"},
+                                   remotes={"loraham-daemon": "", "radiolib": ""})
+        assert not r.ok
     assert _snapshot(tmp_path) == before          # both files restored
     assert not (tmp_path / "state" / "config-txn.json").exists()   # journal cleared
 

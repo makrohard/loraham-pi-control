@@ -880,10 +880,10 @@ def test_a_journal_that_cannot_be_examined_is_not_absent(tmp_path, monkeypatch, 
                 raise OSError(err, os.strerror(err), path)
             return real(path, *a, **kw)
         return fake
-    monkeypatch.setattr(os, "open", failing(real_open))
-    monkeypatch.setattr(os, "lstat", failing(real_lstat))
-    assert fh.recover(_FakeSys(), p) is False
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "open", failing(real_open))
+        fault.setattr(os, "lstat", failing(real_lstat))
+        assert fh.recover(_FakeSys(), p) is False
     assert os.path.exists(p["journal"])
 
 

@@ -832,9 +832,9 @@ def test_a_failed_fchmod_after_creating_the_backup_file_leaves_no_file_and_no_de
         if os.readlink(f"/proc/self/fd/{fd}").endswith("b.tar"):
             raise OSError(1, "Operation not permitted")
         return real(fd, mode)
-    monkeypatch.setattr(os, "fchmod", fail)
-    r = svc.secrets_backup(str(tmp_path / "b.tar"))
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "fchmod", fail)
+        r = svc.secrets_backup(str(tmp_path / "b.tar"))
     assert not r.ok and not (tmp_path / "b.tar").exists()
     assert set(os.listdir("/proc/self/fd")) <= fds
 

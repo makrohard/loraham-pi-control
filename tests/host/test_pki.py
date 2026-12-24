@@ -364,10 +364,10 @@ def test_a_failed_certificate_write_keeps_the_old_pair(tmp_path, monkeypatch):
         if path.name.startswith("server.crt"):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real(p, path, text, mode)
-    monkeypatch.setattr(runtime_fs, "atomic_write", full_on_cert)
-    with pytest.raises(pki.PKIError):
-        pki.issue_server_cert(paths, dns_sans=["pi.local"], ip_sans=[], days=90)
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(runtime_fs, "atomic_write", full_on_cert)
+        with pytest.raises(pki.PKIError):
+            pki.issue_server_cert(paths, dns_sans=["pi.local"], ip_sans=[], days=90)
     assert _pair_matches(tmp_path)
     assert sorted(p.name for p in (tmp_path / "config" / "tls" / "server").iterdir()) == \
         ["server.crt", "server.key"]                         # no staged leftovers
@@ -394,10 +394,10 @@ def test_a_failed_certificate_publish_restores_the_old_key(tmp_path, monkeypatch
         if dst.name == "server.crt":
             raise OSError(errno.EIO, "Input/output error")
         return real(p, src, dst, **kw)
-    monkeypatch.setattr(runtime_fs, "rename_leaf", eio_on_cert)
-    with pytest.raises(pki.PKIError, match="Input/output error"):
-        pki.issue_server_cert(paths, dns_sans=["pi.local"], ip_sans=[], days=90)
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(runtime_fs, "rename_leaf", eio_on_cert)
+        with pytest.raises(pki.PKIError, match="Input/output error"):
+            pki.issue_server_cert(paths, dns_sans=["pi.local"], ip_sans=[], days=90)
     assert _pair_matches(tmp_path)
     assert {n: (d / n).read_bytes() for n in old} == old    # the OLD pair, not a new one
     assert sorted(p.name for p in d.iterdir()) == ["server.crt", "server.key"]

@@ -321,10 +321,10 @@ def test_open_marker_excl_removes_its_leaf_when_the_write_fails(tmp_path, monkey
     p = paths.under("state", "source-txn", "j.json")
     def enospc(fd, data):
         raise OSError(errno.ENOSPC, "No space left on device")
-    monkeypatch.setattr(os, "write", enospc)
-    with pytest.raises(OSError):
-        runtime_fs.open_marker_excl(paths, p, "v1")
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "write", enospc)
+        with pytest.raises(OSError):
+            runtime_fs.open_marker_excl(paths, p, "v1")
     assert not p.exists()
     runtime_fs.open_marker_excl(paths, p, "v1").close()     # the next attempt is not blocked
 
@@ -346,10 +346,10 @@ def test_open_marker_excl_cleanup_spares_a_leaf_replaced_after_the_failure(tmp_p
             os.unlink(p)                         # someone else swaps the name...
         p.write_text("theirs")                   # ...for their own file
         raise OSError(errno.ENOSPC, "No space left on device")
-    monkeypatch.setattr(os, "write", enospc_then_replaced)
-    with pytest.raises(OSError):
-        runtime_fs.open_marker_excl(paths, p, "v1")
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "write", enospc_then_replaced)
+        with pytest.raises(OSError):
+            runtime_fs.open_marker_excl(paths, p, "v1")
     assert p.read_text() == "theirs"
 
 

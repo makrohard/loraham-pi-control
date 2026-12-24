@@ -217,15 +217,15 @@ def test_uninstall_registry_removal_failure_is_incomplete_then_retry(tmp_path, m
     _mksrc(tmp_path, "loraham-kiss-tnc")
     _own(tmp_path, "loraham-kiss-tnc", ("loraham-kiss-tnc", "loraham-kiss-serial"))
     svc = _bind_identity(_svc(tmp_path), tmp_path / "src" / "loraham-kiss-tnc", _KISS_REMOTE)
-    monkeypatch.setattr(sreg, "remove_record", lambda *a, **k: False)
-    res = svc.uninstall("kiss", apply=True)
-    assert not res.ok                                                   # INCOMPLETE, not success
-    assert any("record could not be dropped" in d for d in res.details)
-    assert not (tmp_path / "src" / "loraham-kiss-tnc").exists()         # source itself removed
-    assert sreg.read_record(Paths(runtime_root=tmp_path),
-                            "src/loraham-kiss-tnc") is not None         # orphan remains
+    with monkeypatch.context() as fault:
+        fault.setattr(sreg, "remove_record", lambda *a, **k: False)
+        res = svc.uninstall("kiss", apply=True)
+        assert not res.ok                                                   # INCOMPLETE, not success
+        assert any("record could not be dropped" in d for d in res.details)
+        assert not (tmp_path / "src" / "loraham-kiss-tnc").exists()         # source itself removed
+        assert sreg.read_record(Paths(runtime_root=tmp_path),
+                                "src/loraham-kiss-tnc") is not None         # orphan remains
     # a later explicit uninstall retries the orphan cleanup even though the leaf is absent
-    monkeypatch.undo()
     res2 = _svc(tmp_path).uninstall("kiss", apply=True)
     assert res2.ok, res2.details
     assert any("orphaned ownership record" in d for d in res2.details)
@@ -305,12 +305,12 @@ def test_departure_rewrite_failure_is_truthful_incomplete(tmp_path, monkeypatch)
     from lhpc.core import source_registry
     dest = _seed_shared(tmp_path)
     svc = _shared_svc(tmp_path)
-    monkeypatch.setattr(source_registry, "update_components", lambda *a: False)
-    r = svc.uninstall("loraham-kiss-serial", apply=True)
-    assert not r.ok                                              # INCOMPLETE, not silent
-    assert any("could not be updated" in d for d in r.details)
-    assert dest.exists() and _members(tmp_path) == ("loraham-kiss-tnc", "loraham-kiss-serial")
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(source_registry, "update_components", lambda *a: False)
+        r = svc.uninstall("loraham-kiss-serial", apply=True)
+        assert not r.ok                                              # INCOMPLETE, not silent
+        assert any("could not be updated" in d for d in r.details)
+        assert dest.exists() and _members(tmp_path) == ("loraham-kiss-tnc", "loraham-kiss-serial")
     assert svc.uninstall("loraham-kiss-serial", apply=True).ok   # retry converges
     assert _members(tmp_path) == ("loraham-kiss-tnc",)
 

@@ -932,13 +932,13 @@ def test_preflight_blocks_new_start_when_stale_runner_unverifiable(tmp_path, mon
     prior = _record_main(life, comp, stack)
     try:
         assert life.spawn_post_start(stack, comp, {}, "").ok
-        monkeypatch.setattr(life, "verify_owned", lambda rec: (False, "forced"))
-        monkeypatch.setattr(life, "_original_ceased", lambda rec: False)
-        monkeypatch.setattr(life, "_wait_ceased", lambda rec: False)
-        res = life.start(stack, comp, {}, "")
+        with monkeypatch.context() as fault:
+            fault.setattr(life, "verify_owned", lambda rec: (False, "forced"))
+            fault.setattr(life, "_original_ceased", lambda rec: False)
+            fault.setattr(life, "_wait_ceased", lambda rec: False)
+            res = life.start(stack, comp, {}, "")
         assert not res.ok and "could not be verified stopped" in res.detail   # new launch blocked
     finally:
-        monkeypatch.undo()
         life._cancel_post_runners(comp, None)
         prior.terminate(); prior.wait()
 
@@ -1123,17 +1123,17 @@ def test_arm_failure_uncertain_cessation_is_unverified(tmp_path, monkeypatch):
     comp, stack = _pr(_free_port())
     p = _record_main(life, comp, stack)
     real_verify = life.verify_owned
-    monkeypatch.setattr(life, "_arm", lambda fd: False)
-    monkeypatch.setattr(life, "verify_owned",
-                        lambda rec: (False, "forced") if rec.get("role") == "post"
-                        else real_verify(rec))
-    monkeypatch.setattr(life, "_original_ceased", lambda rec: False)
     try:
-        sched = life.spawn_post_start(stack, comp, {}, "")
-        assert sched.ok is False and sched.unverified is True and "scheduled" not in sched.detail
-        assert life.owned_records("pr", role="post")           # ownership retained
+        with monkeypatch.context() as fault:
+            fault.setattr(life, "_arm", lambda fd: False)
+            fault.setattr(life, "verify_owned",
+                          lambda rec: (False, "forced") if rec.get("role") == "post"
+                          else real_verify(rec))
+            fault.setattr(life, "_original_ceased", lambda rec: False)
+            sched = life.spawn_post_start(stack, comp, {}, "")
+            assert sched.ok is False and sched.unverified is True and "scheduled" not in sched.detail
+            assert life.owned_records("pr", role="post")       # ownership retained
     finally:
-        monkeypatch.undo()
         life._cancel_post_runners(comp, None)
         p.terminate(); p.wait()
 

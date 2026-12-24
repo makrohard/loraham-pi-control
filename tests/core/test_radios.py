@@ -310,29 +310,30 @@ def test_h6_a_failure_before_the_rename_leaves_the_old_file_byte_unchanged(tmp_p
     def boom(*a, **k):
         raise OSError(28, "No space left on device")
 
-    if fault == "open":
-        monkeypatch.setattr(os, "open", lambda f, *a, **k: boom() if str(f).endswith(".tmp") else real["open"](f, *a, **k))
-    elif fault == "write":
-        monkeypatch.setattr(os, "write", boom)
-    elif fault == "short-write":
-        monkeypatch.setattr(os, "write", lambda fd, data: 0)
-    elif fault == "fsync":
-        calls = []
-        monkeypatch.setattr(os, "fsync", lambda fd: (calls.append(fd), boom())[1] if not calls else real["fsync"](fd))
-    elif fault == "replace":
-        monkeypatch.setattr(os, "replace", boom)
-    reasons = rad.save(_paths(tmp_path), [_r("r1", "New", band="433")], MODELS)
-    monkeypatch.undo()
+    with monkeypatch.context() as mp:
+        if fault == "open":
+            mp.setattr(os, "open", lambda f, *a, **k: boom() if str(f).endswith(".tmp") else real["open"](f, *a, **k))
+        elif fault == "write":
+            mp.setattr(os, "write", boom)
+        elif fault == "short-write":
+            mp.setattr(os, "write", lambda fd, data: 0)
+        elif fault == "fsync":
+            calls = []
+            mp.setattr(os, "fsync", lambda fd: (calls.append(fd), boom())[1] if not calls else real["fsync"](fd))
+        elif fault == "replace":
+            mp.setattr(os, "replace", boom)
+        reasons = rad.save(_paths(tmp_path), [_r("r1", "New", band="433")], MODELS)
     assert reasons
     assert p.read_bytes() == before
     assert not list(p.parent.glob("*.tmp"))
 
 
+@pytest.mark.no_default_hardware                  # a file that is not there must read as absent
 def test_h6_a_failed_first_save_leaves_no_file(tmp_path, monkeypatch):
     rad = _radios()
-    monkeypatch.setattr(os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError(5, "I/O error")))
-    assert rad.save(_paths(tmp_path), [_r("r1")], MODELS)
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "replace", lambda *a, **k: (_ for _ in ()).throw(OSError(5, "I/O error")))
+        assert rad.save(_paths(tmp_path), [_r("r1")], MODELS)
     assert rad.load(_paths(tmp_path), MODELS).kind == rad.ABSENT
 
 
@@ -357,10 +358,10 @@ def test_q1_a_failure_after_the_rename_does_not_claim_the_old_file_is_unchanged(
             raise OSError(5, "I/O error")
         return real_fsync(fd)
 
-    monkeypatch.setattr(os, "open", track_open)
-    monkeypatch.setattr(os, "fsync", fsync)
-    reasons = rad.save(_paths(tmp_path), [_r("r1", "New", band="433")], MODELS)
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(os, "open", track_open)
+        fault.setattr(os, "fsync", fsync)
+        reasons = rad.save(_paths(tmp_path), [_r("r1", "New", band="433")], MODELS)
     assert p.read_bytes() != before                                   # the new list is in place
     assert reasons, "a durability failure is still reported"
     assert not any("unchanged" in x for x in reasons), reasons

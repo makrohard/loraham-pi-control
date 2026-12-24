@@ -1595,26 +1595,25 @@ def test_round2_scoping_regressions(tmp_path, monkeypatch):
         return ActionResult(False, "daemon left up", results=(
             CompResult(component="loraham-kiss-tnc", stack="kiss", action="stop",
                        outcome=Outcome.UNVERIFIED, summary="dependent leak"),))
-    monkeypatch.setattr(ControllerService, "_stop_impl", impl_blocked)
-    assert svc.stop("daemon", apply=True).ok is False
-    assert not intents.exists() or not list(intents.glob("*.json")), \
-        "a dependent's unverified row must not tombstone the still-running daemon"
+    with monkeypatch.context() as fault:
+        fault.setattr(ControllerService, "_stop_impl", impl_blocked)
+        assert svc.stop("daemon", apply=True).ok is False
+        assert not intents.exists() or not list(intents.glob("*.json")), \
+            "a dependent's unverified row must not tombstone the still-running daemon"
 
-    # (b) operator cascade: the nested dependent stop runs with the OUTER operator flag.
-    seen = {}
-    orig_stop = ControllerService.stop
-    def impl_cascade(self, target, _operator=False, **kw):
-        if target == "daemon" and "nested" not in seen:
-            seen["nested"] = True
-            # what _stop_impl does for a cascade dependent, with the threaded flag:
-            orig_stop(self, "kiss", apply=True, release_daemon=False, _operator=_operator)
-        return ActionResult(True, "ok", results=())
-    monkeypatch.setattr(ControllerService, "_stop_impl", impl_cascade)
-    assert svc.stop("daemon", apply=True).ok
-    assert (intents / "kiss@r1.json").exists(), "operator cascade must tombstone the dependent"
-    (intents / "kiss@r1.json").unlink(); (intents / "daemon.json").unlink()
-    monkeypatch.undo()
-    radios_fixture.write(tmp_path)          # the undo took the default list too (tests/conftest.py _default_hardware)
+        # (b) operator cascade: the nested dependent stop runs with the OUTER operator flag.
+        seen = {}
+        orig_stop = ControllerService.stop
+        def impl_cascade(self, target, _operator=False, **kw):
+            if target == "daemon" and "nested" not in seen:
+                seen["nested"] = True
+                # what _stop_impl does for a cascade dependent, with the threaded flag:
+                orig_stop(self, "kiss", apply=True, release_daemon=False, _operator=_operator)
+            return ActionResult(True, "ok", results=())
+        fault.setattr(ControllerService, "_stop_impl", impl_cascade)
+        assert svc.stop("daemon", apply=True).ok
+        assert (intents / "kiss@r1.json").exists(), "operator cascade must tombstone the dependent"
+        (intents / "kiss@r1.json").unlink(); (intents / "daemon.json").unlink()
 
     # (c)+(d): tombstone kiss, then an INTERNAL start must not clear; a PARTIAL start must.
     assert svc.stop("kiss", apply=True).ok

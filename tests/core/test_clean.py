@@ -204,14 +204,14 @@ def test_clean_registry_removal_failure_is_incomplete_then_retry_cleans(tmp_path
     from lhpc.core import source_registry as sreg
     paths = _seed_kiss(tmp_path)
     svc = _bind_identity(_svc(tmp_path), tmp_path / "src" / "loraham-kiss-tnc", _KISS_REMOTE)
-    monkeypatch.setattr(sreg, "remove_record", lambda *a, **k: False)
-    res = svc.clean("kiss", apply=True, purge=True)
-    assert not res.ok                                                   # INCOMPLETE, not success
-    assert any("record could not be dropped" in d for d in res.details)
-    assert not (tmp_path / "src" / "loraham-kiss-tnc").exists()         # source itself removed
-    assert sreg.read_record(paths, "src/loraham-kiss-tnc") is not None   # orphan remains
+    with monkeypatch.context() as fault:
+        fault.setattr(sreg, "remove_record", lambda *a, **k: False)
+        res = svc.clean("kiss", apply=True, purge=True)
+        assert not res.ok                                                   # INCOMPLETE, not success
+        assert any("record could not be dropped" in d for d in res.details)
+        assert not (tmp_path / "src" / "loraham-kiss-tnc").exists()         # source itself removed
+        assert sreg.read_record(paths, "src/loraham-kiss-tnc") is not None   # orphan remains
     # an explicit RETRY (removal working again) cleans the orphan record
-    monkeypatch.undo()
     res2 = _svc(tmp_path).clean("kiss", apply=True, purge=True)
     assert res2.ok, res2.details
     assert any("orphaned ownership record" in d for d in res2.details)
