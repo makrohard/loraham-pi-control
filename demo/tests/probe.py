@@ -468,6 +468,7 @@ try:
     assert not _no, ("auto-install: INSTALLED yes for every stack", _no)
     R["parity"] = f"{len(PARITY)} box-H rows hold"
     # The Network panel's buttons, Kill and Restart console answer in the sandbox too, which has no process to run or signal.
+    # (tests/repo/test_demo_answers.py presses every button of every page, under CPython.)
     _wifi = {n["name"]: n["uuid"] for n in svc.network_view()["stored"]}
 
     def _answers(url, want, **form):

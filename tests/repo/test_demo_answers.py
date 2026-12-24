@@ -1,5 +1,5 @@
-"""The browser demo answers: its buttons show their result, and what a demo class makes by hand has the shape of what lhpc
-makes.
+"""The browser demo answers: no button of it answers with an error, and what a demo class makes by hand has the shape of
+what lhpc makes.
 
 Each child interpreter boots the demo as the browser page does (demo/lhpc_demo/bridge.py) in its own runtime root and refuses
 processes, signals and threads as the browser does, so the test process changes no sys.path, os.environ or sys.modules."""
@@ -14,7 +14,8 @@ import repo_paths
 REPO = repo_paths.REPO
 
 _BOOT = r'''
-import json, os, subprocess, threading
+import copy, json, os, re, shutil, subprocess, sys, threading
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 _real_kill = os.kill
 def _refuse(*_a, **_k):
@@ -42,8 +43,11 @@ bridge.build_app = _built
 bridge.boot()
 svc = bridge._svc
 
-def ask(method, path, form=None):
-    """One page or button as the browser asks it: (status, page or None)."""
+def ask(method, path, form=None, follow=True):
+    """One page or button as the browser asks it: (status, page or None). Without `follow`, a redirect is the answer."""
+    if not follow:
+        r = bridge._client.post(path, data=form)
+        return r.status_code, htmlq.parse(r.get_data(as_text=True)) if r.mimetype == "text/html" else None
     try:
         r = json.loads(bridge.handle(method, path, json.dumps(form) if form else ""))
     except Exception as e:                                   # the page gets no answer at all
@@ -77,6 +81,109 @@ def buttons(doc):
                                                                      **({b["name"]: b["value"] or ""} if b["name"] else {})}))
     return out
 '''
+
+_CRAWL = _BOOT + r'''
+STATE = sys.argv[1]
+if STATE == "running":
+    for sid, band in (("graywolf", "433"), ("meshcore", "868")):
+        assert svc.run_action("start", sid, apply=True, stop_owners=True, band=band).ok
+    for part in ("loraham-kiss-serial", "meshcore-webui"):   # an optional part has a Kill button of its own
+        assert svc.run_action("start", part, apply=True).ok
+elif STATE == "ap":                                          # out of range of its preferred network: it can be retried
+    assert svc.network_prefer(uuid=svc._nm.find("demo-wifi")["connection.uuid"], on=True).ok
+    svc._nm.up(svc._nm.find("lhpc-ap"))
+    svc._net_view_invalidate()
+
+ROWS = ["/stacks/controller/menu/controller-row",
+        *(f"/stacks/{s.id}/menu/stackrow-{s.id}" for s in svc.stacks() if s.id != "loraham-pi-control")]
+
+def page_key(url):
+    # The page a link opens; None where another page holds its buttons: a menu is on its owner's row page, which the Apps
+    # page (/stacks, whatever its query opens) shows too, and a log window is the same for every log.
+    u = urlsplit(url)
+    if u.path.startswith(("/api/", "/static/")) or "/menu/" in u.path and u.path not in ROWS:
+        return None
+    if u.path in ("/stacks", "/stacks/menus") or u.path.startswith("/logs/"):
+        return re.sub("^/logs/.*", "/logs", u.path), ()
+    return u.path, u.query if u.path.startswith("/kill/") else tuple(sorted(parse_qs(u.query)))
+
+def failed(status):
+    return status >= 400
+
+todo = ROWS[:1] if STATE == "ap" else ["/", "/stacks", "/hardware", *ROWS]
+seen, found, bad = set(), {}, []
+while todo:
+    url = todo.pop(0)
+    key = page_key(url)
+    if key is None or key in seen:
+        continue
+    seen.add(key)
+    errors.clear()
+    status, doc = ask("GET", url)
+    if failed(status):
+        bad.append([STATE, "GET", url, status, list(errors)])
+    if doc is None:
+        continue
+    if STATE != "ap":
+        todo += [urljoin(url, a["href"]) for a in doc.find("a") if (a["href"] or "").startswith(("/", "?"))]
+    for action, sent in buttons(doc):
+        same = json.dumps([action.partition("?")[0], {k: v for k, v in sent.items() if k not in ("_csrf", "return", "_slot")}],
+                          sort_keys=True)
+        found.setdefault(same, (action or url, sent))
+
+root = os.environ["LHPC_RUNTIME_ROOT"]
+shutil.copytree(root, root + ".was", symlinks=True)
+def files():
+    found = {os.path.join(d, n): os.lstat(os.path.join(d, n)) for d, dirs, names in os.walk(root) for n in (*dirs, *names)}
+    return {path: (st.st_size, st.st_mtime_ns) for path, st in found.items()}
+files_was = files()
+was = copy.deepcopy((svc._demo, svc._nm._profiles, svc._nm._active))
+posted = set()
+def put_back():
+    # The box as the page showed it: its files (settings, hardware list, preferred network), the model, the network.
+    if files() != files_was:                                 # not after every button: a rewrite waits for the disk
+        shutil.rmtree(root)
+        shutil.copytree(root + ".was", root, symlinks=True)
+    svc._demo, svc._nm._profiles, svc._nm._active = copy.deepcopy(was)
+    svc._invalidate_config()
+    svc.invalidate_snapshot()
+    svc._net_scan_cache = ((), 0.0)
+    svc._net_view_invalidate()
+
+NAMES = {i for s in svc.stacks() for i in (s.id, *(c.id for c in s.components))}
+def kind_of(path, sent):
+    # An upper-case part is a radio setting's name.
+    return "/".join("*" if p in NAMES or p.isupper() else p for p in path.split("/")), sent.get("op"), "confirmed" in sent
+followed = set()
+def press(action, sent, pressed=()):
+    # A kind of button is pressed once as the browser does: from its page, and on to the page it leads to. The same button
+    # of another stack or component is only posted, and the redirect is its answer (a page takes about a second). With
+    # stacks running that is so for every button but those that start and end processes.
+    path = action.partition("?")[0]
+    kind = kind_of(path, sent)
+    errors.clear()
+    follow = kind not in followed and (STATE != "running" or path.startswith(("/action", "/kill/")))
+    if not follow:
+        sent = {k: v for k, v in sent.items() if k != "return"}
+    status, doc = ask("POST", action, sent, follow)
+    followed.add(kind)
+    posted.add(path + (" " + sent["op"] if "op" in sent else ""))
+    if failed(status):
+        bad.append([STATE, "POST", action, {k: v for k, v in sent.items() if k != "_csrf"}, status, list(errors)])
+    # A confirm page asks again for the same action; its button goes on to the end.
+    for a, s in buttons(doc) if doc is not None and "confirmed" not in sent else ():
+        if a.partition("?")[0] == path and "confirmed" in s and (a, len(s)) not in pressed:
+            press(a, s, (*pressed, (a, len(s))))
+            break
+
+for action, sent in found.values():
+    if STATE == "ap" and not action.startswith("/network/"):
+        continue                                             # the idle box's own
+    put_back()
+    press(action, sent)
+print(json.dumps({"posted": sorted(posted), "bad": bad}))
+'''
+
 
 _VIEWS = _BOOT + r'''
 import inspect
@@ -195,6 +302,14 @@ print(json.dumps(out, default=str))
 '''
 
 
+# The buttons a crawl of the box in each state must have met: one that lost its pages meets none of them.
+_MET = {
+    "idle": {"/action start", "/console/restart",
+             *(f"/network/{op}" for op in ("scan", "connect", "prefer", "forget", "ap", "ap-cidr"))},
+    "running": {"/action stop", "/action restart", "/kill/kiss", "/kill/meshcore"},
+    "ap": {"/network/retry"},
+}
+
 # Demo answers that lack a key of lhpc's, or that the comparison cannot make, each with why.
 _OTHER_SHAPE = {
     "auto_install_welcome": "None is lhpc's own answer for a box with an install, as the demo's is",
@@ -221,6 +336,13 @@ def _child(tmp, *argv):
 @pytest.fixture(scope="module")
 def views(tmp_path_factory):
     return _child(tmp_path_factory.mktemp("demo_views"), _VIEWS)
+
+
+@pytest.mark.parametrize("state", _MET)
+def test_no_button_of_the_demo_answers_with_an_error(tmp_path, state):
+    crawl = _child(tmp_path, _CRAWL, state)
+    assert crawl["bad"] == []
+    assert _MET[state] <= set(crawl["posted"])
 
 
 def test_every_network_button_shows_its_result(views):
