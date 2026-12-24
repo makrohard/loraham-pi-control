@@ -28,8 +28,10 @@ itself: [operations](operations.md).
 `bind = 127.0.0.1`, `port = 8443`, HTTPS, loopback clients need no client certificate, remote
 exposure off. Change the port with `lhpc webserver configure --port <n>` (accepted `1–65535`;
 the rootless nginx can bind only `≥ 1024`). This page uses `8443`. An address typed with `http://`
-is sent on to `https://`, for the console and for each stack web UI on HTTPS. Nginx compresses the answers
-under `/static/` (scripts, styles and a missing file's error page); pages and data go out uncompressed.
+is sent on to `https://`, for the console and for each stack web UI on HTTPS. LHPC sets no HSTS policy:
+a browser would apply it to every port of the box's name, also to the plain-http pages of other
+programs. Nginx compresses the answers under `/static/` (scripts, styles and a missing file's error
+page); pages and data go out uncompressed.
 
 ## First-time bootstrap
 
