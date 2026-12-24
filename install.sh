@@ -377,7 +377,8 @@ if [ "$WITH_SERVICE" -eq 1 ]; then
 		fi
 		# A started unit is only a launched process: ask the console itself, for a minute at most.
 		if [ "$SERVICE_UP" -eq 1 ]; then
-			for _ in $(seq 60); do
+			end=$((SECONDS + 60))
+			while [ "$SECONDS" -lt "$end" ]; do
 				if curl -s -o /dev/null --max-time 2 --unix-socket "${TARGET_DIR}/state/run/lhpc-web.sock" http://localhost/healthz; then
 					WEB_ANSWERS=1
 					break
