@@ -22,11 +22,13 @@ from lhpc_demo import bridge
 from lhpc_demo.app import build_app
 
 app, svc = build_app()
+from lhpc.core.lifecycle import current_boot_id
+from lhpc.core.service_base import ActionResult
 app.config["SESSION_COOKIE_SECURE"] = False
 client = app.test_client()
 bridge._seed(svc)
 svc.seed_all_installed()
-out = {}
+out = {"boot_id": current_boot_id()}
 
 
 def page(path):
@@ -77,9 +79,10 @@ def download(path):
 
 
 out["download"] = [download("/webserver/cert/phone/download"), download("/webserver/ca.crt")]
-# The renewal's own two steps: the confirm page asks about the old serial; the answer holds the password and, on a box, the file.
+# The renewal's own two steps: the confirm page names the old serial; the answer holds the password and, on a box, the file.
 renew = {"op": "reissue", "label": "phone", "_csrf": CSRF}
-serial = svc.webserver_cert_list().data["certs"][0]["serial"]
+asked = json.loads(bridge.handle("POST", "/webserver/cert", json.dumps(renew)))["body"]
+serial = re.search(r'name="serial" value="([^"]+)"', asked).group(1)
 out["renewed"] = json.loads(bridge.handle("POST", "/webserver/cert", json.dumps({**renew, "confirmed": "yes", "serial": serial})))["body"]
 out["renewed_file"] = base64.b64encode(svc.webserver_cert_export_bytes("phone")).decode()
 out["renewed_serial"] = [c["serial"] != serial for c in svc.webserver_cert_list().data["certs"] if c["state"] == "active"]
@@ -91,7 +94,7 @@ stack = "graywolf"
 def save(**form):
     post(f"/stacks/{stack}/webserver", **form)
     rows = [w for w in svc.webserver_monitor().data["stack_proxies"] if w["port"] == 8500]
-    return [listening(8500), len(rows), "8500" in page("/")]
+    return [listening(8500), len(rows), page("/")]
 out["ui_local"] = save(mode="local", port="8500")
 out["ui_remote"] = save(mode="lan", port="8500", cidrs="192.168.1.0/24", confirm_phrase="enable-remote")
 out["ui_off"] = save(mode="local", port="0")
@@ -122,6 +125,9 @@ out["doctor_less"] = doctor()
 out["check_less"] = answer("/source-check/meshcom")
 out["install"] = answer("/auto-install/start", **{"install:meshcom": "yes"})
 out["installed"] = [[svc.is_installed(s), svc.is_built(s)] for s in ("meshcom", "chat")]
+svc.build = lambda *a, **k: ActionResult(False, "no space left")
+out["install_fails"] = answer("/auto-install/start", **{"install:chat": "yes"})
+del svc.build
 bridge._svc = svc
 svc._radio_sets["r1"] = {"POWER": "5"}                                    # as an acked SET leaves it
 bridge.reset_state()
@@ -147,18 +153,25 @@ def box(tmp_path_factory):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+def test_every_demo_app_has_the_simulated_boot_id(box):
+    # A browser has no kernel to ask, and lhpc switches no network without a boot id. This box's app is built without the bridge.
+    assert box["boot_id"] == "00000000-0000-4000-8000-0000000000d1"
+
+
 def test_the_firewall_reads_active_and_a_save_is_in_force_at_once(box):
     assert box["fw_fresh"] == ["active", "secure-default", True]
     assert box["fw_ap"] == {"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"}
-    home = htmlq.parse(box["home"]).text
-    assert "Firewall Active" in home and "setup required" not in home
+    home = htmlq.parse(box["home"])
+    line, = home.find("div", class_="fwline")
+    assert "Active" in line.text and "setup required" not in home.text
     assert box["fw_off"] == ["off", "secure-default", True]
     assert box["fw_on"] == ["active", "secure-default", True]
 
 
 def test_the_web_server_is_set_up_and_a_saved_port_waits_for_its_apply(box):
-    home = htmlq.parse(box["home"]).text
-    assert "Webserver secure" in home and "Not set up yet" not in home
+    home = htmlq.parse(box["home"])
+    card, = home.find("div", **{"data-card": "card-ws"})
+    assert "secure" in card.text and "Not set up yet" not in home.text
     assert box["cert"] is True
     for body in box["download"]:                     # the bundle is binary, the CA text: neither is a page
         assert "hands out no files" in htmlq.parse(body).text
@@ -174,9 +187,10 @@ def test_a_renewed_certificate_hands_out_no_file(box):
 
 
 def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
-    assert box["ui_local"] == ["loopback", 1, True]
-    assert box["ui_remote"] == ["exposed", 1, True]
-    assert box["ui_off"] == ["absent", 0, False]
+    def seen(step):                                  # the port's listener, its proxy rows, its links on Home
+        scope, rows, home = box[step]
+        return [scope, rows, len([a for a in htmlq.parse(home).find("a", class_="wsurl") if (a["href"] or "").endswith(":8500")])]
+    assert [seen(step) for step in ("ui_local", "ui_remote", "ui_off")] == [["loopback", 1, 1], ["exposed", 1, 1], ["absent", 0, 0]]
 
 
 def test_doctor_finds_a_set_up_box_and_counts_a_missing_source(box):
@@ -200,6 +214,7 @@ def test_an_update_check_answers_as_simulated(box):
 def test_install_stacks_installs_the_selected_stacks_only(box):
     assert "meshcom" in box["install"] and "chat" not in box["install"] and "(simulated)" in box["install"]
     assert box["installed"] == [[True, True], [False, False]]
+    assert "no space left" in box["install_fails"] and "Installed" not in box["install_fails"]
 
 
 def test_reset_sets_the_box_up_again(box):

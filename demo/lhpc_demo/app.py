@@ -20,6 +20,11 @@ def build_app(service=None):
     from . import logs_fixture
     from .service import DemoService
     svc = service or DemoService()
+    # A browser has no kernel boot id, which a Wi-Fi switch and the ownership records need: a fixed one, in the file lhpc
+    # reads instead.
+    bid = svc.paths.under("boot_id")
+    bid.write_text("00000000-0000-4000-8000-0000000000d1\n", encoding="ascii")
+    os.environ["LHPC_BOOT_ID_FILE"] = str(bid)
     # Certificates need a verified clock, and a browser has no kernel to ask: the clock state the Time page shows.
     service_system.read_kernel_time_state = svc._kernel_time_state
     logs_fixture.install(svc.paths)        # the log windows' fixed box logs

@@ -612,8 +612,10 @@ class DemoService(ControllerService):
         if not (argv and res.ok):
             return res
         opt = dict(zip(argv[4::2], argv[5::2], strict=True))                               # --uuid, --op-id, --delay
-        self.network_finalize(uuid=opt["--uuid"], op_id=opt["--op-id"], delay=0)
+        failed = self.network_finalize(uuid=opt["--uuid"], op_id=opt["--op-id"], delay=0)
         self._net_view_invalidate()
+        if failed:
+            return ActionResult(False, f"The switch failed: {self.network_view()['outcome'].get('error') or 'no result'}")
         return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
@@ -1199,8 +1201,9 @@ class DemoService(ControllerService):
         at once, in the (None, message) shape the web flashes. The route has checked the selection."""
         done = [st.id for st, _work in self._auto_install_scope() if (selection.get(st.id) or {}).get("install")]
         for sid in done:
-            self.install(sid, apply=True)
-            self.build(sid, apply=True)
+            for step in (self.install, self.build):
+                if not (res := step(sid, apply=True)).ok:
+                    return None, res.summary
         return None, f"Installed and built {', '.join(done)} (simulated)." if done else "no stacks selected"
 
     def spawn_start_job(self, op: str, target: str, band: str = "", stop_owners: bool = False,

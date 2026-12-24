@@ -554,7 +554,8 @@ try:
     assert _br._svc.webserver_cert_issue("phone", "a-demo-passphrase").ok, "set up: a certificate is made"
     assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
     assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200
-    assert _br._svc.webserver_monitor().data["stack_proxies"] and "8500" in _set_up(), "set up: a stack web UI is applied"
+    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500] and "8500" in _set_up(), \
+        "set up: a stack web UI is applied"
     assert _br.reset_state() == "ok" and "8500" not in _set_up(), "set up: Reset"
     R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok

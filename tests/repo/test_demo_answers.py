@@ -1,5 +1,6 @@
 """The browser demo answers: no button of it, pressed as the page offers it (nothing typed or ticked), answers with an
-error, and what a demo class makes by hand has the shape of what lhpc makes.
+error; with stacks running, only the buttons that start and end processes are pressed. Each dictionary that a demo class
+makes by hand has the keys of the one lhpc makes.
 
 Each child interpreter boots the demo as the browser page does (demo/lhpc_demo/bridge.py) in its own runtime root and refuses
 processes, signals, threads and connections as the browser does, so the test process changes no sys.path, os.environ or sys.modules."""
@@ -267,8 +268,12 @@ def gates():
         ask("POST", "/network/connect", {**confirm, "psk": "a-demo-wifi-key"})
         now = svc.config().webserver
         did["join" + tick] = [svc.network_view()["active"].get("name"), sorted({*now.allowed_cidrs} - {*was.allowed_cidrs}),
-                              sorted({*now.ip_sans} - {*was.ip_sans})]
-    did["kept"] = [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]
+                              sorted({*now.ip_sans} - {*was.ip_sans}),
+                              [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]]
+    nmcli = svc._nmcli
+    svc._nmcli = lambda args, **k: (4, "", "no such secret") if args[:2] == ["connection", "up"] else nmcli(args, **k)
+    failed = svc.network_connect(uuid=svc._nm.find("demo-wifi")["connection.uuid"], allow_console=False, apply=True)
+    did["failed"] = [failed.ok, failed.summary]
     reset()
     return did
 
@@ -413,9 +418,9 @@ def test_every_network_button_shows_its_result(views):
 def test_a_switch_passes_lhpcs_own_gates(views):
     did = views["gates"]
     assert did["ap"][:2] == [200, "client"] and "10.99.0.0/24" in did["ap"][2]       # refused, and the page says why
-    assert did["join1"] == ["demo-guest", ["192.168.1.0/24"], ["192.168.1.50"]]
-    assert did["join0"] == ["demo-guest", [], []]
-    assert did["kept"] == []
+    assert did["join1"] == ["demo-guest", ["192.168.1.0/24"], ["192.168.1.50"], []]
+    assert did["join0"] == ["demo-guest", [], [], []]                                # last: the files that hold the password
+    assert did["failed"][0] is False and "no such secret" in did["failed"][1]
 
 
 def test_kill_ends_the_processes_it_names(views):

@@ -55,13 +55,6 @@ def boot(state_json: str = "") -> str:
     import os
     root = os.environ.setdefault("LHPC_RUNTIME_ROOT", "/tmp/lhpcroot")      # a test names its own
     os.makedirs(root, exist_ok=True)
-    # A stable simulated boot id clears the "boot identity unavailable" warning (lhpc reads
-    # LHPC_BOOT_ID_FILE when set — the documented sandbox override).
-    bid = os.path.join(root, "boot_id")
-    if not os.path.exists(bid):
-        with open(bid, "w") as fh:
-            fh.write("00000000-0000-4000-8000-0000000000d1\n")
-    os.environ["LHPC_BOOT_ID_FILE"] = bid
     os.environ.setdefault("LHPC_SYSTEM_PROVIDER", "lhpc_demo.provider:build")
     app, _svc = build_app()
     _client = app.test_client()
