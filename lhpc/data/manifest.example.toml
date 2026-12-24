@@ -2606,7 +2606,7 @@ main = "meshcore-node"
   secret_files = ["meshcore_identity.key", "openhop_repeater_identity.key", "openhop_repeater_admin.txt",
                   "openhop_repeater_jwt.txt"]
   readiness = "endpoint"
-  # The node imports its crypto stack (pycryptodomex/PyNaCl) and restores persisted state
+  # The node imports its crypto stack (pycryptodome/PyNaCl) and restores persisted state
   # before opening TCP 5000; give it a generous window on 512 MB / A53-class hardware so
   # start verifies instead of tearing it down. Tune down if your Pi is faster.
   readiness_timeout = 120.0
@@ -2645,17 +2645,16 @@ main = "meshcore-node"
   build_marker = ".venv/.lhpc-build-complete"
   test_timeout = 900.0
   # The MeshCore implementation is upstream openhop_core, pinned below, built PRISTINE: LHPC
-  # carries no patch against it. The noise floor is not reported: the core asks the radio for
-  # get_cached_noise_floor(), which the host application's adapter does not have. The host application
+  # carries no patch against it. The host application
   # glue (LoRaHAM radio adapter, identity loading, persistence, GPS feed consumer) ships WITH lhpc as
   # the `meshcore_host` package-data asset and is installed into the same venv — so the checkout
   # stays an unmodified upstream tree, never a fork.
   # This node reaches the radio over the loraham daemon's unix sockets and NEVER drives
   # SPI/GPIO itself: no GPIO bindings, no SPI deps. --system-site-packages keeps any system
-  # packages reusable; openhop's deps (pycryptodomex, PyNaCl, pyyaml) are wheels on aarch64.
+  # packages reusable; openhop's deps (pycryptodome, PyNaCl, pyyaml) are wheels on aarch64.
   build_steps = [
     { argv = ["python3", "-m", "venv", "--system-site-packages", ".venv"] },
-    { argv = [".venv/bin/pip", "install", ".", "pytest", "pytest-asyncio"], announce = "[install] openHop Core + its deps (pycryptodomex, PyNaCl, …) into {source}/.venv — pip is quiet off-TTY; progress: watch {source}/.venv/lib grow" },
+    { argv = [".venv/bin/pip", "install", ".", "pytest", "pytest-asyncio"], announce = "[install] openHop Core + its deps (pycryptodome, PyNaCl, …) into {source}/.venv — pip is quiet off-TTY; progress: watch {source}/.venv/lib grow" },
     { argv = [".venv/bin/pip", "install", "--no-deps", "{asset}/meshcore_host"], announce = "[install] LHPC MeshCore host application (shipped with lhpc) into {source}/.venv" },
     # openHop REPEATER (upstream openhop_repeater, pinned in `openhop-repeater-src`): its own
     # dependency closure — runtime AND build (setuptools/wheel/setuptools_scm) — is pinned by the

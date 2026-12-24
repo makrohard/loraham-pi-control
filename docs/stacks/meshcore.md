@@ -161,7 +161,6 @@ node log is the truth.
   failure, never replaced. On the first run LHPC adopts a key found in the generated config's
   `[identity] key`, else mints one. The public key survives restart, rebuild, update and reinstall.
 - TX is allowed only after the connect handshake verified the daemon READY and MANAGED.
-- MeshCore clients read the chat node's noise floor as 0 dBm: it reports none.
 - The chat node keeps up to 512 messages that no client has fetched yet. After that, the oldest channel message makes
   room for a new one; when all of them are direct messages, the new one is dropped. Direct messages above 512 from an
   earlier version stay until a client has fetched them.

@@ -240,8 +240,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
         self._last_rssi = 0
         self._last_snr = 0.0
         # Cached idle-channel RSSI (dBm) from the daemon's live-RSSI reads; None
-        # until the first CHANNEL reply and reset on disconnect, so openHop's
-        # stats path omits noise_floor rather than reporting a stale/bogus 0.
+        # until the first CHANNEL reply and reset on disconnect.
         self._noise_floor: float | None = None
 
         self._data_reader: asyncio.StreamReader | None = None
@@ -500,11 +499,15 @@ class LoRaHAMRadio(_LoRaRadioBase):
     def get_noise_floor(self) -> float | None:
         """Idle-channel RSSI (dBm) cached from the daemon's live-RSSI reads.
 
-        openHop's CompanionRadio._get_radio_stats surfaces this into
-        STATS_TYPE_RADIO (the same hasattr contract as the SX1262/TCP/KISS
-        radios). None until the first CHANNEL reply is seen (or while
-        disconnected), so the stats path omits noise_floor rather than
-        reporting a bogus 0.
+        openHop's repeater samples this for its noise-floor history. None until
+        the first CHANNEL reply is seen (or while disconnected).
+        """
+        return self._noise_floor
+
+    def get_cached_noise_floor(self) -> float | None:
+        """The same cached value, for openHop's CompanionRadio._get_radio_stats
+        (STATS_TYPE_RADIO). None until the first CHANNEL reply is seen (or while
+        disconnected), so the Companion frame keeps openHop's 0 fallback.
         """
         return self._noise_floor
 

@@ -586,6 +586,11 @@ def test_noise_floor_none_before_any_reading():
     assert _radio_for_parsing().get_noise_floor() is None
 
 
+def test_cached_noise_floor_none_before_any_reading():
+    # None keeps openHop's 0 fallback in the Companion frame; no value is made up before a daemon reading.
+    assert _radio_for_parsing().get_cached_noise_floor() is None
+
+
 def test_noise_floor_parses_liverssi_from_channel_line():
     r = _radio_for_parsing()
     r._maybe_update_noise_floor(

@@ -13,6 +13,7 @@ from harness import host_config, make_radio, wait_for, write_identity
 from meshcore_host import loraham_radio
 from meshcore_host.app import HostApp
 from meshcore_host.config import HostConfig
+from openhop_core.companion.constants import STATS_TYPE_RADIO
 
 NEW = {"FREQ": "869.52525", "SF": "11", "BW": "250.0", "CR": "5", "PREAMBLE": "12", "SYNC": "0x2B", "CRC": "0",
        "LDRO": "AUTO", "POWER": "9"}
@@ -277,6 +278,25 @@ async def test_the_chat_node_shows_the_values_in_effect(tmp_path, daemon):
                 break
             await asyncio.sleep(0.02)
         assert await shown() == want
+    finally:
+        await app.stop()
+
+
+async def test_the_companion_reports_the_daemons_noise_floor(tmp_path, daemon):
+    # openHop's Companion reads the radio's cached noise floor for its radio stats frame (0 when absent).
+    daemon.live_rssi = -111.25
+    key_file, _ = write_identity(tmp_path)
+    app = HostApp(host_config(tmp_path, daemon, key_file))
+    await app.start()
+    try:
+        async def reported():
+            await app.radio.refresh_noise_floor()                          # the poll, without its 5 s
+            return app.companion.get_stats(STATS_TYPE_RADIO).get("noise_floor")
+        for _ in range(100):
+            if await reported() == -111.25:
+                break
+            await asyncio.sleep(0.02)
+        assert await reported() == -111.25
     finally:
         await app.stop()
 
