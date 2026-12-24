@@ -44,8 +44,9 @@ EOF
 }
 
 die()  { printf 'ERR  %s\n' "$*" >&2; exit 1; }
-note() { printf 'OK   %s\n' "$*"; }
-step() { printf '\n==> %s\n' "$*"; }
+# A progress line that cannot be written (the terminal is gone) never ends the uninstall half-way.
+note() { printf 'OK   %s\n' "$*" || true; }
+step() { printf '\n==> %s\n' "$*" || true; }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -402,6 +403,9 @@ else
 fi
 
 # --------------------------------------------------------------------------- remove files
+# From here on the deletes run to their end: a root cut off half-removed is one that neither this script nor
+# install.sh takes (the controller command is gone, and it is no uninstall remainder yet).
+trap '' INT HUP TERM
 if [ "$PURGE" -eq 1 ]; then
 	step "Purge the runtime root"
 	rm -rf -- "${TARGET_DIR:?}"          # guard + everything goes with the root
