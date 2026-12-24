@@ -653,8 +653,7 @@ jobs:
         # by the product), and the wheels of the Meshtastic CLI venv, of the self-update's pip
         # sync and of every timed build's pip install are fetched here with the transfer
         # backoff, each timed into transfers.toml; the lane then times those operations
-        # against these local copies. Still inside a timed build: the graywolf build's .deb
-        # (LHPC's command runner does not hand GRAYWOLF_BASE_URL on to a build step).
+        # against these local copies.
         run: |
           . .github/scripts/containers.sh   # crun: every container of this step is removed when it ends
           . .github/scripts/retry.sh
