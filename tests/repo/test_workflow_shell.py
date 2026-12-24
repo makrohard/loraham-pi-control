@@ -125,6 +125,9 @@ def test_the_helper_does_not_wrap_a_verdict():
     The check reads the PROGRAM being retried, not the whole line: `retry 3 pip install .[dev]
     pip-audit` installs the auditor and is fine, while `retry 3 pip-audit .` would run it and is
     not. A substring match cannot tell those apart.
+
+    A program inside a shell function is not seen here: the pip-audit step's own test is
+    test_pip_audit_is_run_again_only_when_it_gave_no_verdict.
     """
     assert WORKFLOWS                                                  # something is checked
     assert _workflow_problems(WORKFLOWS) == []
@@ -255,3 +258,44 @@ def test_a_test_schedule_without_a_last_wait_stops_after_the_list():
     r = _backoff('n=0; c() { n=$((n+1)); return 3; }; backoff c; echo "attempts=$n status=$?"',
                  BACKOFF_WAITS="0 0", BACKOFF_TOTAL="0")
     assert "attempts=3 status=3" in r.stdout
+
+
+# --- the pip-audit step: a verdict is final, only a missing one is asked for again -----------------------------------
+
+_FAKE_PIP_AUDIT = """#!/bin/bash
+# one answer per call, in order: clean, finding (both write the report), none (no report)
+echo call >> "$FAKE/calls"
+[ "$*" = ". --strict --progress-spinner=off -f json -o $RUNNER_TEMP/pip-audit.json" ] || { echo "arguments: $*" >&2; exit 2; }
+answer=$(sed -n "$(wc -l < "$FAKE/calls")p" "$FAKE/answers")
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+case $answer in
+  clean) echo '{"dependencies": []}' > "$out" ;;
+  finding) echo '{"dependencies": ["PYSEC-0"]}' > "$out"; exit 1 ;;
+  *) echo "pypi.org: Read timed out" >&2; exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.parametrize("answers, calls, green", [
+    ("clean", 1, True),
+    ("finding clean", 1, False),
+    ("none clean", 2, True),
+    ("none finding clean", 2, False),
+    ("none none none clean", 3, False),
+])
+def test_pip_audit_is_run_again_only_when_it_gave_no_verdict(tmp_path, answers, calls, green):
+    """The `clean` after a finding is there to be reached: a step that repeated a finding would end green on it."""
+    ci = next(w for w in WORKFLOWS if w.name == "ci.yml")
+    steps = [s for _, s in _run_blocks(ci.read_text()) if "pip-audit . --strict" in s]
+    assert len(steps) == 1, "no pip-audit step that tells a verdict from no answer"
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "pip-audit"
+    fake.write_text(_FAKE_PIP_AUDIT)
+    fake.chmod(0o755)
+    (tmp_path / "answers").write_text("\n".join(answers.split()) + "\n")
+    r = subprocess.run(["bash", "-e", "-c", steps[0]], capture_output=True, text=True, check=False, env={
+        "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "FAKE": str(tmp_path), "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(repo_paths.REPO), "RETRY_DELAY": "0"})
+    assert len((tmp_path / "calls").read_text().splitlines()) == calls, r.stderr
+    assert (r.returncode == 0) is green, r.stderr
+    assert ("PYSEC-0" in r.stdout) is ("finding" in answers)

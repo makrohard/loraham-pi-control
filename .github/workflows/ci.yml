@@ -179,12 +179,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: bandit -q -r lhpc -lll
 
-      # DELIBERATELY NOT RETRIED: pip-audit exits 1 when it finds a real vulnerability, so a
-      # generic retry cannot tell a security verdict from a transport fault. This is a fail-closed
-      # security gate and stays one.
+      # A VERDICT IS NEVER RETRIED: pip-audit exits 1 on a vulnerability and also when pypi.org does
+      # not answer, but it writes its report only when it has a verdict. With a report the step ends
+      # with that run's own status; without one the audit is run again, and is red after three tries.
       - name: pip-audit (dependency vulnerabilities)
         if: ${{ !cancelled() }}
-        run: pip-audit . --strict --progress-spinner=off
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          report="$RUNNER_TEMP/pip-audit.json"
+          audit_answers() {
+            rm -f "$report"; rc=0
+            pip-audit . --strict --progress-spinner=off -f json -o "$report" || rc=$?
+            [ -s "$report" ]
+          }
+          retry 3 audit_answers
+          cat "$report"
+          exit "$rc"
 
   # The two suite guards as their own named check, so a red one reads as what it is: a fake of a
   # production function called in a way the real one refuses (tests/conftest.py checks every
