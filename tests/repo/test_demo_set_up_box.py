@@ -111,6 +111,8 @@ for sid in ("chat", "meshcom"):
     svc.uninstall(sid, apply=True)
 out["doctor_less"] = doctor()
 out["check_less"] = answer("/source-check/meshcom")
+out["install"] = answer("/auto-install/start", **{"install:meshcom": "yes"})
+out["installed"] = [[svc.is_installed(s), svc.is_built(s)] for s in ("meshcom", "chat")]
 bridge._svc = svc
 bridge.reset_state()
 out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall()]
@@ -172,6 +174,11 @@ def test_an_update_check_answers_as_simulated(box):
     state = box["upstream_state"]
     assert state["latest"] == state["installed"] != "" and not state["error"]
     assert "up to date" not in box["check_less"]     # an uninstalled stack has nothing to compare, as on a box
+
+
+def test_install_stacks_installs_the_selected_stacks_only(box):
+    assert "meshcom" in box["install"] and "chat" not in box["install"] and "(simulated)" in box["install"]
+    assert box["installed"] == [[True, True], [False, False]]
 
 
 def test_reset_sets_the_box_up_again(box):

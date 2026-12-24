@@ -1196,6 +1196,15 @@ class DemoService(ControllerService):
             return None, "blocked", f"{op} is not simulated in the demo."
         return None, "blocked", fn().summary
 
+    def spawn_auto_install_job(self, selection: dict) -> tuple:
+        """Install Stacks: the detached run in production; here each selected stack is installed and built in the model
+        at once, in the (None, message) shape the web flashes. The route has checked the selection."""
+        done = [st.id for st, _work in self._auto_install_scope() if (selection.get(st.id) or {}).get("install")]
+        for sid in done:
+            self.install(sid, apply=True)
+            self.build(sid, apply=True)
+        return None, f"Installed and built {', '.join(done)} (simulated)." if done else "no stacks selected"
+
     def spawn_start_job(self, op: str, target: str, band: str = "", stop_owners: bool = False,
                         cascade: bool = False, rid: str = "", plan_hash: str | None = None,
                         join: bool = False):   # the core's signature
