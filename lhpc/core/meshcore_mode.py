@@ -121,10 +121,10 @@ def _mode_now(svc, inst):
 
 def with_companion_lock(svc, comp, inst):
     """`comp` with the CLI lock of the radio whose Companion it connects to: that radio's Web UI waits on its own lock.
-    A node's port is its launch's while it runs, else its saved one. A node known to be repeater only does not count, one
-    whose running mode cannot be read does. Two on the CLI's port: a launched one first (of two, one whose mode is
-    known), then another radio's. None there, or the CLI on another host: the CLI's own radio's. Any other component
-    unchanged."""
+    A node's port is the one its launch recorded, else its saved one. A node known to be repeater only does not count, one
+    whose running mode cannot be read does. Of several on the CLI's port: a running one first, then one whose mode is
+    known, then one whose launch recorded its port, then another radio's. None there, or the CLI on another host: the
+    CLI's own radio's. Any other component unchanged."""
     from . import commands, instances
     if comp.id != CLI_ID or not commands.own_rid(inst) or not _on_this_box(svc, CLI_ID, inst):
         return comp
@@ -143,7 +143,7 @@ def with_companion_lock(svc, comp, inst):
             continue
         mode = _mode_now(svc, i)
         if mode is None or clients_available(mode):
-            order[i.rid] = (i.rid not in launched, i.rid in launched and mode is None, i.rid == inst.rid)
+            order[i.rid] = (not _node_live(svc, i), mode is None, i.rid not in launched, i.rid == inst.rid)
     rid = min(order, key=order.get, default=inst.rid)
     return dataclasses.replace(comp, run_argv=tuple(t.replace("{instance_dir}", f"{rid}/") for t in comp.run_argv))
 

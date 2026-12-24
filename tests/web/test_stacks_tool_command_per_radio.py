@@ -176,6 +176,7 @@ def test_a_cli_set_to_another_nodes_port_keeps_its_command(tmp_path, web, port, 
 
 CHAT, REPEATER, UNREADABLE = "chat", "repeater", None
 AT_DEFAULT = (CHAT, None, {})                       # runs on its default port, as its launch recorded
+R2_RECORDED, R3_RECORDED = (CHAT, None, {"5000": 5233}), (CHAT, "5100", {"5000": 5100})     # launched on 5366, both
 CLI_ON_R3 = ("r2", "5133", "127.0.0.1", 5266)       # r2's CLI, the port saved for it, its host, the port it connects to
 CLI_ON_5366 = ("r2", "5233", "127.0.0.1", 5366)     # ... where r3's node listens with its port moved to 5100
 
@@ -196,7 +197,7 @@ def _node(tmp_path, svc, rid, mode, saved, launch):
     no port recorded; or the ports its launch recorded, running too. While it runs, its saved mode is another one."""
     runs = launch != "stopped"
     other = CHAT if mode == REPEATER else REPEATER
-    values = {"file_mode": other if runs else mode, "file_repeater_name": "Relay 1", **({"port": _fits(saved)} if saved else {})}
+    values = {"file_mode": other if runs else mode or CHAT, "file_repeater_name": "Relay 1", **({"port": _fits(saved)} if saved else {})}
     assert svc.save_config("meshcore", values, inst=instances.copy_of(svc, "meshcore", rid)[0]).ok
     if runs:
         _launched(tmp_path, rid, mode)
@@ -224,20 +225,47 @@ def _node(tmp_path, svc, rid, mode, saved, launch):
     (CLI_ON_5366, AT_DEFAULT, (REPEATER, "5150", {"5000": 5100}), "r2"),
     (CLI_ON_5366, AT_DEFAULT, (UNREADABLE, "5150", {"5000": 5100}), "r3"),
     (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", {}), "r2"),                             # not there yet: it still runs on 5266
-    # r2's own node counts as on the CLI's port too (the CLI's saved port is its node's): r3's goes first ...
+    # r2's own node counts as on the CLI's port too (the CLI's saved port is its node's). Both run: only one can listen
+    # there, the one known as chat; with both known or neither, r3's
     (CLI_ON_R3, (CHAT, None, "running"), (CHAT, None, "running"), "r3"),
-    (CLI_ON_R3, (CHAT, None, "running"), (UNREADABLE, None, "running"), "r3"),
-    (CLI_ON_R3, (REPEATER, None, "running"), (CHAT, None, "running"), "r3"),
+    (CLI_ON_R3, (CHAT, None, "running"), (UNREADABLE, None, "running"), "r2"),
     (CLI_ON_R3, (UNREADABLE, None, "running"), (CHAT, None, "running"), "r3"),
-    (CLI_ON_5366, (CHAT, None, "stopped"), (CHAT, "5100", "stopped"), "r3"),
-    (CLI_ON_5366, (CHAT, None, "stopped"), (CHAT, "5100", {"5000": 5100}), "r3"),
-    # ... unless only r2's was launched there
-    (CLI_ON_5366, (CHAT, None, {"5000": 5233}), (CHAT, "5100", "stopped"), "r2"),
-    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", "stopped"), "r2"),
-    # both launched there: only one can listen, the one known as chat; with neither known, r3's
-    (CLI_ON_5366, (CHAT, None, {"5000": 5233}), (UNREADABLE, "5100", {"5000": 5100}), "r2"),
-    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", {"5000": 5100}), "r3"),
+    (CLI_ON_R3, (UNREADABLE, None, "running"), (UNREADABLE, None, "running"), "r3"),
+    (CLI_ON_R3, (REPEATER, None, "running"), (CHAT, None, "running"), "r3"),
+    (CLI_ON_R3, (REPEATER, None, "running"), (UNREADABLE, None, "running"), "r3"),
+    (CLI_ON_R3, (UNREADABLE, None, "running"), (REPEATER, None, "running"), "r2"),
+    # ... the same with a port recorded at the launch of both
+    (CLI_ON_5366, R2_RECORDED, R3_RECORDED, "r3"),
+    (CLI_ON_5366, R2_RECORDED, (UNREADABLE, "5100", {"5000": 5100}), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), R3_RECORDED, "r3"),
     (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (UNREADABLE, "5100", {"5000": 5100}), "r3"),
+    (CLI_ON_5366, (REPEATER, None, {"5000": 5233}), (UNREADABLE, "5100", {"5000": 5100}), "r3"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (REPEATER, "5100", {"5000": 5100}), "r2"),
+    # ... and of one only: that one, unless only the other's mode is known
+    (CLI_ON_5366, R2_RECORDED, (CHAT, "5100", "running"), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (UNREADABLE, "5100", "running"), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, "running"), (UNREADABLE, "5100", {"5000": 5100}), "r3"),
+    (CLI_ON_5366, R2_RECORDED, (UNREADABLE, "5100", "running"), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", "running"), "r3"),
+    (CLI_ON_5366, (CHAT, None, "running"), R3_RECORDED, "r3"),
+    (CLI_ON_5366, (CHAT, None, "running"), (UNREADABLE, "5100", {"5000": 5100}), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, "running"), R3_RECORDED, "r3"),
+    # one runs: that one, its mode readable or not
+    (CLI_ON_5366, R2_RECORDED, (CHAT, "5100", "stopped"), "r2"),
+    (CLI_ON_5366, (UNREADABLE, None, {"5000": 5233}), (CHAT, "5100", "stopped"), "r2"),
+    (CLI_ON_R3, (CHAT, None, "running"), (CHAT, None, "stopped"), "r2"),
+    (CLI_ON_R3, (UNREADABLE, None, "running"), (CHAT, None, "stopped"), "r2"),
+    (CLI_ON_5366, (CHAT, None, "stopped"), R3_RECORDED, "r3"),
+    (CLI_ON_5366, (CHAT, None, "stopped"), (UNREADABLE, "5100", {"5000": 5100}), "r3"),
+    (CLI_ON_R3, (CHAT, None, "stopped"), (CHAT, None, "running"), "r3"),
+    (CLI_ON_R3, (CHAT, None, "stopped"), (UNREADABLE, None, "running"), "r3"),
+    (("r3", "5100", "127.0.0.1", 5366), (CHAT, "5233", "stopped"), R3_RECORDED, "r3"),
+    # r3's own CLI on its node, r2's set there too
+    (("r3", "5100", "127.0.0.1", 5366), (REPEATER, "5233", "running"), (CHAT, "5100", "running"), "r3"),
+    (("r3", "5100", "127.0.0.1", 5366), (UNREADABLE, "5233", "running"), (CHAT, "5100", "running"), "r3"),
+    # none runs: r3's; settings that cannot be read count as the defaults, chat on 5266
+    (CLI_ON_5366, (CHAT, None, "stopped"), (CHAT, "5100", "stopped"), "r3"),
+    (CLI_ON_R3, AT_DEFAULT, (UNREADABLE, None, "stopped"), "r3"),
     # the CLI on its own node, on r2's from r3 (a port below the default), on no node's port, on r4's without an r4
     (("r2", None, "127.0.0.1", 5133), AT_DEFAULT, AT_DEFAULT, "r2"),
     (("r3", "5000", "127.0.0.1", 5266), AT_DEFAULT, AT_DEFAULT, "r3"),
@@ -249,12 +277,13 @@ def _node(tmp_path, svc, rid, mode, saved, launch):
     # the CLI on another box, whatever listens on that port here
     (("r2", "5133", "192.0.2.7", 5266), AT_DEFAULT, AT_DEFAULT, "r2"),
     (("r2", "5133", "192.0.2.7", 5266), AT_DEFAULT, (UNREADABLE, None, {}), "r2"),
-    # a port out of range on its radio: r3's node's; the CLI's too (then there is no command to show)
+    # a port out of range on its radio: r3's node's, recorded and saved; the CLI's too (then there is no command to show)
+    (CLI_ON_5366, AT_DEFAULT, (CHAT, "5100", {"5000": 65400}), "r2"),
     (("r2", "65500", "127.0.0.1", None), AT_DEFAULT, (CHAT, "65400", "running"), "r2"),
     (CLI_ON_R3, AT_DEFAULT, (CHAT, "65400", "running"), "r2")])
 def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_path, monkeypatch, cli, r2, r3, lock):
     # one client at a time: each radio's Web UI waits on its own radio's lock, so a CLI under another lock is put out by
-    # that Web UI. Red before: the rows with an unreadable r3 gave r2's lock.
+    # that Web UI. Red before: a node without a recorded port counted like a stopped one.
     rid, port, host, shown = cli
     radios_fixture.write(tmp_path, (radios_fixture.R3, radios_fixture.R2_868))
     nodes = {"r2": r2, "r3": r3}
@@ -270,6 +299,9 @@ def test_the_cli_takes_the_lock_of_the_radio_whose_companion_it_connects_to(tmp_
     for r, saved in ((rid, port), ("r2", r2[1]), ("r3", r3[1])):
         if saved and _fits(saved) != saved:
             _by_hand(tmp_path, r, saved)
+    for r, (mode, _, launch) in nodes.items():
+        if mode is UNREADABLE and launch == "stopped":
+            (tmp_path / "config" / "stacks" / f"meshcore@{r}.toml").write_text("not a settings file")
     svc = ControllerService(system=system, paths=Paths(runtime_root=tmp_path))      # reads the files anew
     comp = svc.stack("meshcore").component("meshcore-cli")
     argv = meshcore_mode.with_companion_lock(svc, comp, inst).run_argv
