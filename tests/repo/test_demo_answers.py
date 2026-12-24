@@ -129,6 +129,10 @@ def records():
     lc = svc._lifecycle()
     return {r["component"]: lc._validate_owned_record(r["launch_id"] + ".json", r) for r in lc.owned_inventory()[0]}
 
+def restart():
+    status, doc = press("/console/restart", page="/")
+    return [status, doc.text if doc else ""]
+
 def kill():
     def alive():
         return sorted({p[3] for p in svc._projection()})
@@ -142,7 +146,7 @@ def kill():
 part(forms)
 part(network)
 assert svc.run_action("start", "graywolf", apply=True, stop_owners=True, band="433").ok
-for fn in (records, kill):
+for fn in (records, restart, kill):
     part(fn)
 print(json.dumps(out, default=str))
 '''
@@ -186,6 +190,11 @@ def test_kill_ends_the_processes_it_names(views):
     assert before == ["graywolf", "loraham-daemon", "loraham-kiss-tnc"]
     assert stack == [200, 200, ["loraham-daemon", "loraham-kiss-tnc"]]
     assert daemon == [200, 200, []]
+
+
+def test_restart_console_shows_the_restarting_page(views):
+    status, text = views["restart"]
+    assert status == 200 and "Restarting" in text and "unavailable" not in text
 
 
 def test_the_simulated_launch_records_pass_lhpcs_own_check(views):

@@ -466,7 +466,7 @@ try:
     _no = [st.name for st in svc.stacks() if st.id != "loraham-pi-control" and f"{st.name} yes" not in _ait]
     assert not _no, ("auto-install: INSTALLED yes for every stack", _no)
     R["parity"] = f"{len(PARITY)} box-H rows hold"
-    # The Network panel's buttons and Kill answer in the sandbox too, which has no process to signal.
+    # The Network panel's buttons, Kill and Restart console answer in the sandbox too, which has no process to run or signal.
     _wifi = {n["name"]: n["uuid"] for n in svc.network_view()["stored"]}
 
     def _answers(url, want, **form):
@@ -485,6 +485,7 @@ try:
     _answers("/network/prefer", ("ap", "lhpc-ap", "demo-wifi"), uuid=_wifi["demo-wifi"], on="1")
     _answers("/network/retry", ("client", "demo-wifi", "demo-wifi"))
     _answers("/network/forget", ("client", "demo-wifi", "demo-wifi"), uuid=_wifi["demo-workshop"])
+    assert "Restarting" in c.post("/console/restart", data={"_csrf": _csrf()}, follow_redirects=True).get_data(as_text=True)
     assert svc.start("graywolf", apply=True, band="433", stop_owners=True).ok
     assert c.get("/kill/graywolf?radio=r1").status_code == 200
     _r = c.post("/kill/graywolf", data={"_csrf": _csrf(), "radio": "r1", "component": ""}, follow_redirects=True)
@@ -492,7 +493,7 @@ try:
     svc.stop("daemon", apply=True)
     svc.reset_network()
     svc.seed_all_installed()
-    R["answers"] = "7 network buttons and Kill"
+    R["answers"] = "7 network buttons, Kill and Restart console"
     # A restored state (a returning visitor's localStorage) shows its running instances' logs as their starts left them.
     import shutil as _sh
 

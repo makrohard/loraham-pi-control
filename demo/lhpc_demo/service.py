@@ -711,6 +711,11 @@ class DemoService(ControllerService):
     def console_restart_supported(self) -> bool:                       # the core reads INVOCATION_ID
         return True
 
+    def self_update_trigger(self, *, overwrite: bool = False, queue: bool = True, restart: bool = False):
+        if not restart:
+            return super().self_update_trigger(overwrite=overwrite, queue=queue)
+        return ActionResult(True, "Restart requested (simulated) — the demo console keeps running.")
+
     def power_action(self, kind: str, apply: bool = False, client: str = ""):
         word = {"reboot": "reboot", "poweroff": "shut down"}.get(kind, kind)
         return ActionResult(True, (f"{word.capitalize()} requested (simulated) — the demo box keeps running."
