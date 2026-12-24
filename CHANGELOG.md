@@ -21,6 +21,8 @@
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
   it was built
+- A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
+  console does not know the address
 
 How to fix
 

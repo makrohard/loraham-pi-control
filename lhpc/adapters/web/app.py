@@ -692,25 +692,34 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         multi-homed Pi (eth0 + wlan0) and IPv6 work without enumerating interfaces. Loopback-only
         deployments keep the strict allowlist (localhost / 127.0.0.1 / [::1], with any port suffix).
 
-        An empty, missing, malformed, or unrelated Host is rejected with 400.
+        An empty, missing, malformed, or unrelated Host is rejected with 400; while local.toml cannot be read,
+        with the 409 of `_malformed_config`: the names it allows are unknown.
         """
         raw = request.host or ""
         host = _host_only(raw)
         allowed = {"localhost", "127.0.0.1", "::1"}
         exposed = False
+        fault = None
         try:
-            ws = service.config().webserver
+            cfg = service.config()
+            ws = cfg.webserver
+            if not cfg.network.valid:       # local.toml could not be read: `ws` holds the defaults
+                fault = _config.ConfigError("; ".join(cfg.diagnostics))
             allowed |= {h.lower() for h in ws.dns_sans} | {str(i).lower() for i in ws.ip_sans}
             # `bind` is only a valid Host when it names a REAL address. The wildcards 0.0.0.0 / ::
             # are what an exposed console binds to, and no client ever sends them as a Host.
             if ws.bind and ws.bind not in ("0.0.0.0", "::"):
                 allowed.add(ws.bind.lower())
             exposed = bool(ws.remote_exposed)
+        except _config.ConfigError as exc:
+            fault = exc
         except Exception:
             pass
         # A present, allowed Host passes; empty/missing/malformed/unrelated all fall through to 400.
         if host and _host_allowed(host, allowed, exposed):
             return None
+        if fault is not None:
+            return _malformed_config(fault)
         # The RAW header never reaches the response: only the normalized host, as bounded text/plain.
         # The full diagnostic goes to the log (logs/lhpc-web.log via the unit's StandardError).
         app.logger.warning(

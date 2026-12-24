@@ -5,6 +5,8 @@ with 400 before any session, CSRF, or mutation, and the client-supplied X-Forwar
 
 from pathlib import Path
 
+import pytest
+
 from read_only_guard import ReadOnlyGuard
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -62,3 +64,28 @@ def test_x_forwarded_host_is_not_trusted(tmp_path, web):
     # enforcement keys on the real Host, never the forwarded header.
     r = c.get("/", headers={"Host": "evil.example", "X-Forwarded-Host": "localhost"})
     assert r.status_code == 400
+
+
+# --- an unreadable local.toml: the names it allows are unknown ------------------------------------
+
+EXPOSED = '[webserver]\nremote_exposed = true\nbind = "0.0.0.0"\n'
+
+
+@pytest.mark.parametrize("fault, on_the_box", [("[operator\n", 200), ('[network]\nap_cidr = "no-subnet"\n', 409)],
+                         ids=["syntax-error", "bad-ap-subnet"])
+def test_an_unreadable_config_is_named_as_the_reason_to_a_remote_browser(tmp_path, web, fault, on_the_box):
+    local = tmp_path / "config" / "local.toml"
+    local.parent.mkdir(parents=True)
+    lan = {"Host": "192.0.2.5:8443"}
+    local.write_text(EXPOSED)
+    assert _client(web, tmp_path).get("/", headers=lan).status_code == 200
+    local.write_text(EXPOSED + fault)
+    c = _client(web, tmp_path)
+    for host in (lan, {"Host": "evil.example"}):               # a name is refused too: only the reason differs
+        r = c.get("/", headers=host)
+        body = r.get_data(as_text=True)
+        assert r.status_code == 409 and r.mimetype == "text/plain", host
+        assert "malformed" in body and "dns_sans" not in body
+    # On the box itself the check lets the page decide, as before the fault.
+    for page in ("/", "/stacks"):
+        assert c.get(page, headers={"Host": "localhost"}).status_code == on_the_box, page
