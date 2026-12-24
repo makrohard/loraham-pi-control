@@ -280,7 +280,7 @@ def boxes():
     for name in out["names"]:
         assert bridge.set_box(name) == "ok"
         svc = bridge._svc
-        out[name] = {"first": seen()}
+        out[name] = {"first": seen(), "ap_rules": svc.config().firewall.ap_enabled}
     for name in ("pc", "two"):
         bridge.set_box(name)
         svc = bridge._svc
@@ -472,6 +472,7 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
     got = views["boxes"]
     assert list(got["names"]) == ["pi", "pi-cable", "pc", "pc-cable", "two", "not-allowed"]
     first = {name: got[name]["first"] for name in got["names"]}
+    assert [name for name in got["names"] if got[name]["ap_rules"]] == ["pi", "pi-cable"]      # the boxes with their own AP
     assert {n: (f["mode"], f["ap"]) for n, f in first.items()} == {
         "pi": ("client", "lhpc-ap"), "pi-cable": ("ap", "lhpc-ap"), "pc": ("client", ""), "pc-cable": ("off", ""),
         "two": ("client", ""), "not-allowed": ("client", "")}
