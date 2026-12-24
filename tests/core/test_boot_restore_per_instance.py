@@ -195,7 +195,7 @@ def test_a_record_from_the_slot_builds_is_refused_at_read_and_never_started(tmp_
 
 @pytest.mark.parametrize("observe", [0.0, 1.0], ids=["recorded-directly", "recorded-once-observed"])
 @pytest.mark.parametrize("rid", ["r1", "r3", "r12"])
-def test_a_launch_records_its_instances_radio_and_no_slot(tmp_path, monkeypatch, rid, observe):
+def test_a_launch_records_its_instances_radio_and_operation_and_no_slot(tmp_path, monkeypatch, rid, observe):
     from lhpc.core import commands
     from lhpc.core.config import Config, OperatorConfig
     from lhpc.core.lifecycle import Lifecycle
@@ -207,11 +207,14 @@ def test_a_launch_records_its_instances_radio_and_no_slot(tmp_path, monkeypatch,
     monkeypatch.setattr(life, "_proc_alive", lambda pid: True)
     monkeypatch.setattr(life, "_argv_confirms", lambda cmd, argv: True)
     monkeypatch.setattr(life, "_capture_identity", lambda pid: None)
-    extras = []
-    monkeypatch.setattr(life, "record_launch", lambda *a, **k: extras.append(k.get("extra")) or True)
+    launches = []
+    monkeypatch.setattr(life, "record_launch", lambda *a, **k: launches.append(k) or True)
     comp = Component(id="c", name="c", kind=ComponentKind.SERVICE, run_argv=("true",))
-    assert life.start(Stack(id="s", name="s", main="c"), comp, inst=commands.Instance(rid)).ok
-    assert extras == [{"rid": rid, "bases": {}}]                       # G2-UIU3-R3: its launch ports, {} = defaults
+    assert life.start(Stack(id="s", name="s", main="c"), comp, inst=commands.Instance(rid),
+                      requested_target="s", start_scope="stack").ok
+    [k] = launches
+    assert k["extra"] == {"rid": rid, "bases": {}}                     # its launch ports, {} = defaults
+    assert (k["requested_target"], k["start_scope"]) == ("s", "stack")   # what the boot restore reads
 
 
 def test_an_instance_whose_radio_moved_band_after_the_plan_is_not_started_there(tmp_path, monkeypatch):
