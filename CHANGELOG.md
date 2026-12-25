@@ -25,6 +25,8 @@
   works when its file is gone already.
 - An update from source cut off while it deletes the old version: the next install, update or build finishes that,
   instead of refusing for every stack until you delete two things by hand
+- `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
+  instead of stopping with "Could not get lock"
 
 ## 0.17.4
 

@@ -92,6 +92,8 @@ warning and continues.
 Off a Pi it leaves `config.txt` alone (any `--spi-mode` acts as `skip`), installs no Pi-only package
 (`liblgpio-dev`), grants only the hardware groups the system has, and skips the
 [time source](operations.md#clock) when the machine has a hardware clock.
+Its installs wait up to 5 minutes for another package installation to end (on Ubuntu the automatic updates); its
+`apt-get update` does not wait: when that one stops on a lock, run the script again.
 
 `bootstrap-deps.sh` flags:
 

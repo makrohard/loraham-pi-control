@@ -524,8 +524,11 @@ unit_present() {
 # --no-install-recommends: Recommends are what turned a headless install into a desktop one.
 # Nothing here needs them — e.g. git Recommends openssh-client, which Recommends xauth, which
 # Depends on libX11. Only hard Depends are installed, so the closure stays display-free.
+# The install waits up to 5 minutes for another apt that holds the package lock (Ubuntu's own
+# updater runs right after a boot); apt says what it waits for.
 apt-get update
 apt-get install -y --no-install-recommends \
+    -o DPkg::Lock::Timeout=300 \
     build-essential \
     ca-certificates \
     cmake \
@@ -600,6 +603,7 @@ esac
 # server: it assumes the machine already has a graphical session.
 if [ -n "$WITH_GUI" ]; then
 	apt-get install -y \
+		-o DPkg::Lock::Timeout=300 \
 		libgtk-3-dev \
 		libx11-dev \
 		python3-dev
