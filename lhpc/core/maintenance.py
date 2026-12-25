@@ -4,7 +4,6 @@ order with one outcome each (`run`), and the record of each task's last success 
 
 from __future__ import annotations
 
-import calendar
 import json
 import time
 from enum import Enum
@@ -16,7 +15,8 @@ RECORD = ("state", "maintenance.json")
 _RECORD_MAX = 64 * 1024
 _MESSAGE_MAX = 300
 # A record whose newest pass is older than this is shown as stale: three times the longer sleep between two passes
-# (300 s, web `network_watch_pass`).
+# (300 s, web `network_watch_pass`). The age is counted by `time.monotonic()`, which a clock change does not move: on
+# Linux it is one clock for every process since the boot, so `lhpc doctor` can read the console's number.
 STALE_S = 900
 
 
@@ -114,24 +114,30 @@ def _entry_ok(entry) -> bool:
                     for k in ("last_success", "last_failure")))
 
 
+def _load(paths) -> tuple[str, dict, int]:
+    """`read`'s state and tasks, and the `time.monotonic()` second of the newest pass (0 when the file has none)."""
+    path = paths.under(*RECORD)
+    try:
+        data = json.loads(runtime_fs.read_text_regular(paths, path, max_bytes=_RECORD_MAX))
+    except FileNotFoundError:
+        return "absent", {}, 0
+    except (OSError, PathContainmentError, ValueError) as exc:
+        return "unreadable", {"record": {"last": "failed", "last_failure": {
+            "at": "", "message": _one_line(exc)}}}, 0
+    tasks = data.get("tasks") if isinstance(data, dict) else None
+    if not isinstance(tasks, dict) or not all(_entry_ok(v) for v in tasks.values()):
+        return "unreadable", {"record": {"last": "failed", "last_failure": {
+            "at": "", "message": "not a maintenance record"}}}, 0
+    up = data.get("up")
+    return "ok", tasks, up if type(up) is int else 0
+
+
 def read(paths) -> tuple[str, dict]:
     """`(state, tasks)`: state "absent" (no record file), "unreadable" (with the reason as the only
     task's message under the key "record") or "ok"; tasks `{name: {"last": "ok"|"failed",
     "last_success": {"at", "message"}, "last_failure": {"at", "message"}}}` (either may be
     missing)."""
-    path = paths.under(*RECORD)
-    try:
-        data = json.loads(runtime_fs.read_text_regular(paths, path, max_bytes=_RECORD_MAX))
-    except FileNotFoundError:
-        return "absent", {}
-    except (OSError, PathContainmentError, ValueError) as exc:
-        return "unreadable", {"record": {"last": "failed", "last_failure": {
-            "at": "", "message": _one_line(exc)}}}
-    tasks = data.get("tasks") if isinstance(data, dict) else None
-    if not isinstance(tasks, dict) or not all(_entry_ok(v) for v in tasks.values()):
-        return "unreadable", {"record": {"last": "failed", "last_failure": {
-            "at": "", "message": "not a maintenance record"}}}
-    return "ok", tasks
+    return _load(paths)[:2]
 
 
 def record(paths, outcomes: dict, at: str) -> None:
@@ -145,28 +151,25 @@ def record(paths, outcomes: dict, at: str) -> None:
         entry["last_success" if outcome is Outcome.OK else "last_failure"] = {
             "at": at, "message": message}
         tasks[name] = entry
-    runtime_fs.atomic_write(paths, paths.under(*RECORD),
-                            json.dumps({"version": 1, "tasks": tasks}, sort_keys=True) + "\n", 0o600)
+    text = json.dumps({"version": 1, "tasks": tasks, "up": int(time.monotonic())}, sort_keys=True) + "\n"
+    runtime_fs.atomic_write(paths, paths.under(*RECORD), text, 0o600)
 
 
 def failing(paths) -> list[tuple[str, str, str]]:
     """`(task, UTC time of the failure or "", message)` per task whose last outcome failed — an
-    unreadable record is one such row (task "record"), and so is a record whose newest pass is
-    older than `STALE_S` (its writes fail, or no pass runs: what it shows is no longer current;
-    no failure time, the message names the last pass).
+    unreadable record is one such row (task "record"), and so is, once the box is up for longer than `STALE_S`, a
+    record whose newest pass is older than that or from before the boot (its writes fail, or no pass runs: what it
+    shows is no longer current; no failure time, the message names the last pass).
     Empty when every recorded task's last outcome is ok and the record is not stale, or there is no record (`read`
     tells those apart)."""
-    state, tasks = read(paths)
+    state, tasks, up = _load(paths)
     order = [n for n, _ in TASKS] + sorted(set(tasks) - {n for n, _ in TASKS})
     rows = [(n, tasks[n].get("last_failure", {}).get("at", ""),
              tasks[n].get("last_failure", {}).get("message", ""))
             for n in order if n in tasks and tasks[n].get("last") != "ok"]
-    newest = max((e.get(k, {}).get("at", "") for e in tasks.values()
-                  for k in ("last_success", "last_failure")), default="")
-    try:
-        age = time.time() - calendar.timegm(time.strptime(newest, utcstamp.FORMAT))
-    except ValueError:
-        age = 0.0                                  # no pass time to judge: nothing more to say
-    if state == "ok" and age > STALE_S:
+    now = int(time.monotonic())
+    if state == "ok" and now > STALE_S and not 0 <= now - up <= STALE_S:      # below 0: written before the boot
+        newest = max((e.get(k, {}).get("at", "") for e in tasks.values()
+                      for k in ("last_success", "last_failure")), default="?")
         rows.append(("record", "", f"stale — last written {newest}; what is shown may be out of date"))
     return rows

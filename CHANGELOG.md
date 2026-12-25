@@ -11,6 +11,7 @@
   source changes, with what to do
 - Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
   console no longer starts on packages that are still being replaced
+- A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
 
 ## 0.17.4
 

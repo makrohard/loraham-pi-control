@@ -413,7 +413,8 @@ logs and the controller's own logs over their trigger and rolls the Meshtastic t
 time and message) are kept in `state/maintenance.json`; `lhpc doctor` lists every task, and a task
 whose last run failed is shown on Home until a later run succeeds. A record that cannot be
 written is logged by the console at once and shown by `lhpc doctor` and Home as *stale*
-once its newest pass is older than 900 s (three of the 300 s cadence). No file yet reads
+once its newest pass is older than 900 s (three of the 300 s cadence); a change of the clock does not
+count, and in the first 900 s after a boot it is not shown. No file yet reads
 *never run*. **Log retention while the
 console is stopped:** no log is cut on a schedule — a run log is cut only when its component
 starts, the Meshtastic trace when it starts or its log page is read, and the controller's own logs
