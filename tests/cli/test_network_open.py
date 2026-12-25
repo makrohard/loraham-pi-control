@@ -125,9 +125,9 @@ def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypat
     box.at(*devices)
     gate = (False, "the firewall waits", ["sudo bash firewall-apply.sh"])
     monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": gate)
-    for _again in range(2):
+    for says in (f"{CAMP} is not let in yet", "the firewall waits"):
         rc, out = box.run("--open", "--yes")
-        assert rc == 1 and "not let in yet" in out and "sudo bash firewall-apply.sh" in out and box.camp() == 0
+        assert rc == 1 and says in out and "sudo bash firewall-apply.sh" in out and HOME not in out and box.camp() == 0
         out = box.run()[1]
         assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in out and f"{CAMP}: open" not in out
 

@@ -485,8 +485,8 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
     except ValueError:
         return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
     hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"])]
-    if not (hit or cidr) and svc.webserver_apply_pending():     # saved, not let in yet: the Apply names the firewall step again
-        hit = nets[:1]
+    if nets and not (hit or cidr) and svc.webserver_apply_pending():    # saved, not let in yet: the Apply says what it waits for
+        return _render(svc.webserver_apply())
     if not hit:
         if not nets:
             return _render(ActionResult(False, "This box is in no network by cable or Wi-Fi now"))
