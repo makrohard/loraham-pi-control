@@ -163,6 +163,15 @@ def test_the_labs_running_access_point_keeps_its_address_until_it_is_started_aga
     assert nmcli("down", joined["uuid"]) == 0 and runs_on() == ("ap", "10.44.0.1/24", False)       # it comes back by itself
 
 
+def test_nmcli_sim_describes_the_profiles_before_an_unknown_one(tmp_path, monkeypatch):
+    run = build_lab_system(make_lab_root(tmp_path, monkeypatch)).runner.run
+    listed = run(["nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"], 5.0).stdout
+    first = listed.split(":")[0]
+    for uuids, rc, told in (([first], 0, 1), ([first, "no-such"], 10, 1), (["no-such", first], 10, 0)):
+        got = run(["nmcli", "-t", "-f", "connection.uuid", "connection", "show", *uuids], 5.0)
+        assert (got.returncode, got.stdout.count(first), "unknown" in got.stderr) == (rc, told, rc == 10)
+
+
 def test_nmcli_sim_profiles_scan_and_join(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner

@@ -161,9 +161,11 @@ def simulate(paths, argv: list, stdin_text: str = "") -> CommandResult:
         return _ok("".join(r + "\n" for r in rows))
 
     if args[:2] == ["-t", "-f"] and args[3:5] == ["connection", "show"] and args[5:]:       # some fields of these profiles
-        found = [_by_uuid(st, u) for u in args[5:]]
-        return _err(10, "Error: unknown connection.") if None in found else _ok("\n".join(
-            "".join(f"{f}:{_esc(_property(p, f))}\n" for f in args[2].split(",")) for p in found))
+        asked = [_by_uuid(st, u) for u in args[5:]]
+        found = asked[:asked.index(None)] if None in asked else asked                       # nmcli stops at an unknown one
+        return CommandResult(0 if found == asked else 10, "\n".join(
+            "".join(f"{f}:{_esc(_property(p, f))}\n" for f in args[2].split(",")) for p in found),
+            "" if found == asked else "Error: unknown connection.")
 
     if args[:1] == ["-g"] and args[2:4] == ["connection", "show"]:
         p = _by_key(st, args[-1])
