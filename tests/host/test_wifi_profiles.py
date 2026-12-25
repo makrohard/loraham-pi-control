@@ -3,6 +3,7 @@ line, log or answer shows, and the warning when the box is left without a way in
 
 from __future__ import annotations
 
+import threading
 import types
 
 import pytest
@@ -132,6 +133,41 @@ def test_auto_join_off_for_the_last_way_in_is_asked_first(box):
     assert svc.network_autojoin(CLUB, False).ok and nm.profiles[CLUB]["connection.autoconnect"] == "no"
     nm.calls.clear()
     assert svc.network_autojoin(CLUB, True, ask=True).data != {"ask": True}, "switching it on takes nothing away"
+
+
+@pytest.mark.parametrize("first, second", [("autojoin", "autojoin"), ("forget", "autojoin"), ("autojoin", "forget")])
+def test_two_at_once_do_not_each_count_on_the_other_network(box, monkeypatch, first, second):
+    """HomeWiFi and Club are the last two with Auto-join; the second request comes between the first one's question and its change."""
+    svc, nm = box
+    nm.profiles[OWN]["connection.autoconnect"] = "no"
+    does = {"autojoin": lambda uuid: svc.network_autojoin(uuid, False, ask=True), "forget": lambda uuid: svc.network_forget(uuid, ask=True)}
+    real, run, other = ap_switch.no_way_in, nm.run, []
+
+    def deletes(argv, *args, **kw):
+        if list(argv[1:3]) == ["connection", "delete"]:
+            nm.profiles.pop(argv[3])
+        return run(argv, *args, **kw)
+
+    def between(view, goes):
+        why = real(view, goes)
+        if not other:
+            other.append(None)
+            thread = threading.Thread(target=lambda: other.__setitem__(0, does[second](CLUB)))
+            thread.start()
+            thread.join(20)
+        return why
+    svc._system.runner.run = deletes
+    monkeypatch.setattr(ap_switch, "no_way_in", between)
+    assert does[first](HOME).ok and not other[0].ok and "another network operation" in other[0].summary
+    assert [u for u in (HOME, CLUB) if u in nm.profiles and nm.profiles[u]["connection.autoconnect"] == "yes"] == [CLUB]
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_auto_join_that_is_set_already_is_not_written_again(box, on):
+    svc, nm = box
+    nm.profiles[CLUB]["connection.autoconnect"] = "yes" if on else "no"
+    res = svc.network_autojoin(CLUB, on, ask=True)
+    assert res.ok and ("on" if on else "off") in res.summary and nm.changed() == []
 
 
 def test_a_refused_auto_join_says_so(box):

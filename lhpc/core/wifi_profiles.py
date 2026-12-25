@@ -49,19 +49,21 @@ def _stored(svc, uuid: str) -> dict | ActionResult:
 def set_autojoin(svc, uuid: str, on: bool, ask: bool) -> ActionResult:
     """Whether the box joins this network by itself. `ask`: when switching it off leaves the box no way into a network,
     return the question instead (`data["ask"]`)."""
-    if isinstance(target := _stored(svc, uuid), ActionResult):
-        return target
-    svc._net_view_invalidate()
-    if ask and not on and not svc.network_view()["read"]:   # the question would warn of nothing
-        return ap_network.unread_refusal(f"switch Auto-join of '{target['name']}' off")
-    if ask and not on and (why := ap_switch.no_way_in(svc.network_view(), target["name"])):
-        return ActionResult(True, f"Switch Auto-join of '{target['name']}' off?", data={"ask": True}, details=[f"  [warn] {why}"])
-    stack, err = svc._net_op_lock("network-autojoin", target["name"])
+    stack, err = svc._net_op_lock("network-autojoin", "Wi-Fi")
     if err:
         return ActionResult(False, f"Cannot change Auto-join: {err}")
-    with stack:
-        rc, _out, cerr = svc._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes" if on else "no"])
+    with stack:                                             # also the question: two at once would each count on the other's network
+        if isinstance(target := _stored(svc, uuid), ActionResult):
+            return target
         svc._net_view_invalidate()
+        if ask and not on and not svc.network_view()["read"]:   # the question would warn of nothing
+            return ap_network.unread_refusal(f"switch Auto-join of '{target['name']}' off")
+        if ask and not on and (why := ap_switch.no_way_in(svc.network_view(), target["name"])):
+            return ActionResult(True, f"Switch Auto-join of '{target['name']}' off?", data={"ask": True}, details=[f"  [warn] {why}"])
+        rc, cerr = 0, ""
+        if target["autoconnect"] != on:
+            rc, _out, cerr = svc._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes" if on else "no"])
+            svc._net_view_invalidate()
     if rc != 0:
         return ActionResult(False, f"Auto-join of '{target['name']}' was not changed: {cerr.strip()[:200]}")
     return ActionResult(True, f"Auto-join of '{target['name']}' is {'on' if on else 'off'}")

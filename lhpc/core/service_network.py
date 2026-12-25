@@ -870,18 +870,18 @@ class NetworkOpsMixin:
         """Delete a stored network. `ask`: return the question of `forget_question` instead, if it has one (`data["ask"]`)."""
         if not ("forget" in ap_switch.actions(self) and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
-        if (conns := net_devices.connections(self)) is None:
-            return ap_network.unlisted_refusal("forget this network")
-        target = next((c for c in conns if c["uuid"] == uuid), None)
-        if target is None or target["name"] in (self.AP_PROFILE, self.HOTSPOT_PROFILE) \
-                or not target["type"].startswith("802-11-wireless"):
-            return ActionResult(False, "no forgettable Wi-Fi network with that id (the AP profile is never removable)")
-        if ask and (asked := ap_switch.forget_question(self, target["name"], uuid)):
-            return asked
-        stack, err = self._net_op_lock("network-forget", target["name"])
+        stack, err = self._net_op_lock("network-forget", "Wi-Fi")
         if err:
             return ActionResult(False, f"Cannot forget: {err}")
-        with stack:
+        with stack:                             # also the question, see wifi_profiles.set_autojoin
+            if (conns := net_devices.connections(self)) is None:
+                return ap_network.unlisted_refusal("forget this network")
+            target = next((c for c in conns if c["uuid"] == uuid), None)
+            if target is None or target["name"] in (self.AP_PROFILE, self.HOTSPOT_PROFILE) \
+                    or not target["type"].startswith("802-11-wireless"):
+                return ActionResult(False, "no forgettable Wi-Fi network with that id (the AP profile is never removable)")
+            if ask and (asked := ap_switch.forget_question(self, target["name"], uuid)):
+                return asked
             rc, _out, cerr = self._nmcli(["connection", "delete", uuid])
             if rc != 0:
                 return ActionResult(False, f"forget failed: {cerr.strip()[:200]}")
