@@ -7,6 +7,7 @@ import select
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -420,6 +421,27 @@ def _kill(pid_text):
         os.kill(int(pid_text.split()[0]), 9)
     except (ValueError, IndexError, OSError):
         pass
+
+
+@pytest.mark.wallclock("a real child sleeps until the interrupted wait ends it")
+@pytest.mark.parametrize("controlled", [False, True], ids=["fast", "controlled"])
+@pytest.mark.parametrize("moment", ["set-up", "wait"])
+def test_ctrl_c_ends_a_streamed_step(tmp_path, monkeypatch, controlled, moment):
+    # The step has a session of its own, so the terminal's Ctrl-C reaches LHPC only.
+    steps = []
+
+    def ctrl_c():
+        raise KeyboardInterrupt
+
+    def interrupted_wait(progress, stall_s, timeout, sample_s, token, out_size):
+        steps.append(token.pid)
+        return ctrl_c() if moment == "set-up" else SimpleNamespace(remaining=ctrl_c)
+    monkeypatch.setattr(RealCommandRunner, "_watch", staticmethod(interrupted_wait))
+    kw = {"should_cancel": lambda: False} if controlled else {}
+    with open(tmp_path / "step.log", "wb") as fh, pytest.raises(KeyboardInterrupt):
+        RealCommandRunner().run_streaming(["sleep", "30"], timeout=30, log_fh=fh, **kw)
+    _wait_ended(steps[0])
+    assert _dead_or_zombie(steps[0])
 
 
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)

@@ -25,6 +25,8 @@
 - `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
 - Resetting the web server while an install runs (console or `lhpc webserver`) says that the settings are busy, instead
   of telling you to repair or remove a configuration file
+- Ctrl-C during `lhpc build`, `install`, `update` or `test` also ends the build, test or download step that runs; before,
+  it went on in the background
 
 ## 0.17.3
 

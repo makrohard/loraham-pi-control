@@ -15,6 +15,7 @@ Design rules honoured here:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import socket
 import stat
@@ -277,6 +278,21 @@ def _bounded_drain(stream, sink: bytearray, stop) -> None:
     _drain_fd(stream, keep, stop)
 
 
+@contextlib.contextmanager
+def _ends_with_the_wait(pid):
+    """A streamed step runs in its own session, which the terminal's Ctrl-C does not reach: an exception that
+    breaks off the set-up after its start, or the wait for it, ends that session too, before LHPC's locks on its
+    folder go. Yields the step's session token."""
+    from .. import proctree
+    token = None
+    try:
+        token = proctree.capture_session_token(pid)
+        yield token
+    except BaseException:
+        proctree.terminate_session(token or proctree.capture_session_token(pid), os.getpid())
+        raise
+
+
 class RealCommandRunner:
     def run(self, argv: list[str], timeout: float,
             cwd: str | None = None, env: dict | None = None) -> CommandResult:
@@ -391,7 +407,7 @@ class RealCommandRunner:
         sampled every `sample_s`); `stop_reason` says which limit fired."""
         import os
 
-        from .. import progress
+        from .. import proctree, progress
         sample_s = progress.SAMPLE_S if sample_s is None else sample_s
         if redactor is None and should_cancel is None:
             try:
@@ -406,26 +422,25 @@ class RealCommandRunner:
                 return CommandResult(returncode=127, stdout="", stderr="", not_found=True)
             except OSError as exc:
                 return CommandResult(returncode=126, stdout="", stderr=str(exc))
-            if low_priority:
-                self._ionice_idle(proc.pid)
-            from .. import proctree
-            _leader_token = proctree.capture_session_token(proc.pid)
-            watch = self._watch(progress, stall_s, timeout, sample_s, _leader_token,
-                                lambda: os.fstat(log_fh.fileno()).st_size)
             reason = termination = ""
-            while True:
-                try:
-                    proc.wait(timeout=min(1.0, sample_s, watch.remaining()))   # never past the ceiling
-                    break
-                except subprocess.TimeoutExpired:
-                    reason = watch.check() or ""
-                    if reason:
-                        termination = proctree.terminate_session(_leader_token, os.getpid()).value
-                        try:
-                            proc.wait(timeout=2)
-                        except subprocess.TimeoutExpired:
-                            pass
+            with _ends_with_the_wait(proc.pid) as _leader_token:
+                if low_priority:
+                    self._ionice_idle(proc.pid)
+                watch = self._watch(progress, stall_s, timeout, sample_s, _leader_token,
+                                    lambda: os.fstat(log_fh.fileno()).st_size)
+                while True:
+                    try:
+                        proc.wait(timeout=min(1.0, sample_s, watch.remaining()))   # never past the ceiling
                         break
+                    except subprocess.TimeoutExpired:
+                        reason = watch.check() or ""
+                        if reason:
+                            termination = proctree.terminate_session(_leader_token, os.getpid()).value
+                            try:
+                                proc.wait(timeout=2)
+                            except subprocess.TimeoutExpired:
+                                pass
+                            break
             timed_out = bool(reason)
             rc = 124 if timed_out else (proc.returncode if proc.returncode is not None else -1)
             return CommandResult(returncode=rc, stdout="", stderr="", timed_out=timed_out,
@@ -448,7 +463,7 @@ class RealCommandRunner:
         import os
         import threading
 
-        from .. import progress
+        from .. import proctree, progress
         sample_s = progress.SAMPLE_S if sample_s is None else sample_s
         try:
             proc = subprocess.Popen(
@@ -462,10 +477,6 @@ class RealCommandRunner:
             return CommandResult(returncode=127, stdout="", stderr="", not_found=True)
         except OSError as exc:
             return CommandResult(returncode=126, stdout="", stderr=str(exc))
-        if low_priority:
-            self._ionice_idle(proc.pid)
-        from .. import proctree
-        token = proctree.capture_session_token(proc.pid)
         drained = threading.Event()             # set only once the pipe reached EOF
         stop = threading.Event()
         # The log handle is TEXT-mode in production (`runtime_fs.open_log_truncate`), but the redactor
@@ -496,24 +507,27 @@ class RealCommandRunner:
                 drained.set()
 
         dt = threading.Thread(target=_drain, daemon=True)
-        dt.start()
         timed_out = cancelled = False
         termination = reason = ""
-        watch = self._watch(progress, stall_s, timeout, sample_s, token, lambda: drained_bytes[0])
-        while True:
-            try:
-                proc.wait(timeout=min(0.1, watch.remaining()))
-                break                                     # exited on its own
-            except subprocess.TimeoutExpired:
-                if should_cancel is not None and should_cancel():
-                    cancelled = True
-                    termination = proctree.terminate_session(token, os.getpid()).value
-                    break
-                reason = watch.check() or ""
-                if reason:
-                    timed_out = True
-                    termination = proctree.terminate_session(token, os.getpid()).value
-                    break
+        with _ends_with_the_wait(proc.pid) as token:
+            if low_priority:
+                self._ionice_idle(proc.pid)
+            dt.start()
+            watch = self._watch(progress, stall_s, timeout, sample_s, token, lambda: drained_bytes[0])
+            while True:
+                try:
+                    proc.wait(timeout=min(0.1, watch.remaining()))
+                    break                                     # exited on its own
+                except subprocess.TimeoutExpired:
+                    if should_cancel is not None and should_cancel():
+                        cancelled = True
+                        termination = proctree.terminate_session(token, os.getpid()).value
+                        break
+                    reason = watch.check() or ""
+                    if reason:
+                        timed_out = True
+                        termination = proctree.terminate_session(token, os.getpid()).value
+                        break
         try:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
