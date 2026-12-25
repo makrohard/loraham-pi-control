@@ -1954,13 +1954,13 @@ def recover_config_transaction(paths: Paths) -> tuple[ConfigRecovery, str]:
             if rec.get("existed"):
                 _atomic_write(paths, p, rec.get("pre", ""), rec.get("mode", 0o644))
             else:
-                runtime_fs.unlink(paths, p)           # descriptor-anchored, no-follow
+                runtime_fs.unlink(paths, p, durable=True)   # on disk before the journal goes
         except (OSError, PathContainmentError):
             return ConfigRecovery.BLOCKED, ""  # recovery FAILED -> keep journal, BLOCK
     try:
         runtime_fs.unlink(paths, jp, durable=True)
     except (OSError, PathContainmentError):
-        return ConfigRecovery.BLOCKED, ""  # journal could not be removed -> recovery-required
+        return ConfigRecovery.BLOCKED, ""  # journal not removed, or its removal not safe on disk
     return (ConfigRecovery.RECOVERED,
             f"recovered an unfinished config save ({len(resolved)} file(s))")
 
@@ -2074,7 +2074,7 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
                 continue
             if body is REMOVE:
                 try:
-                    runtime_fs.unlink(paths, p)       # descriptor-anchored, no-follow
+                    runtime_fs.unlink(paths, p, durable=True)   # on disk before the journal goes
                 except FileNotFoundError:
                     pass
                 continue
@@ -2086,20 +2086,29 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
                 if rec["existed"]:
                     _atomic_write(paths, p, rec["pre"], int(rec["mode"]))
                 else:
-                    runtime_fs.unlink(paths, p)   # descriptor-anchored, no-follow
+                    runtime_fs.unlink(paths, p, durable=True)   # on disk before the journal goes
             except (OSError, PathContainmentError) as exc:
                 raise ConfigError(f"recovery-required: rollback failed ({exc}); "
                                   "state/config-txn.json kept") from exc
-        try:
-            runtime_fs.unlink(paths, jp, durable=True)    # rolled back cleanly
-        except (OSError, PathContainmentError) as exc:
-            raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
-                              "state/config-txn.json kept") from exc
+        _remove_journal(paths, jp, f"the save failed and was rolled back ({failure})")
         raise ConfigError("config transaction failed and was rolled back: "
                           f"{failure}", reason=getattr(failure, "reason", "")) from failure
+    _remove_journal(paths, jp, "the new settings are in place")     # success
+
+
+def _remove_journal(paths: Paths, jp: Path, done: str) -> None:
+    """Remove the journal and fsync its folder. A failure raises ConfigError with what is found
+    after it: the journal is still there (kept), or it is gone but that is not safe on disk. Then
+    `done` (what the files hold now) is uncertain: a journal that a power cut brings back is
+    rolled back at the next start."""
+    from . import runtime_fs
     try:
-        runtime_fs.unlink(paths, jp, durable=True)    # success — remove the journal
+        runtime_fs.unlink(paths, jp, durable=True)
     except (OSError, PathContainmentError) as exc:
+        if runtime_fs.probe_exists(jp)[0] == "absent":
+            raise ConfigError(f"uncertain: {done}, but the removal of state/config-txn.json is not "
+                              f"safe on disk ({exc}): a power cut can bring it back, and the next "
+                              "start then restores the files of before this save") from exc
         raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
                           "state/config-txn.json kept") from exc
 
