@@ -127,11 +127,12 @@ def _ops(seg):
     ({**HOTSPOT, "ap_auto": True}, "Waiting · name shack-pc Starts by itself when no network", ["ap", "ap-cidr", "ap-on", "ap-remove", "connect", "scan", "ap-off"],
      ["Start it now…"]),
     ({**HOTSPOT}, "Off · name shack-pc Stays off", ["ap-cidr", "ap-on", "ap-remove", "connect", "scan"], []),
+    ({**HOTSPOT, "ap_gone": True}, "and it starts only on that one. On moves it to a card that is there.", ["ap-cidr", "ap-on", "ap-remove", "connect", "scan"], []),
     ({**HOTSPOT, "mode": "ap", "active": {"name": "lhpc-hotspot", "device": "wlan0", "address": "10.42.0.1/24"}},
      "Running · name shack-pc · 10.42.0.1/24", ["ap-cidr", "ap-on", "ap-remove", "connect", "ap-off"], []),
     ({**HOTSPOT, "mode": "ap", "ap_restart": {"old": "10.42.0.0/24", "new": "10.43.0.0/24"}},
      "still runs on 10.42.0.0/24", ["ap", "ap-cidr", "ap-on", "ap-remove", "connect", "ap-off"], ["Restart the AP on 10.43.0.0/24…"]),
-], ids=["not made yet", "waits", "off", "on", "on another subnet"])
+], ids=["not made yet", "waits", "off", "its card is gone", "on", "on another subnet"])
 def test_a_pc_whose_card_can_be_an_access_point_offers_it(panel, csrf, over, says, forms, button):
     seg = panel(_view(devices=[_row("wifi", "wlan0")], **over))
     assert says in " ".join(seg.within(seg.by_id("network-ap")).text.split())
@@ -405,6 +406,12 @@ def test_a_new_password_warns_when_a_wrong_one_would_leave_no_way_to_the_box(pan
     doc = parse(panel.client.post("/network/password", data={"_csrf": csrf(panel.client), "uuid": "U1"}).get_data(as_text=True))
     red = " ".join(e.text for e in doc.find("div") if "depnote-bad" in (e["class"] or "").split())
     assert ("A wrong password shows only when the box joins 'HomeNet' again" in red and "has no connection" in red) is warns
+
+
+def test_the_boxs_own_access_point_is_not_said_to_move_to_another_card(panel):
+    seg = panel(_view(home=True, ap_ssid="shack-pc", ap_gone=True, devices=[_row("wifi", "wlan1")]))
+    said = seg.within(seg.by_id("network-ap")).text
+    assert "starts only on that one." in said and "On moves it" not in said and "On again after" not in said
 
 
 def test_off_while_it_waits_asks_when_the_box_could_be_gone_later(switched):

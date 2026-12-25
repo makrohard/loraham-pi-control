@@ -37,6 +37,7 @@
       them, then every 10 minutes. A look switches the access point off for about half a minute; a network
       that gives no address costs a good minute.
     {% elif nv.ap_auto %}Starts by itself when {% if nv.mode == 'client' %}{{ nv.active.name }} is lost and no other{% else %}no{% endif %} network with Auto-join can be joined.
+    {% elif nv.ap_gone %}Its Wi-Fi card is not plugged in, and it starts only on that one.{% if not nv.home %} On moves it to a card that is there.{% endif %}
     {% elif nv.home %}On again after the next restart.
     {% elif nv.ap %}Stays off until you switch it on.
     {% else %}Switch it on, and the box has a way in when no known network is in range.{% if nv.mode == 'client' %} {{ nv.active.name }} stays connected.{% endif %}{% endif %}</p>

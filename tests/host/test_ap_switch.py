@@ -690,10 +690,12 @@ def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_t
     assert nm.where == {CARD: HOME, STICK: HOTSPOT} and _fresh(svc)["ap_auto"]
     svc._system.fs.dirs["/sys/class/net"].remove(STICK)
     del nm.where[STICK]
-    assert not _fresh(svc)["ap_auto"]
+    view = _fresh(svc)
+    assert (view["ap_auto"], view["ap_gone"]) == (False, True)
     assert "has no connection" in " ".join(svc.network_autojoin(HOME, False, ask=True).details)
     assert svc.network_ap_on(apply=True).ok and nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
-    assert _fresh(svc)["ap_auto"]
+    view = _fresh(svc)
+    assert (view["ap_auto"], view["ap_gone"]) == (True, False)
 
 
 @pytest.mark.parametrize("home, remove", [(False, False), (False, True), (True, False)], ids=["off", "remove", "off, the box's own"])
