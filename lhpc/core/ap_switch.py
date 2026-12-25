@@ -507,7 +507,8 @@ def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
         rc, _out, err = svc._nmcli(["connection", "delete" if remove else "down", uuid], timeout=30.0)
     svc._net_cap_cache = None
     if rc != 0:
-        outcome["error"] = f"the access point could not be {done}: {err.strip()[:300]}"
+        half = "" if remove or home else "does not start by itself from now on, but it "      # `disarm` is stored
+        outcome["error"] = f"the access point {half}could not be {done}: {err.strip()[:300]}"
         return 1
     outcome["ok"] = True
     if remove:

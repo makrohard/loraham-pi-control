@@ -2906,7 +2906,21 @@ def test_an_off_that_did_not_work_says_so(pc, monkeypatch, fault):
         monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if "down" in args else answer(args))
     out = _helper(svc)
     assert not out["ok"] and nm.on == HOTSPOT
-    assert ("could not be switched off" if fault == "not stopped" else "was not switched off") in out["error"]
+    assert ("could not be switched off" if fault == "not stopped" else "was not switched off") in out["error"] and "by itself" not in out["error"]
+
+
+@pytest.mark.parametrize("remove", [False, True])
+@pytest.mark.parametrize("before", ["yes", "no"])
+def test_an_off_that_only_took_auto_start_says_that_it_did(pc, monkeypatch, before, remove):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.profiles[HOTSPOT][AUTO] = HOTSPOT, before
+    assert svc.network_ap_off(remove=remove, apply=True).ok
+    answer = nm._answer
+    monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if {"down", "delete"} & set(args) else answer(args))
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == HOTSPOT and nm.profiles[HOTSPOT][AUTO] == (before if remove else "no")
+    assert ("does not start by itself" in out["error"]) is not remove
 
 
 def test_the_command_switches_on_without_a_question_and_starts_only_when_told(cli):
