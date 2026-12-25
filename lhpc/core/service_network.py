@@ -933,7 +933,7 @@ class NetworkOpsMixin:
                     failed = not (res.ok or waits or res.data.get("firewall_gate"))      # not repeated every minute
                     if res.ok or failed or (waits and "firewall_cmd" in outcome):
                         outcome["console"] = "applied" if res.ok else "error" if failed else "pending"
-                        outcome["console_detail"] = "completed by the watchdog" if res.ok else res.summary
+                        outcome["console_detail"] = "completed by the watchdog" if res.ok else res.summary + open_network.saved(self, failed, outcome)
                         outcome.pop("firewall_cmd", None)
                         runtime_fs.atomic_write(self._paths, self._net_outcome_path(), json.dumps(outcome), 0o600)
                         self._net_view_invalidate()

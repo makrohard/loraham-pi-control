@@ -1693,6 +1693,24 @@ def test_an_unreadable_configuration_is_named_before_the_switch_to_the_ap(tmp_pa
     assert "leaves the Wi-Fi" in asked[0] and asked[1:] == [f"[warn] {r.summary}"]
 
 
+@pytest.mark.parametrize("still", [True, False], ids=["still saved", "taken out meanwhile"])
+def test_an_apply_that_fails_after_the_firewalls_step_says_what_stays_saved(web, tmp_path, monkeypatch, still):
+    from lhpc.core.services import ActionResult
+    svc = _svc(tmp_path)
+    _fake_nmcli(svc, _std_replies())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.178.0/24" if still else "10.9.0.0/24"])
+    svc._invalidate_config()
+    svc._net_outcome_path().write_text(json.dumps(
+        {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
+         "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": True})
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, automatic=False, wait=True: ActionResult(False, "port 8443 is in use"))
+    svc._network_watch_tick()
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    assert "Console NOT extended: port 8443 is in use" in said
+    assert ("192.168.178.0/24 is saved in the Allowed CIDRs and is let in at the next Apply" in said) is still
+
+
 @pytest.mark.parametrize("applied", [None, {"off": True}])
 def test_an_unfinished_firewall_change_is_named_where_the_ap_rules_are(tmp_path, monkeypatch, applied):
     """Doctor, the Network panel and the question before the switch. What was applied before proves nothing."""

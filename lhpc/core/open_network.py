@@ -107,6 +107,13 @@ def open_there(svc, cidr: str) -> dict:
             "without_login": open_without_login(svc, cidr)}
 
 
+def saved(svc, failed: bool, outcome: dict) -> str:
+    """`SAVED` after an Apply that `failed`, for the join of this `outcome`; "" when nothing saved lets its network in any more."""
+    if not (failed and (cidr := outcome.get("cidr"))):
+        return ""
+    return SAVED.format(cidr) if len(closed(rows := counted(svc), cidr)) < len(rows) else ""
+
+
 def why_not(svc, first: bool = False) -> str:
     """Why nothing can be opened now, "" when it can. An Apply that waits for the firewall counts as applied. `first`, the
     access point's tick: a box without a record of an Apply may be opened."""
