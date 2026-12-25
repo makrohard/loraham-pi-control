@@ -132,7 +132,9 @@
             {{ 'That also opens' if nv.outcome.console == 'pending' else 'Allowed from there' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
           {% if nv.outcome.left_out %}Not opened: {{ nv.outcome.left_out|join(', ') }} (no login, which the question did not say).{% endif %}
-          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}{% if nv.outcome.open %}Nothing more was
+          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}{% if nv.outcome.unsure %}Nothing more was
+            opened to that network (the tick was off). What is open there now is not known: web server settings are saved and not
+            applied. Press Apply on the Webserver page.{% elif nv.outcome.open %}Nothing more was
             opened to that network (the tick was off). Open there before: {{ nv.outcome.open }}.{% else %}LHPC did not open itself to that network (the tick was off).{% endif %}{% endif %}
         {% endif %}
       </div>

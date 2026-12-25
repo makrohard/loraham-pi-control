@@ -1890,6 +1890,38 @@ def test_only_a_ticked_new_network_is_stored_as_one_that_hides_its_name(pc):
         assert svc.network_forget(HOTSPOT).ok
 
 
+@pytest.mark.parametrize("ran, saved", [("192.168.1.0/24", "10.64.0.0/16"), ("10.64.0.0/16", "192.168.1.0/24"), (None, "192.168.1.0/24"),
+                                        ("192.168.1.0/24", None)],
+                         ids=["closed, not applied", "opened, not applied", "never applied", "back to the box, not applied"])
+def test_a_join_without_the_tick_does_not_call_saved_settings_live(pc, web, ran, saved):
+    svc, _nm, _ = pc
+    radios_fixture.write(svc._paths.runtime_root)
+
+    def save(net):
+        config.save_stackweb_config(svc._paths, "graywolf@r1", port=8451, access_mode="no-auth",
+                                    **({"mode": "lan", "allowed_cidrs": [net]} if net else {"mode": "local"}))
+        config.save_webserver_config(svc._paths, **({"bind": "0.0.0.0", "remote_exposed": True, "allowed_cidrs": [net]} if net else
+                                                    {"bind": "127.0.0.1", "remote_exposed": False}))
+        svc._invalidate_config()
+    if ran:
+        save(ran)
+        nginx_fixture.runs_saved(svc)
+    save(saved)
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok and _helper(svc)["ok"]
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
+    [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
+    text = " ".join(box.text.split())
+    assert "What is open there now is not known" in text and "Press Apply on the Webserver page" in text, text
+    assert not any(w in text for w in ("Already open", "Open there before", "did not open itself", "without a login"))
+
+
+def test_a_box_that_never_opened_anything_says_so_plainly(pc, web):
+    svc, _nm, _ = pc
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+    assert "unsure" not in _helper(svc)
+
+
 @pytest.mark.parametrize("console, page, says, never", [
     ("192.168.1.0/24", ("local-open-remote-auth", "10.64.0.0/16"), "Open there before: LHPC.", "did not open itself"),
     ("10.64.0.0/16", ("no-auth", "192.168.1.0/24"), "without a login: Graywolf APRS @r1", "did not open itself"),
@@ -1903,8 +1935,10 @@ def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, consol
     _console_runs_for(svc, console)
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok and _helper(svc)["ok"]
     svc._net_view_invalidate()
-    text = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True)).text.split())
-    assert says in text and never not in text[text.index("Last join"):]
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
+    [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
+    text = " ".join(box.text.split())
+    assert says in text and never not in text
 
 
 @pytest.mark.parametrize("fault", ["fails", "later", "no address"])

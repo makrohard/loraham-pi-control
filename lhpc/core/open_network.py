@@ -8,7 +8,7 @@ import json
 import socket
 
 from . import config as _config
-from . import open_ports, runtime_fs
+from . import open_ports, proxy_rerender, runtime_fs
 from . import webserver as _ws
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -96,9 +96,12 @@ def open_without_login(svc, cidr: str) -> list[str]:
 
 
 def open_there(svc, cidr: str) -> dict:
-    """What lets the network `cidr` in by the saved settings, for the outcome of a join: {already: all that was opened to a
-    network does, open: the names of those that do, for a sentence, without_login: see `open_without_login`}."""
-    rows = counted(svc)
+    """What lets the network `cidr` in, for the outcome of a join: {already: all that was opened to a network does, open: the
+    names of those that do, for a sentence, without_login: see `open_without_login`}. Only {unsure: True} while the saved web
+    server settings are not those of the last Apply."""
+    rows, ran, config = counted(svc), _ws.read_applied(svc._paths), svc.config()
+    if (rows or ran) and not proxy_rerender.confirmed(svc._ws_policy(svc._stack_web_proxies(config), config), ran):
+        return {"unsure": True}
     shut = closed(rows, cidr)
     return {"already": bool(rows) and not shut, "open": said([row for row in rows if row not in shut]),
             "without_login": open_without_login(svc, cidr)}
