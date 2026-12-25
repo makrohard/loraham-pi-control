@@ -81,7 +81,6 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             card = here["card"]
             if (refused := _refusal(svc, allow_console, here["can"], without_login)) is not None:
                 return refused
-        rules = svc.config().firewall.ap_enabled
         if ap and not half_made:
             if home:
                 return _start(svc, name, ap["uuid"], now=now)
@@ -97,7 +96,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
                          armed=armed, now=now)
             if (was or armed) and not res.ok:
                 res.summary += ap_network.put_back(svc, ap["uuid"], was, armed)
-            return res if res.ok or rules else _without_rules(svc, res, card)
+            return res if res.ok else _without_rules(svc, res, card)
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
         if half_made and ap_network.drop_profile(svc, name):
@@ -108,7 +107,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
         res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True, now=now)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
-        return res if res.ok or rules else _without_rules(svc, res, card)
+        return res if res.ok else _without_rules(svc, res, card)
 
 
 def _without_rules(svc, res: ActionResult, card: str) -> ActionResult:

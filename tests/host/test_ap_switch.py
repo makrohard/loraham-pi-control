@@ -1078,6 +1078,28 @@ def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypa
     assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
 
 
+@pytest.mark.parametrize("way", ["the hand-over", "the profile"])
+def test_rules_applied_by_hand_go_off_again_when_the_next_start_is_refused(pc, monkeypatch, way):
+    """The first On saves them and asks for their apply; that nobody ran an access point yet is still true at the second."""
+    svc, nm, _ = pc
+    live = []
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: bool(live))
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    _shared_with(svc, "192.168.1.0/24", page=["192.168.1.0/24"])
+    assert _on(svc).data["reason"] == "ap-rules-not-live" and _rules(svc)[0] is True
+    live.append(1)
+    if way == "the hand-over":
+        monkeypatch.setattr(svc, "_net_hand_over", lambda *_a, **_k: "the disk is full")
+    else:
+        nm.stuck = True
+    switch = svc.network_ap_now if way == "the hand-over" else svc.network_ap_on
+    assert not switch(apply=True, ssid="shack-pc", psk=PSK, allow_console=False).ok
+    console = next(e["allow_cidrs"] for e in svc.firewall_candidate()["proxy_ingress"] if e["port"] == 8443)
+    assert _rules(svc)[0] is False and console == ["192.168.1.0/24"]
+
+
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
