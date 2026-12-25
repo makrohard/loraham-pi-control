@@ -151,8 +151,9 @@ def test_apply_refuses_a_port_another_program_listens_on_before_it_changes_anyth
     # nginx cannot bind a port that another program holds, and a reload then keeps its whole old config while it
     # reports success. So Apply refuses first and names the port: nothing is promoted, reloaded or restarted.
     r, fake, paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID)
-    assert not r.ok and "8444" in r.summary and "in use by another program" in r.summary
-    assert "8445 is free." in r.details and any("meshcom@r1 web page" in d for d in r.details)     # what the CLI prints
+    assert not r.ok and r.next_commands == [r.data["command"]]
+    assert [r.data[k] for k in ("reason", "port", "held", "page", "free")] == ["port-in-use", 8444, "is", "meshcom@r1", 8445]
+    assert "8444" in r.summary and any("8445" in d for d in r.details)                   # what the CLI prints
     assert not Path(_conf(paths)).exists()
     assert not [c for c in fake.calls if c[:2] in (["nginx", "-s"], ["nginx", "-t"]) or c[0] == "systemctl"]
 
@@ -161,7 +162,7 @@ def test_apply_refuses_a_port_another_program_listens_on_before_it_changes_anyth
 def test_apply_refuses_a_port_that_an_ipv6_socket_holds(tmp_path, address, says):
     # A `::` listener can take IPv4 too or not, which /proc does not tell: the refusal claims no more.
     r, _fake, _paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID, held=("ipv6", address))
-    assert not r.ok and f"Port 8444 {says} in use by another program" in r.summary
+    assert not r.ok and (r.data["port"], r.data["held"]) == (8444, says) and says in r.summary
 
 
 def test_apply_moves_a_port_that_nginx_itself_holds_on_the_other_side(tmp_path):

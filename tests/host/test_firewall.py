@@ -1564,7 +1564,8 @@ def test_a_deferred_apply_refused_for_a_port_in_use_is_not_retried_in_the_backgr
     assert not svc.webserver_apply().ok and svc.webserver_apply_pending()
     fw["live_ok"] = True
     svc._system.procfs.listeners.append(Listener("ipv4", "0.0.0.0", 8443, 5, uid=os.getuid() + 1))
-    assert svc.webserver_apply_complete_pending().data["reason"] == "port-in-use"
+    r = svc.webserver_apply_complete_pending()
+    assert not r.ok and r.data["reason"] == "port-in-use"
     assert not svc.webserver_apply_pending()
     assert svc.webserver_apply_complete_pending() is None
 

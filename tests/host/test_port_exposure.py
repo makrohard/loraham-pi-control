@@ -592,12 +592,12 @@ def test_home_looks_up_the_sockets_owners_once_for_all_ports(web, tmp_path, monk
     assert all("another process" in s[1] for s in shown) and len(walks) == 1
 
 
-def test_one_process_open_sockets_are_read_or_told_as_not_read(monkeypatch):
+def test_one_process_open_sockets_are_read_or_told_as_not_read(monkeypatch, dead_pid):
     import errno
     import socket
     with socket.socket() as s:
         assert os.fstat(s.fileno()).st_ino in RealProcFs().open_sockets(os.getpid())
-        assert RealProcFs().open_sockets(4194999) is None                       # no such process: above pid_max
+        assert RealProcFs().open_sockets(dead_pid) is None
         gone, denied = OSError(errno.ENOENT, "closed since"), OSError(errno.EACCES, "another user namespace")
 
         def readlink(path):
