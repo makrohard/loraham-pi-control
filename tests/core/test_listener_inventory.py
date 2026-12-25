@@ -6,6 +6,8 @@ T-P3 comes with radios at L5. K8f S4-4b1 (DEC-W409p/q): the inventory is per ins
 
 import re
 
+import pytest
+
 from lhpc.core import commands, listeners
 from lhpc.core.manifest import load_manifest
 from lhpc.core.paths import Paths
@@ -113,6 +115,18 @@ def test_the_meshcom_bridge_port_0_is_refused(tmp_path):
 
 def test_t_p3_a_stack_port_param_on_a_free_port_saves(tmp_path):
     assert _svc(tmp_path).save_config("kiss", {"kiss_port": "8070"}).ok
+
+
+@pytest.mark.no_default_hardware
+def test_a_stack_port_saves_before_the_radio_hardware_is_set(tmp_path):
+    from lhpc.core import radios
+    (tmp_path / "config" / "stacks").mkdir(parents=True)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    assert radios.load(svc._paths).kind == radios.ABSENT
+    r = svc.save_config_bundle("kiss", values={"kiss_port": "3900"})
+    assert r.ok, r.details
+    r = svc.save_config_bundle("kiss", values={"kiss_port": "8080"})
+    assert not r.ok and any("port 8080 is already graywolf/graywolf" in d for d in r.details), r.details
 
 
 def test_t_p3_a_stack_port_param_meeting_the_console_is_refused(tmp_path):

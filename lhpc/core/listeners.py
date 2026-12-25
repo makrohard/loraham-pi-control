@@ -133,7 +133,7 @@ def _param_conflicts(svc, changes, inst=None) -> list[str]:
     for cid, name, _rid in overrides:
         st = svc.stack(svc.stack_of(cid) or "")
         comp = next((c for c in (st.components if st else ()) if c.id == cid), None)
-        owner = f"{st.id if inst is None else f'{st.id}@{rid}'}/{cid}" if st else cid
+        owner = f"{f'{st.id}@{rid}' if rid else st.id}/{cid}" if st else cid
         eps = [e for e in (comp.endpoints if comp else ()) if e.firewall and e.firewall.port_param == name]
         q = next((q for q in (comp.run_params if comp else ()) if q.name == name), None)
         per_radio = q is not None and commands._PORT_RE.fullmatch(q.default_template or str(q.default))
