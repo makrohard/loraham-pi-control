@@ -73,6 +73,8 @@
           <p class="muted">The tick opens {{ plan.opens }} to devices on the access point; if a step is left to do first,
             the Network panel names it. Without it you may reach the console only at the box itself.</p>
           {% endif %}
+          {% if plan.saved %}<p class="depnote depnote-warn" id="only-saved">No Apply is on record here, so the
+            tick also opens what is saved: {{ plan.saved|join(' and ') }}, to the networks in brackets.</p>{% endif %}
           {% if op_target == 'ap' %}
           <h3>How to reach it then</h3>
           <ol><li>On your phone or laptop, join the Wi-Fi {% if plan.make %}by this name, with this password{% else %}<strong>{{ plan.ssid }}</strong>{% endif %}.</li>

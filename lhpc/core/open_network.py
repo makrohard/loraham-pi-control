@@ -68,12 +68,24 @@ def said(rows: list) -> str:
     return " and ".join(filter(None, [", ".join(names[:-1]), *names[-1:]]))
 
 
+def _no_record(svc) -> bool:
+    return not _ws.read_applied(svc._paths) and svc._ws_apply_pending_policy() is None
+
+
+def only_saved(svc) -> list[str]:
+    """On a box without a record of an Apply: what the first one opens beside the access point, with the networks saved for
+    it and a missing login."""
+    return [f"{name} ({', '.join(s.allowed_cidrs)}{', no login' * (s.access_mode == 'no-auth')})"
+            for _, name, s in counted(svc)] if _no_record(svc) else []
+
+
 def tick(svc, first: bool = False) -> dict:
     """What the page before a join shows at its tick, and with `first` the access point's: {opens: the names for its
-    sentence, lhpc: LHPC is one of them, without_login: those without a login, why_not: why the tick cannot be set}."""
+    sentence, lhpc: LHPC is one of them, without_login: those without a login, why_not: why the tick cannot be set, saved:
+    `only_saved`, for the access point's}."""
     rows = counted(svc, first)
     return {"opens": said(rows), "lhpc": any(not key for key, *_ in rows), "without_login": without_login(rows),
-            "why_not": why_not(svc, first)}
+            "why_not": why_not(svc, first), "saved": only_saved(svc) if first else []}
 
 
 def open_without_login(svc, cidr: str) -> list[str]:
@@ -98,7 +110,7 @@ def why_not(svc, first: bool = False) -> str:
     if not first and not counted(svc):
         return NEVER
     config = svc.config()
-    if first and not _ws.read_applied(svc._paths) and svc._ws_apply_pending_policy() is None:
+    if first and _no_record(svc):
         return ""
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
 

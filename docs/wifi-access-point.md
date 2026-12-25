@@ -114,7 +114,8 @@ settings, and what is connected stays connected.
   you opened to a network before, as after a **Join**. A console that you had set back to this box only opens to the
   access point alone: its older Allowed CIDRs go. Without the tick, the console may be reachable only at the box itself.
   When something has no login, a red box around the tick names it, as for a **Join**; here the tick is on at first. It is
-  greyed out while other webserver settings are saved and not applied.
+  greyed out while other webserver settings are saved and not applied. On a box without a record of an Apply, the tick
+  also opens what is only saved, to the networks saved for it; the question names both.
 - **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
   stays off until you switch it on again, and the firewall's AP rules for it go off too.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console

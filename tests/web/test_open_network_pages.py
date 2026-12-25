@@ -116,6 +116,20 @@ def test_the_access_points_tick_names_the_pages_that_it_opens_too(svc, asked, mo
     assert f"opens {names} to devices on the access point" in text
 
 
+@pytest.mark.parametrize("access, brackets", [("no-auth", f"({HOME}, no login)"), ("auth-everywhere", f"({HOME})")])
+@pytest.mark.parametrize("applied", [False, True], ids=["no record", "applied"])
+def test_the_access_points_question_names_a_page_that_its_first_apply_opens(svc, asked, monkeypatch, access, brackets, applied):
+    """Such a page is only saved, and the Apply opens it to its own networks, not only to the access point."""
+    monkeypatch.setattr(ap_switch.net_devices, "choice", lambda view, for_ap: [{"device": "wlan0", "label": "Wi-Fi"}])
+    _page_open(svc, access)
+    if applied:
+        nginx_fixture.runs_saved(svc)
+    doc, tick, _text = asked("ap")
+    said = doc.by_id("only-saved")
+    assert not tick.has_attr("disabled") and (said is None) is applied
+    assert applied or f"Graywolf APRS @r1 {brackets}" in " ".join(said.text.split())
+
+
 # ---- Home's question
 
 @pytest.fixture
