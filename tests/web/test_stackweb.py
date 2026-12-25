@@ -1663,6 +1663,16 @@ def test_reset_keeps_the_port_nginx_has_not_one_saved_without_an_apply(tmp_path,
     assert "stays on port 9443" in res.summary and svc.config().webserver.port == 9443, res.summary
 
 
+def test_reset_with_nginx_stopped_keeps_a_usable_saved_port(tmp_path, monkeypatch):
+    # The last Apply had the console on 8443, which another program holds now; 9000 was saved because of that.
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc, _fake = _reset_svc_default_port_taken(tmp_path)
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {"console": {"bind": "127.0.0.1", "port": 8443}, "proxies": []}})
+    svc._paths.under(*webserver.NGINX_PID).unlink()
+    svc.webserver_reset_defaults()
+    assert svc.config().webserver.port == 9000
+
+
 @pytest.mark.parametrize("why, says", [("console", "STILL bound remotely"), ("stopped", "nginx is not running"),
                                        ("reload", "nginx reload failed"), ("unread", "listeners can't be read"),
                                        ("invalid", "loopback config invalid")])
