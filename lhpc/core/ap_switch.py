@@ -528,7 +528,7 @@ def _close_to(svc, iface: str, own: ipaddress.IPv4Interface) -> str:
     connection of the box is in that network, whose devices they let in too, and its firewall rules. "" or what is left to
     do by hand."""
     net = str(own.network)
-    shared = next((d for d in net_devices.read(svc)["devices"] if d["address"] not in ("", str(own))
+    shared = next((d for d in net_devices.read(svc)["devices"] if d["address"] and (d["device"], d["address"]) != (iface, str(own))
                    and ipaddress.ip_interface(d["address"]).ip in own.network), None)
     problems = ([f"check the Allowed CIDRs on the Webserver page: {net} was not taken out of them, because "
                  f"{shared['label']} ({shared['device']}) is in it too"] if shared else _close_pages(svc, net))
