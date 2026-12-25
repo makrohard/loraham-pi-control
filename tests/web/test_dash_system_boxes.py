@@ -49,7 +49,8 @@ def test_the_autostart_line_shows_its_state(tmp_path, web, on, text, cls):
 
 
 @pytest.mark.parametrize("view, pins", [
-    ({"supported": False}, ["Time", "GNSS"]),
+    (None, ["Time", "GNSS"]),                         # the network could not be read: no row, no pin
+    ({"supported": False}, ["Time", "none", "GNSS"]),
     ({"supported": True, "mode": "client", "active": {"name": "n", "address": "a", "device": "wlan0"}},
      ["Time", "Wi-Fi", "GNSS"]),
 ])
