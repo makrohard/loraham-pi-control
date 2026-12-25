@@ -1926,22 +1926,22 @@ def test_an_access_point_that_names_no_card_takes_the_picked_one(two):
 
 
 @pytest.mark.parametrize("fails", ["the start", "the hand-over"])
-@pytest.mark.parametrize("names", [CARD, ""], ids=["names a card", "names no card"])
+@pytest.mark.parametrize("names", [CARD, "", STICK], ids=["another card", "no card", "the picked card"])
 @pytest.mark.parametrize("on", ["yes", "no"])
-def test_a_start_that_fails_leaves_the_access_points_switch_as_it_was(two, monkeypatch, on, names, fails):
+def test_a_start_that_fails_leaves_the_access_points_card_and_switch_as_they_were(two, monkeypatch, on, names, fails):
     svc, nm, _ = two
     _made(svc, nm)
     nm.profiles[HOTSPOT] |= {"connection.interface-name": names, AUTO: on}
-    nm.where = {CARD: HOME, STICK: ""}
+    nm.where, before = {CARD: HOME, STICK: ""}, len(nm.did("modify"))
     if fails == "the hand-over":
         monkeypatch.setattr(svc, "_net_hand_over", lambda *_a, **_k: "the disk is full")
         assert not _again(svc, card=STICK).ok
     else:
         nm.ups = ["fails"]
         assert _again(svc, card=STICK).ok and not _helper(svc)["ok"]
-    assert nm.profiles[HOTSPOT][AUTO] == on
-    if names or on == "yes":
-        assert nm.profiles[HOTSPOT]["connection.interface-name"] == names
+    assert (nm.profiles[HOTSPOT][AUTO], nm.profiles[HOTSPOT]["connection.interface-name"]) == (on, names)
+    moved = [call for call in nm.did("modify")[before:] if "connection.interface-name" in call]
+    assert bool(moved) is (names != STICK)                                 # one that does not move is left alone
 
 
 def test_a_start_changes_nothing_while_the_access_points_profile_cannot_be_read(two):

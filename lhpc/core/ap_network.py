@@ -641,7 +641,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
             outcome["note"] = f"the access point runs, but it does not start by itself: {why}"
     elif made:
         outcome["error"] += drop_profile(svc, uuid)
-    elif was or armed:
+    elif own and was != iface:                  # `bind` moved it
         outcome["error"] += put_back(svc, uuid, was, armed)
     if rc and own:
         outcome["error"] += rules_off_again(svc, iface, off=made)
