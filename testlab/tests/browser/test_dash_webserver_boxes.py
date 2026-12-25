@@ -55,6 +55,8 @@ def test_the_word_shows_and_hides_its_reasons_and_the_groups_are_remembered(flas
         assert page.evaluate(fold) is box_open and lines.count() == 0
         pill.hover()
         assert page.locator(".hintpop").is_visible()
+        assert page.locator(".hintpop").evaluate("""e => { const r = e.getBoundingClientRect();
+            return e.contains(document.elementFromPoint(r.x + 9, r.bottom - 4)); }""")          # down to its last line
         for shown in (True, False):                                      # by mouse, then by keyboard
             pill.click() if shown else pill.press("Enter")
             assert (lines.count() > 0, pill.get_attribute("aria-expanded")) == (shown, str(shown).lower())

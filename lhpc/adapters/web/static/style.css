@@ -770,7 +770,8 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .sysbox > details[open] > summary::before { content: "▾"; }
 .sysbox > details > summary h2 { margin: 0; font-size: 1.05rem; display: inline; }
 .sysbox > details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 0; }
-/* The Webserver box: folds like the System box. */
+/* The Webserver box: folds like the System box. The small box under its word (.hintpop) reaches beyond a folded one. */
+.card.wsbox { overflow: visible; }
 .wsbox > details > summary { cursor: pointer; padding: .8rem 1rem; color: var(--ink);
                              display: flex; align-items: baseline; gap: .5rem; }
 .wsbox > details > summary::-webkit-details-marker { display: none; }
