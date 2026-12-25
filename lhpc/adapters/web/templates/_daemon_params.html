@@ -56,8 +56,8 @@
       {{ radio_switch(_ch) }}
       {% endif %}
     {% if g.update_available or (g.start_ready and g.start_ready[1]) %}
-    <p class="depnote depnote-warn">The installed program is older than this LHPC and may not take every value here. Run
-      <code>lhpc update {{ stack_id }}</code>, then <code>lhpc build {{ stack_id }}</code>.</p>
+    <p class="depnote depnote-warn">The installed program is older than this LHPC and may not take every value here. Stop
+      the stack, then run <code>lhpc update {{ stack_id }}</code>.</p>
     {% endif %}
     {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
     {%- macro apply_one(name) %}

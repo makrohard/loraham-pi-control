@@ -95,4 +95,5 @@ def test_the_card_says_that_the_installed_program_is_older(box, monkeypatch, pag
     doc = parse(_card(c, "meshcore", page)[0])
     panel = doc.within(doc.by_id("stack-daemon-params-meshcore"))
     assert OLDER in " ".join(panel.text.split())
-    assert {"lhpc update meshcore", "lhpc build meshcore"} <= {" ".join(e.text.split()) for e in panel.find("code")}
+    codes = {" ".join(e.text.split()) for e in panel.find("code")}
+    assert "lhpc update meshcore" in codes and "lhpc build meshcore" not in codes      # a prebuilt stack refuses a build

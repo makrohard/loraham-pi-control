@@ -37,6 +37,8 @@
 - The installer says when the web console did not start, and what to do, instead of calling it running
 - Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm; a start with another one, saved before or set on the radio,
   names it and the limit, instead of a bridge that ends at once
+- Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
+  also a build, which LHPC refuses for a prebuilt stack
 - A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
   earlier no longer makes Home and the stack page fail with an error 500
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
