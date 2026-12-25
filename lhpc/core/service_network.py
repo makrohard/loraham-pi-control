@@ -760,13 +760,14 @@ class NetworkOpsMixin:
 
     def _net_exposure(self, cfg, cidr: str, without_login: bool = False) -> tuple[list, list]:
         """(the console's allowed networks with `cidr` added, what forbids opening the console `cfg` to them). One that is
-        open to every network already, on every address of the box, stays as it is. `without_login`: the red question was
-        answered with yes, which stands for the strong phrase here, except for a public range."""
+        open to every network already, on every address of the box, stays as it is; one that is closed opens to `cidr`
+        alone, not to its old list. `without_login`: the red question was answered with yes, which stands for the strong
+        phrase here, except for a public range."""
         from . import webserver as _ws
         from .config import WebserverConfig
         if cfg.remote_exposed and cfg.bind == "0.0.0.0" and _ws.cidr_set_is_public(cfg.allowed_cidrs):
             return list(cfg.allowed_cidrs), []
-        union = list(dict.fromkeys([*cfg.allowed_cidrs, cidr]))
+        union = list(dict.fromkeys([*(cfg.allowed_cidrs if cfg.remote_exposed else ()), cidr]))
         plan = _ws.plan_exposure(WebserverConfig(bind="0.0.0.0", port=cfg.port, scheme=cfg.scheme, remote_exposed=True,
                                                  access_mode=cfg.access_mode, allowed_cidrs=tuple(union)))
         return union, self._exposure_missing(plan, confirm=True, confirm_public=without_login and not plan["public"],

@@ -110,7 +110,8 @@ settings, and what is connected stays connected.
   polkit rule. The panel says what is missing.
 - When the card carries the box's only connection, **Start it now** cuts it; a red warning says so first. The box goes back
   to that network only if it has **Auto-join** on: at a [look](#the-network-panel) or after a restart.
-- **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
+- **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. A console
+  that you had set back to this box only opens to the access point alone: its older Allowed CIDRs go. Without
   the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
   names it, as for a **Join**; here the tick is on at first. It is greyed out while other webserver settings are saved and
   not applied.

@@ -135,6 +135,14 @@ def test_a_box_that_was_never_opened_opens_only_to_its_access_point(box):
     assert _lets_in(box) == {"console": [CAMP]}
 
 
+@pytest.mark.parametrize("access", [LOGIN, NO_LOGIN])
+def test_a_console_that_was_closed_again_opens_to_its_access_point_and_not_to_its_old_networks(box, access):
+    assert _opened(box, access=access).webserver_disable_remote().ok
+    box.apply()
+    assert _lets_in(box) == {} and HOME in box.svc().config().webserver.allowed_cidrs
+    assert _let_in(box.svc(), without_login=["console"], first=True) == "applied" and _lets_in(box) == {"console": [CAMP]}
+
+
 # ---- the networks the box is in
 
 def _view(*devices, ap=""):
