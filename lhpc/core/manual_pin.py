@@ -5,10 +5,18 @@ another folder (the daemon and Chat). A box that gave one of them its own addres
 of either; a pin is then looked up at both. A pin is looked up at its address before it is saved."""
 from __future__ import annotations
 
+import hashlib
 import shutil
 import tempfile
 
-from . import config_save, netbudget, runtime_fs, source_registry, validators
+from . import (
+    config_save,
+    netbudget,
+    runtime_fs,
+    source_registry,
+    stable_lane,
+    validators,
+)
 from .paths import PathContainmentError
 
 LOOKUP_S = 30.0     # one lookup; on a console request the request's budget cuts it further (netbudget)
@@ -39,7 +47,48 @@ def target(config, stacks, comp) -> tuple[str, str]:
     ("", "") for a source that has neither (a declared artifact: the plan takes its default branch, as every lane)."""
     if pin := pin_of(config, stacks, comp):
         return pin, f"your pin {pin[:9]}"
-    return (comp.source.pin_commit, "no pin set: Known working") if comp.source.pin_commit else ("", "")
+    return (comp.source.pin_commit, f"Known working {comp.source.pin_commit[:9]} (no pin set)") if comp.source.pin_commit else ("", "")
+
+
+def record(svc, comp):
+    """The ownership record of the source of `comp`, None without one."""
+    return source_registry.read_record(svc._paths, comp.source.path)
+
+
+def stands_at(rec, commit: str, remote: str) -> bool:
+    """The record `rec` names this commit from this address."""
+    return bool(rec is not None and commit) and rec.resolved_commit == commit and \
+        source_registry.norm_remote(rec.remote) == source_registry.norm_remote(remote)
+
+
+def leads(svc, comp, lane: str, commit: str) -> bool:
+    """Auto-install brings `comp` to `commit`, the target of `lane`, without the question whether that is a way forward:
+    on Manual for a part that is on Manual already or has a pin, and when only the lane in its record changes."""
+    rec = record(svc, comp)
+    before = rec.selector if rec is not None else ""
+    if lane == "manual" and (before == "manual" or pin_of(svc.config(), svc.stacks(), comp)):
+        return True
+    return "manual" in (lane, before) and stands_at(rec, commit or comp.source.pin_commit, svc._effective_remote(comp))
+
+
+def keeps(svc, comp, lane: str, commit: str) -> str:
+    """Why Auto-install leaves the source of `comp` where it is ("" = it goes to `commit`): never back or sideways on its own,
+    but to the user's pin (`leads`)."""
+    return "" if leads(svc, comp, lane, commit) else stable_lane.keeps(
+        svc._system.runner.run, svc._paths, svc._paths.resolve_source(comp.source.path), comp, svc._effective_remote(comp),
+        lane, commit)
+
+
+def confirmation(config, stacks, comps) -> str:
+    """One hash over what the lane Manual installs for `comps`, "" for none: the plan carries it, and the apply compares it
+    with what it then uses."""
+    parts = sorted({_confirmed(config, stacks, c) for c in comps})
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest() if parts else ""
+
+
+def _confirmed(config, stacks, comp) -> str:
+    """What the user confirms for one part: its folder, address and commit."""
+    return f"{comp.source.path} {config.remotes.get(comp.id) or comp.source.remote} {target(config, stacks, comp)[0]}"
 
 
 def normalize(stacks, target: str, components, remotes: dict, pins: dict) -> tuple[dict, dict, list, list]:

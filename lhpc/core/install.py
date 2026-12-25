@@ -23,11 +23,12 @@ import shutil
 import stat
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import (
     build_plan,
+    manual_pin,
     netbudget,
     provenance,
     reslock,
@@ -507,6 +508,9 @@ class Installer:
                                        "and re-run install, which re-clones it at the pin.")
                     return action
 
+                if self._at_target(action, comp, spec, source, rec, prior, pinned_expected or ("", ""), accept_head):
+                    return action
+
             # CONTAINMENT: the local-adoption fallback is DISABLED unless configured,
             # and a configured root must lie INSIDE the runtime root — LHPC never reads
             # an outside-root tree. `local=None` means "no fallback exists at all".
@@ -528,6 +532,27 @@ class Installer:
         finally:
             if prior is not None:
                 prior.close()
+
+    def _at_target(self, action, comp, spec, source: str, rec, prior, expected: tuple, accept_head: str) -> bool:
+        """With Manual as the recorded or the asked lane: is the checkout, whose origin and HEAD the caller proved against
+        `rec`, already the wanted commit from the wanted address? Then nothing is fetched, only the lane in the record
+        follows; the outcome stands in `action`. The transaction id stays, so a binary's receipt still holds."""
+        want = expected[0] or (spec.pin_commit if source in ("pinned", "manual") else "")
+        remote = self.config.remotes.get(comp.id) or spec.remote or ""
+        if ("manual" not in (rec.selector, source) or spec.artifact or accept_head not in ("", want)
+                or not manual_pin.stands_at(rec, want, remote)):
+            return False
+        proof = provenance.evaluate(self.system.runner, prior.pinned_path(), spec, source,
+                                    provenance.load_trusted_signers(self.config)[0], expected_commit=want)
+        action.provenance = proof.status
+        if not proof.ok:
+            action.status, action.detail = "failed", f"provenance blocked, nothing changed: {proof.detail} [{proof.status}]"
+        elif rec.selector != source and not source_registry.write_record(
+                self.paths, replace(rec, selector=source)):
+            action.status, action.detail = "failed", "its ownership record could not be written, nothing changed"
+        else:
+            action.status, action.detail = "done", f"already at {expected[1] or f'Known working {want[:9]}'}, nothing fetched"
+        return True
 
     def _stage_and_activate(self, comp: Component, source: str, action: PlanAction,
                             dest: Path, spec, local: Path | None,

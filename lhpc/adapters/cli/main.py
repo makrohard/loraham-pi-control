@@ -118,6 +118,17 @@ def _apply_flow(run, yes: bool) -> int:
     return _render(run(True))
 
 
+def _apply_flow_pins(run, yes: bool) -> int:
+    """`_apply_flow` of `run(apply, expect_pins)`: the apply gets the pins that the plan showed."""
+    shown = []
+
+    def step(apply):
+        res = run(apply, shown[0] if apply else None)
+        shown[:] = [res.data.get("pins")]
+        return res
+    return _apply_flow(step, yes)
+
+
 def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None, join: bool = False) -> int:
     """`lhpc stack start`: `_apply_flow`, except when the plan names running stacks that hold what
     the start needs. Then it asks, as the console's confirm page does, whether to stop them and
@@ -716,6 +727,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_install.add_argument("--web-result", default="", help=argparse.SUPPRESS)
     p_install.add_argument("--attempt-id", default="", help=argparse.SUPPRESS)
+    p_install.add_argument("--expect-pins", default=None, help=argparse.SUPPRESS)      # the pins the console's page showed
 
     p_ia = sub.add_parser("auto-install",
                           help="Install/update, build and test ALL stacks in one guided "
@@ -1450,8 +1462,8 @@ def _run(argv: list[str] | None = None) -> int:
                 return rc if rc != 0 else (1 if blocked else 0)
             if _print_install_dep_gate(svc, args.stack, check=False, source=_chan):
                 return 1
-            return _apply_flow(lambda apply: svc.install(args.stack, apply=apply, source=_chan),
-                               yes=args.yes)
+            return _apply_flow_pins(lambda apply, pins: svc.install(args.stack, apply=apply, source=_chan, expect_pins=pins),
+                                    yes=args.yes)
         if not web:
             return _do_install()
         # WEB install: gate on the parent's identity tracking + clear the startup flag, then enter the service
@@ -1469,7 +1481,7 @@ def _run(argv: list[str] | None = None) -> int:
         if _wchan != svc.BINARY_CHANNEL and _print_install_dep_gate(svc, args.stack, check=False, source=_wchan):
             rc = 1                                         # a blocked dep-gate is a real (never-admitted) failure
         else:
-            res = svc.install(args.stack, apply=True, source=_wchan,
+            res = svc.install(args.stack, apply=True, source=_wchan, expect_pins=args.expect_pins,
                               on_admit=lambda: jobresult.mark_running(svc.paths, web, aid))
             rc = _render(res)
         jobresult.terminalize(svc.paths, web, aid, "done" if rc == 0 else "failed",
@@ -1999,8 +2011,8 @@ def _run(argv: list[str] | None = None) -> int:
         _gate = [s for s in _gate if (args.source or svc.stack_lane(s)) != svc.BINARY_CHANNEL]
         if _gate and _print_install_dep_gate(svc, args.target, action="update", ids=_gate, source=args.source):
             return 1
-        return _apply_flow(lambda a: svc.update(args.target, apply=a, source=_usrc),
-                           yes=args.yes)
+        return _apply_flow_pins(lambda a, pins: svc.update(args.target, apply=a, source=_usrc, expect_pins=pins),
+                                yes=args.yes)
     if args.command == "uninstall":
         return _apply_flow(lambda a: svc.uninstall(args.target, apply=a), yes=args.yes)
     if args.command == "clean":

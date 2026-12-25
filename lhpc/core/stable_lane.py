@@ -348,8 +348,9 @@ def assess(run, src) -> str:
     return (head.stdout or "").strip() if head.returncode == 0 else ""
 
 
-def own_commits(run, mirror, src, installed: str) -> list | None:
-    """Every commit the installed commit (captured, never the live HEAD) reaches that no branch or tag of the upstream reaches ("<short> <subject>", children first),
+def own_commits(run, mirror, src, installed: str, known: str = "") -> list | None:
+    """Every commit the installed commit (captured, never the live HEAD) reaches that neither a branch or tag of the
+    upstream nor `known` (the commit LHPC installed, a pull request's say) reaches ("<short> <subject>", children first),
     all of them, also behind a merge: what an update deletes with the old checkout. None = not readable. The checkout
     may lack the upstream's tips (a shallow clone), so each remaining candidate is asked of the mirror, and a published
     one (with its ancestors) is excluded in turn."""
@@ -357,7 +358,7 @@ def own_commits(run, mirror, src, installed: str) -> list | None:
         if mirror is not None else None
     if refs is None or refs.returncode != 0:
         return None
-    stop = sorted({ln.split()[-1] for ln in refs.stdout.splitlines() if ln.split()})
+    stop = sorted({ln.split()[-1] for ln in refs.stdout.splitlines() if ln.split()} | ({known} if known else set()))
     for _ in range(64):                                  # each round excludes one more published commit
         out = run(["git", "-C", str(src), "rev-list", "--topo-order", "--ignore-missing", installed, "--not", *stop],
                   timeout=10.0, env=_NO_LAZY)
@@ -409,14 +410,26 @@ def keeps(run, paths, src, comp, remote: str, selector: str, frozen: str) -> str
     return f"{why}; auto-install never moves it (to move it: lhpc update <stack> --source {selector})"
 
 
-def update_gate(run, paths, items, source: str, remote_of):
+def _off_record(run, mirror, src, installed: str, rec, lane: str) -> str | None:
+    """The warning before the lane Manual replaces a checkout that no longer stands at the commit LHPC installed; None
+    when its history cannot be read."""
+    pub = _published(run, mirror, installed) if mirror is not None else None
+    own = own_commits(run, mirror, src, installed, rec.resolved_commit) if pub is False else ()
+    if pub is None or own is None:
+        return None
+    return warning(lane, "own", "", installed, own) if own else WARN_MOVED.format(
+        installed=installed[:9], recorded=rec.resolved_commit[:9])
+
+
+def update_gate(run, paths, items, source: str, remote_of, pin_target):
     """An update's selector per source (`source`, or for a bare update "" each source's recorded one, none: pinned) and
     the gate on every installed git source: `(sel, refs, refused, kept, warned)`, refs the stable targets read for
     the plan (per source path), refused the per-source refusal lines (nothing moves), kept the lines of the sources a
     routine update leaves (per path: the checkout is ahead of the target), warned per path `(lines, HEAD)`: the plan's
     warnings and the HEAD they name (a confirmed move may replace that HEAD, nothing else). A named `--source`
-    installs its target wherever it lies; a routine update moves only a source whose checkout lacks it. The plan runs
-    it without locks; the apply runs it ONCE, under its locks."""
+    installs its target wherever it lies; a routine update moves only a source whose checkout lacks it. The lane manual
+    goes to `pin_target(comp)`, older or on another line too: no history decides, only a checkout that left the commit
+    LHPC installed is warned about. The plan runs it without locks; the apply runs it ONCE, under its locks."""
     from . import source_fs, source_registry
     sel = {c.source.path: source or source_registry.recorded_selector(paths, c.source.path) for _, c in items}
     refs, refused, kept, warned, done, target = {}, [], {}, {}, set(), resolver(run, paths, again=True)
@@ -425,7 +438,16 @@ def update_gate(run, paths, items, source: str, remote_of):
         if path in done or c.source.artifact or not source_fs.source_present(paths, src := paths.resolve_source(path)):
             continue
         done.add(path)
-        remote, branch = remote_of(c), c.source.lane_branch(lane)
+        remote, branch, rec = remote_of(c), c.source.lane_branch(lane), source_registry.read_record(paths, path)
+        if lane == "manual":
+            want, installed = pin_target(c)[0], assess(run, src)
+            if want and installed and rec is not None and installed != rec.resolved_commit:
+                line = _off_record(run, target.history(remote, branch)[0], src, installed, rec, lane)
+                if line is None:
+                    refused.append(f"  {c.id}: {COULD_NOT_CHECK}")
+                else:
+                    warned[path] = ([f"  {c.id}: warning: {line}"], installed)
+            continue
         if lane == "stable":
             ref = refs[path] = target(remote, branch)
             if why := update_refusal(ref):
@@ -478,11 +500,12 @@ def update_gate(run, paths, items, source: str, remote_of):
                                   f"kept (to install it anyway: --source {lane})")
                 continue
         how = classify(run, mirror, installed, want) if installed else None
+        if how == "own" and rec is not None and rec.selector == "manual" and rec.resolved_commit == installed:
+            continue                                       # the user's pin, a pull request say: LHPC put it there
         own = own_commits(run, mirror, src, installed) if how == "own" else ()
         if how is None or own is None:
             refused.append(f"  {c.id}: {COULD_NOT_CHECK}")
             continue
-        rec = source_registry.read_record(paths, path)
         lines = [ln for ln in (warning(lane, how, label, installed, own), how != "own" and rec is not None and
                                rec.resolved_commit and rec.resolved_commit != installed and WARN_MOVED.format(
                                    installed=installed[:9], recorded=rec.resolved_commit[:9])) if ln]

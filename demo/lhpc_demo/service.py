@@ -1194,7 +1194,7 @@ class DemoService(ControllerService):
                             else f"Would restart {sid} (simulated).{note}",
                             data={} if apply else plan_data)
 
-    def spawn_web_job(self, op: str, target: str, source: str = "pinned"):
+    def spawn_web_job(self, op: str, target: str, source: str = "pinned", pins: str = ""):
         """The web routes install/build/test through here as DETACHED jobs, which Pyodide cannot run. Run the
         simulated op SYNCHRONOUSLY and return the (None, 'blocked', reason) shape, so the web
         flashes the real result and returns to the stack instead of an empty live-log view."""

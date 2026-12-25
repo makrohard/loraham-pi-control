@@ -43,7 +43,10 @@ history copy per upstream and branch under `state/stable-history-v2/` (commits a
 - a lane you name with `--source` installs its target wherever it lies;
 - back, sideways or over commits not on the configured branch or a tag upstream, the plan warns first and the move
   applies on Confirm or `--yes`; the stack's saved config may then not match: remove it and reinstall it as Known
-  working.
+  working;
+- the lane `manual` differs: update and `auto-install` go to your pin, back and to another branch too. The plan warns
+  when the checkout is no longer at the commit lhpc installed; `auto-install` leaves such a one. When a pin or its
+  address changes between the plan and your yes, an install or update changes nothing and shows the new plan.
 
 Without `--source`, install and `auto-install` (and so the image builder) use the stack's default
 channel (a bare `update` keeps the installed channel): the published **binary** where there is one for this platform, else
@@ -214,6 +217,7 @@ binary channel is not affected.
 A per-component remote override (`[remotes]` in `local.toml`) must be `https://` or scp-style
 `git@host:path`; it is validated before any Git use, and a non-string value is dropped at config
 load. One repository has one address: an override counts for every component whose manifest names the same
-repository, the daemon and Chat for example, from the next save of either. It changes only where the source
-comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a commit
-of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)).
+repository, the daemon and Chat for example, from the next save of either. An installed source is cloned from its new
+address by the next update that moves it, while its origin and commit are the recorded ones. It changes only where the
+source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a commit
+of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)); the lane `manual` needs none.

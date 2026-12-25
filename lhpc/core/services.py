@@ -23,6 +23,7 @@ from . import (
     radio_start,
     spi_mode,
     stackupdates,
+    update_plan,
 )
 from . import config as _cfgmod
 from . import manifest as manifest_mod
@@ -1285,7 +1286,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
     @invalidates_snapshot
     @instances.warns_unsupported
     def install(self, stack_id: str | None = None, apply: bool = False,
-                source: str = "pinned", auto_install_ctx=None, on_admit=None) -> ActionResult:
+                source: str = "pinned", auto_install_ctx=None, on_admit=None,
+                expect_pins: str | None = None) -> ActionResult:
         if (_r := self._controller_refusal(stack_id)) is not None:
             return _r
         if stack_id and self.stack(stack_id) is None:
@@ -1327,7 +1329,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         inst = self._installer()
         plan = inst.plan_install(stack_id)
         if not apply:
-            res = self._plan_result(plan, applied=False, next_apply=retry)
+            res = update_plan.with_pins(self, stack_id, source, self._plan_result(plan, applied=False, next_apply=retry))
             if stack_id and self.on_binary_channel(stack_id):
                 # The switch is a change even when every source exists: without it the CLI reports "Nothing to do" and
                 # does not switch.
@@ -1352,6 +1354,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                                          "run's lock context does not match), not a problem on the box; "
                                          "report it with this message"])
         groups, plan_conflicts = self._plan_source_groups(install_items, source)
+        if changed := update_plan.install_refusal(self, inst.config, stack_id, source, retry, expect_pins):
+            return changed
         if plan_conflicts:
             return ActionResult(False, f"Refusing to install '{stack_id or 'all'}': "
                                 "incompatible source resolutions for a shared checkout.",

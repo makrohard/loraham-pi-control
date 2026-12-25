@@ -1,0 +1,90 @@
+"""What an update shows before the question, and what refuses its apply when the box is no longer what was shown. An install
+on the lane Manual shares the lines of the pins and their refusal."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+from . import manual_pin, source_fs, stable_lane, stackupdates
+from .service_base import ActionResult
+
+
+def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list:
+    """The lines of the dry run: what stays, the warnings, then one line per part. Reads the remotes (git ls-remote): not
+    for a GET page. `kept` holds its target already."""
+    out = [*kept.values(), *(ln for lines, _ in warned.values() for ln in lines)]
+    for _, c in items:
+        path, remote = c.source.path, svc._effective_remote(c)
+        if path in kept:
+            continue
+        commit, label = manual_pin.target(svc.config(), svc.stacks(), c) if sel[path] == "manual" else ("", "")
+        rec = manual_pin.record(svc, c)
+        # The check answers for the lane of the record: with Manual on one side only, its words would name the wrong target.
+        words = f"{stackupdates.entry_words(svc._update_probe(c, planned=refs.get(path)))} — " if (
+            sel[path] == "manual") == (rec is not None and rec.selector == "manual") else ""   # planned: no second read
+        if commit:
+            out.append(f"  {c.id}: {words}{_pin_move(svc, c, rec, commit, label, remote)}")
+        else:
+            out.append(f"  {c.id}: {words}this update fetches the {sel[path]} version from {remote or 'local checkout'}")
+    return out
+
+
+def pins(svc, items, sel: dict) -> str:
+    """What an update of `items` on the lanes `sel` is confirmed for (`manual_pin.confirmation`)."""
+    return manual_pin.confirmation(svc.config(), svc.stacks(), [c for _, c in items if sel[c.source.path] == "manual"])
+
+
+def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
+    src = svc._paths.resolve_source(comp.source.path)
+    head = stable_lane.assess(svc._system.runner.run, src) if source_fs.source_present(svc._paths, src) else ""
+    if head == commit and manual_pin.stands_at(rec, commit, remote):
+        return f"at {label}, nothing is fetched"
+    return f"{f'from {head[:9]} to' if head else 'installs'} {label}, fetched from {remote or 'local checkout'}"
+
+
+def _manual_parts(svc, stack_id: str | None, source: str) -> list:
+    return [c for st in svc.stacks() if source == "manual" and stack_id in (None, "", st.id) for c in st.components if c.source]
+
+
+def _install_details(svc, stack_id: str | None, source: str) -> list:
+    """The commits an install on the lane Manual brings: of the sources that are not there yet, or, when it replaces the
+    app's binary, of all of them."""
+    out, switch = [], bool(stack_id) and svc.on_binary_channel(stack_id)
+    for c in _manual_parts(svc, stack_id, source):
+        commit, label = manual_pin.target(svc.config(), svc.stacks(), c)
+        if commit and (switch or not source_fs.source_present(svc._paths, svc._paths.resolve_source(c.source.path))):
+            out.append(f"  {c.id}: {label} from {svc._effective_remote(c) or 'local checkout'}")
+    return out
+
+
+def with_pins(svc, stack_id: str | None, source: str, plan: ActionResult) -> ActionResult:
+    """The dry run `plan` of an install with the commits of the lane Manual and their hash."""
+    pins = manual_pin.confirmation(svc.config(), svc.stacks(), _manual_parts(svc, stack_id, source))
+    return replace(plan, details=[*plan.details, *_install_details(svc, stack_id, source)], data={**plan.data, "pins": pins})
+
+
+def install_refusal(svc, config, stack_id: str | None, source: str, retry: str, expected: str | None) -> ActionResult | None:
+    """The refusal of an install that would bring other pins than the confirmed ones (None: not asked). `config`: the one
+    the installer took before the commits were read; the one of now came after them."""
+    parts = _manual_parts(svc, stack_id, source)
+    if expected is None or all(expected == manual_pin.confirmation(c, svc.stacks(), parts) for c in (config, svc.config())):
+        return None
+    return pins_refusal("install", stack_id or "", retry.removesuffix(" --yes"), _install_details(svc, stack_id, source))
+
+
+def heads_refusal(target: str, retry: str, affected: set, warned: dict, expected: dict | None) -> ActionResult | None:
+    """The refusal of an update whose checkouts are not at the HEADs that the confirmed warnings named (`expected`: per
+    source path; None: not asked)."""
+    if expected is None:
+        return None
+    now = {p: head for p, (_, head) in warned.items()}
+    moved = [p for p in sorted(set(now) | set(expected) & affected) if expected.get(p) != now.get(p, "")]
+    return ActionResult(False, f"Refusing to update '{target or 'all'}': the checkout changed after the warning you "
+                        "confirmed; nothing was changed.", details=[
+                            f"  {p}: HEAD is now {now.get(p, '')[:9] or 'unwarned'}" for p in moved],
+                        next_commands=[retry]) if moved else None
+
+
+def pins_refusal(op: str, target: str, retry: str, lines: list) -> ActionResult:
+    """The refusal when a pin or an address is another one than the confirmed plan had; `lines`: the plan of now."""
+    return ActionResult(False, f"Refusing to {op} '{target or 'all'}': a pin or its address changed after the plan you "
+                        "confirmed; nothing was changed.", details=lines, next_commands=[retry], data={"pins_changed": True})

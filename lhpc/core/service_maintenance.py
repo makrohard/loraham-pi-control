@@ -21,6 +21,7 @@ from . import (
     stable_lane,
     stackupdates,
     task_hide,
+    update_plan,
     utcstamp,
     validators,
     web_client,
@@ -1339,7 +1340,7 @@ class MaintenanceOpsMixin:
     @invalidates_snapshot
     def update(self, target: str = "", apply: bool = False,
                source: str = "", auto_install_ctx=None,
-               build: bool = True, expect_heads: dict | None = None) -> ActionResult:
+               build: bool = True, expect_heads: dict | None = None, expect_pins: str | None = None) -> ActionResult:
         """Refresh the managed sources from the remote, to the version `source` (dev/stable/pinned) or, for "", to the
         one each source has recorded. A failed `dev` adoption is retried at the manifest pin if there is one. A stack
         updates what `_stack_scope_keeps`, "" that of every installed stack, without what a binary covers; a component
@@ -1347,7 +1348,8 @@ class MaintenanceOpsMixin:
 
         After a complete update the updated stacks that need a build are built, with the locks released. With
         `build=False` the caller builds them (the console, whose request must not last as long as a build):
-        `data["needs_build"]` names them. Auto-install (`auto_install_ctx`) builds itself."""
+        `data["needs_build"]` names them. Auto-install (`auto_install_ctx`) builds itself. The
+        apply refuses when the plan's `warned_heads` and `pins`, back as `expect_heads` and `expect_pins`, no longer hold."""
         if (_r := self._controller_refusal(target)) is not None:
             return _r
         if target == web_client.COMPONENT:     # a fetched release by selector
@@ -1411,30 +1413,25 @@ class MaintenanceOpsMixin:
                                          "problem on the box; report it with this message"])
         # The selectors and the stable gate: the plan reads them without locks, the apply once, under its locks.
         def gate():
-            sel, refs, refused, kept, warned = stable_lane.update_gate(self._system.runner.run, self._paths, items, source, self._effective_remote)
+            sel, refs, refused, kept, warned = stable_lane.update_gate(self._system.runner.run, self._paths, items, source, self._effective_remote,
+                                                                         lambda c: manual_pin.target(self.config(), self.stacks(), c))
             lanes = {sel[c.source.path] for _, c in items if any(ln.startswith(f"  {c.id}: ") for ln in refused)}
             return sel, refs, refused and ActionResult(
                 False, f"Refusing to update '{target or 'all'}'{f' to {lanes.pop()}' if len(lanes) == 1 else ''}: "
                 "nothing was changed.", details=refused,
                 next_commands=[f"lhpc source-check {target}".strip()]), kept, warned
         _src = f"--source {source} " if source else ""          # an explicit selector stays in every command
+        _retry = " ".join(f"lhpc update {target} {_src}".split())
         if not apply:
             sel, stable_refs, refusal, kept, warned = gate()
             if refusal:
                 return refusal
-            # The dry run reads the remotes (git ls-remote): not for a GET page.
-            details = [*kept.values(), *(ln for lines, _ in warned.values() for ln in lines)]   # kept: holds its target
-            for _, c in items:
-                if c.source.path in kept:
-                    continue
-                fresh = self._update_probe(c, planned=stable_refs.get(c.source.path))   # the gate's target, no second read
-                details.append(f"  {c.id}: {stackupdates.entry_words(fresh)} — this update fetches the "
-                               f"{sel[c.source.path]} version from {c.source.remote or 'local checkout'}")
             return ActionResult(
                 True, f"Update plan for '{target or 'all'}': refresh {len(items)} source(s) from the remote.",
-                details=details, next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
+                details=update_plan.details(self, items, sel, stable_refs, kept, warned),
+                next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
                 data={"changes": len(items), "warned_heads": {p: head for p, (_, head) in warned.items()},
-                      "lanes": sorted({sel[c.source.path] for _, c in items})})
+                      "lanes": sorted({sel[c.source.path] for _, c in items}), "pins": update_plan.pins(self, items, sel)})
         # Every consumer of an affected path, a shared one too, must be stopped. An update stops nothing itself: the
         # refusal names the commands.
         affected = {c.source.path for _, c in items}
@@ -1475,11 +1472,11 @@ class MaintenanceOpsMixin:
                 sel, stable_refs, refusal, kept, warned = gate()   # read once by the apply, under the locks
                 if refusal:
                     return refusal
-                if expect_heads is not None and (moved := [f"  {p}: HEAD is now {h[:9] or 'unwarned'}" for p in sorted(
-                        set(warned) | set(expect_heads) & affected) if expect_heads.get(p) != (h := warned.get(p, ("", ""))[1])]):
-                    return ActionResult(False, f"Refusing to update '{target or 'all'}': the checkout changed after the "
-                                        "warning you confirmed; nothing was changed.", details=moved,
-                                        next_commands=[f"lhpc update {target} {_src}".strip()])
+                if moved := update_plan.heads_refusal(target, _retry, affected, warned, expect_heads):
+                    return moved
+                if expect_pins is not None and expect_pins != update_plan.pins(self, items, sel):
+                    return update_plan.pins_refusal("update", target, _retry, update_plan.details(
+                        self, items, sel, stable_refs, kept, warned))
                 items = [(s, c) for s, c in items if c.source.path not in kept]
                 if not items:
                     return ActionResult(True, f"Nothing to update for '{target or 'all'}': every source already holds "

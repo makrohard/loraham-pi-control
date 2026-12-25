@@ -834,7 +834,7 @@ def test_one_source_path_is_resolved_once_per_gate(box):
     items = [(svc.stack("s"), c) for c in svc.stack("s").components]
     box.api_calls.clear()
     sel, refs, refused, _kept, _warned = stable_lane.update_gate(svc._system.runner.run, svc._paths, items, "stable",
-                                                 svc._effective_remote)
+                                                 svc._effective_remote, None)
     assert len(box.api_calls) == 1 and list(refs) == [REL] and refused == []   # RED before: 2 calls
 
 
@@ -1068,7 +1068,7 @@ def test_two_paths_of_one_remote_read_one_target_in_one_gate(box):
     box.api_calls.clear()
     box.git_calls.clear()
     sel, refs, refused, _kept, _warned = stable_lane.update_gate(svc._system.runner.run, svc._paths, items, "stable",
-                                                 svc._effective_remote)
+                                                 svc._effective_remote, None)
     fetches = [a for a in box.git_calls if a[3:4] == ["fetch"]]
     assert len(box.api_calls) == 1 and len(fetches) == 1      # RED before: 2 API calls
     assert sorted(refs) == sorted([LIB, REL]) and refs[REL] is refs[LIB] and refused == []
@@ -2882,7 +2882,7 @@ def test_manual_installs_the_users_pin_and_never_the_newest_release(box, pull, c
 def test_manual_without_a_pin_installs_known_working(box, capsys):
     assert box.cli("install", "s", "--source", "manual", "--yes") == 0
     assert (box.head(), box.selector()) == (box.c[0], "manual")
-    assert "no pin set: Known working" in capsys.readouterr().out
+    assert f"Known working {box.c[0][:9]} (no pin set)" in capsys.readouterr().out
 
 
 def test_a_pin_that_is_gone_upstream_installs_nothing(box, capsys):
@@ -2968,3 +2968,243 @@ def test_the_next_lhpc_says_nothing_about_a_source_at_the_users_pin(box, capsys,
     _lhpc_upstream(box, git, make_repo, monkeypatch, box.c[1])
     assert _check_detail(box, capsys)[0] == "as pinned"
     assert box.status() == su.UP_TO_DATE
+
+
+# --- Update and Auto-install go to the user's pin ---
+
+ELSEWHERE = f'[remotes]\napp = "{OTHER}"\n'          # the user's own address, with the same commits behind it
+
+
+def _local(box, text):
+    (box.rt / "config" / "local.toml").write_text(text)
+
+
+def _manual(box, sha):
+    """The app installed on the lane Manual at `sha`."""
+    _pin(box, sha)
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0 and box.head() == sha
+
+
+def _origin(box, git):
+    """The address of the checkout and the one in its record."""
+    return git(box.dest, "remote", "get-url", "origin"), source_registry.read_record(Paths(runtime_root=box.rt), REL).remote
+
+
+@pytest.mark.parametrize("to", ["other branch", "pull request", "older"])
+def test_a_plain_update_goes_to_the_users_pin(box, pull, capsys, to):
+    _manual(box, box.c[1])
+    want = {"other branch": box.side(box.c[0]), "pull request": pull, "older": box.c[0]}[to]
+    _pin(box, want)
+    rc, out = _run(box, capsys, "update", "s", "--yes")
+    assert rc == 0 and (box.head(), box.selector()) == (want, "manual"), out
+    assert f"from {box.c[1][:9]} to your pin {want[:9]}, fetched from {GH}" in out and "warning" not in out, out
+
+
+def test_a_cleared_pin_goes_to_known_working_and_the_next_pin_is_followed_again(box):
+    _manual(box, box.c[1])
+    _local(box, "")
+    assert box.cli("update", "s", "--yes") == 0 and (box.head(), box.selector()) == (box.c[0], "manual")
+    _pin(box, box.c[2])
+    assert box.cli("update", "s", "--yes") == 0 and box.head() == box.c[2]
+
+
+def test_back_to_known_working_from_a_pull_request_warns_of_nothing(box, pull, capsys):
+    _manual(box, pull)
+    rc, out = _run(box, capsys, "update", "s", "--source", "pinned", "--yes")
+    assert rc == 0 and (box.head(), box.selector()) == (box.c[0], "pinned"), out
+    assert "warning" not in out and "  app: this update fetches the pinned version" in out, out
+
+
+@pytest.mark.parametrize("to", ["the same pin", "another pin"])
+def test_manual_names_the_commit_made_on_the_box_before_it_replaces_it(box, git, pull, capsys, to):
+    _manual(box, pull)                               # on no branch: only the commit on top of it is the user's
+    mine = _local_commit(box, git)
+    want = pull if to == "the same pin" else box.c[1]
+    _pin(box, want)
+    rc, out = _run(box, capsys, "update", "s", "--source", "manual")
+    [line] = {ln for ln in out.splitlines() if "warning" in ln}
+    assert f"{mine[:7]}" in line and "1 commit" in line and pull[:7] not in line, out
+    assert box.head() == mine
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0 and box.head() == want
+
+
+@pytest.mark.parametrize("lane", ["pinned", "manual"])
+def test_an_own_address_is_taken_from_an_installed_app(box, git, capsys, lane):
+    if lane == "manual":
+        _manual(box, box.c[0])
+    else:
+        assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _local(box, ELSEWHERE + f'[pins]\napp = "{box.c[0]}"\n')
+    assert _check_detail(box, capsys)[0] == ("address changed" if lane == "manual" else "current")
+    rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
+    assert rc == 0 and f"fetched from {OTHER}" in out, out
+    assert _origin(box, git) == (OTHER, OTHER) and box.head() == box.c[0]
+    assert _status_src(box, capsys) == "unchecked"               # never "address changed", the verdict before the update
+    box.git_calls.clear()
+    rc, out = _run(box, capsys, "update", "s", "--yes")          # and the next one has nothing to fetch
+    assert rc == 0 and "nothing is fetched" in out and not [c for c in box.git_calls if "clone" in c], out
+
+
+@pytest.mark.parametrize("what", ["edited file", "own commit", "foreign origin"])
+def test_an_own_address_moves_no_checkout_that_holds_more_than_the_record(box, git, what):
+    _manual(box, box.c[1])
+    if what == "edited file":
+        (box.dest / "f").write_text("mine\n")
+    elif what == "own commit":
+        _local_commit(box, git)
+    else:
+        git(box.dest, "remote", "set-url", "origin", "https://example.invalid/other/app")
+    before, origin = box.head(), git(box.dest, "remote", "get-url", "origin")
+    _local(box, ELSEWHERE + f'[pins]\napp = "{box.c[2]}"\n')
+    assert box.cli("update", "s", "--source", "manual", "--yes") != 0
+    assert (box.head(), git(box.dest, "remote", "get-url", "origin")) == (before, origin)
+    assert what != "edited file" or (box.dest / "f").read_text() == "mine\n"
+
+
+def test_the_plan_of_every_lane_names_the_address_in_effect(box, capsys):
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    _local(box, ELSEWHERE)
+    assert f"fetches the dev version from {OTHER}" in _run(box, capsys, "update", "s")[1]
+
+
+def test_a_change_of_the_lane_alone_fetches_nothing_and_is_followed_by_the_next_pin(box, capsys, monkeypatch):
+    from lhpc.core import build_plan
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    built, real = [], build_plan.after_update
+    monkeypatch.setattr(build_plan, "after_update", lambda svc, owners: built.append(owners) or real(svc, owners))
+    box.git_calls.clear()
+    rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
+    assert rc == 0 and f"  app: at Known working {box.c[0][:9]} (no pin set), nothing is fetched" in out, out
+    assert not [c for c in box.git_calls if "clone" in c or "fetch" in c]
+    assert box.selector() == "manual" and built == [{"app": "s"}]     # a part that is not built is still built
+    _pin(box, box.c[1])
+    assert box.cli("update", "s", "--yes") == 0 and box.head() == box.c[1]
+
+
+def test_a_new_lhpc_leaves_a_source_at_the_users_pin(box):
+    _manual(box, box.c[1])
+    before = source_registry.read_record(Paths(runtime_root=box.rt), REL)
+    box.manifest.write_text(box.manifest.read_text().replace(f'pin_commit = "{box.c[0]}"', f'pin_commit = "{box.c[2]}"'))
+    assert box.cli("update", "--yes") == 0 and box.head() == box.c[1]
+    assert source_registry.read_record(Paths(runtime_root=box.rt), REL) == before
+
+
+def test_a_plain_update_keeps_each_parts_lane_beside_a_part_on_manual(box):
+    box.use(GH, lib=True)
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert box.cli("update", "lib", "--source", "dev", "--yes") == 0
+    _pin(box, box.c[1])                              # the pin of the repository that both parts come from
+    assert box.cli("update", "--yes") == 0
+    assert (box.head(), box.selector()) == (box.c[1], "manual")
+    assert (box.head(LIB), box.selector(LIB)) == (box.c[2], "dev")
+
+
+CHANGES = {"pin": lambda box: _pin(box, box.c[2]),
+           "address": lambda box: _local(box, ELSEWHERE + f'[pins]\napp = "{box.c[1]}"\n'),
+           "nothing": lambda box: None}
+
+
+@pytest.mark.parametrize("command", ["install", "update", "update as installed"])
+@pytest.mark.parametrize("what", CHANGES)
+def test_what_changed_between_the_plan_and_the_yes_is_not_installed(box, git, capsys, monkeypatch, command, what):
+    verb, *named = command.split()
+    if verb == "update":
+        _manual(box, box.c[0])
+    _pin(box, box.c[1])
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: CHANGES[what](box) or True)
+    rc, out = _run(box, capsys, verb, "s", *([] if named else ["--source", "manual"]))
+    if what == "nothing":
+        assert rc == 0 and box.head() == box.c[1], out
+        return
+    assert rc != 0 and "nothing was changed" in out, out
+    assert box.head() == box.c[0] if verb == "update" else not box.dest.exists()
+    plan, now = out.split("nothing was changed", 1)              # both plans: the one of the question and the one of now
+    assert f"your pin {box.c[1][:9]}" in plan and OTHER not in plan and box.c[2][:9] not in plan, plan
+    assert (OTHER if what == "address" else f"your pin {box.c[2][:9]}") in now, now
+
+
+def _action(client, csrf, **data):
+    return client.post("/action", data={"_csrf": csrf(client), "target": "s", **data}, follow_redirects=True)
+
+
+def test_the_web_update_shows_the_plan_again_when_the_pin_changed_meanwhile(box, web, csrf):
+    _manual(box, box.c[0])
+    _pin(box, box.c[1])
+    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
+    opened = htmlq.parse(_action(client, csrf, op="update").get_data(as_text=True))
+    assert f"your pin {box.c[1][:9]}" in opened.text
+    _pin(box, box.c[2])
+    again = htmlq.parse(_action(client, csrf, **_sent(opened)).get_data(as_text=True))
+    assert box.head() == box.c[0] and "nothing was changed" in again.text and f"your pin {box.c[2][:9]}" in again.text
+    _action(client, csrf, **_sent(again))
+    assert box.head() == box.c[2]
+
+
+def test_the_web_install_starts_on_manual_only_with_the_pins_its_page_showed(box, web, csrf, monkeypatch):
+    from lhpc.core.lifecycle import Lifecycle
+    started = []
+    monkeypatch.setattr(Lifecycle, "spawn_job", lambda self, name, argv, cwd, env=None: (started.append(argv), (None, None))[1])
+    _pin(box, box.c[1])
+    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
+    opened = htmlq.parse(_action(client, csrf, op="install").get_data(as_text=True))       # the plan of another lane
+    shown = htmlq.parse(_action(client, csrf, **{**_sent(opened), "source": "manual"}).get_data(as_text=True))
+    assert started == [] and f"your pin {box.c[1][:9]} from {GH}" in shown.text
+    _pin(box, box.c[2])
+    again = htmlq.parse(_action(client, csrf, **_sent(shown)).get_data(as_text=True))
+    assert started == [] and f"your pin {box.c[2][:9]} from {GH}" in again.text
+    _action(client, csrf, **_sent(again))
+    [argv] = started
+    assert argv[argv.index("--source") + 1] == "manual" and argv[argv.index("--expect-pins") + 1] == _sent(again)["pins"]
+
+
+@pytest.mark.parametrize("what", ["pin", "nothing"])
+def test_the_job_of_a_web_install_compares_the_pins_itself(box, capsys, monkeypatch, what):
+    import os
+
+    from lhpc.core import jobresult, jobs, procident
+    _pin(box, box.c[1])
+    svc = box.svc()
+    pins = svc.install("s", source="manual").data["pins"]
+    CHANGES[what](box)
+    aid, log = "c" * 32, "install-s.log"
+    assert jobs.write_job_marker(svc._paths, log, os.getpid(), "s", "install",
+                                 ident=procident.proc_identity(os.getpid()), attempt_id=aid)
+    assert jobresult.reserve(svc._paths, log, aid, "install", "s", "s", [])
+    rc, out = _run(box, capsys, "install", "s", "--yes", "--source", "manual", "--expect-pins", pins,
+                   "--web-result", log, "--attempt-id", aid)
+    assert (rc == 0) is (what == "nothing") is box.dest.exists() and ("nothing was changed" in out) is (what == "pin"), out
+
+
+@pytest.mark.parametrize("before, to", [("manual", "older"), ("manual", "pull request"), ("dev", "older")])
+def test_auto_install_on_manual_goes_to_the_pin_back_and_sideways_too(box, pull, capsys, before, to):
+    if before == "manual":
+        _manual(box, box.c[1])
+    else:
+        assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    want = pull if to == "pull request" else box.c[0]
+    _pin(box, want)
+    assert box.cli("auto-install", "--source", "manual", "--yes") == 0, capsys.readouterr().out
+    assert (box.head(), box.selector()) == (want, "manual")
+
+
+def test_auto_install_records_the_lane_manual_also_when_nothing_is_fetched(box):
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    assert box.cli("auto-install", "--source", "manual", "--yes") == 0
+    assert (box.head(), box.selector()) == (box.c[0], "manual")
+
+
+@pytest.mark.parametrize("what", ["edited file", "own commit", "no pin, on Development", "Known working chosen"])
+def test_auto_install_leaves_what_the_user_did_not_pin(box, git, what):
+    if what == "no pin, on Development":
+        assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    else:
+        _manual(box, box.c[2])
+        _pin(box, box.c[1])
+    if what == "edited file":
+        (box.dest / "f").write_text("mine\n")
+    elif what == "own commit":
+        _local_commit(box, git)
+    before = box.head(), box.selector()
+    box.cli("auto-install", "--source", "pinned" if what == "Known working chosen" else "manual", "--yes")
+    assert (box.head(), box.selector()) == before
+    assert what != "edited file" or (box.dest / "f").read_text() == "mine\n"

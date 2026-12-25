@@ -94,12 +94,13 @@ def test_an_unregistered_tree_with_a_foreign_origin_stays_refused(box, git, make
     assert git(box.dest, "rev-parse", "HEAD") == before and git(box.dest, "remote", "get-url", "origin") == PINE
 
 
-def test_a_differing_local_remote_override_stays_refused(box, git):
-    # OTHER is reachable (the fork's repository behind it): the refusal is the override's, not a failed clone.
+def test_an_own_address_is_taken_by_the_next_update(box, git):
+    # The checkout's origin and commit are the recorded ones, so the address of local.toml moves it like the manifest's.
     assert box.run(PINE, box.x) == 0
     box.local_toml.write_text(box.local_toml.read_text() + f'[remotes]\nlibch341 = "{OTHER}"\n')
-    assert box.run(FORK, box.y) != 0
-    assert git(box.dest, "rev-parse", "HEAD") == box.x and git(box.dest, "remote", "get-url", "origin") == PINE
+    assert box.run(FORK, box.y) == 0
+    assert git(box.dest, "rev-parse", "HEAD") == box.y and git(box.dest, "remote", "get-url", "origin") == OTHER
+    assert box.record().remote == OTHER
 
 
 def test_a_tree_moved_off_its_recorded_commit_moves_once_the_warning_is_confirmed(box, git):

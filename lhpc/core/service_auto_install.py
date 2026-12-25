@@ -9,7 +9,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from . import binary_extras, instances, jobs, runtime_fs, stable_lane, validators
+from . import binary_extras, instances, jobs, manual_pin, runtime_fs, validators
 from . import lifecycle as lifecycle_mod
 from .abortflag import AbortFlag
 from .lifecycle import GUI_MISSING_HINT
@@ -1033,9 +1033,7 @@ class AutoInstallOpsMixin:
                 plan = {}                        # path -> (action, reason, comp, selector, resolved)
                 for path, comp, selector, resolved in groups:
                     action, reason = self._reconcile_group(path, comp)
-                    if action == "update" and (why := stable_lane.keeps(   # never back or sideways on its own
-                            self._system.runner.run, self._paths, self._paths.resolve_source(path), comp,
-                            self._effective_remote(comp), selector, resolved[0])):
+                    if action == "update" and (why := manual_pin.keeps(self, comp, selector, resolved[0])):
                         action, reason = "keep", why
                     plan[path] = (action, reason, comp, selector, resolved)
                 # TX gate, before the source work: a refused TX is recorded and the run goes on without it.

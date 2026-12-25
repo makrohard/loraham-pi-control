@@ -2724,7 +2724,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash("System dependencies missing — install them first: "
                       + "; ".join(d["install"] for d in missing if d["install"]), "warn")
                 return _redirect_for(target, rid)
-            job, admission, reason = service.spawn_web_job(op, target, source=source)
+            pins = request.form.get("pins", "")
+            if op == "install" and source == "manual" and pins != (service.run_action(
+                    op, target, source=source).data or {}).get("pins", ""):
+                flash("Nothing was changed yet: this is the plan for your pins as they are now.", "warn")
+                return _render_confirm(op, target, source, frm)
+            job, admission, reason = service.spawn_web_job(op, target, source=source, **({"pins": pins} if pins else {}))
             if admission == "blocked":
                 flash(reason or f"{op} could not start.", "warn")
                 return _redirect_for(target, rid)
@@ -2749,7 +2754,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         with _netbudget.patient():                  # the confirmed operation keeps its retries (only reads fail fast)
             result = service.run_action(op, target, apply=True, source=source,
                                         cascade=cascade, band=band, purge=purge, inst=inst,
-                                        expect_heads=_warned_heads() if op == "update" else None)
+                                        **({"expect_heads": _warned_heads(), "expect_pins": request.form.get("pins", "")}
+                                           if op == "update" else {}))
+        if op == "update" and result.data.get("pins_changed"):
+            flash(result.summary, "warn")
+            return _render_confirm(op, target, source, frm)
         if op == "update" and not result.ok and _pin_refusal(result):
             # The inline Update's pin refusal is shown on the confirm page itself, with the same
             # ways out (self-update first) as the dry run's — not flattened into a flash.

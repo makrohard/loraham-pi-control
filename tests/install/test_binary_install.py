@@ -1293,7 +1293,7 @@ def _on_binary(svc, binary_receipt, stack):
 def _update_everything(svc, monkeypatch):
     """(result, what it built) of a bare `lhpc update --yes`; the gate's network reads and the builds are stubbed."""
     from lhpc.core import stable_lane
-    monkeypatch.setattr(stable_lane, "update_gate", lambda run, paths, items, source, remote_of: (
+    monkeypatch.setattr(stable_lane, "update_gate", lambda run, paths, items, source, remote_of, pin_target: (
         {c.source.path: "pinned" for _, c in items}, {}, [], {}, {}))
     built = []
     monkeypatch.setattr(ControllerService, "build", lambda self, target, **k: (
@@ -1852,7 +1852,7 @@ def test_a_stale_clone_moves_to_the_manifest_pin_not_an_older_known_working(tmp_
     svc._paths.resolve_source(comp.source.path).mkdir(parents=True)
 
     class _Rec:
-        resolved_commit = old
+        resolved_commit, selector = old, "pinned"
     monkeypatch.setattr(source_registry, "verify_identity", lambda *a, **k: (_Rec(), ""))
     monkeypatch.setattr(type(svc._installer()), "dirty_report", lambda self, d, p: DirtyReport())
     seen = []
