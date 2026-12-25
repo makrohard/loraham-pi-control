@@ -186,7 +186,8 @@ transfer backoff (`backoff` in `.github/scripts/retry.sh`: retry at once, then a
 then every 10 min until the waits would pass 30 min): the lab image (built from the commit's
 Dockerfile) and, each proved complete with no network, the upstream git sources as mirrors
 (`.github/scripts/mirror-sources.py`, which the product's own `git clone` reaches through the lab
-user's `~/.gitconfig`); the lhpc-binaries artifacts of the job's `BIN_STACKS`
+user's `~/.gitconfig`); the lhpc-binaries artifacts of the job's `BIN_STACKS`,
+each from the release its index entry names, `binaries` or `binaries-2`
 (`.github/scripts/acquire-binaries.sh`, read through the lab-only
 `LHPC_BINARY_MIRROR`, which fails closed; the release lane only with
 [`waiting`](#builds-that-wait-for-the-lab)); the testlab lane's Python packages, Chromium and the

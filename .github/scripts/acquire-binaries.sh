@@ -39,6 +39,6 @@ done
 # shellcheck disable=SC2086   # one word per stack
 python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" $BIN_STACKS \
   > "$RUNNER_TEMP/binmirror.txt"
-while read -r f; do
-  backoff gh release download binaries -R makrohard/lhpc-binaries -p "$f" -D "$mirror" --clobber
+while read -r rel f; do   # a package is in the release its url names, the index and the waiting files in `binaries`
+  backoff gh release download "$rel" -R makrohard/lhpc-binaries -p "$f" -D "$mirror" --clobber
 done < "$RUNNER_TEMP/binmirror.txt"

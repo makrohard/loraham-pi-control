@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The lhpc-binaries artifacts the testlab lanes install, served from a local mirror (L1, DEC-W339).
 
-    mirror-binaries.py list <index-v3.json> <target> <stack>...    the file name of every entry of those stacks
-                                                                   for <target>, one per line; exit 1 if a stack has none
+    mirror-binaries.py list <index-v3.json> <target> <stack>...    release and file name of every entry of those
+                                                                   stacks for <target>, one per line; exit 1 if a
+                                                                   stack has none or a url names another release
     mirror-binaries.py public <index-v3.json> <run id>             exit 0 if an entry of that build-binary run is listed
     mirror-binaries.py add <index-v3.json> <run id> <waiting.json> put that run's waiting entry into the index as its
                                                                    newest; exit 1 if the file holds anything else
@@ -35,6 +36,15 @@ def entries(index_path, target: str, stacks) -> list[dict]:
             raise SystemExit(f"{index_path}: no entry of {s} for {target}: nothing to mirror")
         out += mine
     return out
+
+
+def release(entry: dict) -> str:
+    """The release the entry's `url` names: one of the two that hold packages (lhpc/core/binary_install.py
+    `_RELEASES`), with the entry's own file name behind it."""
+    for rel in ("binaries", "binaries-2"):
+        if entry["url"] == f"https://github.com/makrohard/lhpc-binaries/releases/download/{rel}/{entry['filename']}":
+            return rel
+    raise SystemExit(f"{entry['filename']}: not at its name in the release binaries or binaries-2: {entry['url']}")
 
 
 def _index(path) -> dict:
@@ -85,7 +95,7 @@ def verify(d: Path, target: str, stacks) -> list[str]:
 
 def main(argv) -> int:
     if len(argv) >= 4 and argv[0] == "list":
-        print("\n".join(e["filename"] for e in entries(argv[1], argv[2], argv[3:])))
+        print("\n".join(f"{release(e)} {e['filename']}" for e in entries(argv[1], argv[2], argv[3:])))
         return 0
     if len(argv) == 3 and argv[0] == "public":
         return 0 if _of_run(_index(argv[1]), argv[2]) else 1

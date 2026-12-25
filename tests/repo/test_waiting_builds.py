@@ -1,5 +1,5 @@
 """testlab's `waiting` input: lhpc-binaries builds that are not public yet are installed by the lanes as if they were.
-`.github/scripts/acquire-binaries.sh` runs whole against a folder that stands for the `binaries` release (a fake `gh`),
+`.github/scripts/acquire-binaries.sh` runs whole against a folder per release (a fake `gh`),
 and the product itself says which entry of the filled mirror it installs."""
 import hashlib
 import json
@@ -17,12 +17,12 @@ PI, PC = "aarch64-trixie", "amd64-trixie"
 COVERS = ("meshcom-qemu",)
 GH = """#!/usr/bin/env python3
 import os, pathlib, shutil, sys
-a, rel = sys.argv[1:], pathlib.Path(os.environ["RELEASE_DIR"])
+a, rel = sys.argv[1:], pathlib.Path(os.environ["RELEASES_DIR"], sys.argv[3])
 with open(os.environ["GH_LOG"], "a") as fh:
     fh.write(" ".join(a) + "\\n")
-if a[:3] == ["release", "view", "binaries"]:
+if a[:2] == ["release", "view"]:
     print("\\n".join(p.name for p in rel.iterdir()))
-elif a[:3] == ["release", "download", "binaries"]:
+elif a[:2] == ["release", "download"]:
     shutil.copy(rel / a[a.index("-p") + 1], a[a.index("-D") + 1])
 else:
     sys.exit(f"unexpected gh {a}")
@@ -30,23 +30,25 @@ else:
 
 
 class Lab:
-    """The release as a folder, and one run of the acquire step of a job with BIN_STACKS=meshcom."""
+    """The two releases as folders, and one run of the acquire step of a job with BIN_STACKS=meshcom."""
 
     def __init__(self, tmp_path):
-        self.tmp, self.release, self.stacks = tmp_path, tmp_path / "release", {"meshcom": []}
-        for d in (self.release, tmp_path / "bin", tmp_path / "rt"):
+        self.tmp, self.release, self.stacks = tmp_path, tmp_path / "rel" / "binaries", {"meshcom": []}
+        for d in (tmp_path / "rel", self.release, tmp_path / "rel" / "binaries-2", tmp_path / "bin", tmp_path / "rt"):
             d.mkdir()
         for tool, body in (("gh", GH), ("uname", "#!/bin/sh\necho aarch64\n")):
             (tmp_path / "bin" / tool).write_text(body)
             (tmp_path / "bin" / tool).chmod(0o755)
 
-    def build(self, run, published_at="2026-12-01T00:00:00Z", target=PI, waiting=False):
-        """The meshcom build of a build-binary run: its artifact in the release, its entry public or waiting."""
+    def build(self, run, published_at="2026-12-01T00:00:00Z", target=PI, waiting=False,
+              release="binaries"):
+        """The meshcom build of a build-binary run: its artifact in that release, its entry public or waiting."""
         data = f"{run} {target}".encode()
         sha = hashlib.sha256(data).hexdigest()
         name = f"meshcom-{sha}.tar.zst"
-        (self.release / name).write_bytes(data)
-        entry = {"filename": name, "url": f"https://github.com/makrohard/lhpc-binaries/releases/download/binaries/{name}",
+        (self.release.parent / release / name).write_bytes(data)
+        entry = {"filename": name,
+                 "url": f"https://github.com/makrohard/lhpc-binaries/releases/download/{release}/{name}",
                  "sha256": sha, "size": len(data), "components": dict.fromkeys(COVERS, "a" * 40), "inputs": {},
                  "target": target, "smoke": {"mode": "mandatory", "result": "passed"}, "published_at": published_at,
                  "build_run": f"{run}.1"}
@@ -60,7 +62,7 @@ class Lab:
         (self.release / "index-v3.json").write_text(json.dumps({"schema": 3, "stacks": self.stacks}))
         env = {"PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}", "HOME": str(self.tmp), "BIN_STACKS": "meshcom",
                "RUNNER_TEMP": str(self.tmp / "rt"), "GITHUB_ENV": str(self.tmp / "github_env"),
-               "RELEASE_DIR": str(self.release), "GH_LOG": str(self.tmp / "gh.log")}
+               "RELEASES_DIR": str(self.release.parent), "GH_LOG": str(self.tmp / "gh.log")}
         if waiting is not None:
             env["WAITING_RUNS"] = waiting
         return subprocess.run(["bash", ".github/scripts/acquire-binaries.sh"], cwd=REPO, env=env, capture_output=True,
@@ -89,6 +91,17 @@ def test_a_waiting_build_is_what_the_lane_installs(tmp_path):
     r = lab.acquire("7 8")
     assert r.returncode == 0, r.stdout + r.stderr
     assert lab.installs() == mine
+
+
+@pytest.mark.parametrize("waiting", [False, True], ids=["public", "waiting"])
+def test_a_package_comes_from_the_release_its_url_names(tmp_path, waiting):
+    """The older one is in `binaries`, the newer one in `binaries-2`; the mirror gets both."""
+    lab = Lab(tmp_path)
+    lab.build(5)
+    newer = lab.build(6, published_at="2026-12-02T00:00:00Z", waiting=waiting, release="binaries-2")
+    r = lab.acquire("6" if waiting else "")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert lab.installs() == newer and len(list((tmp_path / "rt" / "binmirror").glob("*.zst"))) == 2
 
 
 @pytest.mark.parametrize("waiting", [None, "", " "], ids=["unset", "empty", "blank"])
