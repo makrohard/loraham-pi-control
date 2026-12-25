@@ -49,7 +49,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 - **This network hides its name** (a tick beside the typed name, off at first). A hidden network can be joined without it,
   and **Auto-join** finds it again at the same router. At a new router or a second access point **Auto-join** needs the
   tick (`802-11-wireless.hidden yes` in the new profile). The price: the box sends out the network's name when it looks
-  for networks. For a stored network, press **Forget** and join it again with the tick.
+  for networks. For a stored network, press **Forget** and join it again with the tick; do that over a cable or the
+  access point, as **Forget** ends the connection.
 - **Also open LHPC and my opened stacks to this network** (a tick on the confirm page of each **Join**, off at first). It
   opens what was opened to a network before, not only to single devices, and the page names it. Ticked, the helper adds
   the joined subnet to those Allowed CIDRs, and the joined address and names to the server certificate (re-issued;
