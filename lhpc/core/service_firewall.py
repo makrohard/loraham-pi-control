@@ -1230,12 +1230,8 @@ class FirewallOpsMixin:
                     before = _op.rows_of(cur, self._system.etc_root)
                     rows = (_op.recommended_rows(before) if recommended else
                             _op.check(open_ports) if open_ports is not None else before)
-                    if ap_cidr is None:
-                        p_cidr = cur.ap_cidr
-                    elif str(ap_cidr).strip():
-                        p_cidr = validators.cidr(ap_cidr, field="firewall.ap_cidr")
-                    else:
-                        p_cidr = ""
+                    p_cidr = (cur.ap_cidr if ap_cidr is None else
+                              validators.cidr(ap_cidr, field="firewall.ap_cidr") if str(ap_cidr).strip() else "")
                 except (validators.ValidationError, _op.OpenPortError) as exc:
                     return ActionResult(False, f"firewall settings invalid (not saved): {exc}")
                 prospective = FirewallConfig(
@@ -1250,13 +1246,11 @@ class FirewallOpsMixin:
                                   else cur.ap_interface),
                     ap_cidr=p_cidr)
                 try:
-                    cand = self.firewall_candidate(fwcfg=prospective)
+                    errs = _fw.validate_candidate(cand := self.firewall_candidate(fwcfg=prospective))
                 except CommandError as exc:             # a stack port no save takes, from a file changed by hand
-                    return ActionResult(False, f"firewall settings invalid (not saved): {exc}")
-                errs = _fw.validate_candidate(cand)
+                    errs = [str(exc)]
                 if errs:
-                    return ActionResult(False, "firewall settings invalid (not saved): "
-                                        + "; ".join(errs[:5]))
+                    return ActionResult(False, "firewall settings invalid (not saved): " + "; ".join(errs[:5]))
                 if warn := _op.guard(confirm_close_ssh, cur, prospective, self._system.etc_root):
                     return ActionResult(False, warn)               # warn + confirm, BEFORE any write
                 try:

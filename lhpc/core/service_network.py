@@ -706,8 +706,7 @@ class NetworkOpsMixin:
                 outcome["note"] = "join this network again, else the box does not join it by itself: that could not be stored"
             outcome["ok"] = True
             outcome["address"] = addr
-            outcome["ssid"] = next((c["name"] for c in self._nm_connections()
-                                    if c["uuid"] == uuid), "")
+            outcome["ssid"] = next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), "")
             cidr = str(ipaddress.ip_interface(addr).network)
             outcome["cidr"] = cidr
             # Router-DNS name: most home routers register the DHCP hostname in their local
@@ -735,14 +734,12 @@ class NetworkOpsMixin:
             return 1
         finally:
             try:
-                up = float((self._system.fs.read_text("/proc/uptime", 128) or "0 0")
-                           .split()[0])
+                up = float((self._system.fs.read_text("/proc/uptime", 128) or "0 0").split()[0])
             except (OSError, ValueError, IndexError):
                 up = 0.0
             outcome["finished_uptime"] = up
             try:
-                runtime_fs.atomic_write(self._paths, self._net_outcome_path(),
-                                        json.dumps(outcome), 0o600)
+                runtime_fs.atomic_write(self._paths, self._net_outcome_path(), json.dumps(outcome), 0o600)
             except (OSError, PathContainmentError):
                 pass
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
@@ -964,9 +961,7 @@ class NetworkOpsMixin:
                         outcome["console"] = "applied" if res.ok else "error" if failed else "pending"
                         outcome["console_detail"] = "completed by the watchdog" if res.ok else res.summary
                         outcome.pop("firewall_cmd", None)
-                        runtime_fs.atomic_write(self._paths,
-                                                self._net_outcome_path(),
-                                                json.dumps(outcome), 0o600)
+                        runtime_fs.atomic_write(self._paths, self._net_outcome_path(), json.dumps(outcome), 0o600)
                         self._net_view_invalidate()
             except Exception:
                 pass
