@@ -1549,10 +1549,10 @@ class WebserverOpsMixin:
         console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
         old_ports = {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}
         # Another program on the default port: nginx could not move there and would keep its old config, remote pages too.
-        # So the console stays where nginx has it, or on the saved port when the last Apply had it on the default one.
+        # So the console stays where nginx has it, or on the saved port when another program has that one too.
         port, kept = _config.WEBSERVER_DEFAULT_PORT, ""
         if (hit := _ws.port_in_use(self._system, self._paths, _config.WebserverConfig(), (), self._owner_map)) is not None:
-            port = next((p for p in reversed(console_ports) if p != port), port)
+            port = _ws.first_free(self._system, self._paths, [p for p in reversed(console_ports) if p != port], self._owner_map) or port
             kept = f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
         # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
         # removes the block; mode and CIDRs stay for a later enable.

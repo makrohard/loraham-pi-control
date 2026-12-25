@@ -1675,6 +1675,20 @@ def test_reset_with_nginx_stopped_keeps_the_saved_port(tmp_path, monkeypatch, sa
     assert f"stays on port {saved}" in svc.webserver_reset_defaults().summary and svc.config().webserver.port == saved
 
 
+@pytest.mark.parametrize("taken, kept", [((8443, 9443), 9000), ((8443,), 9443), ((8443, 9443, 9000), 9443)],
+                         ids=["the applied one is taken", "the applied one is free", "none is free"])
+def test_reset_with_nginx_stopped_keeps_a_port_that_is_free(tmp_path, monkeypatch, taken, kept):
+    # Saved: 9000; the last Apply had the console on 9443.
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc, fake = _reset_svc_default_port_taken(tmp_path)
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {"console": {"bind": "127.0.0.1", "port": 9443}, "proxies": []}})
+    svc._paths.under(*webserver.NGINX_PID).unlink()
+    fake.listeners[:] = [Listener("ipv4", "127.0.0.1", port, 5) for port in taken]
+    summary = svc.webserver_reset_defaults().summary
+    saved = svc.config().webserver
+    assert f"stays on port {kept}:" in summary and (saved.port, saved.remote_exposed) == (kept, False), summary
+
+
 @pytest.mark.parametrize("why, says", [("console", "STILL bound remotely"), ("stopped", "nginx is not running"),
                                        ("reload", "nginx reload failed"), ("unread", "listeners can't be read"),
                                        ("invalid", "loopback config invalid")])

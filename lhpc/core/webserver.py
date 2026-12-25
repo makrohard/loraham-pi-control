@@ -669,6 +669,13 @@ def port_taken(bind: str, port: int, listeners, nginx: set) -> str:
     return found
 
 
+def first_free(system, paths: Paths, ports: list, owner_map) -> int:
+    """The first of `ports` that no other program holds for the console on this box, the first one when all are taken; 0 for
+    no ports."""
+    return next((p for p in ports if port_in_use(system, paths, WebserverConfig(port=p), (), owner_map) is None),
+                ports[0] if ports else 0)
+
+
 def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_map) -> dict | None:
     """The first listener the config asks for (`wanted_listeners`) that another program holds on the live box
     (`port_taken`), else None; None too when the listeners cannot be read. nginx cannot bind such a port, and a reload
