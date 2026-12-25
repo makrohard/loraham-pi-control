@@ -3409,8 +3409,8 @@ def test_the_box_looks_every_ten_minutes_and_ten_minutes_after_the_last_device(p
     assert [at for at in (1560, 1903, 2159, 2161) if _minute(svc, nm, at)] == [2161] and nm.on == HOME      # gone at 1560
 
 
-@pytest.mark.parametrize("auto, writes", [("yes", [860, 1100]), ("no", [])], ids=["a network to look for", "none"])
-def test_a_device_on_the_access_point_is_not_written_down_every_minute(pc, monkeypatch, auto, writes):
+@pytest.mark.parametrize("auto", ["yes", "no"], ids=["a network to look for", "none"])
+def test_a_device_on_the_access_point_is_not_written_down_every_minute(pc, monkeypatch, auto):
     svc, nm, _ = pc
     _away(svc, nm)
     nm.profiles[HOME][AUTO], seen, write = auto, [], runtime_fs.atomic_write
@@ -3419,7 +3419,21 @@ def test_a_device_on_the_access_point_is_not_written_down_every_minute(pc, monke
     for at in range(860, 1220, 60):                                        # it stays for four minutes
         nm.iw = SOMEBODY if at < 1100 else NOBODY
         assert _minute(svc, nm, at) == []
-    assert seen == writes
+    assert seen == [860, 1100]
+
+
+@pytest.mark.parametrize("before", ["no Auto-join", "NetworkManager does not say"])
+def test_the_ten_minutes_count_a_device_that_was_there_before_a_network_could_be_looked_for(pc, before):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    nm.iw = SOMEBODY
+    if before == "no Auto-join":
+        nm.profiles[HOME][AUTO] = "no"
+    else:
+        nm.silent = HOME
+    assert _minute(svc, nm, 860) == []
+    nm.iw, nm.silent, nm.profiles[HOME][AUTO] = NOBODY, "", "yes"          # it leaves, and there is a network to look for
+    assert [at for at in (920, 980, 1500, 1521) if _minute(svc, nm, at)] == [1521]
 
 
 @pytest.mark.parametrize("what", ["nothing", "a device", "iw does not say", "a cable", "no Auto-join", "it does not run",

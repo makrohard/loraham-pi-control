@@ -126,8 +126,6 @@ def look_when_due(svc, conns: list) -> str:
     ap, act = net_devices.ap_profile(svc, conns), svc._nm_active()
     if not ap or act.get("uuid") != ap["uuid"]:
         return "the access point does not run"
-    if not (needs := needs_ap_card(svc, conns)):
-        return "no network needs its card"
     now, rec = _uptime(svc), _record(svc)
     if not _unused(svc, act["device"]):                  # each minute: a device that comes and goes between two looks counts
         if "busy" not in rec:                            # one write when it comes and one when it is gone, not one a minute
@@ -136,6 +134,8 @@ def look_when_due(svc, conns: list) -> str:
     if "busy" in rec:
         _note(svc, seen=now, busy=-1.0)
         return "the last device has just left the access point"
+    if not (needs := needs_ap_card(svc, conns)):
+        return "no network needs its card"
     if any(net_devices.connects(d) and d["device"] != act["device"] for d in net_devices.read(svc)["devices"]):
         return "the box has another connection"
     if now - rec.get("seen", -UNUSED_S) < UNUSED_S:
