@@ -1,6 +1,8 @@
 """Web: the per-band +20 dBm permission control on the daemon's Hardware settings, and the
 SX127x hazard banner that keys on the RUNNING daemon's STATUS (never on the saved switch)."""
 
+import re
+
 import pytest
 from htmlq import parse
 
@@ -66,11 +68,13 @@ def test_a_save_shows_the_radio_it_was_made_for(web, tmp_path, start):
     assert panel.find("div", class_="panel-result")                                   # the result, beside it
 
 
-def test_a_save_for_an_unknown_radio_goes_back_without_it(web, csrf, tmp_path):
+@pytest.mark.parametrize("rid, value, radio", [("r9", "on", []), ("r2", "banana", ["r2"])], ids=["unknown_radio", "junk"])
+def test_a_refused_save_goes_back_to_its_radio_when_there_is_one(web, csrf, tmp_path, rid, value, radio):
     c, _ = _client(web, tmp_path, "uputronics", _status("SX127x", "0"))
-    r = c.post("/hardware/high-power", data={"_csrf": csrf(c, DAEMON_PAGE), "rid": "r9", "value": "on"})
-    assert r.status_code == 302 and "radio=" not in r.headers["Location"]
-    assert "r9" in _page(c, r.headers["Location"].partition("#")[0]).text              # the refusal names it
+    r = c.post("/hardware/high-power", data={"_csrf": csrf(c, DAEMON_PAGE), "rid": rid, "value": value})
+    assert r.status_code == 302 and re.findall(r"radio=(\w+)", r.headers["Location"]) == radio
+    wrong = "banana" if radio else rid
+    assert wrong in _page(c, r.headers["Location"].partition("#")[0]).text             # the refusal names it
 
 
 @pytest.mark.contract
