@@ -310,7 +310,7 @@ class CompanionStore:
                     return
                 db.execute("BEGIN")
                 db.executemany(f"DELETE FROM {table} WHERE {columns[0]}=?", stale)
-                db.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(columns))})", fresh)
+                db.executemany(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})", fresh)
                 db.execute("COMMIT")
             except sqlite3.Error:
                 # ROLLBACK under the SAME lock hold: releasing it first would let
