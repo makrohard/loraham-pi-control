@@ -2,6 +2,7 @@
 nginx loaded, not by the saved lists."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import types
@@ -352,8 +353,8 @@ def test_what_has_no_login_opens_only_under_its_own_name(box, monkeypatch, appro
     assert _lets_in(box) == dict.fromkeys(["console", PAGE], [HOME, CAMP] if opens else [HOME])
 
 
-@pytest.mark.parametrize("console, opened", [((HOME,), f"Opened to {CAMP}: LHPC. "), ((HOME, CAMP), "")])
-def test_what_loses_its_login_after_the_check_stays_closed_and_the_answer_says_so(box, monkeypatch, console, opened):
+@pytest.mark.parametrize("console, says", [((HOME,), f"Opened to {CAMP}: LHPC."), ((HOME, CAMP), f"Nothing was opened to {CAMP}.")])
+def test_what_loses_its_login_after_the_check_stays_closed_and_the_answer_says_so(box, monkeypatch, console, says):
     svc, look = _camped(_opened(box, console=console, pages={PAGE: (LOGIN, HOME)}), monkeypatch), open_network.networks
 
     def changed_right_after(svc, view):
@@ -364,7 +365,38 @@ def test_what_loses_its_login_after_the_check_stays_closed_and_the_answer_says_s
     monkeypatch.setattr(open_network, "networks", changed_right_after)
     res = open_network.open_to(svc, CAMP)
     assert _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME]}
-    assert res.ok and res.summary == f"{opened}Not opened: Graywolf APRS @r1 (no login, which the question did not say)."
+    assert res.summary == says and res.ok is (HOME == console[-1])
+    assert res.details[0] == "Not opened: Graywolf APRS @r1 (no login, which the question did not say)."
+
+
+def _saved_while_the_yes_waits(box, monkeypatch, **page):
+    """The page's settings, saved by somebody else after the check and before the yes writes."""
+    let_in = open_network.let_in
+
+    def later(*args):
+        config.save_stackweb_config(box.paths, PAGE, **page)
+        box.apply()
+        return let_in(*args)
+    monkeypatch.setattr(open_network, "let_in", later)
+
+
+@pytest.mark.parametrize("join", [False, True], ids=["Home's answer", "a join"])
+def test_a_page_that_is_made_local_meanwhile_is_not_named_as_opened(box, monkeypatch, join):
+    svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
+    _saved_while_the_yes_waits(box, monkeypatch, mode="local")
+    out = {"cidr": CAMP, "address": CAMP_IP}
+    if join:
+        svc._net_open_console(out, [])
+    says = out["opened"] if join else open_network.open_to(svc, CAMP).summary
+    assert "LHPC" in says and "Graywolf" not in says and _lets_in(box) == {"console": [HOME, CAMP]}
+
+
+def test_what_stays_closed_is_named_also_while_the_firewall_waits(box, monkeypatch):
+    svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
+    _saved_while_the_yes_waits(box, monkeypatch, access_mode=NO_LOGIN)
+    monkeypatch.setattr(svc, "firewall_gate_activation", lambda ports, action_hint="": (False, "waits", ["sudo bash /rt/firewall-apply.sh"]))
+    res = open_network.open_to(svc, CAMP)
+    assert not res.ok and "is not let in yet" in res.summary and any("Not opened: Graywolf APRS @r1" in d for d in res.details)
 
 
 def test_a_join_that_opens_only_a_page_does_not_call_it_the_console(box):
@@ -399,6 +431,15 @@ def test_the_same_answer_again_does_not_write_the_file_again(box, monkeypatch):
     write = create_autospec(open_network.runtime_fs.atomic_write)
     monkeypatch.setattr(open_network.runtime_fs, "atomic_write", write)
     assert open_network.not_now(svc, CAMP).ok and not write.called
+
+
+def test_the_file_keeps_the_last_100_answers_and_no_other_network_loses_its_own(box, monkeypatch):
+    svc = _camped(_opened(box), monkeypatch)
+    old = [f"Net{n}|10.0.{n}.0/24" for n in range(100)]
+    open_network.runtime_fs.atomic_write(svc._paths, open_network._asked_path(svc), json.dumps(old), 0o600)
+    assert open_network.not_now(svc, CAMP).ok
+    *kept, new = open_network.asked(svc)
+    assert kept == old[1:] and new.endswith(f"|{CAMP}")
 
 
 def test_not_now_after_the_box_has_left_the_network_says_that_home_asks_again(box, monkeypatch):

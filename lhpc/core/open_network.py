@@ -173,9 +173,10 @@ def came_of(svc, shut: list, cidr: str, approved, first: bool) -> dict:
     """What a tick did, by the settings saved now: {opened: which of `shut`, closed before it, let `cidr` in ("": it was open
     before), left_out: the names that stay closed because their login went after the question, without_login: what
     everybody there can open}."""
-    now = closed(counted(svc, first), cidr)
-    still = {key for key, *_ in now}
-    return {"opened": said([row for row in shut if row[0] not in still]),
+    rows = counted(svc, first)
+    now = closed(rows, cidr)
+    lets_in = {key for key, *_ in rows} - {key for key, *_ in now}
+    return {"opened": said([row for row in shut if row[0] in lets_in]),
             "left_out": [name for key, name in without_login(now).items() if key not in approved],
             "without_login": open_without_login(svc, cidr)}
 
@@ -255,14 +256,13 @@ def open_to(svc, cidr: str, approved=(), restart_later: bool = False) -> ActionR
     if why:
         return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
     did = came_of(svc, shut, cidr, approved, False)
-    says = [f"Opened to {cidr}: {did['opened']}."] if did["opened"] else [] if did["left_out"] else [ALREADY.format(cidr)]
-    if did["left_out"]:
-        says.append(f"Not opened: {', '.join(did['left_out'])} (no login, which the question did not say).")
+    left = [f"Not opened: {', '.join(did['left_out'])} (no login, which the question did not say)."] if did["left_out"] else []
+    says = f"Opened to {cidr}: {did['opened']}." if did["opened"] else f"Nothing was opened to {cidr}." if left else ALREADY.format(cidr)
 
     def result(ar):
-        more = [note] if note else []
+        more = [*left, *([note] if note else [])]
         if ar.ok:
-            return ActionResult(True, " ".join(says), details=more)
+            return ActionResult(bool(did["opened"]) or not left, says, details=more)
         return ActionResult(False, f"Saved, but {cidr} is not let in yet: {ar.summary}", details=[*ar.details, *more],
                             next_commands=ar.next_commands)
     return svc._apply_saved(result, restart_later)
