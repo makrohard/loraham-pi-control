@@ -16,6 +16,7 @@ from .service_base import ActionResult
 
 AP_CIDR_CONFIRM = "change-ap-subnet"
 REASON_DIFFERS = "ap-firewall-subnet-differs"
+CONSOLE = "console"                              # its id beside the page ids
 
 
 def effective(svc) -> str:
@@ -46,13 +47,29 @@ def first_host(svc) -> str:
     return str(ap_subnet.first_host(ap_subnet.validate(effective(svc))))
 
 
-def without_login(svc, cidr: str = "") -> list[str]:
-    """What a join that opens this box to a network opens there without a client certificate, by name: the console with
+def without_login(svc, cidr: str = "") -> dict[str, str]:
+    """What a join that opens this box to a network opens there without a client certificate, {id: name}: the console with
     access `no-auth` and the remote stack pages with it. With `cidr`: only those whose saved list lets that network in."""
     console = svc.config().webserver
-    pages = [(p.label, s) for p in svc.web_pages() if (s := svc._page_settings(p)) and s.enabled and s.remote]
-    return [name for name, s in (("the console", console), *pages)
-            if s.access_mode == "no-auth" and (not cidr or cidr in s.allowed_cidrs or _ws.cidr_set_is_public(s.allowed_cidrs))]
+    pages = [(p.page_id, p.label, s) for p in svc.web_pages() if (s := svc._page_settings(p)) and s.enabled and s.remote]
+    return {i: name for i, name, s in ((CONSOLE, "the console", console), *pages)
+            if s.access_mode == "no-auth" and (not cidr or cidr in s.allowed_cidrs or _ws.cidr_set_is_public(s.allowed_cidrs))}
+
+
+def page_lists(svc, saved: dict, cidr: str, named) -> tuple[dict, list[str]]:
+    """The stack pages' new allow-lists when this box opens to the network `cidr`, {key in `saved`: list}, and what speaks
+    against it. Each proxy has its own list and answers 403 to others. A remote page gets the network when it asks for a
+    client certificate or its id is in `named`; one that is open to every address already stays as it is."""
+    lists, public = {}, []
+    for p in svc.web_pages():
+        key = svc._page_keys(p, saved)[0]
+        s = saved.get(key)
+        if (s and s.enabled and s.remote and (p.page_id in named or s.access_mode != "no-auth")
+                and cidr not in s.allowed_cidrs and not _ws.cidr_set_is_public(s.allowed_cidrs)):
+            lists[key] = [*s.allowed_cidrs, cidr]
+            if _ws.cidr_set_is_public(lists[key]):
+                public.append(f"{p.label} would be open to every address with {cidr}")
+    return lists, public
 
 
 def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:

@@ -27,10 +27,10 @@
             </label>
           {% endif %}
           {% if without_login %}
-            {# The one tick, off at first, right under what it would open. `without_login` tells the join that this was shown. #}
+            {# The one tick, off at first, right under what it would open. `without_login` tells the join what was named here. #}
             <div class="depnote depnote-bad" id="join-without-login">
-              <p><strong>No login: everybody in this Wi-Fi could open {{ without_login|join(', ') }}.</strong></p>
-              <input type="hidden" name="without_login" value="1">
+              <p><strong>No login: everybody in this Wi-Fi could open {{ without_login.values()|join(', ') }}.</strong></p>
+              <input type="hidden" name="without_login" value="{{ without_login|join(' ') }}">
               <label><input type="checkbox" name="allow_console" value="1"> allow console from that network</label>
               <p>Ticked: they are opened there without a login, and the console and stack pages with a login too. Not ticked:
                 nothing is opened there; this box is then reached over SSH only, unless its pages already allow that network.</p>

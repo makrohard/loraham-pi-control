@@ -454,14 +454,14 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
-                        allow_console: bool = True, without_login: bool = False, apply: bool = False) -> ActionResult:
+                        allow_console: bool = True, without_login=(), apply: bool = False) -> ActionResult:
         """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid). Respond-first: the detached finalize
         helper performs the activation and writes the outcome the panel shows afterwards. `without_login`:
-        the question named what has no login (its `data`), and `allow_console` was ticked under that."""
+        the ids that the question named (its `data`) beside the tick; more than those is refused."""
         host = socket.gethostname()
         label = ssid or uuid
+        named = ap_network.without_login(self) if allow_console else {}
         if not apply:
-            named = ap_network.without_login(self) if allow_console else []
             details = [
                 f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
                 "session ends",
@@ -492,6 +492,8 @@ class NetworkOpsMixin:
                                        "NetworkManager control.",
                                 details=["  install the authorization, then retry:",
                                          *(f"    {ln}" for ln in fix.splitlines())])
+        if new := [name for i, name in named.items() if i not in without_login]:
+            return ActionResult(False, f"Not joined: {', '.join(new)} would be open there without a login, which the question did not say. Press Join again.")
         # Joining drops the AP: if the firewall is not live-verified for the current console
         # intent, the console would be unreachable on the new network (SSH-only). Refuse BEFORE
         # dropping the AP; the gate names the exact command. Checkbox-off joins skip this (the
@@ -575,7 +577,7 @@ class NetworkOpsMixin:
                 runtime_fs.atomic_write(self._paths, marker, json.dumps(
                     {"op": "connect", "uuid": uuid, "ssid": ssid, "boot_id": boot_id,
                      "requested_uptime": up0, "op_id": op_id,
-                     "allow_console": bool(allow_console), "without_login": bool(allow_console and without_login),
+                     "allow_console": bool(allow_console), "without_login": list(named),
                      "pwfile": str(pwfile) if pwfile is not None else ""}), 0o600)
             except (OSError, PathContainmentError) as exc:
                 if pwfile is not None:
@@ -658,14 +660,15 @@ class NetworkOpsMixin:
             return 1                          # stale / other-boot / malformed: never act
         # The record is the only source of these, so its shape is validated strictly — no coercion
         # (bool("false") is True), no secrets path but the per-op one this service writes (it rides
-        # nmcli and gets unlinked), only the two known ops. No `without_login` (an older record) = no.
+        # nmcli and gets unlinked), only the two known ops. No `without_login` (an older record) = nothing named.
         op = rec.get("op")
-        allow_console, without_login = rec.get("allow_console"), rec.get("without_login", False)
+        allow_console, without_login = rec.get("allow_console"), rec.get("without_login", [])
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
         if (op not in ("connect", "ap") or not isinstance(allow_console, bool)
                 or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
-                or not isinstance(without_login, bool) or (without_login and not allow_console)
+                or not isinstance(without_login, list) or not all(isinstance(i, str) for i in without_login)
+                or (without_login and not allow_console)
                 or (op == "ap" and (allow_console or pwfile))):
             return 1                                    # malformed record: never act
         # Hold the network-op lock for the WHOLE finalize (others are already refused by
@@ -737,7 +740,7 @@ class NetworkOpsMixin:
                     _dns.append(outcome["fqdn"])
                 state, pending_cmd, msg = self._network_extend_console(
                     cidr, ip=_ip, extra_dns=_dns, without_login=without_login)
-                outcome["without_login"] = ap_network.without_login(self, cidr)      # as saved now
+                outcome["without_login"] = list(ap_network.without_login(self, cidr).values())      # as saved now
                 outcome["console"] = state       # applied | pending | refused | error
                 outcome["console_detail"] = msg
                 if state == "pending" and pending_cmd:
@@ -762,22 +765,23 @@ class NetworkOpsMixin:
             _lockstack.close()
 
     def _network_extend_console(self, cidr: str, ip: str = "",
-                                extra_dns=(), without_login: bool = False) -> tuple[bool, str, str]:
+                                extra_dns=(), without_login=()) -> tuple[bool, str, str]:
         """(applied, pending_sudo_cmd, message). Phase 1 under the RAW config lock: fresh load -> union
         (CIDRs, and the joined address/names as certificate SANs, so that a phone finds the name it used)
         -> exposure gate -> save with `hold_lock=False` (a re-acquiring save would self-contend). Between
         phases: reissue the server certificate (fail-soft). Phase 2 OUTSIDE any lock: `webserver_apply()`,
         which fails closed at the firewall gate while the firewall is not verified for the current intent.
-        `without_login`: the join's red question was answered with yes, which stands for the strong phrase
-        here, except for a public range. Without it no `no-auth` listener gets the network."""
+        `without_login`: the ids that the join's red question named, whose yes stands for the strong phrase
+        here, except for a public range. No other `no-auth` listener gets the network."""
         from . import config as _config
         from . import webserver as _ws
         from .config import WebserverConfig
         try:
             with _config.config_lock(self._paths):
-                cfg = _config.load_config(self._paths).webserver
-                # A console that is open to every network already stays as it is: only its pages are to do.
-                everywhere = cfg.remote_exposed and _ws.cidr_set_is_public(cfg.allowed_cidrs)
+                full = _config.load_config(self._paths)
+                cfg = full.webserver
+                # A console open to every network on every address already stays as it is: only its pages are to do.
+                everywhere = cfg.remote_exposed and cfg.bind == "0.0.0.0" and _ws.cidr_set_is_public(cfg.allowed_cidrs)
                 union = list(dict.fromkeys([*cfg.allowed_cidrs, *([] if everywhere else [cidr])]))
                 ip_sans = list(dict.fromkeys([*cfg.ip_sans, *( [ip] if ip else [] )]))
                 dns_sans = list(dict.fromkeys([*cfg.dns_sans,
@@ -787,8 +791,10 @@ class NetworkOpsMixin:
                                 "remote_exposed": True,
                                 "allowed_cidrs": tuple(union)}
                 plan = _ws.plan_exposure(WebserverConfig(**probe_kwargs))
-                missing = [] if everywhere else self._exposure_missing(
-                    plan, confirm=True, confirm_public=without_login and not plan["public"], cidr_flag="(console checkbox)")
+                pages, public = ap_network.page_lists(self, full.stackweb, cidr, without_login)
+                missing = public if everywhere else public + self._exposure_missing(
+                    plan, confirm=True, confirm_public=ap_network.CONSOLE in without_login and not plan["public"],
+                    cidr_flag="(console checkbox)")
                 if missing:
                     # A POLICY refusal is "refused", never "pending" — nothing was
                     # saved, so there is nothing a later retry could legitimately apply.
@@ -798,16 +804,8 @@ class NetworkOpsMixin:
                                               remote_exposed=True,
                                               allowed_cidrs=union, ip_sans=ip_sans,
                                               dns_sans=dns_sans, hold_lock=False)
-                # The STACK PROXIES carry their OWN allowlists: without the joined CIDR each would
-                # answer 403 there. Under the same held lock.
-                full = _config.load_config(self._paths)
-                for sid, swc in (full.stackweb or {}).items():
-                    if (swc.enabled and swc.remote and (without_login or swc.access_mode != "no-auth")
-                            and cidr not in swc.allowed_cidrs):
-                        _config.save_stackweb_config(
-                            self._paths, sid,
-                            allowed_cidrs=list(dict.fromkeys([*swc.allowed_cidrs, cidr])),
-                            hold_lock=False)
+                for key, allowed in pages.items():
+                    _config.save_stackweb_config(self._paths, key, allowed_cidrs=allowed, hold_lock=False)
         except Exception as exc:
             return ("error", "", f"console extension failed: {exc}")
         self._invalidate_config()

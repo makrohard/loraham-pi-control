@@ -622,7 +622,7 @@ class DemoService(ControllerService):
         return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
-                        without_login: bool = False, apply: bool = False):
+                        without_login=(), apply: bool = False):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
                                                         without_login=without_login, apply=apply))
 

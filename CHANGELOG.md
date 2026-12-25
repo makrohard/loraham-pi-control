@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Joining a Wi-Fi: when the console or a stack page has no certificate login (access mode `no-auth`), a red box names it
-  before the join, and it opens to that network only when you tick "allow console from that network" there
+  before the join, and the join opens it to that network only when you tick "allow console from that network" there
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
 - "No enabled radio in the hardware list": its "configure" link opens the Hardware page
 - "copy password" on a console opened over plain `http` copies the password, not the dots that hide it

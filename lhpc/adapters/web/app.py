@@ -2209,9 +2209,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                    ssid=ssid, uuid=uuid,
                                    allow_console=allow_console, without_login=plan.data.get("without_login"),
                                    question=plan.summary, details=plan.details)
-        # `without_login` comes only from a page that named what has no login beside the tick.
+        # `without_login`: the ids of what the question named beside the tick.
         res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
-                                      without_login=request.form.get("without_login") == "1", apply=True)
+                                      without_login=request.form.get("without_login", "").split(), apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 

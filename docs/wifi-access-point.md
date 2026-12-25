@@ -49,9 +49,10 @@ command when it is missing.
   [open ports](firewall.md#open-ports) still are, as far as their From allows.
 - **Something open without a login.** When the console or a remote stack page has access `no-auth` (`http` always has),
   the checkbox moves to the confirm page, off at first, into a red box that names what everybody in that Wi-Fi could
-  open. Ticked, all of it is opened there, without the Webserver page's confirm phrase; not ticked, nothing is. The join
-  is never refused for the missing login. **Reconnect** shows neither box nor checkbox, and opens nothing new. Graywolf
-  and openHop's dashboard still ask for their own password.
+  open. Ticked, all of it is opened there, without the Webserver page's confirm phrase; not ticked, nothing is
+  added, and what already lets that network in stays open. A join with the tick is refused, with nothing changed, when
+  more has lost its login since that page was shown. **Reconnect** shows neither box nor checkbox, and adds nothing.
+  Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** Client profiles are created `autoconnect no`, so after a reboot the box is
   its AP again; a lost WLAN brings the AP back within seconds, a failed join (wrong password,
   network gone) within about a minute. On a joined network, the console uses the configured
