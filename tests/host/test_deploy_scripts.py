@@ -43,11 +43,11 @@ def _fake_bin(tmp_path: Path, *, git_src: Path | None = None, systemctl: str = "
     `break_restore` overlays an `mv` that fails ONLY the restore direction (a `*.uninstall-staged`
     source), to simulate a rollback that cannot complete — staging and all other moves still pass.
     `nmcli` is always a fake: `hotspot` = whether the access point lhpc-hotspot starts by itself ("" = there is none);
-    a "refused" one cannot be changed."""
+    a "refused" one cannot be changed, and "silent" is a NetworkManager that does not run."""
     b = tmp_path / "fakebin"
     b.mkdir(exist_ok=True)
     (b / "nmcli").write_text(
-        f'#!/usr/bin/env bash\necho "$*" >> "{tmp_path / "nmcli.log"}"\n[ -n "{hotspot}" ] || exit 10\n'
+        f'#!/usr/bin/env bash\necho "$*" >> "{tmp_path / "nmcli.log"}"\n[ -n "{hotspot}" ] || exit 10\n[ "{hotspot}" != silent ] || exit 8\n'
         f'case "$*" in *modify*) [ "{hotspot}" != refused ] ;; *) echo "{"yes" if hotspot == "refused" else hotspot}" ;; esac\n')
     (b / "nmcli").chmod(0o755)
     if break_restore:
@@ -1039,8 +1039,9 @@ def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
 
 @pytest.mark.parametrize("hotspot, mine, asks, says", [
     ("yes", True, True, "no longer starts by itself"), ("refused", True, True, "still starts by itself"),
-    ("no", True, False, ""), ("", True, False, ""), ("yes", False, False, "")],
-    ids=["on", "on, not allowed", "off", "none", "of another deployment"])
+    ("silent", True, False, "may still start by itself"), ("no", True, False, ""), ("", True, False, ""),
+    ("yes", False, False, ""), ("silent", False, False, "")],
+    ids=["on", "on, not allowed", "no answer", "off", "none", "of another deployment", "of another deployment, no answer"])
 def test_uninstall_leaves_no_access_point_that_starts_by_itself(tmp_path, hotspot, mine, asks, says):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
@@ -1050,7 +1051,7 @@ def test_uninstall_leaves_no_access_point_that_starts_by_itself(tmp_path, hotspo
     log = tmp_path / "nmcli.log"
     asked = [c for c in (log.read_text().splitlines() if log.exists() else []) if "modify" in c]
     assert asked == ["connection modify lhpc-hotspot connection.autoconnect no"] * asks
-    assert says in r.stdout and ("lhpc-hotspot" in r.stdout) is asks
+    assert says in r.stdout and ("lhpc-hotspot" in r.stdout) is bool(says)
 
 
 def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):

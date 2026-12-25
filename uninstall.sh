@@ -394,7 +394,14 @@ fi
 # --------------------------------------------------------------------------- the panel's access point
 # NetworkManager starts it by itself. Without LHPC nothing would keep its firewall rules or switch it off, so it stays
 # stored but no longer starts. Only for the deployment whose units ran here; the headless image's own lhpc-ap is kept.
-if [ "$UNITS_REMOVED" -eq 1 ] && [ "$(nmcli -g connection.autoconnect connection show lhpc-hotspot 2>/dev/null)" = yes ]; then
+_ap_starts=no; _rc=0
+if [ "$UNITS_REMOVED" -eq 1 ] && command -v nmcli >/dev/null 2>&1; then
+	_ap_starts="$(nmcli -g connection.autoconnect connection show lhpc-hotspot 2>/dev/null)" || _rc=$?
+fi
+if [ "$_rc" -ne 0 ] && [ "$_rc" -ne 10 ]; then          # 10: there is none
+	step "Access point"
+	note "NetworkManager does not answer. An access point lhpc-hotspot, if there is one, may still start by itself. Switch that off: nmcli connection modify lhpc-hotspot connection.autoconnect no"
+elif [ "$_ap_starts" = yes ]; then
 	step "Access point"
 	if nmcli connection modify lhpc-hotspot connection.autoconnect no >/dev/null 2>&1; then
 		note "the access point lhpc-hotspot no longer starts by itself; one that runs stays on until the next restart"
