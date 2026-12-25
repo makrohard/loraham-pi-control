@@ -555,16 +555,16 @@ class NetworkOpsMixin:
         except (OSError, ValueError, IndexError):
             return "/proc/uptime is unreadable"
         op_id, marker = secrets.token_hex(16), self._net_pending_path()
-        # passwd-file format: `setting.property:secret`. Written 0600; the HELPER
-        # unlinks it AFTER nmcli returns (nmcli reads it during activation).
+        # `setting.property:secret`, 0600, removed by the HELPER once nmcli returned. nmcli takes a backslash there as the start
+        # of an escape and drops plain spaces at the ends: both go in as octal escapes. pwfile and allow_console come only from
+        # the pending record: no secrets-adjacent path in a command line.
         pwfile = self._paths.under("state", f"network-psk-{op_id}")
-        # pwfile and allow_console come only from the pending record, never
-        # from the command line — no secrets-adjacent path in a command line.
         rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else ""}
         what = "the Wi-Fi password could not be written"
         try:
             if psk:
-                runtime_fs.atomic_write(self._paths, pwfile, f"802-11-wireless-security.psk:{psk}\n", 0o600)
+                escaped = re.sub(r"[\\\s]", lambda m: f"\\{ord(m[0]):03o}", psk, flags=re.ASCII)
+                runtime_fs.atomic_write(self._paths, pwfile, f"802-11-wireless-security.psk:{escaped}\n", 0o600)
             what = "could not record the pending operation"
             runtime_fs.atomic_write(self._paths, marker, json.dumps(rec), 0o600)
             what = "the helper could not be spawned"

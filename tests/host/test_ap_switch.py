@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import types
 
@@ -38,6 +39,18 @@ CLUB = "33333333-3333-3333-3333-333333333333"
 ACTIONS = ControllerService._NET_ACTIONS
 RANK, AUTO, USED = "connection.autoconnect-priority", "connection.autoconnect", "connection.timestamp"
 NOBODY, SOMEBODY = (0, ""), (0, "Station aa:bb:cc:dd:ee:ff (on wlp2s0)\n")      # iw: who is on the access point
+
+
+def _as_nmcli_reads(line):
+    """The password nmcli takes from its password file: a backslash starts an escape, and plain spaces at the ends are dropped."""
+    parts = re.findall(r"\\[0-7]{1,3}|\\.?|[^\\]", line.rstrip("\n").removeprefix("802-11-wireless-security.psk:"))
+    while parts and parts[0].isspace():
+        parts.pop(0)
+    while parts and parts[-1].isspace():
+        parts.pop()
+    named = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+    return "".join(p if p[0] != "\\" else chr(int(p[1:], 8)) if p[1:] and p[1] in "01234567" else named.get(p[1:], p[1:])
+                   for p in parts)
 
 
 class _Pc:
@@ -148,7 +161,7 @@ class _Pc:
             case ["connection", "up", uuid, "ifname", card] | ["connection", "up", uuid, "ifname", card, "passwd-file", _]:
                 if len(args) > 5:
                     with open(args[6], encoding="utf-8") as fh:
-                        self.secrets[uuid] = fh.read()
+                        self.secrets[uuid] = _as_nmcli_reads(fh.read())
                 if "802-11-wireless-security.key-mgmt" in self.profiles[uuid] and uuid not in self.secrets:
                     return 4, ""
                 how = self.ups.pop(0) if self.ups else "ok"
@@ -269,9 +282,18 @@ def test_the_panel_makes_an_access_point_and_keeps_its_password_out_of_every_com
         "ipv4.method": "shared", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless-security.key-mgmt": "wpa-psk",
         "802-11-wireless-security.proto": "rsn", "802-11-wireless-security.pairwise": "ccmp",
         "802-11-wireless-security.group": "ccmp", "802-11-wireless-security.pmf": "disable"}
-    assert nm.secrets[HOTSPOT] == f"802-11-wireless-security.psk:{PSK}\n" and not os.path.exists(pwfile)
+    assert nm.secrets[HOTSPOT] == PSK and not os.path.exists(pwfile)
     assert PSK not in json.dumps([nm.calls, spawned, made]) and PSK not in res.summary
     assert [c[2] for c in nm.did("modify")] == [HOTSPOT]                   # HomeWiFi still joins by itself
+
+
+@pytest.mark.parametrize("way, psk", [
+    (way, psk) for way in ("join", "first start") for psk in ("endslash1\\", "back\\slash\\n1", "oct\\101 \\\\ two  spaces")
+] + [("join", " ends in a space ")])                     # an access point's page refuses that one
+def test_a_password_with_a_backslash_or_a_space_arrives_as_it_was_typed(pc, way, psk):
+    svc, nm, _ = pc
+    assert (svc.network_connect(ssid="Club", psk=psk, allow_console=False, apply=True) if way == "join" else _on(svc, psk=psk)).ok
+    assert _helper(svc)["ok"] and nm.secrets[HOTSPOT] == psk
 
 
 def test_an_access_point_that_is_there_starts_again_without_a_password(pc):

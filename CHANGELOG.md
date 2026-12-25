@@ -10,6 +10,8 @@
   went back to the one set to **Prefer** also then. **Look now** looks at once, cable or not
 - A Wi-Fi that hides its name: a tick beside the typed name lets **Auto-join** find it at a new router or a second access
   point too
+- **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
+  another one, and the join failed
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
