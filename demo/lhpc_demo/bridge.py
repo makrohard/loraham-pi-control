@@ -46,6 +46,8 @@ def _seed_identities(svc) -> list[str]:
     from lhpc.core import known_bands
     from lhpc.core.config import save_operator_config
     failed = _step("callsign", save_operator_config, svc.paths, "DL0DEM")
+    if not svc.radio_bands():      # a node name is a radio's own setting: the failed radio board says it already
+        return failed
     for stack, values, bands in (("meshtastic", {"node_name": "LHPC Demo", "node_short": "DEMO"},
                                   known_bands.ALL),
                                  ("meshcore", {"file_node_name": "lhpc-demo"}, ("",))):
