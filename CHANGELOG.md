@@ -61,7 +61,7 @@
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
   it was built
 - The console's **Update** starts on **As installed**: before, Confirm with nothing chosen moved a stack installed
-  from source to Binary, or to Known working where there is no binary
+  from source to Binary; where there is no binary, to Known working, or it refused when Known working was older
 - The console's **Update** to a version type older than the installed one (Development to Known working) shows its
   warning, then moves on Confirm; before, it refused with "the checkout changed after the warning you confirmed"
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
