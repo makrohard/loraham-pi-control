@@ -641,6 +641,18 @@ def test_off_over_the_network_needs_another_way_to_the_box(pc, joins, cable, vpn
     assert nm.did("down", "delete") == []                                  # only the helper switches
 
 
+@pytest.mark.parametrize("carrier, goes_off", [("0", False), ("1", True)], ids=["cable out", "cable in"])
+def test_a_port_that_keeps_its_address_without_its_cable_is_no_other_way(pc, carrier, goes_off):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME]["connection.autoconnect"], nm.cable = "no", "192.168.7.2/24"
+    svc._system.fs.files["/sys/class/net/enp3s0/carrier"] = carrier
+    _console(svc, "192.168.7.0/24")
+    svc._net_view_invalidate()
+    res = svc.network_ap_off()
+    assert res.ok is goes_off and ("the only way to this box" in res.summary) is not goes_off
+
+
 @pytest.mark.parametrize("home", [False, True], ids=["the panel's access point", "the box's own"])
 @pytest.mark.parametrize("there", [True, False], ids=["the stick is there", "the stick is gone"])
 def test_a_network_joined_on_a_usb_stick_is_no_way_back_without_the_stick(two, home, there):
