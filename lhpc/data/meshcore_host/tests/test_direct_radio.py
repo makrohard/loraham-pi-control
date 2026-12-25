@@ -20,6 +20,7 @@ from openhop_core.hardware.transports import ch341_spi_transport
 
 SEED = "11" * 32
 SYNC_WRITE = bytes.fromhex("0d07401424")                  # WriteRegister 0x0740: 0x12 in the chip's two-byte form
+SYNC_READ = bytes.fromhex("1d0740")                       # ReadRegister of the same
 SET_RX, SET_FREQUENCY, SET_TX_PARAMS, SET_MODULATION, SET_SLEEP = 0x82, 0x86, 0x8E, 0x8B, 0x84
 # DIO3 powers the clock at 1.8 V (SetDIO3AsTcxoCtrl, its first value), DIO2 switches the antenna (SetDIO2AsRfSwitchCtrl)
 CLOCK, SWITCH = bytes.fromhex("9702"), bytes.fromhex("9d01")
@@ -27,8 +28,9 @@ NO_STICK = "999:999"                                      # an address no comput
 
 
 class _Spi:
-    def __init__(self):
-        self.sent = []
+    """A bus with a chip that keeps its registers; with `no_chip` (0x00 or 0xFF) an empty one: every byte read is that."""
+    def __init__(self, no_chip=None):
+        self.sent, self.registers, self.no_chip = [], {}, no_chip
 
     def open(self, *a):
         return True
@@ -38,6 +40,13 @@ class _Spi:
 
     def transfer(self, data):
         self.sent.append(bytes(data))
+        if self.no_chip is not None:
+            return [self.no_chip] * len(data)
+        register = tuple(data[1:3])
+        if data[0] == 0x0D:                               # WriteRegister
+            self.registers[register] = list(data[3:])
+        if data[0] == 0x1D and register in self.registers:          # ReadRegister: the value after one status byte
+            return [0x22] * 4 + self.registers[register][:len(data) - 4]
         return [0x22] * len(data)                         # "standby": what the start waits for
 
     xfer2 = transfer
@@ -93,8 +102,8 @@ class _Pins:
 
 
 class _Stick(_Spi):
-    def __init__(self, irq="irq"):
-        super().__init__()
+    def __init__(self, irq="irq", no_chip=None):
+        super().__init__(no_chip)
         self.gpio_manager = _Pins(irq)
 
 
@@ -214,7 +223,7 @@ async def test_the_chip_gets_upstreams_start_and_the_sync_word(tmp_path, board, 
     assert [t[:2] for t in started if t[0] in (0x97, 0x9D)] == [*clock, SWITCH]
     assert started.count(SYNC_WRITE) == 1
     assert started.index(SYNC_WRITE) < next(i for i, t in enumerate(started) if t[0] == SET_RX)
-    assert [t for t in started if t != SYNC_WRITE] == plain.sent
+    assert [t for t in started if t != SYNC_WRITE and t[:3] != SYNC_READ] == plain.sent
     assert levels == plain.gpio_manager.levels()
 
 
@@ -326,14 +335,18 @@ def test_a_radio_that_does_not_start_ends_the_program_with_one_line(tmp_path, st
     assert len(last) == 1 and why in last[0].getMessage() and last[0].exc_info is None
 
 
-async def test_a_chip_that_does_not_answer_is_a_failed_start(tmp_path, stick, plugged_in, monkeypatch):
-    monkeypatch.setattr(sx1262_wrapper.SX1262Radio, "_basic_radio_setup", lambda self, use_busy_check=False: False)
-    radio = make_radio(load_config(_toml(tmp_path)))
+@pytest.mark.parametrize("no_chip", [0x00, 0xFF])
+@pytest.mark.parametrize("board", list(direct_radio.BOARDS))
+async def test_a_bus_without_a_chip_is_a_failed_start(tmp_path, board, no_chip):
+    # its BUSY pin reads low, as that of a chip that is ready: upstream's own check passes
+    empty = _Stick(no_chip=no_chip)
+    radio = direct_radio.DirectRadio(load_config(_toml(tmp_path, board=board)))
+    radio._spi_transport, radio._gpio_manager = empty, empty.gpio_manager
     states = []
     radio.on_link_state = lambda *a: states.append(a)
     with pytest.raises(RadioStartError, match="does not answer"):
         radio.begin()
-    assert stick.count(SET_SLEEP) == 1 and states == []               # cleaned up, never reported as running
+    assert empty.count(SET_SLEEP) == 1 and states == []               # cleaned up, never reported as running
 
 
 @pytest.mark.parametrize("role", ["chat", "chat+repeater"])

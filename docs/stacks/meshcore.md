@@ -78,6 +78,7 @@ Backend `spi` is not yet proven on hardware: check with a second node that this 
   Waveshare HAT with kernel chip selects (its CS is GPIO 21).
 - LHPC looks up a stick's USB address at every start and openHop opens that one. When it is pulled out, the node stops.
 - "this MeshCore build cannot drive a radio itself" in the log: run `lhpc build meshcore` once.
+- "the chip does not answer" in the log: the HAT sits loose, or the [hardware list](daemon.md#the-hardware-list) names another board.
 
 ## Mode
 

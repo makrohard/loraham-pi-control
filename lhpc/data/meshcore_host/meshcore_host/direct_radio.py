@@ -111,12 +111,14 @@ class DirectRadio(SX1262Radio):
 
     def _basic_radio_setup(self, use_busy_check: bool = False) -> bool:
         """Upstream's, then the sync word, which upstream leaves at what the chip holds: a stick without a reset pin
-        keeps the last program's."""
+        keeps the last program's. Read back, it also tells that a chip is there: upstream asks the BUSY pin only, and
+        that one can read low without a chip."""
         if not super()._basic_radio_setup(use_busy_check):
             return False
         # SX126x form of a one-byte sync word: each nibble followed by a 4 (0x12 -> 0x14 0x24)
-        self.lora.writeRegister(REG_SYNC_WORD, (self.sync_word & 0xF0 | 4, (self.sync_word & 0x0F) << 4 | 4), 2)
-        return True
+        word = (self.sync_word & 0xF0 | 4, (self.sync_word & 0x0F) << 4 | 4)
+        self.lora.writeRegister(REG_SYNC_WORD, word, 2)
+        return tuple(self.lora.readRegister(REG_SYNC_WORD, 2)) == word
 
     async def _watch_stick(self) -> None:
         """Stop the program when the stick is gone: upstream would stay up and hear nothing."""
