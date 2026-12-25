@@ -32,16 +32,22 @@
   function controls(form, k) {
     return Array.prototype.filter.call(form.elements, function (c) { return kind(c) === k; });
   }
-  function ticks(c) { return c.type === "checkbox" || c.type === "radio"; }
-  function fid(c) { return ticks(c) ? c.name + "=" + c.value : c.name; }
-  function typed(c) { return ticks(c) ? (c.checked ? "1" : "") : c.value; }
+  function choice(c, was) {                    // a radio group is one value: that of its chosen button, now or as stored
+    var b = Array.prototype.filter.call(c.form.elements, function (x) {
+      return x.type === "radio" && x.name === c.name && (was ? x.defaultChecked : x.checked);
+    })[0];
+    return b ? b.value : "";
+  }
+  function fid(c) { return c.type === "checkbox" ? c.name + "=" + c.value : c.name; }
+  function typed(c) { return c.type === "radio" ? choice(c) : c.type === "checkbox" ? (c.checked ? "1" : "") : c.value; }
   function stored(c) {
-    if (ticks(c)) return c.defaultChecked ? "1" : "";
+    if (c.type === "radio") return choice(c, true);
+    if (c.type === "checkbox") return c.defaultChecked ? "1" : "";
     if (c.tagName !== "SELECT") return c.defaultValue;
     var o = Array.prototype.filter.call(c.options, function (x) { return x.defaultSelected; })[0] || c.options[0];
     return o ? o.value : "";
   }
-  function changed(form) {                     // a radio group is one value: its newly chosen button
+  function changed(form) {                     // of a radio group: its newly chosen button
     return controls(form, "kept").filter(function (c) {
       return typed(c) !== stored(c) && !(c.type === "radio" && !c.checked);
     });
@@ -98,7 +104,10 @@
     settle(form, controls(form, "kept").filter(function (c) {
       var e = d[fid(c)];
       if (!e || e[0] !== stored(c)) return false;
-      if (ticks(c)) c.checked = e[1] === "1"; else c.value = e[1];
+      if (c.type === "radio" && c.value !== e[1]) return false;    // another button of the group is the typed one
+      if (c.type === "radio") c.checked = true;
+      else if (c.type === "checkbox") c.checked = e[1] === "1";
+      else c.value = e[1];
       return true;
     }));
   }
