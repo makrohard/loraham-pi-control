@@ -643,6 +643,15 @@ def test_bare_update_of_a_component_uses_the_stack_channel(monkeypatch, web, csr
     c.post("/action", data={"_csrf": csrf(c), "op": "update", "target": "loraham-daemon"})
     assert seen and seen[0] == ("update", "loraham-daemon", "binary")
 
+
+def test_the_update_of_a_stack_on_binary_starts_on_binary(monkeypatch, web, csrf):
+    _stub_binary_plan(monkeypatch)
+    monkeypatch.setattr(ControllerService, "on_binary_channel", lambda self, sid: True)
+    c = web()
+    doc = parse(c.post("/action", data={"_csrf": csrf(c), "op": "update", "target": "daemon"}).get_data(as_text=True))
+    assert doc.field_default("source") == "binary" and not doc.find("option", value="")
+
+
 def test_install_confirm_preselects_pinned_where_no_binary_is_published(monkeypatch, web, csrf):
     _stub_binary_plan(monkeypatch)
     c = web()

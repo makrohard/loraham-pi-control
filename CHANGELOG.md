@@ -60,6 +60,8 @@
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
   it was built
+- The console's **Update** starts on **As installed**: before, Confirm with nothing chosen moved a stack installed
+  from source to Binary, or to Known working where there is no binary
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
   answered "Bad Request" before
 - The firewall command run from a shell with a strict umask (027, 077) no longer leaves LHPC unable to read what it
