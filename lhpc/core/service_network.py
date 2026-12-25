@@ -724,8 +724,7 @@ class NetworkOpsMixin:
                 self.crl_refresh_if_expired()
             except Exception:
                 pass
-            rows = open_network.counted(self)
-            outcome["already"] = bool(rows) and not open_network.closed(rows, cidr)
+            outcome.update(open_network.open_there(self, cidr))
             if allow_console:
                 self._net_open_console(outcome, without_login)
             return 0

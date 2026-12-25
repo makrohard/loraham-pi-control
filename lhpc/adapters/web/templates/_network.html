@@ -128,11 +128,12 @@
           {% if nv.outcome.console in ('refused', 'error') %}
             Console NOT extended: {{ nv.outcome.console_detail }}
           {% endif %}
-          {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
-            {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
+          {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending', 'off') %}
+            {{ 'That also opens' if nv.outcome.console == 'pending' else 'Allowed from there' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
           {% if nv.outcome.left_out %}Not opened: {{ nv.outcome.left_out|join(', ') }} (no login, which the question did not say).{% endif %}
-          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}LHPC did not open itself to that network (the tick was off).{% endif %}
+          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}{% if nv.outcome.open %}Nothing more was
+            opened to that network (the tick was off). Open there before: {{ nv.outcome.open }}.{% else %}LHPC did not open itself to that network (the tick was off).{% endif %}{% endif %}
         {% endif %}
       </div>
     {% endif %}

@@ -1102,6 +1102,23 @@ def test_only_a_ticked_new_network_is_stored_as_one_that_hides_its_name(pc):
         assert svc.network_forget(HOTSPOT).ok
 
 
+@pytest.mark.parametrize("console, page, says, never", [
+    ("192.168.1.0/24", ("local-open-remote-auth", "10.64.0.0/16"), "Open there before: LHPC.", "did not open itself"),
+    ("10.64.0.0/16", ("no-auth", "192.168.1.0/24"), "without a login: Graywolf APRS @r1", "did not open itself"),
+    ("192.168.1.0/24", ("no-auth", "192.168.1.0/24"), "without a login: Graywolf APRS @r1", "did not open itself"),
+    ("10.64.0.0/16", ("local-open-remote-auth", "10.64.0.0/16"), "LHPC did not open itself to that network", "without a login"),
+], ids=["the console", "a page without a login", "both", "nothing"])
+def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, console, page, says, never):
+    svc, _nm, _ = pc
+    radios_fixture.write(svc._paths.runtime_root)
+    config.save_stackweb_config(svc._paths, "graywolf@r1", port=8451, mode="lan", access_mode=page[0], allowed_cidrs=[page[1]])
+    _console_runs_for(svc, console)
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok and _helper(svc)["ok"]
+    svc._net_view_invalidate()
+    text = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True)).text.split())
+    assert says in text and never not in text[text.index("Last join"):]
+
+
 @pytest.mark.parametrize("fault", ["fails", "no address"])
 def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fault):
     svc, nm, _ = pc

@@ -82,6 +82,15 @@ def open_without_login(svc, cidr: str) -> list[str]:
     return list(without_login([r for r in rows if r[0] not in shut]).values())
 
 
+def open_there(svc, cidr: str) -> dict:
+    """What lets the network `cidr` in by the saved settings, for the outcome of a join: {already: all that was opened to a
+    network does, open: the names of those that do, for a sentence, without_login: see `open_without_login`}."""
+    rows = counted(svc)
+    shut = closed(rows, cidr)
+    return {"already": bool(rows) and not shut, "open": said([row for row in rows if row not in shut]),
+            "without_login": open_without_login(svc, cidr)}
+
+
 def why_not(svc, first: bool = False) -> str:
     """Why nothing can be opened now, "" when it can. An Apply that waits for the firewall counts as applied. `first`, the
     access point's tick: a box without a record of an Apply may be opened."""
