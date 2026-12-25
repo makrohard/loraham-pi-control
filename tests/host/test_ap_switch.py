@@ -88,7 +88,7 @@ class _Pc:
 
     def run(self, argv, timeout=None, **_kw):
         if argv[0] == "ip":
-            on = {HOME: "192.168.1.40/24", HOTSPOT: "10.42.0.1/24"}
+            on = {HOME: "192.168.1.40/24", HOTSPOT: "10.42.0.1/24", CLUB: "192.168.9.5/24"}
             here = {**{c: on.get(uuid) for c, uuid in self.where.items()}, "enp3s0": self.cable, "wg0": self.vpn}
             return self._res(0, "".join(f"3: {dev}    inet {a} scope global {dev}\n" for dev, a in here.items() if a))
         if argv[1:2] + argv[3:] == ["dev", "station", "dump"]:
@@ -2280,6 +2280,18 @@ def test_forget_warns_of_the_only_connection_only_when_it_is_one(two):
     nm.cable = "192.168.1.9/24"
     svc._net_view_invalidate()
     assert "only connection" not in "\n".join(svc.network_forget(HOME, ask=True).details)
+
+
+@pytest.mark.parametrize("club, cable, says", [("no", "", True), ("yes", "", False), ("no", "192.168.7.2/24", False)],
+                         ids=["without Auto-join", "with Auto-join", "a cable too"])
+def test_forget_of_the_network_in_use_says_when_the_one_on_the_other_card_would_not_come_back(two, club, cable, says):
+    svc, nm, _ = two
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: club}
+    nm.where, nm.cable = {CARD: HOME, STICK: CLUB}, cable
+    _fresh(svc)
+    asked = svc.network_forget(HOME, ask=True)
+    assert any("[warn]" in line and "does not join Club by itself" in line for line in asked.details) is says
+    assert asked.data["ask"] and "only connection" not in "\n".join(asked.details)
 
 
 def test_an_access_point_that_runs_on_the_other_card_is_not_another_connection(two):

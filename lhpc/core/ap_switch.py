@@ -362,7 +362,8 @@ def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
         return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[f"  [warn] {why}"]) if why else None
     card = act["device"]
     then = ("the box is back as its own AP then" if way_back(svc, card) == BACK else
-            "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
+            "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else
+            no_way_in(view, name))                          # what is left may end for good
     here = [d for d in view["devices"] if net_devices.connects(d)]
     closed = _console_closed(svc, next((d["address"] for d in here if d["device"] == card), ""),
                              [d for d in here if d["device"] != card])
