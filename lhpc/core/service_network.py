@@ -450,7 +450,9 @@ class NetworkOpsMixin:
         of what it named there as open without a login; with more than those now, nothing is joined."""
         host = socket.gethostname()
         card, no_card = net_devices.join_card(self, card, uuid, apply)
-        label = ssid or next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), uuid)
+        if (conns := net_devices.connections(self)) is None and uuid:
+            return ap_network.unlisted_refusal("join this network")
+        label = ssid or next((c["name"] for c in conns or () if c["uuid"] == uuid), uuid)
         home = self.network_supported() and card in ("", net_devices.wifi_card(self))
         act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2], only=card)
         runs = home and act.get("name") == self.AP_PROFILE
@@ -516,14 +518,12 @@ class NetworkOpsMixin:
                 rc, out, cerr = self._nmcli(args)
                 m = re.search(r"\(([0-9a-f-]{36})\)", out or "")
                 if rc != 0 or not m:
-                    return ActionResult(False, f"Cannot create the Wi-Fi profile: "
-                                               f"{(cerr or out).strip()[:200]}")
+                    return ActionResult(False, f"Cannot create the Wi-Fi profile: {(cerr or out).strip()[:200]}")
                 uuid = m.group(1)
                 created = True
             else:
-                if not any(c["uuid"] == uuid for c in self._nm_connections()):
-                    return ActionResult(False, "Cannot join: no stored network with that "
-                                               "id — rescan and pick again")
+                if not any(c["uuid"] == uuid for c in self._nm_connections() or conns):     # no answer is not "gone"
+                    return ActionResult(False, "Cannot join: no stored network with that id — rescan and pick again")
 
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
                                        "without_login": list(without_login) if allow_console else [], "made": created, "card": card}, psk)

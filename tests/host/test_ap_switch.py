@@ -800,13 +800,22 @@ def test_a_stored_network_that_is_not_described_is_no_way_back(pc):
 
 
 @pytest.mark.parametrize("change", [lambda s: s.network_autojoin(HOME, True), lambda s: s.network_password(HOME, PSK),
-                                    lambda s: s.network_forget(HOME)], ids=["Auto-join", "password", "Forget"])
+                                    lambda s: s.network_forget(HOME), lambda s: s.network_connect(uuid=HOME),
+                                    lambda s: s.network_connect(uuid=HOME, apply=True, allow_console=False)],
+                         ids=["Auto-join", "password", "Forget", "the question before Join", "Join"])
 def test_a_stored_network_is_not_called_gone_when_networkmanager_does_not_list_them(pc, change):
     """Who reads that it is gone joins it again, with a password typed once more."""
     svc, nm, _ = pc
     nm.mute, svc._net_cap_cache = {"profiles"}, None
     res = change(svc)
     assert not res.ok and res.data == {"reason": "wifi-state-unread"} and "did not list" in res.summary and nm.did("modify", "delete", "edit") == []
+
+
+def test_a_join_does_not_call_a_network_gone_that_networkmanager_listed_a_moment_before(pc, monkeypatch):
+    svc, nm, _ = pc
+    lock = svc._net_op_lock
+    monkeypatch.setattr(svc, "_net_op_lock", lambda *a: nm.mute.add("profiles") or lock(*a))
+    assert "no stored network" not in svc.network_connect(uuid=HOME, apply=True, allow_console=False).summary
 
 
 @pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
