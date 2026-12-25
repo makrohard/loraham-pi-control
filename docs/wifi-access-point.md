@@ -91,7 +91,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   way into a network then. A network of one desktop user, or with its password in that user's keyring, joins only while
   that user is logged in at the box; the warnings say so. With several in range, NetworkManager takes the highest `connection.autoconnect-priority`, then
   the one used last.
-- **Look now.** While the AP runs on the only Wi-Fi card, the box cannot see its networks. So every 10
+- **Look now.** While the AP runs on the Wi-Fi card that a network with **Auto-join** needs (the only card, or the one
+  that network is bound to), the box cannot see that network. So every 10
   minutes, and the first time right after a restart, it switches the AP off, tries to join, and is the AP again after about
   half a minute when there is nothing to join; a network that gives no address costs a good minute. It does not look while
   the box has another connection, while a device is on the AP (`iw` station table), or in the 10 minutes after that or
@@ -159,7 +160,8 @@ a restart.
   For the access point a free card stands first, for a join one without the access point. `lhpc-ap` runs on the card its
   profile names.
 - A network joined in the panel stays on its card. To move it, **Forget** it and join it again on the other one.
-- A network on the other card and the access point run at the same time, also after a restart.
+- A network on the other card and the access point run at the same time, also after a restart. One that is bound to the
+  access point's card waits for a [look](#the-network-panel).
 
 ## Creating `lhpc-ap` by hand
 
