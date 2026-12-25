@@ -822,8 +822,8 @@ def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc
 
 @pytest.mark.parametrize("mute, on, nmcli, warns", [
     ("active", HOME, True, True), ("devices", HOME, True, True), ("profiles", HOME, True, True),
-    ("active", "", True, False), ("active", HOME, False, False), ("", HOME, True, False)],
-    ids=["what is on", "the devices", "the networks", "not on Wi-Fi", "no NetworkManager", "all answers"])
+    ("details", HOME, True, True), ("active", "", True, False), ("active", HOME, False, False), ("", HOME, True, False)],
+    ids=["what is on", "the devices", "the networks", "what they are", "not on Wi-Fi", "no NetworkManager", "all answers"])
 def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc, monkeypatch, mute, on, nmcli, warns):
     svc, nm, _ = pc
     nm.on, nm.mute = on, {mute}
@@ -831,7 +831,18 @@ def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc,
         monkeypatch.setattr(svc, "_nm_installed", lambda: False)
     _fresh(svc)
     says = "cannot say whether the box connects by itself after a restart"
-    assert any("[warn]" in line and says in line for line in svc.power_action("reboot").details) is warns
+    red = [line for line in svc.power_action("reboot").details if "[warn]" in line]
+    assert (any(says in line for line in red), len(red)) == (warns, int(warns))
+
+
+@pytest.mark.parametrize("mute", ["active", "devices", "details"])
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+def test_the_question_before_reboot_is_quiet_when_the_access_point_starts_by_itself_then(pc, home, mute):
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    nm.on, nm.mute = HOME, {mute}
+    assert _fresh(svc)["ap_auto"]
+    assert not any("[warn]" in line for line in svc.power_action("reboot").details)
 
 
 @pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect", "password"])

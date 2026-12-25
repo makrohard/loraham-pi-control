@@ -298,9 +298,13 @@ def after_restart(svc) -> str:
     """The warning before Reboot: `only_until_lost`, unless the access point starts then; for a box on Wi-Fi also that
     NetworkManager does not tell."""
     view = svc.network_view()
-    if not view["read"] and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
+    if view["ap_auto"]:
+        return ""
+    gone = only_until_lost(view)
+    told = view["read"] and not (gone and any(c["password"] == "" for c in view["stored"]))     # "": it was not described
+    if not told and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
         return "NetworkManager does not answer, so LHPC cannot say whether the box connects by itself after a restart"
-    return "" if view["ap_auto"] else only_until_lost(view)
+    return gone
 
 
 def no_way_in(view: dict, goes: str) -> str:
