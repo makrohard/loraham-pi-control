@@ -70,7 +70,7 @@
                         'you may then reach the console only at the box itself', plan.why_not) }}
           {% else %}
           {% if plan.why_not %}<p id="tick-why-not">{{ plan.why_not }}</p>{% endif %}
-          <p class="muted">With the tick LHPC opens the console to devices on the access point; if a step is left to do first,
+          <p class="muted">The tick opens {{ plan.opens }} to devices on the access point; if a step is left to do first,
             the Network panel names it. Without it you may reach the console only at the box itself.</p>
           {% endif %}
           {% if op_target == 'ap' %}

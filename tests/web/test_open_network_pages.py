@@ -103,6 +103,16 @@ def test_the_access_points_tick_is_on_at_first_unless_an_apply_waits(svc, asked,
     assert ("everybody on this access point could open the console." in text) is (access == "no-auth")
 
 
+@pytest.mark.parametrize("page, names", [(True, "LHPC and Graywolf APRS @r1"), (False, "LHPC")], ids=["an opened page", "the console alone"])
+def test_the_access_points_tick_names_the_pages_that_it_opens_too(svc, asked, monkeypatch, page, names):
+    monkeypatch.setattr(ap_switch.net_devices, "choice", lambda view, for_ap: [{"device": "wlan0", "label": "Wi-Fi"}])
+    if page:
+        _page_open(svc, "auth-everywhere")
+    nginx_fixture.console_open(svc, HOME)
+    _doc, _tick, text = asked("ap")
+    assert f"opens {names} to devices on the access point" in text
+
+
 # ---- Home's question
 
 @pytest.fixture
