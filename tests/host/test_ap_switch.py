@@ -3675,3 +3675,27 @@ def test_what_an_older_lhpc_did_last_is_told_by_the_profiles_id(pc, rec, op):
     _home_box(nm)
     svc._net_outcome_path().write_text(json.dumps(rec))                        # 0.17.4 and older wrote no "op"
     assert _fresh(svc)["outcome"].get("op") == op
+
+
+@pytest.mark.parametrize("other", [True, False], ids=["described", "not described"])
+@pytest.mark.parametrize("where", ["off", "no way in", "join"])
+def test_a_network_that_is_not_described_counts_before_one_that_needs_a_login(pc, monkeypatch, where, other):
+    """HOME is in a keyring; nmcli stops before the other network with Auto-join when `other` is not described."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME] |= {AUTO: "yes", FLAGS: "1", "802-11-wireless-security.key-mgmt": "wpa-psk"}
+    nm.profiles[CLUB] = {**nm.profiles[HOME], "connection.id": "Camp"}
+    answer = nm._answer
+    if not other:
+        monkeypatch.setattr(nm, "_answer", lambda args: (10, answer([*args[:5], HOME])[1]) if args[:2] == ["-t", "-f"]
+                            and args[2].startswith("connection.uuid,connection.permissions,") else answer(args))
+    if where == "off":
+        _fresh(svc)
+        said = _loses_the_box(svc)
+    elif where == "no way in":
+        said = _no_way_in_without_it(_fresh(svc))
+    else:
+        nm.on, nm.profiles[HOTSPOT][AUTO] = HOME, "no"
+        _fresh(svc)
+        said = " ".join(ap_switch.join_details(svc, "New", True, "", svc._nm_active(), CARD))
+    assert ("somebody is logged in" in said, "does not tell" in said) == (other, not other), said

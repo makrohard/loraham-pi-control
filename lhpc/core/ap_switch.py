@@ -298,7 +298,10 @@ def cut_by(view: dict, card: str) -> dict:
 
 
 def _with_login(view: dict, goes: str = "") -> str:
-    """The names of the networks that the box joins only while somebody is logged in at it, besides `goes`."""
+    """The names of the networks that the box joins only while somebody is logged in at it, besides `goes`; ""
+    while NetworkManager did not describe another one, which the box may join without anybody."""
+    if _undescribed(view, goes):
+        return ""
     alone = joins(view)
     return " or ".join(c["name"] for c in joins(view, logged_in=True) if c not in alone and c["name"] != goes)
 
