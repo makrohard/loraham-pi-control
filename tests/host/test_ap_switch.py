@@ -1573,7 +1573,7 @@ def test_without_lhpcs_firewall_a_start_without_an_answer_leaves_the_rules_alone
     assert before[0] is by_hand and svc.network_ap_now(apply=True, allow_console=False).ok
     nm.mute = {silent}
     out = _helper(svc)
-    assert not out["ok"] and _rules(svc) == before and "firewall" not in out["error"]
+    assert not out["ok"] and out["error"] and _rules(svc) == before and "firewall" not in out["error"]
 
 
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):

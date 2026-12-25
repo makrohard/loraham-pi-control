@@ -227,6 +227,9 @@ def home(tmp_path, monkeypatch, web, csrf):
             assert got.status_code == 200 and doc.find("div", **{"data-card": "card-ws"})      # Home itself, with or without a question
             return doc, doc.by_id("new-network-1")
 
+        def open_now(self):
+            return open_network.open_now(box.svc())
+
         def ask(self, answer, **form):
             """What the button `answer` of the question sends."""
             sent = self.form()
@@ -356,20 +359,22 @@ def test_home_says_in_red_what_everybody_in_a_network_with_the_same_addresses_ca
     home.lists(HOME, access="no-auth")
     home.at("192.168.1.50/24")
     assert f"Everybody in the network Camp ({HOME}) can open Graywolf APRS @r1." in _red(home)
+    assert home.open_now() == [{"name": "Camp", "cidr": HOME, "part": "", "pages": "Graywolf APRS @r1"}]
     assert "depnote-bad" in home.see()[0].by_id("open-now")["class"]
     home.at("192.168.7.50/24")
     assert _red(home) is None
 
 
-@pytest.mark.parametrize("address, page, says", [
-    ("192.168.1.50/22", (HOME,), f"Devices in the network Camp (192.168.0.0/22) with an address in {HOME} can open Graywolf APRS @r1."),
-    ("192.168.1.50/24", ("192.168.1.0/26", "192.168.1.64/26", "192.168.1.200/32"), "with an address in 192.168.1.0/25 can open"),
-    ("192.168.9.50/22", (HOME,), None)], ids=["a wider network", "two halves of a half", "no address in common"])
-def test_the_red_line_says_which_part_of_a_network_can_open_it(home, address, page, says):
+@pytest.mark.parametrize("address, page, says, part", [
+    ("192.168.1.50/22", (HOME,), f"Devices in the network Camp (192.168.0.0/22) with an address in {HOME} can open Graywolf APRS @r1.", HOME),
+    ("192.168.1.50/24", ("192.168.1.0/26", "192.168.1.64/26", "192.168.1.200/32"), "with an address in 192.168.1.0/25 can open", "192.168.1.0/25"),
+    ("192.168.9.50/22", (HOME,), None, None)], ids=["a wider network", "two halves of a half", "no address in common"])
+def test_the_red_line_says_which_part_of_a_network_can_open_it(home, address, page, says, part):
     home.lists(HOME, page=page, access="no-auth")
     home.at(address)
     red = _red(home)
     assert red is None if says is None else says in red and "Everybody" not in red
+    assert [row["part"] for row in home.open_now()] == ([part] if part else [])
 
 
 def test_the_red_line_keeps_what_everybody_can_open_apart_from_what_a_part_can(home):
@@ -407,6 +412,7 @@ def test_the_red_line_names_the_console_and_each_network(home):
     home.at("", devices=[cable, wifi])
     red = _red(home)
     assert f"Wired ({HOME}) can open LHPC and Graywolf APRS @r1." in red and f"Camp ({CAMP}) can open LHPC." in red
+    assert [(row["cidr"], row["pages"]) for row in home.open_now()] == [(HOME, "LHPC and Graywolf APRS @r1"), (CAMP, "LHPC")]
 
 
 def test_a_network_that_cannot_be_read_costs_home_only_the_red_line(home):
