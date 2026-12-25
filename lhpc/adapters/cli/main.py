@@ -442,12 +442,16 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     asked = turn_on(card=view["card"]) if on else svc.network_ap_off(remove=act == "remove")
     if not asked.ok or asked.data.get("done"):
         return _render(asked)
+    new = None
+    if asked.data.get("make"):
+        if (new := _new_access_point(asked.data["ssid"])) is None:
+            return 1
+        svc._net_view_invalidate()                          # typing took its time: a Wi-Fi card may be gone by now
+        asked = turn_on(card=svc.network_view()["card"])
     view = svc.network_view()                               # what the question went by
     if start and not view["read"]:
         return _render(unread_refusal())
-    new, runs = None, view["mode"] == "ap"
-    if asked.data.get("make") and (new := _new_access_point(asked.data["ssid"])) is None:
-        return 1
+    runs = view["mode"] == "ap"
     warn = on_warning(view) if start else ""
     goes = "" if act == "on" else view["active"].get("device") if runs else view["card"] if start else ""      # its card
     ssh = _ends_ssh(view, goes)
@@ -458,7 +462,7 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
     if not on:
         return _render(svc.network_ap_off(remove=act == "remove", apply=True))
-    res = turn_on(apply=True, allow_console=False, **({"ssid": new[0], "psk": new[1]} if new else {}))
+    res = turn_on(apply=True, allow_console=False, card=view["card"], **({"ssid": new[0], "psk": new[1]} if new else {}))
     if new and res.ok and not console_open_to(svc, f"{first_host(svc)}/{ipaddress.ip_network(view['ap_cidr']).prefixlen}"):
         res.details.append(f"  [note] the console stays closed to its devices. To open it, add {view['ap_cidr']} to the Allowed "
                            "CIDRs on the Webserver page and press Apply")

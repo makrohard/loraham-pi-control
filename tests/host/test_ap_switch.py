@@ -3,6 +3,7 @@ password, what refuses it, a start that fails, and that no other network of the 
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
@@ -2640,6 +2641,33 @@ def test_the_command_starts_nothing_while_networkmanager_does_not_say_what_is_on
     cli.nm.on, cli.nm.mute = HOME, {mute}
     rc, out = cli.run("--ap", "start", *yes)
     assert rc == 1 and "did not say which Wi-Fi is on now. Try again in a minute" in out and cli.nm.on == HOME
+
+
+def _pull_the_stick(cli):
+    cli.svc._system.fs.dirs["/sys/class/net"].remove(STICK)
+    del cli.nm.where[STICK]
+
+
+@pytest.mark.parametrize("act, pulled, asks", [("start", True, True), ("start", False, False), ("on", True, False)],
+                         ids=["start, the stick is pulled", "start", "on, the stick is pulled"])
+def test_the_command_asks_about_the_card_that_is_there_after_the_password(two, cli, monkeypatch, act, pulled, asks):
+    """The free USB card is pulled while the first access point's password is typed: the start would take the SSH session's card."""
+    cli.terminal("correct horse", "correct horse")
+    typed = getpass.getpass
+    monkeypatch.setattr("getpass.getpass", lambda p: (_pull_the_stick(cli) if pulled and STICK in cli.nm.where else None, typed(p))[1])
+    monkeypatch.setenv("SSH_CONNECTION", "192.168.1.9 50000 192.168.1.40 22")
+    rc, out = cli.run("--ap", act, answer="shack")
+    assert ("ends the SSH session" in out, "cuts HomeWiFi" in out, rc) == (asks, asks, int(asks))
+    assert (cli.asked(), HOTSPOT in cli.nm.profiles) == (act == "start" and not asks, not asks)
+
+
+def test_the_command_starts_on_no_other_card_than_the_one_it_asked_about(two, cli, monkeypatch):
+    _made(cli.svc, cli.nm)
+    cli.nm.where = {CARD: HOME, STICK: ""}
+    monkeypatch.setenv("SSH_CONNECTION", "10.9.9.9 50000 10.9.9.1 22")                # over an address nobody knows: it asks
+    monkeypatch.setattr(cli_main, "_confirm", lambda _question: _pull_the_stick(cli) or True)
+    rc, out = cli.run("--ap", "start")
+    assert (rc, cli.asked(), cli.nm.where) == (1, False, {CARD: HOME}), out
 
 
 def test_the_command_starts_on_the_free_card_without_a_question(two, cli):
