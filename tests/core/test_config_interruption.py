@@ -10,6 +10,8 @@ bytes an uninterrupted save writes.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from interrupts import FAILURES, durable_writes, run_interrupted, tree
@@ -86,3 +88,46 @@ def test_an_interrupted_save_recovers_and_retries(tmp_path, point, failure, reco
     # (c) the retry succeeds
     assert _save(svc).ok
     assert tree(root, skip=SKIP) == want_after
+
+
+def _removal_synced(root, monkeypatch, operation) -> bool:
+    """`operation` unlinked the journal and fsynced its folder AFTER that: only then does the
+    removal survive a power cut (a journal that is back on disk rolls the save back at the next
+    start)."""
+    folder = (root / "state").stat().st_ino
+    seen = []
+    real_unlink, real_fsync = os.unlink, os.fsync
+
+    def unlink(path, *, dir_fd=None):
+        real_unlink(path, dir_fd=dir_fd)
+        if path == "config-txn.json" and os.fstat(dir_fd).st_ino == folder:
+            seen.append("unlink")
+
+    def fsync(fd):
+        real_fsync(fd)
+        if os.fstat(fd).st_ino == folder:
+            seen.append("fsync")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "unlink", unlink)
+        mp.setattr(os, "fsync", fsync)
+        operation()
+    assert "unlink" in seen, "the operation did not remove a journal"
+    return seen[-1] == "fsync"
+
+
+def _cut_off(root, svc, failure):
+    """A save whose second settings file is not written: `failure` comes in its place."""
+    return run_interrupted(root, lambda: _save(svc), fail_at=2, exc=FAILURES[failure])
+
+
+@pytest.mark.parametrize("removal", ["saved", "rolled-back", "recovered"])
+def test_a_removed_journal_does_not_come_back_after_a_power_cut(tmp_path, monkeypatch, removal):
+    svc = _seeded(tmp_path)
+    if removal == "recovered":                      # a save cut off after its journal; the next start removes it
+        _cut_off(tmp_path, svc, "KeyboardInterrupt")
+    operation = {"saved": lambda: _save(svc),
+                 "rolled-back": lambda: _cut_off(tmp_path, svc, "ENOSPC"),       # the disk refuses a settings file
+                 "recovered": lambda: cfgmod.recover_config_journal_at_startup(Paths(runtime_root=tmp_path))}[removal]
+    assert _removal_synced(tmp_path, monkeypatch, operation)
+    assert not (tmp_path / "state" / "config-txn.json").exists()
