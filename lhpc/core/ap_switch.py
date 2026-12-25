@@ -351,10 +351,11 @@ def no_way_in(view: dict, goes: str) -> str:
     return f"{first}{off}. {then} has no connection" + (" without a cable" if person else "")
 
 
-def _comes_back(view: dict) -> list:
-    """The stored Wi-Fi networks the box joins by itself once its access point is off; one that is joined already, on the
-    other card, is no new way to the box."""
-    return [c["name"] for c in joins(view) if not c["active"]]
+def _comes_back(view: dict, card: str) -> list:
+    """The stored Wi-Fi networks the box joins by itself once `card` is free; one that is joined already, or bound to the
+    other card while that has a network, is no new way to the box."""
+    busy = {d["device"] for d in view["devices"] if d["network"] and d["device"] != card}
+    return [c["name"] for c in joins(view) if not c["active"] and c["card"] not in busy]
 
 
 def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
@@ -377,7 +378,7 @@ def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
     here = [d for d in view["devices"] if net_devices.connects(d)]
     closed = _console_closed(svc, next((d["address"] for d in here if d["device"] == card), ""),
                              [d for d in here if d["device"] != card])
-    known = " or ".join(_comes_back(view))
+    known = " or ".join(_comes_back(view, card))
     return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[
         "  [warn] the box uses this network now: the connection ends, and its password is deleted",
         *(f"  [warn] {what}" for what in (then, closed, open_network.kept(svc)) if what),
@@ -429,7 +430,7 @@ def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
         if not (why := _console_closed(svc, view["active"].get("address"), others)):
             return ""
     else:
-        back = " or ".join(_comes_back(view))
+        back = " or ".join(_comes_back(view, view["active"].get("device")))
         person = "" if back else _with_login(view)
         why = ("it is the only way to this box right now: " + (
             f"unless {back} is in range," if back else
@@ -472,7 +473,7 @@ def switch_off(svc, *, remove: bool, apply: bool) -> ActionResult:
 
 def _off_question(svc, view: dict, remove: bool, on: bool) -> ActionResult:
     others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"].get("device")]
-    details, back, warn = [], _comes_back(view), _off_warning(svc, view, others, remove) if on else ""
+    details, back, warn = [], _comes_back(view, view["active"].get("device")), _off_warning(svc, view, others, remove) if on else ""
     if on:
         details.append(f"  [warn] devices on the Wi-Fi '{view['ap_ssid']}' are cut off")
         details += [f"  [then] the box stays connected: {d['label']} {d['address']}" for d in others]

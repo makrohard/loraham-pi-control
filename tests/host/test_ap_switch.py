@@ -3494,3 +3494,23 @@ def test_a_network_that_networkmanager_joins_after_a_failed_try_is_joined_and_op
     joined = ends_on == HOME
     assert nm.on == ends_on and out["ok"] is joined and ("activation failed" in out.get("error", "")) is not joined, out
     assert ("192.168.1.0/24" in svc.config().webserver.allowed_cidrs) is joined
+
+
+@pytest.mark.parametrize("card, field, named", [(STICK, True, False), (STICK, False, True), ("", True, True), (CARD, True, True)],
+                         ids=["bound to the busy card", "bound to the free card", "bound to none", "bound to the card that gets free"])
+@pytest.mark.parametrize("off", [False, True], ids=["forget", "off"])
+def test_a_network_bound_to_a_card_in_use_is_not_promised(two, card, field, named, off):
+    svc, nm, _ = two
+    _made(svc, nm)
+    other = "44444444-4444-4444-4444-444444444444"
+    nm.profiles[HOME][AUTO] = "no"
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes", **({"connection.interface-name": card} if card else {})}
+    if field:
+        nm.profiles[other] = {"connection.id": "Field", AUTO: "no", "connection.interface-name": STICK}
+    nm.where = {CARD: HOTSPOT if off else HOME, STICK: other if field else ""}
+    if field:
+        nm.stick = {"state": "100 (connected)"}
+    _fresh(svc)
+    asked = svc.network_ap_off() if off else svc.network_forget(HOME, ask=True)
+    assert asked.ok and asked.details
+    assert any("Club" in line and "in range" in line for line in asked.details) is named, asked.details
