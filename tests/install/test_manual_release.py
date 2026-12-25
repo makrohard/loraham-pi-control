@@ -6,6 +6,7 @@ import dataclasses
 import json
 import os
 import shutil
+import threading
 
 import pytest
 from htmlq import parse
@@ -480,6 +481,7 @@ def test_another_app_brings_no_part(box, app):
 def test_parts_that_are_not_there_yet_are_built_at_their_numbers(box):
     _pins(box, web=OWN, tool=OTHER)
     assert _follow(box, "manual") == [f"  {p}: installs {n} (your pin)" for p, n in zip(BOTH, (OWN, OTHER), strict=True)] and box.fetched == []
+    assert _follow(box, "manual") == []                                         # their numbers are in effect already
     assert box.svc.build("meshtastic-web", apply=True).ok and box.installed(BOTH[0]) == OWN
     steps = [t for s in box.svc.stack("meshtastic").component("meshtastic").build_steps for t in s["argv"]]
     assert f"meshtastic=={OTHER}" in steps
@@ -520,6 +522,33 @@ def test_a_part_that_fails_is_named_and_the_next_one_still_goes(box):
     assert not res.ok and any("[failed] meshtastic-web" in d and f"no version {GONE}" in d for d in res.details), res.details
     assert res.next_commands == ["lhpc update meshtastic-web --source manual --yes"]
     assert _state(box) == [(box.known(BOTH[0]), "binary", True), (OWN, "manual", True)]
+
+
+def test_an_app_that_failed_brings_no_part(box):
+    _pins(box, web=OWN)
+    moves = version_pin.app_moves(box.svc, "meshtastic", "manual")
+    res = version_pin.follow_app(box.svc, moves, ActionResult(False, "Meshtastic"))
+    assert moves and not res.ok and version_pin.in_effect(box.svc._paths) == {}
+
+
+def test_a_part_that_another_run_holds_is_named_with_its_retry(box):
+    assert box.update(BOTH[0], "binary")
+    held, go = threading.Event(), threading.Event()
+
+    def hold():
+        with web_client.lock(box.svc._paths):
+            held.set()
+            go.wait(60)
+    other = threading.Thread(target=hold)
+    other.start()
+    try:
+        assert held.wait(30)
+        res = version_pin.follow_app(box.svc, [(BOTH[0], "manual")], ActionResult(True, "Meshtastic"))
+    finally:
+        go.set()
+        other.join()
+    assert not res.ok and res.next_commands == ["lhpc update meshtastic-web --source manual --yes"]
+    assert _state(box)[0] == (box.known(BOTH[0]), "binary", True)
 
 
 @pytest.mark.parametrize("part", PARTS)

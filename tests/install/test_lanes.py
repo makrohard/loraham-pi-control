@@ -18,7 +18,7 @@ import htmlq
 import pytest
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import source_registry
+from lhpc.core import source_registry, version_pin
 from lhpc.core import stackupdates as su
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
@@ -3300,11 +3300,13 @@ def test_the_number_of_sidebands_program_goes_with_its_source(sideband, capsys, 
     _to_manual(box, NUMBER)
     assert box.cli(*verb, "--source", "pinned", "--yes") == 0
     assert (box.number(), box.selector()) == ("2.3.0", "pinned")
+    assert version_pin.in_effect(Paths(runtime_root=box.rt)) == {}
 
 
-def test_a_first_install_on_manual_brings_sidebands_number(sideband):
+def test_a_first_install_on_manual_brings_sidebands_number(sideband, capsys):
     _pin(sideband, NUMBER, "sideband")
-    assert sideband.cli("install", "s", "--source", "manual", "--yes") == 0 and sideband.cli("build", "s", "--yes") == 0
+    rc, out = _run(sideband, capsys, "install", "s", "--source", "manual", "--yes")
+    assert rc == 0 and f"its program: version {NUMBER} (your pin)" in out and sideband.cli("build", "s", "--yes") == 0
     assert (sideband.number(), sideband.selector()) == (NUMBER, "manual")
 
 
@@ -3323,6 +3325,9 @@ def test_a_sideband_release_that_is_gone_since_the_save_moves_nothing(sideband, 
     rc, out = _run(sideband, capsys, "update", "s", "--yes")
     assert rc != 0 and f"PyPI has no version {GONE}" in out and "nothing changed" in out, out
     assert (sideband.number(), sideband.selector(), sideband.built) == (NUMBER, "manual", [NUMBER])
+    asked = len(sideband.asked)
+    assert sideband.cli("update", "s", "--source", "pinned", "--yes") == 0                  # which asks for no pin
+    assert sideband.number() == "2.3.0" and len(sideband.asked) == asked
 
 
 def test_a_build_of_sideband_that_fails_is_done_by_the_next_update(sideband):
@@ -3342,6 +3347,8 @@ def test_a_check_for_updates_compares_sidebands_number_too(sideband, capsys):
     _pin(sideband, NEWER, "sideband")
     assert _status_src(sideband, capsys, "sideband") == "unchecked"          # the verdict was the old number's
     assert _check_detail(sideband, capsys, "sideband")[0] == "pin changed"
+    assert sideband.cli("update", "s", "--yes") == 0
+    assert _status_src(sideband, capsys, "sideband") == "unchecked"          # never "pin changed", the verdict before it
     _pin(sideband, "", "sideband")
     assert _check_detail(sideband, capsys, "sideband")[0] == "update available"
     assert sideband.cli("update", "s", "--yes") == 0 and _check_detail(sideband, capsys, "sideband")[0] == "current"
@@ -3357,6 +3364,16 @@ def test_sidebands_number_is_part_of_what_the_user_confirms(sideband, capsys, mo
     assert f"its program: version {NEWER} (your pin)" in out, out
     assert (rc, sideband.number()) == ((1, NUMBER) if changed else (0, NEWER)), out
     assert ("nothing was changed" in out and "version 2.3.3 (your pin)" in out) is changed, out
+
+
+def test_a_sideband_source_that_cannot_be_moved_keeps_its_number(sideband, capsys):
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, NEWER, "sideband")
+    (sideband.dest / "f").write_text("mine\n")
+    rc, out = _run(sideband, capsys, "update", "s", "--yes")
+    assert rc != 0 and "local modifications" in out, out
+    assert (sideband.number(), sideband.asked[-1]) == (NUMBER, NEWER)
 
 
 def test_sidebands_number_follows_a_source_whose_old_version_could_not_be_put_away(sideband, monkeypatch):
