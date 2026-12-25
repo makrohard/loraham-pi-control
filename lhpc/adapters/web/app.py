@@ -3031,8 +3031,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             confirm_ssh_port=request.form.get("confirm_ssh_port") in ("on", "yes", "1"))
         # Addressed to its own button row (under Save configuration), never the Settings level the node's other
         # rows share
-        flash(result.summary + (" " + "; ".join(result.details) if result.details else ""),
-              ("ok" if result.ok else "warn") + f" @stack-cfgacts-{stack_id}")
+        text = result.summary + (" " + "; ".join(result.details) if result.details else "")
+        if (result.data or {}).get("reason") == "no-radio":
+            text = Markup('%s. <a href="%s">Add Hardware</a>') % (text, url_for("hardware_add_page"))
+        flash(text, ("ok" if result.ok else "warn") + f" @stack-cfgacts-{stack_id}")
         # A missing repeater name marks both node-name fields; the template requires a
         # page-wide warning or error to show the marks.
         named = (not result.ok and stack_id == _meshcore_mode.STACK_ID
@@ -3070,8 +3072,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     _BAND_REFUSAL = "band is a radio's attribute: use radio=<rid>"
 
     def _settings_form_inst(stack_id):
-        """The instance a Settings Save or Reset writes: its `radio`, required when the stack has one (with no enabled
-        radio of its bands, or the daemon: the global settings); a `band` (form or query) is a 400 by name, never a
+        """The instance a Settings Save or Reset writes: its `radio`, required when the stack has one (None with no enabled
+        radio of its bands, where the save refuses, and for the daemon); a `band` (form or query) is a 400 by name, never a
         radio's."""
         if "band" in request.values:
             _refuse(_BAND_REFUSAL, 400)

@@ -149,3 +149,47 @@ def test_g1_k6c_n5_an_instances_save_is_compared_with_its_own_bands_defaults(tmp
     assert svc.save_config_bundle("kiss", values={"tx_freq": "869.525"}, inst=inst).ok
     assert "tx_freq" not in svc._stack_config_cached("kiss", "", Instance("r2"))
     assert svc.stack_config("loraham-kiss-tnc", "868", Instance("r2", band="868"))["tx_freq"] == "869.525"
+
+
+def _no_radio_box(tmp_path, rows):
+    if rows is not None:
+        radios_fixture.write(tmp_path, rows)
+    return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+
+
+NO_RADIO = [pytest.param(None, "choose the radio hardware first", id="no-list"),
+            pytest.param((R1,), "meshcore can run on no enabled radio", id="no-868"),
+            pytest.param((dataclasses.replace(radios_fixture.RADIOS[1], enabled=False),),
+                         "meshcore can run on no enabled radio", id="disabled"),
+            pytest.param((dataclasses.replace(R1, model="nosuch"),), "the hardware list is not valid: r1", id="broken")]
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("rows,why", NO_RADIO)
+def test_settings_no_radio_would_ever_read_are_refused_not_saved(tmp_path, rows, why):
+    svc = _no_radio_box(tmp_path, rows)
+    r = svc.save_config_bundle("meshcore", values={"file_node_name": "ABC1"})
+    assert not r.ok and why in r.summary and r.data["reason"] == "no-radio" and r.next_commands == ["lhpc hardware"]
+    assert not (tmp_path / "config" / "stacks" / "meshcore.toml").exists()
+
+
+@pytest.mark.no_default_hardware
+def test_a_disabled_radios_own_settings_and_a_source_address_still_save(tmp_path):
+    svc = _no_radio_box(tmp_path, (dataclasses.replace(radios_fixture.RADIOS[1], enabled=False),))
+    r = svc.save_config_bundle("meshcore", values={"file_node_name": "ABC1"}, inst=Instance("r2", band="868"))
+    assert r.ok, r.details
+    assert "ABC1" in (tmp_path / "config" / "stacks" / "meshcore@r2.toml").read_text()
+    (tmp_path / "config" / "radios.toml").unlink()                         # no list: a source is the box's, not a radio's
+    svc = _no_radio_box(tmp_path, None)
+    cid = next(c.id for c in svc.stack("meshcore").components if c.source and c.source.remote)
+    r = svc.save_config_bundle("meshcore", remotes={cid: "https://example.org/fork.git"})
+    assert r.ok, r.details
+
+
+@pytest.mark.no_default_hardware
+def test_without_a_radio_the_log_switch_and_the_mesh_password_are_refused_with_the_reason(tmp_path):
+    svc = _no_radio_box(tmp_path, None)
+    assert "no radio for 'kiss'" in svc.set_rflog("graywolf", "off").summary
+    r = svc.hmac_set_secret("meshcom", "enable")
+    assert not r.ok and "choose the radio hardware first" in r.summary
+    assert not svc._xr_pw_path().exists() and not list((tmp_path / "config").glob("stacks/*.toml"))

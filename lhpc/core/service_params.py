@@ -558,6 +558,9 @@ class ParamsConfigMixin:
                      if is_stack_target else set()),
             stacks=self.stacks, declarers=lambda pth: [d.id for d in self._path_declarers(pth)])
         inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)   # a band caller's: its band's
+        if values and (_why := _instances.no_radio(self, sid, inst)):
+            return ActionResult(False, f"Config not saved for '{target}': {_why}", next_commands=["lhpc hardware"],
+                                data={"reason": "no-radio"})
         cfg_band = self._config_band(target, band, inst)                 # the defaults of the instance's band
         def _filled(changes):
             return config_save.fill_blanks(changes, switches=_STACK_SWITCHES, default_of=lambda p: self._param_default_canon(

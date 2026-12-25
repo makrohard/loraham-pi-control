@@ -60,3 +60,16 @@ def test_an_old_radio_config_names_itself_not_the_missing_list(tmp_path, local, 
     details = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)).status().details
     assert details[0] == want
     assert not any("add a USB stick" in d for d in details)
+
+
+@pytest.mark.no_default_hardware
+def test_a_settings_save_without_a_radio_is_refused_with_the_link_to_add_hardware(web, csrf, tmp_path):
+    client = web()
+    r = client.post("/stacks/meshcore/config", data={"_csrf": csrf(client, "/stacks?cfg=meshcore"), "f_node_name": "ABC1"},
+                    follow_redirects=True)
+    assert r.status_code == 200
+    page = parse(r.get_data(as_text=True))
+    (result,) = [d for d in page.find("div") if d.has_class("panel-result")]
+    assert "choose the radio hardware first" in result.text and result.has_class("depnote-warn")
+    assert [a["href"] for a in page.within(result).find("a")] == ["/hardware/add"]
+    assert not (tmp_path / "config" / "stacks" / "meshcore.toml").exists()
