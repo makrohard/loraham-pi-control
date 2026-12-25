@@ -58,10 +58,10 @@ class RestartMarkerMixin:
             cur = self.restart_required(_sid)
             cur = None if cur is not None and cur.get("unsafe") else cur
             tracked = dict((cur or {}).get("launched") or {})
-            restored = {_key(c, p) for kind, c, p, v in _params
+            restored = {_key(c, p) for kind, c, p, v, *_ in _params
                         if _key(c, p) in tracked
                         and _post_effective(kind, c, p, v) == tracked[_key(c, p)]}
-            changed = [(kind, c, p) for kind, c, p, v in _params
+            changed = [(kind, c, p) for kind, c, p, v, *_ in _params
                        if _key(c, p) not in restored
                        and _pre_effective(kind, c, p) != _post_effective(kind, c, p, v)]
             modes.update(p.apply_mode for _k, _c, p in changed)

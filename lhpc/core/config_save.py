@@ -18,11 +18,13 @@ from . import validators
 
 class Change(NamedTuple):
     """One submitted value, identified: run (`"r"`) or file (`"f"`) param of a component.
-    `value` is the validated value, or the submitted blank as is (never validated)."""
+    `value` is the validated value, or the submitted blank as is (never validated). `reset`: the blank of a param that
+    cannot be empty, `value` is then its default (`fill_blanks`): the stored value goes, whatever the default is."""
     kind: str
     comp: object
     param: object
     value: str
+    reset: bool = False
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,7 @@ def fill_blanks(changes: list, *, switches, default_of) -> list:
         except validators.ValidationError:
             return True
         return False
-    return [ch._replace(value=default_of(ch.param)) if not ch.value.strip() and cannot_be_empty(ch.param) else ch
+    return [ch._replace(value=default_of(ch.param), reset=True) if not ch.value.strip() and cannot_be_empty(ch.param) else ch
             for ch in changes]
 
 
@@ -175,8 +177,8 @@ def plan_store(changes, autostart: dict, *, key_of, default_of, switches, stacks
     to_remove: set = set()
     for change in changes:
         key = key_of(change)
-        if str(change.value) == default_of(change):
-            to_remove.add(key)                                          # at default -> not persisted
+        if change.reset or str(change.value) == default_of(change):
+            to_remove.add(key)                                          # emptied or at default -> not persisted
         else:
             to_set[key] = change.value                                  # override -> persisted
     switched: dict = {}

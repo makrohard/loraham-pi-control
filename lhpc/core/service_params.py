@@ -556,19 +556,19 @@ class ParamsConfigMixin:
             allowed=({c.id for c in owner.components if c.source and c.source.remote}
                      if is_stack_target else set()),
             stacks=self.stacks, declarers=lambda pth: [d.id for d in self._path_declarers(pth)])
-        saved_inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)
+        inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)   # a band caller's: its band's
+        cfg_band = self._config_band(target, band, inst)                 # the defaults of the instance's band
         def _filled(changes):
             return config_save.fill_blanks(changes, switches=_STACK_SWITCHES, default_of=lambda p: self._param_default_canon(
-                p, self._config_band(target, band, saved_inst), band, saved_inst))
-        errors += remote_errors + listeners.param_conflicts(self, _filled(clean_params), saved_inst)   # its instance's
-        errors = errors or ([] if confirm_ssh_port else listeners.ssh_port_warning(self, _filled(clean_params), saved_inst))
+                p, cfg_band, band, inst))
+        errors += remote_errors + listeners.param_conflicts(self, _filled(clean_params), inst)   # its instance's
+        errors = errors or ([] if confirm_ssh_port else listeners.ssh_port_warning(self, _filled(clean_params), inst))
         if errors:                                  # reject the whole bundle — zero mutation
             return ActionResult(False, f"Config not saved for '{target}'.", details=errors)
         _ohs_pending = _openhop_store.pending_rows(clean_params)
         _no, clean_params, targets, _ohs_recheck = _openhop_store.split_saves(self, target, clean_params, inst)
         if _no is not None:
             return _no
-        emptied = {ch.param.name for ch in clean_params if not ch.value.strip()}
         clean_params = _filled(clean_params)               # after the split: openHop's file refuses a blank row
         local_path = self._paths.runtime_root / "config" / "local.toml"
         if remotes is not None:
@@ -582,8 +582,6 @@ class ParamsConfigMixin:
                                    {vid: (vurl or None) for vid, vurl in patch.items()})
                 return render_local_tables(data)          # type-safe, preserves root scalars
             targets.append(("local", local_path, _render_local, 0o600))
-        inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)   # a band caller's: its band's
-        cfg_band = self._config_band(target, band, inst)                 # the defaults of the instance's band
         # The apply modes for the hints: the marker decision fills them in inside the transaction
         # (`_restart_marker_target`), so that the hints and the marker go by the same changes.
         modes: set = set()
@@ -603,8 +601,8 @@ class ParamsConfigMixin:
         # value equal to the global one would not be stored, and a later change of the global would change it.
         _counts = self._owner_param_counts(owner)
 
-        def _default(ch):        # a stored or `chosen` (the CLI's set) spi_radio_default param has none, an emptied one has
-            if getattr(ch.param, "spi_radio_default", "") and ch.param.name not in emptied and (chosen or _instances.is_stored(
+        def _default(ch):        # a stored or `chosen` (the CLI's set) spi_radio_default param has none
+            if getattr(ch.param, "spi_radio_default", "") and (chosen or _instances.is_stored(
                     self, sid, cfg_band, inst, ch, _counts[ch.kind == "f"].get(ch.param.name, 0))):
                 return None
             return ("" if getattr(ch.param, "validator", "") in self._IDENTITY_ENFORCE
