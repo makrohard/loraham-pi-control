@@ -70,6 +70,7 @@
   first; before, it kept all of them
 - An allowed-networks list that names everyone (`0.0.0.0/0`) and one more network: the firewall no longer lets only
   that network in
+- Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
 
 How to fix
 

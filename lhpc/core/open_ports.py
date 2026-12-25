@@ -11,6 +11,8 @@ import ipaddress
 import re
 from pathlib import Path
 
+from .webserver import cidr_set_is_public
+
 # "home network": the RFC 1918 private IPv4 ranges + IPv6 unique-local + link-local
 HOME = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10")
 ANYWHERE = ("0.0.0.0/0", "::/0")
@@ -101,6 +103,11 @@ def is_ssh(row) -> bool:
     return row["name"].lower().startswith("ssh")
 
 
+def open_to_anywhere(row) -> bool:
+    """A switched-on row, not an SSH row, whose sources cover a whole address family (`anywhere`, `0.0.0.0/0`)."""
+    return row["on"] and not is_ssh(row) and cidr_set_is_public(sources(row["from"]))
+
+
 def sshd_config_ports(etc_root) -> set[int]:
     """Every `Port N` of sshd_config and sshd_config.d/*.conf under `etc_root` (unreadable files skipped)."""
     if etc_root is None:
@@ -175,7 +182,7 @@ def status_text(rows) -> tuple[str, bool]:
                                     for r in shown)) if shown else ""
     if not any(r["on"] and is_ssh(r) for r in rows):
         text += " · SSH off"
-    return text, any(r["from"] == "anywhere" for r in shown)
+    return text, any(open_to_anywhere(r) for r in shown)
 
 
 def rows_of(fwcfg, etc_root) -> list[dict]:

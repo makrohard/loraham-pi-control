@@ -551,6 +551,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     app.jinja_env.globals["csrf_token"] = _csrf_token
     app.jinja_env.tests["ssh_row"] = _open_ports.is_ssh       # one rule: the row is an SSH row
+    app.jinja_env.tests["anywhere_row"] = _open_ports.open_to_anywhere    # one rule: the row gets the red mark
 
     # An action result may name the panel it belongs to, `flash(text, "<severity> @<panel id>")`. The
     # flashes are read once per request into (severity, destination, text); a panel takes its own with

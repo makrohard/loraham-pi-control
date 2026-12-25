@@ -3990,6 +3990,8 @@ def test_the_status_line_names_the_open_ports(tmp_path, monkeypatch):
     level, line = _active_line(tmp_path / "b", monkeypatch, [dict(_SSH_ROW, on=False), _WAEV_ROW, outpost])
     assert level == "warn"
     assert " · open: Waev 8792 (home network), Outpost 8010 (anywhere) · SSH off · " in line
+    level, line = _active_line(tmp_path / "c", monkeypatch, [_SSH_ROW, dict(outpost, **{"from": "0.0.0.0/0"})])
+    assert level == "warn" and "Outpost 8010 (0.0.0.0/0)" in line                 # the same, typed as a CIDR
 
 
 @pytest.mark.parametrize("values,rows", [

@@ -156,24 +156,27 @@ def test_switching_off_ssh_needs_the_confirm_box(tmp_path, web, csrf):
     assert _candidate_ports(tmp_path) == [("tcp", 8792, 8792)]
 
 
-def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path, web, csrf):
+@pytest.mark.parametrize("source", ["anywhere", "0.0.0.0/0"])                    # the word, and the same as a CIDR
+def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path, web, csrf, source):
     client = web()
-    outpost = {"name": "Outpost", "port": "8010", "proto": "tcp", "from": "anywhere", "on": True}
-    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV, outpost))
+    outpost = {"name": "Outpost", "port": "8010", "proto": "tcp", "from": source, "on": True}
+    old = {"name": "Old", "port": "9000", "proto": "tcp", "from": source, "on": False}
+    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV, outpost, old))
     r = client.get("/stacks")
     assert r.status_code == 200
     doc = parse(r.get_data(as_text=True))
     table = doc.within(doc.by_id("fw-open-ports"))
     names = [el["value"] for el in table.find("input", type="text") if el["name"].startswith("op_name_")]
-    assert names == ["SSH", "Waev", "Outpost", ""]                                # the rows, then the add row
+    assert names == ["SSH", "Waev", "Outpost", "Old", ""]                         # the rows, then the add row
     flagged = []
     for tr in table.find("tr"):
         row = table.within(tr)
         if row.find("span", class_="fw-anywhere"):
             flagged.append(row.find("input", type="text")[0]["value"])
-    assert flagged == ["Outpost"]                                                # not SSH, open to anywhere too
-    red = [el.text for el in doc.find("span", class_="pill-bad") if el.text.startswith(("SSH", "Waev", "Outpost"))]
-    assert red == ["Outpost open to anywhere", "Outpost tcp/8010 (anywhere)"]     # status chip + Policy pill; SSH not
+    assert flagged == ["Outpost"]                              # not SSH, open to anywhere too; not the switched-off row
+    red = [el.text for el in doc.find("span", class_="pill-bad")
+           if el.text.startswith(("SSH", "Waev", "Outpost", "Old"))]
+    assert red == ["Outpost open to anywhere", f"Outpost tcp/8010 ({source})"]    # status chip + Policy pill; SSH not
     assert doc.find("input", type="checkbox", name="confirm_close_ssh")
 
 
