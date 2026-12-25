@@ -1275,6 +1275,7 @@ def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, t
     out, said = _outcome(svc), _panel(svc, c).by_id("controller-network").text
     assert (out["ok"], out["console"], out.get("without_login")) == (True, *(("applied", names) if tick else ("off", None)))
     assert (", ".join(names) in said) is tick if names else "without a login" not in said
+    assert (f"Console allowed from {out['cidr']}." in said) is tick
 
 
 def test_reconnecting_to_a_stored_network_opens_nothing_there(web, tmp_path, monkeypatch):
