@@ -21,7 +21,7 @@ POLLERS = {                                   # file -> the browser tests of one
     "rflog.js": ("test_poller_in_flight.py", "test_poll_cadence.py"),
     "system.js": ("test_poller_in_flight.py", "test_system_sections.py"),
     "taskbanner.js": ("test_poller_in_flight.py", "test_poll_cadence.py"),
-    "time.js": ("test_poller_in_flight.py", "test_time_panel.py"),
+    "time.js": ("test_poller_in_flight.py", "test_time_panel.py"),      # the position; the time source, and a hidden tab
 }
 TIMER = re.compile(r"\bset(Interval|Timeout)\(")
 
