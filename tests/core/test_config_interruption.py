@@ -209,12 +209,26 @@ def test_a_journal_removal_that_fails_is_told_as_it_is(tmp_path, monkeypatch, ca
     assert not answer.ok
     assert (root / "state" / "config-txn.json").exists() == (case == "journal-kept")
     assert ("config-txn.json kept" in text) == (case == "journal-kept"), text
+    assert ("not saved" in answer.summary) == (case != "saved"), answer.summary
+    assert (answer.data.get("reason") == "saved-not-safe") == (case == "saved")
     if case == "saved":                             # the new settings are in place, and the answer says so
         assert tree(root, skip=SKIP) == tree(done_root, skip=SKIP)
         assert "uncertain" in text and "in place" in text, text
     if case == "rolled-back":
         assert tree(root, skip=SKIP) == before
         assert "uncertain" in text and "rolled back" in text, text
+
+
+@pytest.mark.parametrize("operation", [lambda svc: svc.reset_config("daemon"),
+                                       lambda svc: svc.set_operator_identity(callsign="XX0XXA")], ids=["reset", "callsign"])
+def test_a_reset_and_the_callsign_say_too_that_they_are_in_place(tmp_path, monkeypatch, operation):
+    """As the save above: the fsync after the journal's removal fails, and the files hold what was asked for."""
+    done, svc = _seeded(tmp_path / "uninterrupted"), _seeded(tmp_path / "interrupted")
+    assert operation(done).ok
+    answer, _ = _watch(tmp_path / "interrupted", monkeypatch, lambda: operation(svc), fsync_fails="state")
+    assert tree(tmp_path / "interrupted", skip=SKIP) == tree(tmp_path / "uninterrupted", skip=SKIP)
+    assert not answer.ok and "but not safely on disk" in answer.summary, answer
+    assert "not saved" not in answer.summary and "not modified" not in answer.summary, answer
 
 
 @pytest.mark.parametrize("folder", ["config/stacks", "state"], ids=["the file", "the journal"])

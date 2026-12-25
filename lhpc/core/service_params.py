@@ -21,6 +21,7 @@ from .config import (
     _patch_local_table,
     _stack_config_path,
     apply_config_transaction,
+    failed_save,
     merge_stack_values,
     render_local_tables,
     render_stack_config,
@@ -684,8 +685,8 @@ class ParamsConfigMixin:
         try:
             _commit_config(self._paths, targets, held=self._holds_config_exclusive())
         except (ConfigError, PathContainmentError, OSError) as exc:      # OSError: a full or read-only disk
-            return ActionResult(False, f"Config not saved for '{target}'.", details=[str(exc)],
-                                data={"reason": exc.reason} if getattr(exc, "reason", "") else {})
+            return ActionResult(False, failed_save(exc, f"Config saved for '{target}'", f"Config not saved for '{target}'") + ".",
+                                details=[str(exc)], data={"reason": exc.reason} if getattr(exc, "reason", "") else {})
         self._invalidate_config()               # saved operator/remotes visible immediately
         return ActionResult(True, f"Config saved for '{target}'.",
                             details=self._apply_hints(target, modes,
@@ -931,8 +932,8 @@ class ParamsConfigMixin:
                                     f"use_gps while {', '.join(blockers)} "
                                     f"{'is' if len(blockers) == 1 else 'are'} running "
                                     f"(lhpc stack stop {_instances.named(self, target, inst)})")
-            return ActionResult(False, f"Config reset blocked for {label}: unsafe/malformed "
-                                f"config (refused, not modified): {exc}")
+            return ActionResult(False, failed_save(exc, f"Config reset to defaults for {label}", f"Config reset blocked for {label}: "
+                                                   "unsafe/malformed config (refused, not modified)") + f": {exc}")
         return ActionResult(True,
                             f"Config reset to defaults for {label}." if cleared
                             else f"{label} already at defaults.",

@@ -108,7 +108,7 @@ class IdentityMixin:
         except _config.ConfigLockBusy as exc:
             return ActionResult(False, f"settings not saved — {exc}")
         except (OSError, _config.ConfigError) as exc:
-            return ActionResult(False, f"could not save operator identity: {exc}")
+            return ActionResult(False, _config.failed_save(exc, "operator identity saved", "could not save operator identity") + f": {exc}")
         self._invalidate_config()
         notes = [f"  {sid}: ACTIVE with the old inherited callsign"
                  + (f" (band {rb})" if rb else "")

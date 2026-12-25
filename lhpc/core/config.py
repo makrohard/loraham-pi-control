@@ -46,6 +46,15 @@ class ConfigError(Exception):
         self.reason = reason
 
 
+# ConfigError.reason: the new settings are in place, but a power cut could undo them (_remove_journal).
+SAVED_NOT_SAFE = "saved-not-safe"
+
+
+def failed_save(exc: Exception, saved: str, not_saved: str) -> str:
+    """What a save that raised `exc` did: `saved` when its settings are in place all the same (SAVED_NOT_SAFE)."""
+    return f"{saved}, but not safely on disk" if getattr(exc, "reason", "") == SAVED_NOT_SAFE else not_saved
+
+
 class ConfigLockBusy(ConfigError):
     """The exclusive config lock could not be acquired within the bounded timeout —
     a long-running operation holds it (an install holds it for its whole run)."""
@@ -2093,14 +2102,14 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
         _remove_journal(paths, jp, f"the save failed and was rolled back ({failure})")
         raise ConfigError("config transaction failed and was rolled back: "
                           f"{failure}", reason=getattr(failure, "reason", "")) from failure
-    _remove_journal(paths, jp, "the new settings are in place")     # success
+    _remove_journal(paths, jp, "the new settings are in place", SAVED_NOT_SAFE)     # success
 
 
-def _remove_journal(paths: Paths, jp: Path, done: str) -> None:
+def _remove_journal(paths: Paths, jp: Path, done: str, reason: str = "") -> None:
     """Remove the journal and fsync its folder. A failure raises ConfigError with what is found
     after it: the journal is still there (kept), or it is gone but that is not safe on disk. Then
     `done` (what the files hold now) is uncertain: a journal that a power cut brings back is
-    rolled back at the next start."""
+    rolled back at the next start. That error carries `reason`."""
     from . import runtime_fs
     try:
         runtime_fs.unlink(paths, jp, durable=True)
@@ -2108,7 +2117,7 @@ def _remove_journal(paths: Paths, jp: Path, done: str) -> None:
         if runtime_fs.probe_exists(jp)[0] == "absent":
             raise ConfigError(f"uncertain: {done}, but the removal of state/config-txn.json is not "
                               f"safe on disk ({exc}): a power cut can bring it back, and the next "
-                              "start then restores the files of before this save") from exc
+                              "start then restores the files of before this save", reason=reason) from exc
         raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
                           "state/config-txn.json kept") from exc
 
