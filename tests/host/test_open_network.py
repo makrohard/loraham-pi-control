@@ -364,7 +364,7 @@ def test_what_loses_its_login_after_the_check_stays_closed_and_the_answer_says_s
     monkeypatch.setattr(open_network, "networks", changed_right_after)
     res = open_network.open_to(svc, CAMP)
     assert _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME]}
-    assert res.ok and res.summary.startswith(f"{opened}Not opened: Graywolf APRS @r1 (no login")
+    assert res.ok and res.summary == f"{opened}Not opened: Graywolf APRS @r1 (no login, which the question did not say)."
 
 
 def test_a_join_that_opens_only_a_page_does_not_call_it_the_console(box):

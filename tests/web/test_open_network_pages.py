@@ -56,7 +56,7 @@ def test_the_join_page_names_what_its_tick_opens_and_the_tick_is_off(svc, asked,
     assert "The tick opens nothing else" in text and "stays closed" not in text      # an app's own port may be open beside it
     [red] = [e for e in doc.find("div") if "unless-ticked" in (e["class"] or "").split()]
     assert "LHPC does not open itself to Camp" in red.text and ("over SSH" in red.text) is own_ap
-    assert ["the AP goes down" in b.text for b in doc.find("button") if b.text.startswith("Yes, join now")] == [own_ap]
+    assert ["the AP goes down" in b.text for b in doc.find("button") if "Yes, join now" in b.text] == [own_ap]
 
 
 @pytest.mark.parametrize("console, page, label, names", [
