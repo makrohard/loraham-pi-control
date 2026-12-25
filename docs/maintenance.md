@@ -21,7 +21,7 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
 `.github/workflows/ci.yml`, on pushes to `main` and `dev`, on pull requests and on dispatch:
 
 - `test`, on Python 3.11/3.12/3.13:
-  - `compileall lhpc` and `bash -n install.sh uninstall.sh bootstrap-deps.sh`. `bootstrap-deps.sh`
+  - `compileall lhpc` and `bash -n` on each of `install.sh`, `uninstall.sh` and `bootstrap-deps.sh`. `bootstrap-deps.sh`
     is the committed `lhpc deps --script` snapshot for the pre-clone moment; the suite fails when it
     differs from the generator (`tests/install/test_bootstrap_deps.py`).
   - `requirements.txt` is complete: a clean venv installs from the lock alone, hash-checked, then

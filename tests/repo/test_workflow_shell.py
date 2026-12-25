@@ -303,6 +303,24 @@ def test_the_scan_sees_a_one_line_run_command():
         (2, 'git clone "$REMOTE" /tmp/x'), (4, "ls")]
 
 
+def _ci_step(name: str) -> str:
+    """The script of ci.yml's one step called `name`."""
+    ci = next(w for w in WORKFLOWS if w.name == "ci.yml")
+    steps = [s["run"] for job in yaml.safe_load(ci.read_text())["jobs"].values() for s in job["steps"]
+             if s.get("name") == name]
+    assert len(steps) == 1, steps
+    return steps[0]
+
+
+@pytest.mark.parametrize("broken", ["", "install.sh", "uninstall.sh", "bootstrap-deps.sh"])
+def test_the_syntax_check_reads_each_of_the_three_scripts(tmp_path, broken):
+    for name in ("install.sh", "uninstall.sh", "bootstrap-deps.sh"):
+        (tmp_path / name).write_text("if true; then\n" if name == broken else "echo ok\n")
+    r = subprocess.run(["bash", "-e", "-c", _ci_step("Shell-syntax check installer + bootstrap scripts")], cwd=tmp_path, capture_output=True,
+                       text=True, check=False)
+    assert (r.returncode != 0) is bool(broken) and broken in r.stderr, (r.returncode, r.stderr)
+
+
 # --- the pip-audit step: a verdict is final, only a missing one is asked for again -----------------------------------
 
 _FAKE_PIP_AUDIT = """#!/bin/bash
