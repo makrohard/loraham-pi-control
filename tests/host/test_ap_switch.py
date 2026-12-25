@@ -2610,15 +2610,16 @@ def test_the_command_asks_before_the_only_network_the_console_lets_in_ends(cli, 
 
 
 @pytest.mark.parametrize("own", [True, False], ids=["lhpc-ap", "the panel's own"])
-def test_the_command_asks_when_the_cable_has_the_access_points_range(cli, own):
+@pytest.mark.parametrize("act, wifi", [("start", HOME), ("on", ""), ("on", HOME)], ids=["start", "on, its card is free", "on, it waits"])
+def test_the_command_asks_when_the_cable_has_the_access_points_range(cli, own, act, wifi):
     """A laptop that shares its internet over a cable gives 10.42.0.0/24 too: the box may answer on neither side then."""
     _home_box(cli.nm) if own else _made(cli.svc, cli.nm)
-    cli.nm.on, cli.nm.cable = HOME, "10.42.0.7/24"
+    cli.nm.on, cli.nm.cable, cli.nm.profiles[HOTSPOT][AUTO] = wifi, "10.42.0.7/24", "yes" if act == "start" else "no"
     _console(cli.svc, "192.168.1.0/24", "10.42.0.0/24")
-    rc, out = cli.run("--ap", "start")
-    assert "address range 10.42.0.0/24 too" in out and (rc, cli.asked()) == (1, False)
-    rc, _out = cli.run("--ap", "start", "--yes")
-    assert (rc, cli.asked()) == (0, True)
+    rc, out = cli.run("--ap", act)
+    assert "address range 10.42.0.0/24 too" in out and (rc, cli.asked(), cli.nm.on) == (1, False, wifi)
+    rc, _out = cli.run("--ap", act, "--yes")
+    assert (rc, cli.asked(), _fresh(cli.svc)["ap_auto"]) == (0, act == "start", True)
 
 
 @pytest.mark.parametrize("lets_in, asks", [(("192.168.1.0/24",), True), (("192.168.1.0/24", "192.168.7.0/24"), False)],

@@ -47,12 +47,13 @@ def question(svc, card: str = "") -> ActionResult:
 
 
 def on_question(svc) -> ActionResult:
-    """What switching on without a start would do: `question` without what a start cuts."""
-    asked = question(svc)
-    data = {"make": False, **asked.data, "cuts": {}, "warns": False}
+    """What switching on without a start would do: `question` without what a start cuts. With a free Wi-Fi card it starts
+    at once, also on the address range of another network."""
+    asked, view = question(svc), svc.network_view()
+    data = {"make": False, **asked.data, "cuts": {}, "warns": bool(view["same_range"])}
     return ActionResult(True, "Switch the access point on?", data=data, details=[
         "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined",
-        *ap_network.device_notes(svc.network_view())])
+        *ap_network.device_notes(view)])
 
 
 def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login,
