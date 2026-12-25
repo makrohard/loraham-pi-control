@@ -65,8 +65,9 @@ note() { printf 'OK   %s\n' "$*"; }
 warn() { printf 'WARN %s\n' "$*" >&2; }
 step() { printf '\n==> %s\n' "$*"; }
 no_symlink() { [ ! -L "$1" ] || die "${2:-$1} is a symlink — refusing (controller paths must not be symlinks)."; }
-# The names in folder $1, each with a "/" behind it. It fails when reading stops half-way (a glob just ends there).
-names_in() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f/'; }
+# The names in folder $1, each with a "/" behind it. It fails when reading stops half-way (a glob just ends there), and
+# without the right to look at what is in it (-x): then a link there would not be seen as one.
+names_in() { [ -x "$1" ] && find "$1" -mindepth 1 -maxdepth 1 -printf '%f/'; }
 # Is this name in state/ a managed stack's app data, or an instance's (r1 to r99)?
 app_data() { case " $APP_DATA " in *" state/$1 "*) return 0 ;; esac; case "$1" in r[1-9]|r[1-9][0-9]) return 0 ;; esac; return 1; }
 

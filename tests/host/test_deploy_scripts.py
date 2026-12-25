@@ -255,6 +255,27 @@ def test_install_refuses_symlinked_config_remainder(tmp_path):
     assert r.returncode != 0 and "symlink" in (r.stdout + r.stderr)
 
 
+@pytest.mark.needs_nonroot
+def test_install_refuses_a_state_folder_whose_links_it_cannot_see(tmp_path):
+    """`state/` can be read but not searched and holds a link alone: listing it works, and the link does not look like one."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    _remainder(root)
+    shutil.rmtree(root / "state")
+    (root / "state").mkdir()
+    (root / "state" / "graywolf").symlink_to(tmp_path)
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, clone_fails=True)
+    (root / "state").chmod(0o400)
+    try:
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+    finally:
+        (root / "state").chmod(0o700)
+    assert r.returncode != 0 and "state cannot be read" in r.stderr and "1/4" not in r.stdout, r.stdout + r.stderr
+    assert (root / "state" / "graywolf").is_symlink() and (root / "config" / "local.toml").is_file()
+
+
 def test_install_refuses_linked_app_data_in_state(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
