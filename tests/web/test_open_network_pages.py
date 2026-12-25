@@ -295,6 +295,14 @@ def test_the_red_line_says_which_part_of_a_network_can_open_it(home, address, pa
     assert red is None if says is None else says in red and "Everybody" not in red
 
 
+def test_the_red_line_keeps_what_everybody_can_open_apart_from_what_a_part_can(home):
+    home.lists(HOME, console_access="no-auth", page=("192.168.1.0/25",), access="no-auth")
+    home.at("192.168.1.50/24")
+    red = _red(home)
+    assert f"Everybody in the network Camp ({HOME}) can open LHPC." in red
+    assert f"Devices in the network Camp ({HOME}) with an address in 192.168.1.0/25 can open Graywolf APRS @r1." in red
+
+
 @pytest.mark.parametrize("page, access", [((HOME,), "auth-everywhere"), (("192.168.1.9/32",), "no-auth")], ids=["a login", "one device"])
 def test_home_has_no_red_line_when_no_network_is_let_in_without_a_login(home, page, access):
     home.lists(HOME, page=page, access=access)
