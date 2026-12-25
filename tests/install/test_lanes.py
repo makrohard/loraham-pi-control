@@ -2875,6 +2875,8 @@ def test_manual_installs_the_users_pin_and_never_the_newest_release(box, pull, c
     assert box.cli(command, *target, "--source", "manual", "--yes") == 0, capsys.readouterr().out
     assert (box.head(), box.selector()) == (want, "manual")
     assert box.api_calls == []
+    if command == "auto-install":                            # its own record of the run stays readable
+        assert box.svc().auto_install_status()["state"].startswith("completed")
 
 
 def test_manual_without_a_pin_installs_known_working(box, capsys):

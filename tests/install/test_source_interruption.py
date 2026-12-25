@@ -170,7 +170,8 @@ def test_a_stop_in_a_move_to_the_users_own_pin_is_recovered_too(tmp_path, box, g
     inst, _, versions = box(root, "update")
     newest = git(root / "local" / "app", "rev-parse", "HEAD")
     run = lambda: inst.adopt_source(COMP, force=True, source="manual", pinned_expected=(newest, "your pin"))  # noqa: E731
-    run_interrupted(root, run, fail_at=UPDATE.index(("source_fs.carry_extras", "?")), exc=KeyboardInterrupt, raw=RAW)
+    run_interrupted(root, run, fail_at=UPDATE.index(("write_marker", "state/source-registry/app-*.json")),
+                    exc=KeyboardInterrupt, raw=RAW)            # its journal is left behind and names the lane
     inst.recover_source_activations()
     assert not inst._pending_journals()
     _assert_one_whole_source(root, inst, git, versions, "update", allow_absent=False)
