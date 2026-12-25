@@ -366,6 +366,14 @@ def commit_sha(value, *, field: str = "Manual Pin") -> str:
     return s
 
 
+def version_number(value, *, field: str = "Manual Pin") -> str:
+    """One version number as its release names it (2.8.3, 1.2.0rc1), "" for a blank. A "v" in front is dropped."""
+    s = str(value).strip().lower().removeprefix("v")
+    if s and not re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9}){1,3}((a|b|rc|\.post|\.dev)[0-9]{1,9})?", s):
+        raise ValidationError(f"{field}: please enter a version number, for example 2.8.3")
+    return s
+
+
 def path_component(value, *, field: str = "id") -> str:
     """A single logical id used to build a filename: no separators, no traversal,
     no NUL/control. Used for stack/component ids, band, job-log names."""

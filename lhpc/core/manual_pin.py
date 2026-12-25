@@ -2,7 +2,9 @@
 
 One repository has one pin and one address: every component whose manifest names the same address shares them, also from
 another folder (the daemon and Chat). A box that gave one of them its own address earlier keeps both until the next save
-of either; a pin is then looked up at both. A pin is looked up at its address before it is saved."""
+of either; a pin is then looked up at both. A pin is looked up at its address before it is saved.
+
+A part that is downloaded as a release has a version number as its pin instead (version_pin.py)."""
 from __future__ import annotations
 
 import hashlib
@@ -16,6 +18,7 @@ from . import (
     source_registry,
     stable_lane,
     validators,
+    version_pin,
 )
 from .paths import PathContainmentError
 
@@ -91,14 +94,22 @@ def _confirmed(config, stacks, comp) -> str:
     return f"{comp.source.path} {config.remotes.get(comp.id) or comp.source.remote} {target(config, stacks, comp)[0]}"
 
 
+def saved(config, stacks, comp) -> str:
+    """The pin of `comp` as its page and the terminal show it: a commit, or a version number for a downloaded part."""
+    return version_pin.number_of(config, comp) if version_pin.is_numbered(comp.id) else pin_of(config, stacks, comp)
+
+
 def normalize(stacks, target: str, components, remotes: dict, pins: dict) -> tuple[dict, dict, list, list]:
     """A submission of addresses and pins for `components`, the ones of the stack `target` → (remote patch, pin patch, notes,
     errors): each spread to every component of its repository."""
     allowed = {c.id for c in components if c.source and c.source.remote}
     same = {"target": target, "allowed": allowed, "stacks": lambda: stacks, "repository": lambda c: repository(stacks, c)}
     remote_patch, remote_notes, remote_errors = config_save.normalize_remotes(remotes, **same)
-    pin_patch, pin_notes, pin_errors = config_save.normalize_pins(pins, **same)
-    return remote_patch, pin_patch, remote_notes + pin_notes, remote_errors + pin_errors
+    numbered = {c.id for c in components if version_pin.is_numbered(c.id)}
+    numbers, number_errors = version_pin.normalize(components, pins)
+    pin_patch, pin_notes, pin_errors = config_save.normalize_pins(
+        {cid: pin for cid, pin in pins.items() if cid not in numbered}, **same)
+    return remote_patch, {**pin_patch, **numbers}, remote_notes + pin_notes, remote_errors + pin_errors + number_errors
 
 
 def lookup(run, paths, remote: str, sha: str) -> str:
@@ -131,10 +142,11 @@ def lookup(run, paths, remote: str, sha: str) -> str:
 def refused(run, paths, config, stacks, pins: dict, remotes: dict) -> list:
     """The lines that refuse a save: each pin that it leaves set is looked up at every address of its repository, when the
     save changes the pin or that address. `pins`, `remotes`: the normalized patches ("" clears)."""
-    out, asked = [], set()
+    out, asked = version_pin.refused(run, config, stacks, pins), set()
     for st in stacks:
         for c in st.components:
-            if c.source is None or not (pin := pins[c.id] if c.id in pins else pin_of(config, stacks, c)):
+            if c.source is None or version_pin.is_numbered(c.id) or not (
+                    pin := pins[c.id] if c.id in pins else pin_of(config, stacks, c)):
                 continue
             before = config.remotes.get(c.id) or c.source.remote
             remote = (remotes[c.id] or c.source.remote) if c.id in remotes else before
