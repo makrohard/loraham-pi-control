@@ -564,6 +564,14 @@ span.greyed { color: var(--muted); }
 tr.field-bad th, tr.field-bad td { background: var(--field-bad-bg); }
 tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252); }
 
+/* A typed value that is not saved, and the line after its form (keep.js). */
+.unsaved { outline: 2px solid var(--warnbtn-border); outline-offset: 1px; }
+.unsaved-note { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .6rem 0 0;
+                padding: .45rem .7rem; border-radius: 8px; font-size: .92rem; background: var(--warnbox-bg);
+                border: 1px solid var(--warnbox-border); border-left: 4px solid var(--warnbtn-border);
+                color: var(--warnbox-ink); }
+.unsaved-note span { flex: 1 1 14rem; }
+
 /* Small helpers, as the policy allows no inline styles */
 .header-wrap { padding-top: 0; padding-bottom: 0; }
 .fs-sm { font-size: .8rem; }

@@ -38,7 +38,7 @@
             ({{ keys|join(', ') }}) — ignored; this setting is authoritative.</p>
         {% endfor %}
 
-        <form method="post" action="{{ url_for('gps_set') }}">
+        <form method="post" action="{{ url_for('gps_set') }}" data-keep>
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <table class="paramgrid dptab">
             <tr><th>Source</th>
@@ -70,15 +70,15 @@
             {# Coordinates are NEVER rendered back: this page is reachable from a browser, a
                screenshot or a shared session. The placeholder says only whether one is set. #}
             <tr><th>Fixed latitude</th>
-              <td><input name="gps_lat" value="" autocomplete="off" aria-label="Fixed latitude"
+              <td><input name="gps_lat" value="" autocomplete="off" data-no-keep aria-label="Fixed latitude"
                          placeholder="{{ 'set — blank keeps it' if gps_global.fixed_lat else 'decimal degrees' }}"></td>
               <td class="dphelp muted">only for source <code>fixed</code>; never shown back</td></tr>
             <tr><th>Fixed longitude</th>
-              <td><input name="gps_lon" value="" autocomplete="off" aria-label="Fixed longitude"
+              <td><input name="gps_lon" value="" autocomplete="off" data-no-keep aria-label="Fixed longitude"
                          placeholder="{{ 'set — blank keeps it' if gps_global.fixed_lon else 'decimal degrees' }}"></td>
               <td class="dphelp muted">blank leaves the stored value unchanged</td></tr>
             <tr><th>Fixed altitude</th>
-              <td><input name="gps_alt" value="" autocomplete="off" aria-label="Fixed altitude"
+              <td><input name="gps_alt" value="" autocomplete="off" data-no-keep aria-label="Fixed altitude"
                          placeholder="{{ 'set' if gps_global.fixed_alt else 'metres' }}"></td>
               <td class="dphelp muted">optional</td></tr>
           </table>

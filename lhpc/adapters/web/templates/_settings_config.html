@@ -2,7 +2,7 @@
 {#- Save configuration stands outside the form, in one row with Reset to defaults; `form=` ties it to the form, so Enter
     still saves. -#}
 {% if config_groups or view.optional %}{# nothing to set: no form #}
-<form method="post" action="{{ url_for('stack_config_save', stack_id=stack.id) }}" id="cfg-form-{{ stack.id }}">
+<form method="post" action="{{ url_for('stack_config_save', stack_id=stack.id) }}" id="cfg-form-{{ stack.id }}" data-keep>
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
       {% if view.radio %}<input type="hidden" name="radio" value="{{ view.radio }}">{% endif %}
       {#- MeshCore's mode comes first, inside the form, so every save sends it. `_sg` keeps the stack row, because the loop
@@ -87,7 +87,8 @@
     <button type="submit" form="cfg-form-{{ stack.id }}">Save configuration</button>
     {% if stack.id in ('kiss', 'meshcom') %}<label><input type="checkbox" name="confirm_ssh_port" form="cfg-form-{{ stack.id }}"> Yes, use a port
       of SSH</label> <span class="muted">— needed only when a port set here is SSH's; you can lock yourself out</span>{% endif %}
-    <form method="post" action="{{ url_for('stack_config_reset', stack_id=stack.id) }}" class="act">
+    <form method="post" action="{{ url_for('stack_config_reset', stack_id=stack.id) }}" class="act"
+          data-keep-reset="cfg-form-{{ stack.id }}">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
       {% if view.radio %}<input type="hidden" name="radio" value="{{ view.radio }}">{% endif %}
       <button type="submit">Reset to defaults</button>

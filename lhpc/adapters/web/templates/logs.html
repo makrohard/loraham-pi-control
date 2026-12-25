@@ -62,7 +62,7 @@
            the same route as Settings; `from=logs` brings the operator back here), its Clear, every
            stack's switch at once, and Clear all. #}
         <div class="rfforms">
-          <form method="post" action="{{ url_for('stack_rflog_save', stack_id=rflog.surface) }}" class="inline" id="rflog-switch">
+          <form method="post" action="{{ url_for('stack_rflog_save', stack_id=rflog.surface) }}" class="inline" id="rflog-switch" data-keep>
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <input type="hidden" name="from" value="logs">
             <input type="hidden" name="job" value="{{ job }}">
@@ -88,7 +88,7 @@
           </form>
         </div>
         <div class="rfforms">
-          <form method="post" action="{{ url_for('rflog_all') }}" class="inline" id="rflog-all">
+          <form method="post" action="{{ url_for('rflog_all') }}" class="inline" id="rflog-all" data-keep>
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <input type="hidden" name="job" value="{{ job }}">
             {% if radio %}<input type="hidden" name="radio" value="{{ radio }}">{% endif %}

@@ -61,11 +61,11 @@
     {% endif %}
     {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
     {%- macro apply_one(name) %}
-            <td class="dpset"><button type="submit" class="act dpapply" formnovalidate name="_slot" value="{{ _dps }}" aria-label="Apply {{ name }}" data-busy-label="Applying…"
+            <td class="dpset"><button type="submit" class="act dpapply" formnovalidate data-keep-draft name="_slot" value="{{ _dps }}" aria-label="Apply {{ name }}" data-busy-label="Applying…"
                   {% if not daemon_params.daemon.reachable %}disabled title="Daemon not running" {% endif -%}
                   formaction="{{ url_for('radio_set', rid=daemon_params.rid, key=name) }}">Apply</button></td>
     {%- endmacro %}
-    <form method="post" class="dparams-form"{% if daemon_params.is_daemon %} data-busy-form{% endif %}
+    <form method="post" class="dparams-form" data-keep{% if daemon_params.is_daemon %} data-busy-form{% endif %}
           action="{{ url_for('daemon_params_save', stack_id=stack_id) }}">
       {# Enter in a field presses a form's first submit button; a disabled one there makes it do nothing #}
       {% if daemon_params.is_daemon %}<button type="submit" name="_slot" value="{{ _dps }}" disabled hidden>Enter does nothing</button>{% endif %}
@@ -137,11 +137,11 @@
                   {% if daemon_params.is_daemon %}data-busy-label="Applying…" {% endif %}{% if not daemon_params.can_apply %}disabled title="{{ daemon_params.apply_why or 'Available only while the stack is running' }}"{% endif %}
                   formaction="{{ url_for('daemon_params_apply', stack_id=stack_id) }}">Apply live</button>
           {% endif %}
-          <button type="submit" class="act" name="_slot" value="{{ _dps }}"
+          <button type="submit" class="act" name="_slot" value="{{ _dps }}" data-keep-reset
                   formaction="{{ url_for('daemon_params_reset', stack_id=stack_id) }}">{{ 'Daemon defaults' if daemon_params.is_daemon else 'Reset to defaults' }}</button>
           {% if daemon_params.is_daemon %}
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"
-                  {% if daemon_params.running %}formaction="{{ url_for('daemon_params_reset', stack_id=daemon_params.running) }}"
+                  data-keep-reset {% if daemon_params.running %}formaction="{{ url_for('daemon_params_reset', stack_id=daemon_params.running) }}"
                   {%- else %}disabled title="No stack runs on this radio."{% endif %}>Stack defaults</button>
           {% endif %}
       </div>

@@ -342,6 +342,11 @@ exposure: [webserver.md](webserver.md).
   switch (`/operator/callsign`, `/hardware`, `/gps`, `/stacks/<id>/mode`)
   ([stacks/daemon.md](stacks/daemon.md)). A save is validated as a whole and patches only its own
   keys; an unsupported file structure refuses the save and leaves the file byte-for-byte.
+  The console's settings forms keep what you typed until it is saved or you press **Discard changes**: after a save
+  or an apply that failed, after a reload, and when the row is closed and opened again. The changed fields are marked
+  and a line under the form says *Not saved*. The typed values live in that browser tab only; another tab shows the
+  stored ones. A password, a key, the fixed position, a confirmation and a firewall rule's *Remove* tick are never
+  kept, and the Reset buttons drop what was typed.
   The Apps page without a radio it can use (no `?radio=`, or one the stack cannot run on) shows each
   stack's Settings for one instance (the daemon's are global, no instance): the radio it runs on, else
   the first radio able to run it; its Save names that radio. Pick another with the page's radio selector
