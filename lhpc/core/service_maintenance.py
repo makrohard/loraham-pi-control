@@ -1403,7 +1403,7 @@ class MaintenanceOpsMixin:
         else:
             required = {dep for _, c in all_items if not c.optional for dep in c.build_requires}
             items = [(s, c) for s, c in all_items if self._stack_scope_keeps(c, required) and (
-                target or (self.is_installed(s.id) and not self.binary_covers(c.id)))]
+                target or (self.is_installed(s.id) and not any(self.binary_covers(o.id) for o in self._path_declarers(c.source.path))))]
         ctx_err = self._auto_install_ctx_error(auto_install_ctx, {c.source.path for _, c in items})
 
         if ctx_err:

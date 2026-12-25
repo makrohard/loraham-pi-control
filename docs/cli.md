@@ -415,7 +415,8 @@ is a host test too; it runs against the pinned upstream in the built environment
 - An update that builds from source (a stack's lane or `--source`, not `binary`; a bare `lhpc update`: each
   installed stack it updates from source) refuses, as `install` does, while a mandatory system dependency is
   missing, and names its install command.
-- Without a target it updates every installed stack, but not what a binary covers: name the stack for its binary.
+- Without a target it updates the checkouts of every installed stack, but not what a binary covers or shares a folder
+  with, nor a fetched release (Graywolf, the Meshtastic web client): name those.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (one
   exception, in [selections](provenance.md#selections)); the console's Update starts on the same, **As installed**; a named
   `--source` installs its lane's target wherever it lies, with a warning when back, sideways or over

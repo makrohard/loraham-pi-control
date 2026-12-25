@@ -1301,13 +1301,14 @@ def _update_everything(svc, monkeypatch):
     return svc.update("", apply=True), built
 
 
-def test_an_update_of_everything_leaves_what_a_binary_covers(tmp_path, monkeypatch, binary_receipt, stub_adopt):
+@pytest.mark.parametrize("stack", ["daemon", "meshcom"])       # RadioLib has no checkout; the relay shares the node's
+def test_an_update_of_everything_leaves_what_a_binary_covers(tmp_path, monkeypatch, binary_receipt, stub_adopt, stack):
     svc = _svc(tmp_path, monkeypatch)
-    _on_binary(svc, binary_receipt, "daemon")                  # its RadioLib has no checkout on Binary
+    _on_binary(svc, binary_receipt, stack)
     seen = stub_adopt(svc)
     res, built = _update_everything(svc, monkeypatch)
     assert res.ok and seen == [] == built, (res, seen)
-    assert svc.on_binary_channel("daemon")
+    assert svc.on_binary_channel(stack)
 
 
 def test_an_update_of_everything_moves_and_builds_the_part_beside_a_binary(tmp_path, monkeypatch, binary_receipt,
