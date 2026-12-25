@@ -148,6 +148,18 @@ def test_a_restart_on_a_full_disk_is_refused_and_stops_nothing(running_kiss, mon
     assert svc._lifecycle().owned_records("loraham-kiss-tnc", role=None)        # its launch record stands
 
 
+def test_a_stop_on_a_read_only_disk_is_refused_in_one_line(running_kiss, monkeypatch):
+    # No lock file can be opened for writing there: the stop says so and sends no signal.
+    svc, proc = running_kiss
+
+    def read_only(paths, path):
+        raise OSError(errno.EROFS, "Read-only file system")
+    monkeypatch.setattr(runtime_fs, "open_lock", read_only)
+    res = svc.stop("kiss", apply=True, inst=Instance("r1", band="433"))
+    assert not res.ok and "Cannot stop" in res.summary and "Read-only file system" in res.summary, res.summary
+    assert proc.poll() is None
+
+
 def _hold(root, key, secs):
     from lhpc.core import reslock as rl
     from lhpc.core.paths import Paths as P

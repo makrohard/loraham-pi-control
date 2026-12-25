@@ -150,6 +150,20 @@ def test_a_kill_on_a_full_disk_ends_the_process(tmp_path, clock, procs, monkeypa
     assert _gone(p) and p.returncode == -signal.SIGKILL
 
 
+def test_a_kill_on_a_read_only_disk_is_refused_in_one_line(tmp_path, procs, monkeypatch):
+    # The task lock cannot be opened for writing there: the kill says so and sends no signal.
+    p = procs()
+    svc = _svc(tmp_path, {})
+    svc = _svc(tmp_path, {p.pid: _argv(svc, "loraham-kiss-tnc", svc._config_band("kiss", ""))})
+
+    def read_only(paths, path):
+        raise OSError(errno.EROFS, "Read-only file system")
+    monkeypatch.setattr(runtime_fs, "open_lock", read_only)
+    res = kill.kill(svc, "kiss", apply=True)
+    assert not res.ok and "Cannot kill" in res.summary and "Read-only file system" in res.summary, res.summary
+    assert p.poll() is None
+
+
 def test_k3_a_kill_of_one_copy_never_touches_the_other_nor_the_daemon(tmp_path, clock, procs):
     # W298: a kill is per radio. `kiss@r3` is the listed copy alone; `kiss` is the bare stack alone.
     p0, pk, daemon = procs(), procs(), procs()

@@ -190,6 +190,8 @@ def _admission(svc, stack, key: str, notes: list) -> str:
         try:
             stack.enter_context(reslock.operation_lock(
                 svc._paths, svc.ADMISSION_KEY, "kill", key))
+        except reslock.LockOpenError as exc:        # e.g. a read-only disk
+            return f"refused: the task lock could not be opened ({exc})"
         except reslock.ResourceBusy as busy:
             own = isinstance(busy.holder, dict) and busy.holder.get("pid") == os.getpid()
             if not own:                     # our own overlapping op releases shortly
