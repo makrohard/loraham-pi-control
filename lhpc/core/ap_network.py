@@ -135,19 +135,23 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
                        "AP start refuses until they agree")
     if (refused := console_refusal(svc)) is not None and refused.data["reason"] == REASON_CONSOLE:
         details.append(f"  [console] {refused.summary}")
-    return ActionResult(True, f"AP subnet set to {stored}; {_way_to_the_ap(svc)}",
+    return ActionResult(True, f"AP subnet set to {stored}; {_bring_to_the_ap(svc)}",
                         details=details, next_commands=[] if live else svc._fw_apply_lines())
 
 
-def _way_to_the_ap(svc) -> str:
-    """What brings the stored subnet to the box's Wi-Fi, as it is now."""
+def _bring_to_the_ap(svc) -> str:
+    """The stored subnet on its way to the box's Wi-Fi, in words. NetworkManager starts an access point that waits by itself,
+    from its profile, so the address goes there at once; not while the firewall's rules are for another subnet."""
     act = svc._nm_active()
     if due := restart_due(svc, act):
         return f"the box's Wi-Fi stays on {due['old']} until you restart the AP: `lhpc network --ap on`, or the Network panel"
     if act.get("name") == _name(svc):
         return ("the box's Wi-Fi already runs on it" if act.get("address") else
                 "the address that the box's Wi-Fi has now is not known: look at the Network panel in a minute")
-    return "switch the access point on to apply it"
+    starts = svc.network_supported() or net_devices.ap_profile(svc, svc._nm_connections()).get("autoconnect")
+    if not starts or svc.config().firewall.ap_cidr not in ("", effective(svc)):
+        return "switch the access point on to apply it"
+    return _set_address(svc, set_address(svc)) or "the access point takes it at its next start"
 
 
 def _recover(svc, value: str, exc: Exception) -> ActionResult:
@@ -337,10 +341,13 @@ def firewall_subnet(svc, on_profile: str) -> str:
 
 def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None:
     """Save the firewall's rules for the access point (iface, cidr) with its switch, on or off, and ask for their apply.
-    None when they are saved so, else the refusal. Off leaves the rules of another access point alone. On goes before
+    None when they are saved so, else the refusal. Off leaves the rules of another access point alone, and takes those of a
+    new subnet that waits for a restart. On goes before
     the access point starts, off after it stopped: live rules that are not saved are dropped by the next apply, which
     cuts its clients off."""
     fw = svc.config().firewall
+    if not on and fw.ap_cidr == effective(svc):
+        cidr = fw.ap_cidr
     if (fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (iface, cidr)) == on:
         return None                        # nothing to save: other saved settings the firewall refuses do not matter
     try:

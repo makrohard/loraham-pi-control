@@ -18,7 +18,9 @@ def needs_ap_card(svc, conns: list) -> list[dict] | None:
     ap = net_devices.ap_profile(svc, conns)
     joins = [c for c in conns if c["autoconnect"] and c["type"].startswith("802-11-wireless")
              and c["name"] not in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE)]
-    if not (ap and joins):
+    if not ap:
+        return None
+    if not joins:
         return []
     rc, out, _err = svc._nmcli(["-t", "-f", "connection.uuid,connection.interface-name", "connection", "show",
                                 ap["uuid"], *(c["uuid"] for c in joins)])

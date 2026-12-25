@@ -112,7 +112,9 @@ def _property(p: dict, name: str) -> str:
     ap = p["name"] == AP_NAME
     return {"802-11-wireless.ssid": p["ssid"], "connection.interface-name": WIFI,
             "ipv4.method": "shared" if ap else "auto",
-            "ipv4.addresses": p.get("address", "10.42.0.1/24" if ap else "")}[name]
+            "ipv4.addresses": p.get("address", "10.42.0.1/24" if ap else ""), "connection.uuid": p["uuid"],
+            "802-11-wireless-security.key-mgmt": "wpa-psk" if ap or p.get("secured") else "",
+            "802-11-wireless-security.psk-flags": "0"}[name]
 
 
 def _ok(out: str = "") -> CommandResult:
@@ -156,6 +158,11 @@ def simulate(paths, argv: list) -> CommandResult:
         rows = [f"{p['uuid']}:{_esc(p['name'])}:{p['type']}:{p['autoconnect']}:"
                 f"{p['priority']}" for p in st["profiles"]]
         return _ok("".join(r + "\n" for r in rows))
+
+    if args[:2] == ["-t", "-f"] and args[3:5] == ["connection", "show"] and args[5:]:       # some fields of these profiles
+        found = [_by_uuid(st, u) for u in args[5:]]
+        return _err(10, "Error: unknown connection.") if None in found else _ok("\n".join(
+            "".join(f"{f}:{_esc(_property(p, f))}\n" for f in args[2].split(",")) for p in found))
 
     if args[:1] == ["-g"] and args[2:4] == ["connection", "show"]:
         p = _by_key(st, args[-1])
@@ -248,6 +255,8 @@ def simulate(paths, argv: list) -> CommandResult:
         return _ok(f"Connection '{p['name']}' ({uid}) successfully deleted.\n")
 
     if args[:2] == ["connection", "modify"]:
+        # A temporary change outlives the lab's reboot here; the minute watch switches `lhpc-ap` on again then.
+        args = [a for a in args if a != "--temporary"]
         p = _by_key(st, args[2] if len(args) > 2 else "")
         if p is None:
             return _err(10, "Error: unknown connection.")

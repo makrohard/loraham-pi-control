@@ -1681,6 +1681,7 @@ def test_the_rank_stays_while_networkmanager_does_not_say_who_needs_the_card(pc)
     assert svc._network_watch_tick()[0] and nm.did("modify") == []
     nm.profiles[HOTSPOT][AUTO] = "no"
     assert _switch(svc).ok and nm.profiles[HOTSPOT][RANK] == "-999", "switched on now: never in the way of a network"
+    assert ap_network.ap_fallback.needs_ap_card(svc, []) is None, "no list of the networks is no answer either"
 
 
 def test_a_start_that_cannot_stay_on_says_so(pc, monkeypatch):
@@ -1706,6 +1707,34 @@ def test_off_while_it_waits_cuts_nothing_and_its_firewall_rules_follow_the_switc
     svc._safe_unlink(svc._net_pending_path())
     monkeypatch.setattr(svc, "_fw_integration_present", lambda: True)
     assert _switch(svc).ok and svc.config().firewall.ap_enabled and nm.on == HOME       # before NetworkManager may start it
+
+
+@pytest.mark.parametrize("state, home, rules, address", [
+    ("waits", False, "10.42.0.0/24", "10.43.0.1/24"), ("waits", True, "", "10.43.0.1/24"), ("off", True, "", "10.43.0.1/24"),
+    ("off", False, "", "10.42.0.1/24"), ("waits", False, "192.168.50.0/24", "10.42.0.1/24")], ids=[
+    "waits", "the box's own waits", "the box's own is back after a restart", "off", "the firewall's rules are for another subnet"])
+def test_a_new_subnet_reaches_an_access_point_that_networkmanager_starts_by_itself(pc, state, home, rules, address):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    if home:
+        _home_box(nm)
+        svc._net_cap_cache = None
+    nm.on, nm.profiles[HOTSPOT][AUTO] = HOME, "yes" if state == "waits" else "no"
+    if rules:
+        assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr=rules).ok
+    res = svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM)
+    assert res.ok and nm.profiles[HOTSPOT]["ipv4.addresses"] == address and nm.on == HOME
+    assert ("at its next start" in res.summary) is (address == "10.43.0.1/24")
+    assert ("switch the access point on" in res.summary) is (address == "10.42.0.1/24")
+
+
+def test_off_takes_the_firewall_rules_of_a_new_subnet_that_waits_for_a_restart(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    assert "until you restart" in svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).summary
+    assert svc.config().firewall.ap_cidr == "10.43.0.0/24" and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
+    assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"] and not svc.config().firewall.ap_enabled
 
 
 @pytest.mark.parametrize("saved_meanwhile", [False, True])

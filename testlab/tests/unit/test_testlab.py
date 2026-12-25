@@ -123,6 +123,25 @@ def test_runner_passthrough_runs_and_audits(tmp_path, monkeypatch):
 # --- simulators -----------------------------------------------------------------------
 
 
+def test_the_labs_access_point_goes_off_and_gives_way_to_a_network(tmp_path, monkeypatch):
+    from lhpc.core import ap_fallback, lifecycle
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    monkeypatch.setattr(lifecycle.Lifecycle, "_real_spawn", lambda *a, **kw: 4_000_000)          # the test is the helper
+
+    def profiles():
+        return {c["name"]: c for c in svc._nm_connections()}
+    joined = next(c for c in profiles().values() if c["name"] != "lhpc-ap")
+    assert svc._system.runner.run(["nmcli", "connection", "modify", joined["uuid"], "connection.autoconnect", "yes"], 5.0).returncode == 0
+    assert [c["name"] for c in ap_fallback.needs_ap_card(svc, svc._nm_connections())] == [joined["name"]]
+    on = svc.network_ap_on(apply=True)
+    assert on.ok and profiles()["lhpc-ap"]["priority"] == "-999", on.summary
+    assert svc.network_ap_off(apply=True, at_box=True).ok
+    rec = json.loads(svc._net_pending_path().read_text())
+    svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0)
+    assert json.loads(svc._net_outcome_path().read_text())["ok"] and profiles()["lhpc-ap"]["autoconnect"] is False
+
+
 def test_nmcli_sim_profiles_scan_and_join(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner
