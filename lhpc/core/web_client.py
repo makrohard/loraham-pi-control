@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 from . import binary_install as bi
-from . import reslock, runtime_fs
+from . import reslock, runtime_fs, version_pin
 from .paths import PathContainmentError, Paths
 from .service_base import ActionResult
 
@@ -117,7 +117,8 @@ def status_line(prov: dict, pin_version: str, daemon_commit: str) -> str:
 # ---- the service side: each function takes the ControllerService ------------------------------
 
 def component(svc):
-    st = svc.stack(DAEMON)
+    """The component as the manifest names it: `pin` of it is the known-working client."""
+    st = next((s for s in version_pin.manifest_stacks(svc) if s.id == DAEMON), None)
     return st.component(COMPONENT) if st else None
 
 

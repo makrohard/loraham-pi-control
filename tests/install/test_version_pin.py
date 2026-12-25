@@ -6,7 +6,7 @@ import tomllib
 
 import pytest
 
-from lhpc.core import manual_pin
+from lhpc.core import manual_pin, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -122,3 +122,89 @@ def test_a_number_edited_by_hand_that_is_none_counts_as_no_pin(box):
 def test_a_number_belongs_to_the_page_of_its_app(box):
     refused = box.save("graywolf", sideband="2.3.1")
     assert not refused.ok and any("sideband" in line for line in refused.details) and box.asked == []
+
+
+# ---- the number in effect ----------------------------------------------------------------------
+
+CARRIER = {"meshtastic-cli": "meshtastic"}
+
+
+def _parts(svc, stack, part):
+    """What a build of the part runs, records and is measured by."""
+    comp = svc.stack(stack).component(CARRIER.get(part, part))
+    return ([t for st in comp.build_steps for t in st["argv"]], dict(comp.build_inputs), comp.build_marker,
+            " ".join(st.get("announce", "") for st in comp.build_steps))
+
+
+@pytest.mark.parametrize("stack, part, number", RIGHT)
+def test_the_number_in_effect_is_what_is_downloaded_and_recorded(box, stack, part, number):
+    before = {st.id: st for st in box.svc.stacks()}
+    assert box.save(stack, **{part: number}).ok
+    assert {st.id: st for st in box.svc.stacks()} == before          # only saved: nothing changes
+    assert version_pin.take(box.svc._system.runner.run, box.svc._paths, part, number) == ""
+    argv, inputs, marker, announce = _parts(box.svc, stack, part)
+    known = version_pin.known_working(before[stack].component(CARRIER.get(part, part)), part)
+    assert known and known != number and known not in announce and "LHPC pin" not in announce
+    assert number in announce or part == "sideband"                  # its line names no number
+    want, recorded = {
+        "graywolf": ([number, "--from-upstream"], marker.endswith(f".lhpc-built-{number}")),
+        "meshtastic-web": ([number, "c" * 64], True),                # web.provenance records it, from the script's arguments
+        # The record beside meshtasticd stays the manifest's: a binary install's receipt holds its hash.
+        "meshtastic-cli": ([f"meshtastic=={number}", "pycryptodomex==3.24.2"], inputs.get("meshtastic-cli") == known),
+        "sideband": ([f"sbapp=={number}"], inputs.get("sbapp") == number)}[part]
+    at = argv.index(want[0])
+    assert argv[at:at + len(want)] == want and recorded
+    assert not any(t == known or t.endswith("==" + known) for t in argv)
+    assert {k: st for k, st in before.items() if k != stack} == {st.id: st for st in box.svc.stacks() if st.id != stack}
+    env = [st.get("env", {}) for st in box.svc.stack("graywolf").main_component.build_steps]
+    assert env == ([{"GRAYWOLF_BASE_URL": ""}] if part == "graywolf" else [{}])      # no local copy with its own checksums
+    version_pin.leave(box.svc._paths, part)                          # another lane: the manifest's number again
+    assert {st.id: st for st in box.svc.stacks()} == before
+
+
+def test_a_running_console_sees_the_number_that_a_terminal_put_in_effect(box, monkeypatch):
+    terminal = ControllerService(system=RealSystem(), paths=box.svc._paths)
+    for number in ("2.3.1", "2.3.1rc1"):
+        box.svc.stacks()
+        monkeypatch.setitem(ANSWERS, PYPI.format("sbapp", number), ("200", '{"urls": [{}]}'))
+        assert version_pin.take(terminal._system.runner.run, terminal._paths, "sideband", number) == ""
+        assert f"sbapp=={number}" in _parts(box.svc, "reticulum", "sideband")[0]
+
+
+def test_known_working_stays_the_manifests_number_for_its_readers(box):
+    page, graywolf = web_client.view(box.svc), box.svc.fetched_version_state("graywolf")
+    plan = box.svc.update("meshtastic-web", source="binary").summary
+    for part, number in (("meshtastic-web", "2.8.2"), ("graywolf", "0.14.12")):
+        assert version_pin.take(box.svc._system.runner.run, box.svc._paths, part, number) == ""
+    assert web_client.view(box.svc) == page and "2.8.2" not in page["pin"]
+    assert box.svc.fetched_version_state("graywolf") == graywolf
+    assert box.svc.update("meshtastic-web", source="binary").summary == plan
+
+
+def test_a_release_that_is_gone_since_the_save_changes_nothing(box):
+    run, paths = box.svc._system.runner.run, box.svc._paths
+    assert version_pin.take(run, paths, "sideband", "2.3.1") == ""
+    assert "has no version 2.2.9" in version_pin.take(run, paths, "sideband", "2.2.9")
+    assert version_pin.in_effect(paths)["sideband"]["version"] == "2.3.1"
+
+
+def test_a_part_that_leaves_the_lane_leaves_the_others_on_it(box):
+    run, paths = box.svc._system.runner.run, box.svc._paths
+    assert version_pin.take(run, paths, "sideband", "2.3.1") == "" == version_pin.take(run, paths, "graywolf", "0.14.12")
+    version_pin.leave(paths, "graywolf")
+    assert list(version_pin.in_effect(paths)) == ["sideband"]
+
+
+def test_manual_without_a_pin_is_known_working_and_stays_on_the_lane(box):
+    before = box.svc.stacks()
+    assert version_pin.take(box.svc._system.runner.run, box.svc._paths, "graywolf", "") == "" and box.asked == []
+    assert version_pin.in_effect(box.svc._paths) == {"graywolf": {"version": "", "sha256": ""}}
+    assert box.svc.stacks() == before
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"sideband": {"version": "main", "sha256": ""}}', '{"sideband": "2.3.1"}'])
+def test_a_record_that_cannot_be_read_is_known_working(box, text):
+    before = box.svc.stacks()
+    (box.svc._paths.under("state")).mkdir(exist_ok=True)
+    box.svc._paths.under("state", "version-pins.json").write_text(text)
+    assert box.svc.stacks() == before

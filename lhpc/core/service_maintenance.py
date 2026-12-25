@@ -24,6 +24,7 @@ from . import (
     update_plan,
     utcstamp,
     validators,
+    version_pin,
     web_client,
 )
 from .install import new_source_active
@@ -622,8 +623,7 @@ class MaintenanceOpsMixin:
     def fetched_version_state(self, target: str) -> dict:
         """`{installed, pinned, has_update}` of a main component that is fetched and has no source, else {}. Pinned is
         the version in the manifest's build marker name (`.lhpc-built-<version>`), installed the one in the tree."""
-        s = self.stack(target)
-        main = s.main_component if s else None
+        main = next((st.main_component for st in version_pin.manifest_stacks(self) if st.id == target), None)
         if main is None or main.source or not main.build_marker:
             return {}
         prefix = ".lhpc-built-"

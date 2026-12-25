@@ -1,16 +1,26 @@
 """The parts that LHPC downloads as a release: their Manual Pin is a version number, not a commit sha (manual_pin.py).
 
 A number is looked up before it is saved, at the place its download is checked against: GitHub's sha256 of the web
-client's archive, Graywolf's own checksums.txt, PyPI's list of files. A release without a checksum is refused."""
+client's archive, Graywolf's own checksums.txt, PyPI's list of files. A release without a checksum is refused.
+
+The number IN EFFECT is a record of its own (`RECORD`), written when the lane Manual is chosen and removed by every other
+lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the
+recorded inputs and the marker name, so a build follows it; a pin that is only saved changes nothing on the box.
+`manifest_stacks` keeps the numbers of Known working."""
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 
-from . import stable_lane, validators
+from . import reslock, runtime_fs, stable_lane, validators
+from .paths import PathContainmentError
 
 GRAYWOLF, WEB, TOOL, SIDEBAND = "graywolf", "meshtastic-web", "meshtastic-cli", "sideband"
 _PYPI = {TOOL: "meshtastic", SIDEBAND: "sbapp"}
 NUMBERED = (GRAYWOLF, WEB, TOOL, SIDEBAND)
+RECORD = "state/version-pins.json"
+_CARRIER = {TOOL: "meshtastic"}                # the component whose build installs the part, when it is not the part itself
 
 
 def is_numbered(cid: str) -> bool:
@@ -45,8 +55,9 @@ def _get(run, url: str) -> tuple[str, str]:
     return (code if out.returncode == 0 else ""), body
 
 
-def lookup(run, cid: str, number: str) -> str:
-    """Why `number` cannot be pinned for `cid`, "" when that release can be downloaded and checked."""
+def lookup(run, cid: str, number: str) -> tuple[str, str]:
+    """(why `number` cannot be installed for `cid`, "" when that release can be downloaded and checked; the sha256 of the
+    web client's archive, which its fetch script is given)."""
     if cid in _PYPI:
         where, url = "PyPI", f"https://pypi.org/pypi/{_PYPI[cid]}/{number}/json"
     elif cid == WEB:
@@ -56,27 +67,138 @@ def lookup(run, cid: str, number: str) -> str:
         url = f"https://{where}/releases/download/v{number}/checksums.txt"
     code, body = _get(run, url)
     if code == "404":
-        return f"{where} has no version {number}"
+        return f"{where} has no version {number}", ""
     if code != "200":
-        return f"{where} could not be asked for version {number}" + (f" (HTTP {code})" if code else "") + ": try again later"
+        return f"{where} could not be asked for version {number}{f' (HTTP {code})' if code else ''}: try again later", ""
     if cid == GRAYWOLF:
         arch = run(["dpkg", "--print-architecture"], timeout=10.0)
         deb = f"graywolf_{number}_{arch.stdout.strip()}.deb"
         names = {ln.split()[1].lstrip("*").removeprefix("./") for ln in body.splitlines() if len(ln.split()) == 2}
-        return "" if arch.returncode == 0 and deb in names else f"version {number} has no package for this box"
+        return ("" if arch.returncode == 0 and deb in names else f"version {number} has no package for this box"), ""
     try:
         found = json.loads(body)
         if cid in _PYPI:                                    # pip checks each file against PyPI's own sha256
-            return "" if found["urls"] else f"version {number} has nothing to download at {where}"
+            return ("" if found["urls"] else f"version {number} has nothing to download at {where}"), ""
         sums = [str(a.get("digest") or "") for a in found["assets"] if a["name"] == "build.tar"]
     except (ValueError, KeyError, TypeError):
-        return f"{where} gave no usable answer for version {number}: try again later"
-    return "" if sums and sums[0].startswith("sha256:") else (
-        f"{where} states no checksum for version {number}, so its download could not be checked")
+        return f"{where} gave no usable answer for version {number}: try again later", ""
+    sha = sums[0].removeprefix("sha256:") if sums and sums[0].startswith("sha256:") else ""
+    return ("", sha) if validators.is_hex(sha, 64) else (
+        f"{where} states no checksum for version {number}, so its download could not be checked", "")
 
 
 def refused(run, config, stacks, patch: dict) -> list:
     """The lines that refuse a save: each number that it sets anew is looked up. `patch`: normalized ("" clears)."""
     return [f"{c.name}: {why}" for st in stacks for c in st.components
             if is_numbered(c.id) and (number := patch.get(c.id)) and number != number_of(config, c)
-            and (why := lookup(run, c.id, number))]
+            and (why := lookup(run, c.id, number)[0])]
+
+
+# ---- the number in effect ----------------------------------------------------------------------
+
+def in_effect(paths) -> dict:
+    """{part: {"version", "sha256"}} of the parts on the lane Manual; version "" = without a pin, Known working. A record
+    that cannot be read is none."""
+    try:
+        rec = json.loads(runtime_fs.read_text_regular(paths, paths.under(*RECORD.split("/")), max_bytes=4096))
+        return {cid: {"version": validators.version_number(rec[cid]["version"]), "sha256": str(rec[cid]["sha256"])}
+                for cid in NUMBERED if cid in rec}
+    except (OSError, ValueError, KeyError, TypeError, PathContainmentError):
+        return {}
+
+
+def signature(paths):
+    """What tells one state of the record from another; None without one."""
+    try:
+        st = os.stat(paths.under(*RECORD.split("/")))
+        return st.st_ino, st.st_size, st.st_mtime_ns
+    except (OSError, PathContainmentError):
+        return None
+
+
+def take(run, paths, cid: str, number: str) -> str:
+    """Put `cid` on the lane Manual at `number` ("" = Known working) for its next build. The number is asked for once
+    more, as it was saved some time ago: why it cannot be installed, "" when it is in effect now."""
+    why, sha = lookup(run, cid, number) if number else ("", "")
+    if not why:
+        _write(paths, cid, {"version": number, "sha256": sha})
+    return why
+
+
+def leave(paths, cid: str) -> None:
+    """Every other lane: `cid` is at the number that the lane names."""
+    if cid in in_effect(paths):
+        _write(paths, cid, None)
+
+
+def _write(paths, cid: str, entry) -> None:
+    with reslock.operation_lock(paths, "version-pins", "write", cid, blocking=True):
+        rec = {**in_effect(paths), cid: entry}
+        runtime_fs.atomic_write(paths, paths.under(*RECORD.split("/")),
+                                json.dumps({k: v for k, v in rec.items() if v is not None}, indent=1) + "\n")
+
+
+def stacks_of(svc, base: tuple) -> tuple:
+    """`base`, the manifest's stacks of the service `svc`, with the numbers in effect. The record is looked at every time:
+    another process may have written it."""
+    if (sig := signature(svc._paths)) is None:
+        return base
+    kept = getattr(svc, "_stacks_in_effect", None)
+    if kept is None or kept[0] != (sig, id(base)):
+        kept = svc._stacks_in_effect = ((sig, id(base)), effective(base, in_effect(svc._paths)))
+    return kept[1]
+
+
+def manifest_stacks(svc) -> tuple:
+    """The stacks as the manifest names them: for a reader that means Known working."""
+    svc.stacks()                               # reads the manifest once
+    return svc._stacks
+
+
+def effective(stacks: tuple, numbers: dict) -> tuple:
+    """`stacks` with the numbers in effect in the components that install them."""
+    by_carrier = {_CARRIER.get(cid, cid): (cid, n) for cid, n in numbers.items() if n["version"]}
+    if not by_carrier:
+        return stacks
+    return tuple(dataclasses.replace(st, components=tuple(
+        _at(c, *by_carrier[c.id]) if c.id in by_carrier else c for c in st.components))
+        if any(c.id in by_carrier for c in st.components) else st for st in stacks)
+
+
+def known_working(comp, cid: str) -> str:
+    """The number that the manifest names for the part `cid`, which the build of `comp` installs."""
+    for step in comp.build_steps:
+        argv = [str(t) for t in step.get("argv", ())]
+        for tok in argv if cid in _PYPI else ():
+            if tok.startswith(_PYPI[cid] + "=="):
+                return tok.partition("==")[2]
+        if cid in (GRAYWOLF, WEB) and len(argv) > 3 and argv[1].endswith((f"/{cid}-fetch.sh", f"/{cid}-assets.sh")):
+            return argv[3]
+    return ""
+
+
+def _at(comp, cid: str, entry: dict):
+    """`comp` with `entry`'s number of `cid` in place of the manifest's."""
+    old, new = known_working(comp, cid), entry["version"]
+    if not old or old == new:
+        return comp
+    name = _PYPI.get(cid, "")
+
+    def step_at(step: dict) -> dict:
+        argv, env = list(step.get("argv", ())), {}
+        if not name:                           # a part that is its own component has one step, the fetch
+            argv[3:] = [new, entry["sha256"] if cid == WEB else "--from-upstream"]
+            env = {"GRAYWOLF_BASE_URL": ""} if cid == GRAYWOLF else {}     # a local copy would bring its own checksums
+        elif f"{name}=={old}" in argv:
+            argv = [f"{name}=={new}" if t == f"{name}=={old}" else t for t in argv]
+        else:
+            return step
+        out = {**step, "argv": argv, **({"env": {**step.get("env", {}), **env}} if env else {})}
+        if "announce" in step:
+            out["announce"] = step["announce"].replace(old, new).replace("LHPC pin", "your pin")
+        return out
+    return dataclasses.replace(
+        comp, build_steps=tuple(step_at(st) for st in comp.build_steps),
+        build_marker=comp.build_marker.replace(f"-built-{old}", f"-built-{new}"),
+        # Sideband's. The tool's stays the manifest's: a binary install's receipt holds that file's hash.
+        build_inputs=tuple((n, new if n == name else v) for n, v in comp.build_inputs))
