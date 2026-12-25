@@ -16,6 +16,8 @@
 - Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
   console no longer starts on packages that are still being replaced, and the command says how to finish the update
 - A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
+- `install.sh` over an earlier installation checks the `state` folder also when the disk fails to answer once; a failed
+  install could then delete a folder of yours in it
 - `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
 - A dropped SSH session ends the running `lhpc` command as Ctrl-C does, its build step included (in tmux or under nohup it

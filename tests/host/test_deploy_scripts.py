@@ -668,6 +668,18 @@ def test_install_refuses_a_remainder_it_cannot_list(tmp_path, folder):
     assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
 
 
+def test_install_refuses_a_state_that_is_no_folder(tmp_path):
+    """The list of the root decides that state/ is there and is checked, also when the look at it fails."""
+    root = tmp_path / "home" / "loraham-pi-control"
+    (root / "config").mkdir(parents=True)
+    (root / "state").write_text("theirs")
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, clone_fails=True)
+    r = _run(INSTALL, ["--target", str(root), "--no-service"], tmp_path / "home", fb)
+    assert r.returncode != 0 and "state cannot be read" in r.stderr and "1/4" not in r.stdout, r.stdout + r.stderr
+    assert (root / "state").read_text() == "theirs"
+
+
 def test_install_rollback_stops_the_units_it_started(tmp_path):
     """An install interrupted after it started the console (here: SIGTERM from the fake `loginctl`, the command after
     the start): the rollback stops and disables every unit while its file is still there, then removes the file.
