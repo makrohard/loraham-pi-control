@@ -432,13 +432,13 @@
       .then(function (d) {
         if (inflightCtl !== ctl) return;            // no longer the owner: a stop() intervened
         inflightCtl = null;
-        if (!d) return;
+        if (!d) { renderFolded(null); return; }
         apply(d);                                   // reads prev (rates), records new baselines
         renderFolded(d);
         prev = prev || {};
         prev.ts = d.ts;
       })
-      .catch(function () { if (inflightCtl === ctl) inflightCtl = null; });
+      .catch(function () { if (inflightCtl === ctl) { inflightCtl = null; renderFolded(null); } });
   }
   function resetDynamic() {
     hideOptionalRows();
