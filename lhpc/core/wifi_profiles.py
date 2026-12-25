@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from . import ap_network, ap_switch
+from . import ap_network, ap_switch, net_devices
 from .service_base import ActionResult
 
 _SECURITY = "802-11-wireless-security"
@@ -39,7 +39,9 @@ def _stored(svc, uuid: str) -> dict | ActionResult:
     """The stored network with this id, or why it cannot be changed."""
     if not ("forget" in ap_switch.actions(svc) and svc._network_authorized()):
         return ActionResult(False, "network controls are not available on this box")
-    return next((c for c in svc._nm_connections() if c["uuid"] == uuid and c["type"].startswith("802-11-wireless")
+    if (conns := net_devices.connections(svc)) is None:
+        return ap_network.unlisted_refusal("change this network")
+    return next((c for c in conns if c["uuid"] == uuid and c["type"].startswith("802-11-wireless")
                  and c["name"] not in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE)),
                 ActionResult(False, "no stored Wi-Fi network with that id"))
 

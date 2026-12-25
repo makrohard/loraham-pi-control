@@ -12,7 +12,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
-HOME, CLUB, OWN = (f"{n}1111111-1111-1111-1111-111111111111" for n in "123")
+HOME, CLUB, OWN, CABLE = (f"{n}1111111-1111-1111-1111-111111111111" for n in "1235")
 PSK = "correct horse 7"
 SEC = "802-11-wireless-security"
 
@@ -43,7 +43,7 @@ class _Nm:
             case ["-t", "-f", "PERMISSION,VALUE", *_]:
                 return 0, "".join(f"{a}:{self.allowed}\n" for a in ControllerService._NET_ACTIONS)
             case ["-t", "-f", fields, "connection", "show"] if fields.startswith("UUID,NAME"):
-                return 0, "".join(f"{u}:{p['id'].replace(':', chr(92) + ':')}:802-11-wireless:{p['connection.autoconnect']}:0\n"
+                return 0, "".join(f"{u}:{p['id'].replace(':', chr(92) + ':')}:{p.get('type', '802-11-wireless')}:{p['connection.autoconnect']}:0\n"
                                   for u, p in self.profiles.items())
             case ["-t", "-f", fields, "connection", "show", *uuids] if fields.startswith("connection.uuid,"):
                 blocks = []
@@ -143,11 +143,11 @@ def test_a_refused_auto_join_says_so(box):
 
 @pytest.mark.parametrize("change", [lambda s, u: s.network_autojoin(u, False), lambda s, u: s.network_password(u, PSK)],
                          ids=["Auto-join", "password"])
-@pytest.mark.parametrize("which, allowed", [(OWN, "yes"), ("4" + HOME[1:], "yes"), (HOME, "no")],
-                         ids=["the access point", "an unknown one", "not authorized"])
+@pytest.mark.parametrize("which, allowed", [(OWN, "yes"), (CABLE, "yes"), ("4" + HOME[1:], "yes"), (HOME, "no")],
+                         ids=["the access point", "a cable's", "an unknown one", "not authorized"])
 def test_only_a_stored_network_is_changed_and_only_with_permission(box, change, which, allowed):
     svc, nm = box
-    nm.allowed = allowed
+    nm.allowed, nm.profiles[CABLE] = allowed, {**nm.wifi("Wired"), "type": "802-3-ethernet"}
     assert not change(svc, which).ok and not nm.changed()
 
 

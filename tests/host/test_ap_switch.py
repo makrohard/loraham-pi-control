@@ -798,6 +798,16 @@ def test_a_stored_network_that_is_not_described_is_no_way_back(pc):
     assert "from then on this box cannot be reached" in _loses_the_box(svc) and ap_switch.no_way_in(view, view["ap"])
 
 
+@pytest.mark.parametrize("change", [lambda s: s.network_autojoin(HOME, True), lambda s: s.network_password(HOME, PSK),
+                                    lambda s: s.network_forget(HOME)], ids=["Auto-join", "password", "Forget"])
+def test_a_stored_network_is_not_called_gone_when_networkmanager_does_not_list_them(pc, change):
+    """Who reads that it is gone joins it again, with a password typed once more."""
+    svc, nm, _ = pc
+    nm.mute, svc._net_cap_cache = {"profiles"}, None
+    res = change(svc)
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"} and "did not list" in res.summary and nm.did("modify", "delete", "edit") == []
+
+
 def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc):
     svc, nm, _ = pc
     _made(svc, nm)

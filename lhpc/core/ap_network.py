@@ -217,6 +217,11 @@ def unread_refusal(what: str = "start the AP") -> ActionResult:
                         data={"reason": REASON_UNREAD})
 
 
+def unlisted_refusal(what: str) -> ActionResult:
+    return ActionResult(False, f"Cannot {what}: NetworkManager did not list this box's networks. Try again in a minute",
+                        data={"reason": REASON_UNREAD})
+
+
 def old_address(svc, stored: str, act: dict) -> str:
     """The address to come back to: the one the AP runs on (`act`, from `active`), else its profile's `stored` one."""
     running = act.get("address") if act.get("name") == _name(svc) else ""
