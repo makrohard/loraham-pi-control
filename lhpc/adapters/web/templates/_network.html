@@ -83,8 +83,10 @@
         {{ cmdbox('network-authorize', nv.install) }}
       </div>
     {% endif %}
+    {% set ap_is_on = nv.mode == 'ap' or (nv.ap and nv.ap_auto) %}
     {% if nv.authorized %}
-    {% if nv.outcome and nv.outcome.uuid %}
+    {# "switched off" is old news once the access point is on again #}
+    {% if nv.outcome and nv.outcome.uuid and not (nv.outcome.ok and nv.outcome.op in ('off', 'remove') and ap_is_on) %}
       <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' or nv.outcome.note or nv.outcome.left_out else '' }}">
         {% set ap_start = nv.outcome.op == 'ap' %}
         {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
@@ -136,7 +138,6 @@
     {% endif %}
     {% endif %}
 
-    {% set ap_is_on = nv.mode == 'ap' or (nv.ap and nv.ap_auto) %}
     {% set waits_for = nv.looks|default([]) %}
     {% set locked = nv.mode == 'ap' and nv.off_refused and not at_box %}
     <section class="cfgsec" id="network-ap">

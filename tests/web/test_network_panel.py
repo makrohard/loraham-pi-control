@@ -529,6 +529,17 @@ def test_the_panel_shows_how_off_remove_and_a_look_ended(panel, outcome, says):
     assert says in text and "Last join" not in text and "checkbox was off" not in text
 
 
+@pytest.mark.parametrize("over, shown", [
+    ({"mode": "ap"}, False), ({"ap_auto": True}, False), ({}, True)], ids=["runs", "waits", "off"])
+@pytest.mark.parametrize("op", ["off", "remove"])
+def test_an_access_point_that_is_on_again_is_not_called_switched_off(panel, op, over, shown):
+    def text(**outcome):
+        view = _view(ap="lhpc-hotspot", devices=[_row("wifi", "wlan0")], outcome={"uuid": "U1", "console": "off", "op": op, **outcome}, **over)
+        return " ".join(panel(view).text.split())
+    assert ("Access point: " + {"off": "switched off.", "remove": "removed."}[op] in text(ok=True)) is shown
+    assert "could not be done" in text(ok=False, error="could not be done")                    # one that failed stays
+
+
 def test_the_panel_says_what_a_join_left_to_do(panel):
     outcome = {"uuid": "U1", "op": "connect", "ok": True, "console": "off", "ssid": "Club", "address": "192.168.7.5/24"}
     seg = panel(_view(devices=[_row("wifi", "wlan0")], outcome={**outcome, "note": "join it again"}))
