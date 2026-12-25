@@ -11,7 +11,6 @@ import datetime as _dt
 import ipaddress
 import json
 from dataclasses import dataclass
-from pathlib import Path
 
 from . import commands, exposure_hints, pki
 from .config import WebserverConfig
@@ -1032,15 +1031,17 @@ def live_config(paths: Paths) -> str:
     return runtime_fs.read_text_regular(paths, paths.under(*NGINX_CONF))
 
 
-def promote_config(paths: Paths) -> Path:
+def promote_config(paths: Paths) -> dict:
     """Atomically promote the validated staged config to the live path (same-dir rename over
-    the previous file). Only ever called AFTER a successful `nginx -t` on the staged file."""
+    the previous file). Only ever called AFTER a successful `nginx -t` on the staged file. Returns the applied record from
+    before, read under the same lock: a record that a later Apply writes is never taken for it."""
     from . import proxy_rerender, runtime_fs
     with live_lock(paths):
+        before = read_applied(paths)
         proxy_rerender.note_replaced(paths)
         runtime_fs.rename_leaf(paths, paths.under(*NGINX_CONF_STAGED), paths.under(*NGINX_CONF),
                                replace=True)
-    return paths.under(*NGINX_CONF)
+    return before
 
 
 # --------------------------------------------------------------------------- reload

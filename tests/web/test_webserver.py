@@ -841,6 +841,26 @@ def test_an_older_apply_or_a_verify_never_replaces_a_newer_record(moving, monkey
     assert _recorded(moving) == [("0.0.0.0", "no-auth")]
 
 
+def test_an_apply_that_ends_later_keeps_the_record_of_the_newer_one(moving, monkeypatch):
+    """A whole second Apply right after the first one put its config file in place: its record is not the one from before."""
+    moving.fake.held = {8443: "127.0.0.1", 8444: "0.0.0.0"}                # as saved: nginx only reloads
+    promote, newer = webserver.promote_config, []
+
+    def apply(mode):
+        config.save_stackweb_config(moving.paths, "meshcom@r1", mode="public", port=8444, access_mode=mode)
+        return ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply()
+
+    def promote_then_a_newer_one(paths):
+        before = promote(paths)
+        if not newer:
+            newer.append(None)
+            newer[0] = apply("no-auth")
+        return before
+    monkeypatch.setattr(webserver, "promote_config", promote_then_a_newer_one)
+    assert apply("auth-everywhere").ok and newer[0].ok
+    assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
 def test_an_unreadable_config_file_leaves_no_record(moving, monkeypatch):
     """The record from before would name listeners that nginx no longer has."""
     moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))

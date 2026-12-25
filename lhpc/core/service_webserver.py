@@ -1561,7 +1561,7 @@ class WebserverOpsMixin:
         remaining = [sid for sid, c in self.config().stackweb.items() if c.enabled and c.remote]
         detail = ([f"  disabled stack web-UI proxy: {sid}" for sid in disabled]
                   + [f"  STILL REMOTE (reset failed): {sid}" for sid in remaining])
-        _ws.promote_config(self._paths)
+        before = _ws.promote_config(self._paths)
         if _ws.nginx_master_active(self._paths):
             state, rmsg = _ws.reload(self._system, self._paths)
             if state == "reloaded":
@@ -1602,7 +1602,7 @@ class WebserverOpsMixin:
                     detail.append(f"  console listener still exposed on port {console_port}")
                 if proven:
                     # An activation like an apply: record the policy.
-                    self._record_applied(applied, _ws.render_nginx_config(self._paths, cfg, proxies),
+                    self._record_applied(before, _ws.render_nginx_config(self._paths, cfg, proxies),
                                          self._ws_policy(proxies, config))
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
                                         "(loopback-only config reloaded and proven)",
@@ -1973,11 +1973,10 @@ class WebserverOpsMixin:
         if not ok:
             return ActionResult(False, "nginx config validation failed; previous proven "
                                 f"configuration remains active ({msg})")
-        _ws.promote_config(self._paths)
+        applied = _ws.promote_config(self._paths)
         # When nginx holds a listener on the other side (loopback or 0.0.0.0), a reload cannot bind the new address: it
         # keeps the old one and logs false errors. So when the last applied snapshot shows that the listener is ours
         # (the same port on the other side), skip the reload: the restart below moves it. In any doubt, reload.
-        applied = _ws.read_applied(self._paths)
         record = functools.partial(self._record_applied, applied, _ws.render_nginx_config(self._paths, cfg, proxies), policy)
 
         def _flipped(prev: dict, port, remote: bool) -> bool:
@@ -2140,8 +2139,7 @@ class WebserverOpsMixin:
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config invalid — not starting ({msg})")
-        applied = _ws.read_applied(self._paths)
-        _ws.promote_config(self._paths)
+        applied = _ws.promote_config(self._paths)
         was_running = _ws.nginx_master_active(self._paths)
         bound = _ws.NGINX_START_TIMEOUT_S
         r = self._system.runner.run(["systemctl", "--user", "enable", "--now", "lhpc-nginx.service"], bound)
