@@ -608,3 +608,11 @@ def test_platformios_build_cache_reaches_a_step_only_when_set(cache):
     out = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True,
                          timeout=60, check=False).stdout
     assert out.strip() == f"[{cache or 'unset'}]"
+
+
+def test_the_runner_hands_the_text_over_on_stdin_and_a_command_that_reads_none_still_ends():
+    text = "set x y\nquit\n"
+    run = RealCommandRunner().run
+    assert run([sys.executable, "-c", "import sys; print(sys.stdin.read().count(chr(10)))"], 20.0, stdin_text=text).stdout == "2\n"
+    assert run([sys.executable, "-c", "print(1)"], 20.0, stdin_text=text).returncode == 0
+    assert run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], 20.0).stdout == "''\n", "no text: nothing to read"

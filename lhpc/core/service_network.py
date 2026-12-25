@@ -40,7 +40,7 @@ import socket
 import time
 from typing import ClassVar
 
-from . import ap_network, ap_switch, net_devices, runtime_fs
+from . import ap_network, ap_switch, net_devices, runtime_fs, wifi_profiles
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -111,8 +111,9 @@ class NetworkOpsMixin:
         """The values of one `nmcli -g` field: nmcli joins them with " | " on one line."""
         return [v.strip() for ln in out.splitlines() for v in ln.split(" | ")] or [""]
 
-    def _nmcli(self, args: list, timeout: float = 15.0):
-        r = self._system.runner.run(["nmcli", *args], timeout)
+    def _nmcli(self, args: list, timeout: float = 15.0, **stdin):
+        """(rc, stdout, stderr) of nmcli. `stdin_text`: what it reads, for a password that no process list may show."""
+        r = self._system.runner.run(["nmcli", *args], timeout, **stdin)
         return (getattr(r, "returncode", 1), (getattr(r, "stdout", "") or ""),
                 (getattr(r, "stderr", "") or ""))
 
@@ -370,8 +371,9 @@ class NetworkOpsMixin:
         if name:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", name])
             view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
-        stored = [c for c in self._nm_connections()
-                  if c["type"].startswith("802-11-wireless")
+        conns = self._nm_connections()
+        view["ap_auto"] = bool(net_devices.ap_profile(self, conns).get("autoconnect"))      # it starts by itself
+        stored = [c for c in conns if c["type"].startswith("802-11-wireless")
                   and c["name"] not in (self.AP_PROFILE, self.HOTSPOT_PROFILE)]
         view["cuts"] = ({} if view["mode"] == "ap" else
                         net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in stored if c["autoconnect"]}))
@@ -1026,6 +1028,14 @@ class NetworkOpsMixin:
                 self._safe_unlink(self._net_preferred_path())
             self._net_view_invalidate()
             return ActionResult(True, f"forgot '{target['name']}'")
+
+    @invalidates_snapshot
+    def network_autojoin(self, uuid: str, on: bool, ask: bool = False) -> ActionResult:
+        return wifi_profiles.set_autojoin(self, uuid, on, ask)
+
+    @invalidates_snapshot
+    def network_password(self, uuid: str, psk: str) -> ActionResult:
+        return wifi_profiles.set_password(self, uuid, psk)
 
     def _ap_idle(self, device: str) -> bool:
         """True ONLY when the AP provably has no associated station: `iw dev <dev> station

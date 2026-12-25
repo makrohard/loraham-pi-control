@@ -1,0 +1,90 @@
+"""The stored Wi-Fi networks of the box: where each keeps its password, whether it joins by itself, and a new password.
+
+NetworkManager's profiles are the only store. A change touches that one profile, and a desktop's Wi-Fi menu shows it too."""
+from __future__ import annotations
+
+import re
+
+from . import ap_switch
+from .service_base import ActionResult
+
+_SECURITY = "802-11-wireless-security"
+_FLAGS = f"{_SECURITY}.psk-flags"
+_PASSWORD = re.compile(r"[!-~][ -~]{6,61}[!-~]|[0-9A-Fa-f]{64}")
+_KEPT = {"0": "system", "1": "keyring", "2": "asked", "4": "asked"}      # NetworkManager's flags; 4: not required
+
+
+def wifi_details(svc, uuids: list) -> dict[str, dict]:
+    """{uuid: {password, flags}} of stored Wi-Fi networks, from one nmcli call. nmcli stops at the first one that is
+    gone, so a missing entry means "not known". `password`: "system" (stored for the whole box) | "keyring" (a desktop user's) | "asked" (at every join) |
+    "none" (an open network) | "other" (a company login, WEP)."""
+    if not uuids:
+        return {}
+    _rc, out, _err = svc._nmcli(["-t", "-f", f"connection.uuid,{_SECURITY}.key-mgmt,{_FLAGS}", "connection", "show", *uuids])
+    found: dict[str, dict] = {}
+    for block in out.split("\n\n"):
+        got = {name: value for name, *rest in map(svc._nm_split, block.splitlines()) for value in [":".join(rest)]}
+        key, flags = got.get(f"{_SECURITY}.key-mgmt", ""), got.get(_FLAGS, "").split(" ")[0]
+        if uuid := got.get("connection.uuid", ""):
+            found[uuid] = {"flags": flags, "password": "none" if key in ("", "owe") else
+                           _KEPT.get(flags, "other") if key in ("wpa-psk", "sae") else "other"}
+    return found
+
+
+def _stored(svc, uuid: str) -> dict | ActionResult:
+    """The stored network with this id, or why it cannot be changed."""
+    if not ("forget" in ap_switch.actions(svc) and svc._network_authorized()):
+        return ActionResult(False, "network controls are not available on this box")
+    return next((c for c in svc._nm_connections() if c["uuid"] == uuid and c["type"].startswith("802-11-wireless")
+                 and c["name"] not in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE)),
+                ActionResult(False, "no stored Wi-Fi network with that id"))
+
+
+def set_autojoin(svc, uuid: str, on: bool, ask: bool) -> ActionResult:
+    """Whether the box joins this network by itself. `ask`: when switching it off leaves the box no way into a network,
+    return the question instead (`data["ask"]`)."""
+    if isinstance(target := _stored(svc, uuid), ActionResult):
+        return target
+    svc._net_view_invalidate()
+    if ask and not on and (why := ap_switch.no_way_in(svc.network_view(), target["name"])):
+        return ActionResult(True, f"Switch Auto-join of '{target['name']}' off?", data={"ask": True}, details=[f"  [warn] {why}"])
+    stack, err = svc._net_op_lock("network-autojoin", target["name"])
+    if err:
+        return ActionResult(False, f"Cannot change Auto-join: {err}")
+    with stack:
+        rc, _out, cerr = svc._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes" if on else "no"])
+        svc._net_view_invalidate()
+    if rc != 0:
+        return ActionResult(False, f"Auto-join of '{target['name']}' was not changed: {cerr.strip()[:200]}")
+    return ActionResult(True, f"Auto-join of '{target['name']}' is {'on' if on else 'off'}")
+
+
+def set_password(svc, uuid: str, psk: str) -> ActionResult:
+    """Replace the password of a stored network; the box uses it at the next join. It reaches nmcli's editor on stdin, so
+    no process list has it, and the editor's output, which can repeat it, goes nowhere."""
+    if not _PASSWORD.fullmatch(psk):        # a line break would be one more command to the editor
+        return ActionResult(False, "The password needs 8 to 63 printable ASCII characters without a space at either end, "
+                                   "or 64 hexadecimal digits")
+    if isinstance(target := _stored(svc, uuid), ActionResult):
+        return target
+    name = target["name"]
+    stack, err = svc._net_op_lock("network-password", name)
+    if err:
+        return ActionResult(False, f"Cannot change the password: {err}")
+    with stack:
+        got = wifi_details(svc, [uuid]).get(uuid)
+        if got is None:
+            return ActionResult(False, f"Cannot change the password of '{name}': NetworkManager does not describe it; try again")
+        if why := {"none": "it is an open network", "other": "set its login up in the system's own settings"}.get(got["password"]):
+            return ActionResult(False, f"'{name}' has no Wi-Fi password to change here: {why}")
+        # The editor keeps a password that belongs to a keyring out of the system, so the flags change first.
+        moved = got["flags"] != "0"
+        if moved and svc._nmcli(["connection", "modify", uuid, _FLAGS, "0"])[0] != 0:
+            return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager refused it")
+        _rc, out, _err = svc._nmcli(["connection", "edit", uuid], stdin_text=f"set {_SECURITY}.psk {psk}\nsave persistent\nquit\n")
+        svc._net_view_invalidate()
+        if f"({uuid}) successfully updated" in out:         # the editor ends with 0 either way
+            return ActionResult(True, f"The password of '{name}' is changed. The box uses it at the next join")
+        back = not moved or svc._nmcli(["connection", "modify", uuid, _FLAGS, got["flags"]])[0] == 0
+    return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager did not store it" + (
+        "" if back else ". The network has no password now: enter it again"))

@@ -75,8 +75,8 @@ class Listener:
 
 
 class CommandRunner(Protocol):
-    def run(self, argv: list[str], timeout: float,
-            cwd: str | None = None, env: dict | None = None) -> CommandResult: ...
+    def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
+            stdin_text: str | None = None) -> CommandResult: ...
 
 
 class ProcFs(Protocol):
@@ -298,14 +298,16 @@ def _ends_with_the_wait(pid):
 
 
 class RealCommandRunner:
-    def run(self, argv: list[str], timeout: float,
-            cwd: str | None = None, env: dict | None = None) -> CommandResult:
+    def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
+            stdin_text: str | None = None) -> CommandResult:
+        """`stdin_text`: a few lines the command reads, a secret among them; it is in no result and no message."""
         import os
         import threading
         try:
             proc = subprocess.Popen(
                 argv,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL if stdin_text is None else subprocess.PIPE,
                 cwd=cwd, env={**_FIXED_ENV, **(env or {})}, shell=False,
                 # Own session/group so a timeout can terminate the whole child TREE, not
                 # just the direct child (which would orphan a build's sub-processes).
@@ -328,6 +330,12 @@ class RealCommandRunner:
                    for s, buf in ((proc.stdout, out), (proc.stderr, err))]
         for t in threads:
             t.start()
+        if proc.stdin is not None:
+            try:
+                with proc.stdin as sink:        # fits a pipe, so a command that never reads does not block it
+                    sink.write((stdin_text or "").encode())
+            except OSError:                     # it ended without reading
+                pass
         timed_out = False
         termination = ""
         try:
@@ -1010,8 +1018,8 @@ class FakeSystem:
     absent_group_names: frozenset[str] = frozenset()              # groups the system does not have (a PC)
 
     # CommandRunner
-    def run(self, argv: list[str], timeout: float,
-            cwd: str | None = None, env: dict | None = None) -> CommandResult:
+    def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
+            stdin_text: str | None = None) -> CommandResult:
         self.calls.append(list(argv))
         return self.commands.get(
             tuple(argv),

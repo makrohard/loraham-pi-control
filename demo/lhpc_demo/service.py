@@ -108,7 +108,7 @@ class _BoxCommands:
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner
 
-    def run(self, argv, timeout, cwd=None, env=None):
+    def run(self, argv, timeout, cwd=None, env=None, stdin_text=None):
         from lhpc.core.probes.backends import CommandResult
         argv = list(argv)
         loads = argv[:3] == ["nginx", "-s", "reload"] or (argv[:2] == ["systemctl", "--user"] and argv[-1] == self._UNIT
@@ -119,7 +119,7 @@ class _BoxCommands:
             return CommandResult(returncode=0, stdout="", stderr="")
         if argv[0] == "curl" and argv[-1].endswith("/releases/latest"):
             return CommandResult(returncode=0, stdout=json.dumps({"tag_name": self._svc._latest_release(argv[-1])}), stderr="")
-        return self._inner.run(argv, timeout, cwd=cwd, env=env)
+        return self._inner.run(argv, timeout, cwd=cwd, env=env, stdin_text=stdin_text)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)

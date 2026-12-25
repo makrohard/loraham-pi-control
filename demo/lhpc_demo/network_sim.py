@@ -1,6 +1,6 @@
 """A simulated NetworkManager for the demo's Network panel: the boxes a visitor can choose (`BOXES`), each with its network
 devices, its stored profiles and the networks in range, and the answers of the `nmcli` and `ip` commands lhpc sends
-(core/service_network.py, core/net_devices.py, core/ap_network.py, core/ap_switch.py). The view and every button are the
+(core/service_network.py, core/net_devices.py, core/ap_network.py, core/ap_switch.py, core/wifi_profiles.py). The view and every button are the
 real console's, on these answers. A command it does not know is an error, as nmcli's own usage error."""
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import uuid as _uuid
 from lhpc.core.probes.backends import CommandResult
 
 _WIFI, _DEVICE = "802-11-wireless", "wlan0"
+_KEY, _FLAGS = f"{_WIFI}-security.key-mgmt", f"{_WIFI}-security.psk-flags"
 _AP = "lhpc-ap"
 _CLIENT_ADDRESS, _CABLE_ADDRESS = "192.168.1.50/24", "192.168.1.23/24"
 SYSFS = "/sys/class/net/"
@@ -33,7 +34,7 @@ def _profile(name: str, ssid: str = "", autoconnect: str = "no", card: str = "",
     return {"connection.uuid": str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"{name}.demo.invalid")), "connection.id": name,
             "connection.type": _WIFI, "connection.autoconnect": autoconnect, "connection.autoconnect-priority": "0",
             "connection.interface-name": card, "802-11-wireless.ssid": ssid or name, "ipv4.method": "auto",
-            "ipv4.addresses": "", **more}
+            "ipv4.addresses": "", _KEY: "", _FLAGS: "0", **more}
 
 
 # The columns of `nmcli -f … connection show` that lhpc asks for, by property.
@@ -64,8 +65,8 @@ class NetworkSim:
         self._profiles = [_profile(_AP, self._hostname, "yes", _DEVICE, **{"ipv4.method": "shared",
                                    "ipv4.addresses": "10.42.0.1/24"})] if own_ap else []
         if spec["cards"]:
-            self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not own_ap else "no")
-                               for name in ("demo-wifi", "demo-workshop")]
+            self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not own_ap else "no",
+                                        **{_KEY: "wpa-psk"}) for name in ("demo-wifi", "demo-workshop")]
         self._on = {card: self.find(name)["connection.uuid"] if name else "" for card, name in spec["cards"].items()}
 
     def sys_file(self, path: str) -> str | None:
@@ -112,24 +113,29 @@ class NetworkSim:
             if free:
                 self._on[card] = max(free, key=lambda p: int(p["connection.autoconnect-priority"]))["connection.uuid"]
 
-    def run(self, argv, timeout, cwd=None, env=None):
+    def run(self, argv, timeout, cwd=None, env=None, stdin_text=None):
         if list(argv) == ["ip", "-4", "-o", "addr", "show"]:
             here = {"eth0": _CABLE_ADDRESS if self._cable else "", **{c: self._address(c) for c in self._on}}
             return CommandResult(returncode=0, stderr="", stdout="1: lo    inet 127.0.0.1/8 scope host lo\n" + "".join(
                 f"{i}: {d}    inet {a} scope global {d}\n" for i, (d, a) in enumerate(here.items(), 2) if a))
         if argv[:1] != ["nmcli"]:
             return self._inner.run(argv, timeout, cwd=cwd, env=env)
-        rc, out = self._answer(list(argv[1:]))
+        rc, out = self._answer(list(argv[1:]), stdin_text or "")
         return CommandResult(returncode=rc, stdout=out, stderr="" if rc == 0 else "Error: simulated nmcli: no such connection"
                              if rc == 10 else "Error: not simulated in the demo")
 
-    def _answer(self, args: list) -> tuple[int, str]:
+    def _answer(self, args: list, typed: str) -> tuple[int, str]:
         match args:
             case ["-t", "-f", fields, "connection", "show", *active] if active in ([], ["--active"]):
                 where = {uuid: card for card, uuid in self._on.items() if uuid}
                 rows = [{**{c: p[k] for c, k in _COLUMNS.items()}, "DEVICE": where.get(p["connection.uuid"], "")}
                         for p in self._profiles if not active or p["connection.uuid"] in where]
                 return 0, "".join(_terse(r[f] for f in fields.split(",")) + "\n" for r in rows)
+            case ["-t", "-f", fields, "connection", "show", *uuids]:
+                found = [self.find(uuid) for uuid in uuids]
+                known = found[:found.index(None)] if None in found else found        # nmcli stops at one that is gone
+                return 10 if None in found else 0, "\n".join(
+                    "".join(_terse((f, p[f])) + "\n" for f in fields.split(",")) for p in known)
             case ["-g", fields, "connection", "show", key]:
                 p = self.find(key)
                 return (0, "".join(p[f] + "\n" for f in fields.split(","))) if p else (10, "")
@@ -152,6 +158,10 @@ class NetworkSim:
                     return 10, ""
                 p.update(zip(pairs[::2], pairs[1::2], strict=True))
                 return 0, ""
+            case ["connection", "edit", key] if typed:        # a new password: the demo keeps none
+                if (p := self.find(key)) is None:
+                    return 10, ""
+                return 0, f"Connection '{p['connection.id']}' ({p['connection.uuid']}) successfully updated.\n"
             case ["connection", "down" | "delete" as verb, key]:
                 p = self.find(key)
                 if p is None or (verb == "down" and p["connection.uuid"] not in self._on.values()):

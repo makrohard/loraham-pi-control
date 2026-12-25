@@ -305,6 +305,23 @@ def boxes():
     out["reset"] = [json.loads(bridge.boxes())["box"], svc.is_installed("kiss")]
     return out
 
+def wifi_profiles():
+    # A stored network's password, Auto-join and the question before the last one is switched off, on the PC's box.
+    global svc
+    from lhpc.core.wifi_profiles import wifi_details
+    assert bridge.set_box("pc") == "ok"
+    svc = bridge._svc
+    stored = {c["name"]: c["uuid"] for c in svc.network_view()["stored"]}
+    home = stored["demo-wifi"]
+    svc.network_autojoin(home, True)
+    did = {"kept": [d["password"] for d in wifi_details(svc, list(stored.values())).values()],
+           "password": svc.network_password(home, "a-demo-wifi-key"), "ask": svc.network_autojoin(home, False, ask=True)}
+    svc.network_autojoin(home, False)
+    did["joins"] = [c["autoconnect"] for c in svc.network_view()["stored"]]
+    did = {k: [v.ok, v.summary, v.data, v.details] if hasattr(v, "ok") else v for k, v in did.items()}
+    reset()
+    return did
+
 def gates():
     # What lhpc itself checks and changes around a switch: the firewall before the AP, the console's access on a join.
     did = {}
@@ -407,6 +424,7 @@ def after_reset():
 part(forms)
 part(network)
 part(boxes)
+part(wifi_profiles)
 part(gates)
 # With a gpsd set that nobody reaches, lhpc's own monitor has all its fields.
 assert svc.set_gps(source="gpsd", host="127.0.0.1", port=2947).ok
@@ -481,6 +499,13 @@ def test_every_network_button_shows_its_result(views):
     assert "10.55.0.0/24" in steps["ap-restart"][1] and steps["ap-restart"][2:] == ["10.66.0.1/24", ["network-ap-cidr"]]
     assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
     assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]
+
+
+def test_the_demos_stored_networks_take_a_new_password_and_auto_join(views):
+    got = views["wifi_profiles"]
+    assert got["kept"] == ["system", "system"] and got["password"][0] is True
+    assert got["ask"][0] and got["ask"][2] == {"ask": True} and "Without a cable" in got["ask"][3][0]
+    assert got["joins"] == [False, False]
 
 
 def test_every_box_of_the_demo_shows_its_network_panel(views):
