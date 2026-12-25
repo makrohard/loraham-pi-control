@@ -1391,13 +1391,14 @@ def radio_dependents(svc, band: str, inst=None):
             continue
         insts = [commands.Instance(r) for r in sorted({i.rid for i in commands.stack_instances(stk, svc._paths)} | {
             r for s, r, _c, _p in procs if s == stk.id}, key=commands.rid_number)]
-        if instances.fixed_ports_only(stk):      # the one node: its owner and each member on the daemon,
-            own, cfg = instances.recorded_radio(svc._paths, stk.id, rids), svc.stack(stk.id)          # members first
+        if instances.fixed_ports_only(stk):      # the one node: its owner and each member, members first
+            own = instances.recorded_radio(svc._paths, stk.id, rids)
             insts = tuple(commands.Instance(r) for r in sorted({i.rid for i in insts} | instances.recorded(svc, stk.id),
-                                                               key=lambda r: (r == own, commands.rid_number(r)))
-                          if instances.access(svc, cfg, r) == "daemon")
+                                                               key=lambda r: (r == own, commands.rid_number(r))))
+        cfg = svc.stack(stk.id)                  # as configured: an instance on backend `spi` keeps running
         for i in insts:
-            if i.rid in rids and any(instances.instance_runs(svc, c, i, band) for c in stk.components if c.process):
+            if (i.rid in rids and instances.access(svc, cfg, i.rid) == "daemon"
+                    and any(instances.instance_runs(svc, c, i, band) for c in stk.components if c.process)):
                 out.append(f"{stk.id}@{i.rid}")
     return out
 

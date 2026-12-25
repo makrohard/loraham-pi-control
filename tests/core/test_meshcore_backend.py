@@ -12,7 +12,7 @@ import tomllib
 import pytest
 import radios_fixture
 
-from lhpc.core import instances, radios, spi_mode, usb_access
+from lhpc.core import instances, radio_start, radios, spi_mode, usb_access
 from lhpc.core.model import ResourceMode
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -151,6 +151,14 @@ def test_a_daemon_stop_names_the_node_only_while_it_runs_on_the_daemon(tmp_path)
     for spi, orphaned in ((("r1",), []), ((), ["meshcore"])):
         with _box(tmp_path / str(len(spi)), (NODE, "r1"), spi=spi) as svc:
             assert svc.stop_dependents("daemon") == svc.stop_dependents("daemon", bands={"868"}) == orphaned
+
+
+@pytest.mark.parametrize("who", [NODE, MESHTASTIC])
+def test_a_daemon_stop_leaves_the_node_that_drives_its_radio_itself(tmp_path, who):
+    # two equal sticks: r2 on `spi`, r3 on the daemon
+    with _box(tmp_path, (who, "r2"), (who, "r3"), spi=("r1", "r2")) as svc:
+        for band in ("868", ""):                          # the band's daemons, every daemon
+            assert radio_start.daemon_dependents(svc, "daemon", band, None, None) == [f"{who[0]}@r3"]
 
 
 # -- the host's file ------------------------------------------------------------------------------------------
