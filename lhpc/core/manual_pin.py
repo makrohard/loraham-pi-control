@@ -46,7 +46,11 @@ def normalize(stacks, target: str, components, remotes: dict, pins: dict) -> tup
 
 def lookup(run, paths, remote: str, sha: str) -> str:
     """Why `sha` cannot be pinned at `remote`, "" when it is a commit there. Asks for that one commit (no files), in a
-    repository that is removed again."""
+    repository that is removed again. An address edited by hand is checked first, as before every use of git."""
+    try:
+        remote = validators.remote_url(remote, field="its address in local.toml")
+    except validators.ValidationError as exc:
+        return str(exc)
     try:
         runtime_fs.mkdir(paths, "state")
         tmp = tempfile.mkdtemp(prefix="lhpc-pin-", dir=str(paths.under("state")))
@@ -60,7 +64,7 @@ def lookup(run, paths, remote: str, sha: str) -> str:
         if "not our ref" in got.stderr:
             return f"{remote} has no commit {sha[:9]}"
         if got.returncode != 0:
-            return f"{remote} could not be asked for the commit {sha[:9]}, try again later"
+            return f"{remote} could not be asked for the commit {sha[:9]}: check the address, or try again later"
         kind = run(["git", "-C", tmp, "cat-file", "-t", sha], timeout=10.0)
         return "" if kind.returncode == 0 and kind.stdout.strip() == "commit" else f"{sha[:9]} is no commit in {remote}"
     finally:

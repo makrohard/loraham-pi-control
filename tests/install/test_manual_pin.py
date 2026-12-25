@@ -108,8 +108,17 @@ def test_what_is_no_commit_there_is_refused_and_nothing_is_saved(box, value, why
 
 def test_a_repository_that_does_not_answer_saves_nothing(box):
     refused = box.save("t", pins={"lib": box.main})
-    assert not refused.ok and any("lib: " in line and "try again later" in line for line in refused.details)
+    assert not refused.ok and any(
+        "lib: " in line and "check the address" in line and "try again later" in line for line in refused.details)
     assert not box.local.exists()
+
+
+def test_a_hand_edited_address_that_is_not_allowed_is_never_asked(box, tmp_path):
+    before = f'[remotes]\nlib = "file://{tmp_path}/home.git"\n'          # a repository that has the commit
+    box.local.write_text(before)
+    refused = box.save("t", pins={"lib": box.side})
+    assert not refused.ok and any(line.startswith("lib: ") and "local.toml" in line for line in refused.details)
+    assert box.asked == [] and box.local.read_text() == before
 
 
 def test_an_address_that_changes_is_asked_for_the_saved_pin(box):
