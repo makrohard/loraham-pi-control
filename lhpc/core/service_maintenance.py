@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import (
+    binary_extras,
     build_plan,
     commands,
     instances,
@@ -1361,28 +1362,8 @@ class MaintenanceOpsMixin:
             return version_pin.update_tool(self, source, apply)
         if target and self.graywolf_upstream_state(target):
             return version_pin.update_release(self, target, source, apply, build)
-        # ---- BINARY channel dispatch ----------------------------------------------------
-        # A change onto the published artifact is an install: the source planners know pinned, dev and stable only.
-        if source == self.BINARY_CHANNEL and not (target and self.on_binary_channel(target)):
-            if not target:
-                return ActionResult(
-                    False, "The binary channel installs ONE stack at a time — name the stack.",
-                    next_commands=["lhpc install daemon --yes"])
-            if err := self.channel_error(target, source):
-                why, nxt = build_plan.binary_update_refusal(self, target, err)
-                return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=nxt)
-            return self.binary_install(target, apply=apply)
-        # From binary to binary is an install too: its pin check against the index decides if the published artifact
-        # fits.
-        if target and self.on_binary_channel(target):
-            if source == self.BINARY_CHANNEL:
-                return self.binary_install(target, apply=apply)
-            # Another selector is a channel switch, which the install does: it retires the binary and clones.
-            return ActionResult(
-                False, f"'{target}' is installed from a binary — switching to the "
-                       f"{source} source channel is an install, not an update.",
-                next_commands=[f"lhpc install {target} --source {source} --yes"], data={"channel": "binary"},
-                details=[web_client.SWITCH_HINT] if target == web_client.DAEMON else [])
+        if (res := binary_extras.channel_update(self, target, source, apply, build, expect_pins)) is not None:
+            return res
         all_items = self._with_source(target)
         if not all_items:
             return self._unknown_stack(target) if target else ActionResult(

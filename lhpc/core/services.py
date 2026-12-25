@@ -18,6 +18,7 @@ from . import (
     instances,
     jobresult,
     known_bands,
+    manual_pin,
     meshcom_image,
     platforms,
     radio_start,
@@ -1295,11 +1296,11 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if stack_id and self.stack(stack_id) is None:
             return self._unknown_stack(stack_id)
         # ---- CHANNEL dispatch (before any source planning) -------------------------------
-        if source == self.BINARY_CHANNEL:
+        if manual_pin.channel(self, stack_id, source) == self.BINARY_CHANNEL:
             if not stack_id:
                 return ActionResult(False, "The binary channel installs ONE stack at a time.",
                                     next_commands=["lhpc install <stack> --source binary"])
-            return self.binary_install(stack_id, apply=apply)
+            return self.binary_install(stack_id, apply=apply, lane=source, expect_pins=expect_pins)
         # A source install over a binary install retires the artifact, but only after the checks and plans below: a
         # refused install must leave the working binary.
         _retire_note = ""

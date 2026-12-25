@@ -2296,7 +2296,7 @@ def test_binary_row_is_blocked_when_the_start_prerequisites_are_unmet(tmp_path, 
     _happy_ops(monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     monkeypatch.setattr(ControllerService, "binary_install",
-                        lambda self, sid, apply=False, locked=False:
+                        lambda self, sid, apply=False, **k:
                         ActionResult(True, f"installed {sid} from its published artifact"))
     monkeypatch.setattr(ControllerService, "_auto_install_runtime_blockers",
                         lambda self, st: (["meshtasticd is not installed"]
@@ -2319,7 +2319,7 @@ def test_a_refused_binary_row_names_the_real_source_command(tmp_path, monkeypatc
     cmds = (["lhpc self-update --apply"] if pin_mismatch else []) + [
         "lhpc install meshtastic --source pinned --yes"]
     monkeypatch.setattr(ControllerService, "binary_install",
-                        lambda self, sid, apply=False, locked=False:
+                        lambda self, sid, apply=False, **k:
                         ActionResult(False, f"Binary install of '{sid}' refused: x",
                                      next_commands=cmds if sid == "meshtastic" else [],
                                      data={"binary_failed": True, **({"binary_refusal": "none_compatible"}
@@ -2345,7 +2345,7 @@ def test_a_refused_binary_row_names_the_refusals_own_command_first(tmp_path, mon
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     own = "lhpc update meshcom-qemu --source pinned --yes"
     monkeypatch.setattr(ControllerService, "binary_install",
-                        lambda self, sid, apply=False, locked=False:
+                        lambda self, sid, apply=False, **k:
                         ActionResult(False, f"Binary install of '{sid}' blocked: x",
                                      next_commands=[own] if sid == "meshtastic" else [],
                                      data={"binary_failed": True}))

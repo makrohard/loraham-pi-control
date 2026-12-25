@@ -20,7 +20,15 @@ import tempfile
 import time
 import traceback
 
-from . import binary_extras, instances, reslock, runtime_fs, source_registry, web_client
+from . import (
+    binary_extras,
+    instances,
+    manual_pin,
+    reslock,
+    runtime_fs,
+    source_registry,
+    web_client,
+)
 from . import binary_install as bi
 from . import binary_receipt as brx
 from .best_effort import best_effort
@@ -81,15 +89,20 @@ class BinaryOpsMixin:
     # ---- install -----------------------------------------------------------------------------
 
     @invalidates_snapshot
-    def binary_install(self, stack_id: str, apply: bool = False, **kw) -> ActionResult:
+    def binary_install(self, stack_id: str, apply: bool = False, *, lane: str = "binary",
+                       expect_pins: str | None = None, **kw) -> ActionResult:
         """`_binary_install`; meshtastic's web client then follows the daemon in the same run,
         outside the install's locks (web_client.after_daemon). What a successful recovery of an interrupted install
-        reports leads the details of whatever the install then returns."""
+        reports leads the details of whatever the install then returns. `lane`: where the parts beside the binary go
+        (`binary_extras.plan`); the apply refuses other pins than `expect_pins` before it touches the binary."""
+        beside = binary_extras.plan(self, stack_id, lane)
+        if apply and (changed := binary_extras.refusal(self, stack_id, beside, expect_pins)):
+            return changed
         recovered: list = []
         res = self._binary_install(stack_id, apply, recovered=recovered, **kw)
         if recovered:
             res.details = [f"  recovered first: {n}" for n in recovered] + list(res.details)
-        res = binary_extras.adopt(self, stack_id, res, apply, kw.get("locked", False))
+        res = binary_extras.adopt(self, stack_id, res, apply, kw.get("locked", False), beside)
         return web_client.after_daemon(self, res) if apply and stack_id == web_client.DAEMON else res
 
     @invalidates_snapshot
@@ -706,7 +719,7 @@ class BinaryOpsMixin:
                 # The selector could not be resolved (offline, no remote): adoption decides.
                 replace.add(path)
                 continue
-            if self._switch_head(dest) != want:
+            if self._switch_head(dest) != want or not manual_pin.holds(rec, sel, want, self._effective_remote(comp)):
                 replace.add(path)
         return replace, refusals
 

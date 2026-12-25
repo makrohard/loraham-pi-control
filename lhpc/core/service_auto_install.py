@@ -524,7 +524,7 @@ class AutoInstallOpsMixin:
         # The submitted selection, for the stacks of the current scope.
         norm = {st.id: {"install": bool((selection or {}).get(st.id, {}).get("install", False)),
                         "version": (selection or {}).get(st.id, {}).get(
-                            "version", self.default_channel(st.id)),
+                            "version", manual_pin.start_lane(self, st.id)),
                         "tests": bool((selection or {}).get(st.id, {}).get("tests", False)),
                         "tx": bool((selection or {}).get(st.id, {}).get("tx", False))}
                 for st, _ in scope}
@@ -655,9 +655,9 @@ class AutoInstallOpsMixin:
         row is left out: these are build dependencies. `source` is the run-wide channel, "" = each stack's default."""
         block, warn = [], []
         for st, _comps in self._auto_install_scope():
-            if (source or self.default_channel(st.id)) == self.BINARY_CHANNEL:
+            if (source or manual_pin.start_lane(self, st.id)) == self.BINARY_CHANNEL:
                 continue
-            gate = self.install_dep_gate(st.id, source=source or self.default_channel(st.id))
+            gate = self.install_dep_gate(st.id, source=source or manual_pin.start_lane(self, st.id))
             if gate["block"]:
                 block.append({"stack": st.id, "name": st.name, "deps": gate["block"]})
             if gate["warn"]:
@@ -734,7 +734,7 @@ class AutoInstallOpsMixin:
                          "binary_available": _bin_ok,
                          "binary_reason": _bin_why,
                          "channels": list(self.allowed_channels(st.id)),
-                         "default_channel": self.default_channel(st.id),
+                         "default_channel": manual_pin.start_lane(self, st.id),
                          "deps": deps})
         return rows
 
@@ -751,10 +751,11 @@ class AutoInstallOpsMixin:
             if sel.get("version") not in self.allowed_channels(sid):
                 errs.append(f"{sid}: invalid version {sel.get('version')!r} "
                             f"(choose {', '.join(self.allowed_channels(sid))})")
+            # Manual on a binary: the row keeps the binary or switches by itself (manual_pin.meaning).
             if sel.get("version") == self.BINARY_CHANNEL and sel.get("tests"):
                 errs.append(f"{sid}: host tests need the source channel "
                             "(a binary install has no test tree)")
-            if (sel.get("install") and sel.get("version") != self.BINARY_CHANNEL
+            if (sel.get("install") and sel.get("version") not in (self.BINARY_CHANNEL, "manual")
                     and self.on_binary_channel(sid)):
                 errs.append(f"{sid}: installed from a binary — switching to the "
                             f"{sel.get('version')} source channel is an install, not an "
@@ -839,9 +840,9 @@ class AutoInstallOpsMixin:
             # The run's dependency gate, shown here so the operator can install what is missing first.
             blocked_any = False
             for st, _comps in scope:
-                if (source or self.default_channel(st.id)) == self.BINARY_CHANNEL:
+                if (source or manual_pin.start_lane(self, st.id)) == self.BINARY_CHANNEL:
                     continue        # a download needs no toolchain (channel before dep gate)
-                gate = self.install_dep_gate(st.id, source=source or self.default_channel(st.id))
+                gate = self.install_dep_gate(st.id, source=source or manual_pin.start_lane(self, st.id))
                 if gate["block"]:
                     blocked_any = True
                     cmds = "; ".join(sorted({d.get("install", "") for d in gate["block"]
@@ -898,8 +899,8 @@ class AutoInstallOpsMixin:
                 if sel is None:
                     # No `source`: each stack's own default channel.
                     sel = {st.id: {"install": True,
-                                   "version": source or self.default_channel(st.id),
-                                   "tests": tests and (source or self.default_channel(st.id))
+                                   "version": source or manual_pin.start_lane(self, st.id),
+                                   "tests": tests and (source or manual_pin.start_lane(self, st.id))
                                             != self.BINARY_CHANNEL,
                                    "tx": bool(tx) and self._auto_install_tx_capable(st.id)}
                            for st, _ in scope}
@@ -948,7 +949,7 @@ class AutoInstallOpsMixin:
         from . import auto_install as ai_mod
         from . import reslock
         # `selection` = {stack id: {install, version, tests, tx}}; src_summary and tests_summary are for the marker.
-        source_of = lambda sid: selection[sid]["version"]          # noqa: E731
+        channels = {st.id: manual_pin.channel(self, st.id, selection[st.id]["version"]) for st, _ in scope}
         tx = any(selection[st.id].get("tx") for st, _ in scope)
         # A stack without sources has no real version: counted, its default could turn the summary into a false "mixed".
         _versions = {selection[st.id]["version"] for st, w in scope if w.source}
@@ -1025,15 +1026,18 @@ class AutoInstallOpsMixin:
                                         "recorded (job marker not written).")
                 # One plan with frozen selectors for the whole run; a conflict refuses before the run marker is written.
                 items = [(st, c) for st, w in scope for c in w.source]
-                groups, conflicts = self._plan_source_groups(items, lambda sid, _c: source_of(sid), freeze=True)
+                groups, conflicts = self._plan_source_groups(items, lambda sid, _c: channels[sid], freeze=True)
                 if conflicts:
                     return ActionResult(False, "Refusing the auto-install run: incompatible "
                                         "source resolutions for a shared checkout.",
                                         details=[f"  {c}" for c in conflicts])
                 plan = {}                        # path -> (action, reason, comp, selector, resolved)
+                # An app that leaves its binary for Manual: the switch of `install` judges its checkouts.
+                switching = {c.source.path for st, w in scope for c in w.source
+                             if channels[st.id] == "manual" and self.on_binary_channel(st.id)}
                 for path, comp, selector, resolved in groups:
-                    action, reason = self._reconcile_group(path, comp)
-                    if action == "update" and (why := manual_pin.keeps(self, comp, selector, resolved[0])):
+                    action, reason = ("update", "") if path in switching else self._reconcile_group(path, comp)
+                    if action == "update" and path not in switching and (why := manual_pin.keeps(self, comp, selector, resolved[0])):
                         action, reason = "keep", why
                     plan[path] = (action, reason, comp, selector, resolved)
                 # TX gate, before the source work: a refused TX is recorded and the run goes on without it.
@@ -1113,11 +1117,11 @@ class AutoInstallOpsMixin:
                         emit(f"  [skip] {st.id}: optional GUI component(s) not installable here: "
                              f"{', '.join(w.skipped)} — {GUI_MISSING_HINT}")
                     # Binary row: the artifact is downloaded in place of the sources it covers; a failure blocks it.
-                    if selection[st.id].get("version") == self.BINARY_CHANNEL:
+                    if channels[st.id] == self.BINARY_CHANNEL:
                         emit(f"==== {st.id}: binary channel ====")
                         r["status"] = "downloading"
                         bw()
-                        br = self.binary_install(st.id, apply=True, locked=True)
+                        br = self.binary_install(st.id, apply=True, locked=True, lane=selection[st.id]["version"])
                         for line in br.details:
                             emit(line)
                         if not br.ok:
@@ -1186,6 +1190,11 @@ class AutoInstallOpsMixin:
                     r["status"] = "downloading"
                     bw()
                     ok = True
+                    if any(c.source.path in switching for c in w.source):
+                        sw = self.install(st.id, apply=True, source="manual", auto_install_ctx=ctx)
+                        for line in sw.details:
+                            emit(line)
+                        processed.update({c.source.path: (sw.ok, sw.summary) for c in w.source})
                     for c in w.source:
                         path = c.source.path
                         if path not in processed:

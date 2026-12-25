@@ -46,7 +46,11 @@ history copy per upstream and branch under `state/stable-history-v2/` (commits a
   working;
 - the lane `manual` differs: update and `auto-install` go to your pin, back and to another branch too. The plan warns
   when the checkout is no longer at the commit lhpc installed; `auto-install` leaves such a one. When a pin or its
-  address changes between the plan and your yes, an install or update changes nothing and shows the new plan.
+  address changes between the plan and your yes, an install or update changes nothing and shows the new plan;
+- `manual` on an app that is on its binary, or not installed where a binary is its default: with a pin for a part that
+  the binary ships, the whole app is built from source; without one it uses the binary, and a part beside the binary
+  (Meshtastic's bridge) goes to its pin. A bare update keeps that part there, `--source binary` takes it back to Known
+  working.
 
 Without `--source`, install and `auto-install` (and so the image builder) use the stack's default
 channel (a bare `update` keeps the installed channel): the published **binary** where there is one for this platform, else

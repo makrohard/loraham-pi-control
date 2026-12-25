@@ -61,9 +61,11 @@ from lhpc.adapters.web.oneshot import OneShot
 from lhpc.core import attention as _attention
 from lhpc.core import (
     auto_install_form,
+    binary_extras,
     commands,
     jobresult,
     known_bands,
+    manual_pin,
     stackupdates,
     web_client,
 )
@@ -2653,8 +2655,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if op == "update":
             _dflt = service.stack_lane(target)
         else:
-            _dflt = service.default_channel(_sid) if _sid else "pinned"
+            _dflt = manual_pin.start_lane(service, _sid) if _sid else "pinned"
         source = request.form.get("source") or _dflt
+        if op == "update" and source == "manual" and binary_extras.switches(service, target):
+            op, target = "install", _sid        # from the binary to a build: the install's switch, a background job
+        elif op == "update" and target != _sid and service.binary_covers(target) and request.form.get("source", "manual") != "manual":
+            flash(f"Nothing was changed: '{target}' is part of the binary of '{_sid}'. Alone it can only go to Manual, "
+                  "another version is chosen for the whole app.", "warn")
+            return _redirect_for(target)
         stop_owners = request.form.get("stop_owners") == "yes"
         cascade = request.form.get("cascade") == "yes"
         frm = request.form.get("from", "")     # origin page (e.g. "dash") for redirect
@@ -2724,12 +2732,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash("System dependencies missing — install them first: "
                       + "; ".join(d["install"] for d in missing if d["install"]), "warn")
                 return _redirect_for(target, rid)
-            pins = request.form.get("pins", "") if source == "manual" else ""      # another lane has none
+            pins = request.form.get("pins", "") if source == "manual" else None      # another lane has none
             if op == "install" and source == "manual" and pins != (service.run_action(
                     op, target, source=source).data or {}).get("pins", ""):
                 flash("Nothing was changed yet: this is the plan for your pins as they are now.", "warn")
                 return _render_confirm(op, target, source, frm)
-            job, admission, reason = service.spawn_web_job(op, target, source=source, **({"pins": pins} if pins else {}))
+            job, admission, reason = service.spawn_web_job(op, target, source=source, **({"pins": pins} if pins is not None else {}))
             if admission == "blocked":
                 flash(reason or f"{op} could not start.", "warn")
                 return _redirect_for(target, rid)

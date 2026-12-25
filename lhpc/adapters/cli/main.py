@@ -21,7 +21,7 @@ import stat
 import sys
 import threading
 
-from lhpc.core import commands, known_bands, source_registry
+from lhpc.core import commands, known_bands, manual_pin, source_registry
 from lhpc.core.services import ActionResult, ControllerService
 from lhpc.version import __version__
 
@@ -1447,11 +1447,11 @@ def _run(argv: list[str] | None = None) -> int:
             # toolchain would defeat the entire point of the channel. Its own runtime_deps are
             # checked inside the transaction.
             # Resolve the effective channel ONCE: an explicit --source wins; otherwise the
-            # stack's default (binary where published, else "pinned").
+            # stack's own: Manual with a part on it, else binary where published, else "pinned".
             # NOTE: the all-stacks form (`lhpc install` with no stack) stays on the source
             # channel — one plan covers many stacks, and the binary channel installs one stack
             # at a time. Name a stack to use it.
-            _chan = args.source or (svc.default_channel(args.stack) if args.stack else "pinned")
+            _chan = args.source or (manual_pin.start_lane(svc, args.stack) if args.stack else "pinned")
             if _chan == svc.BINARY_CHANNEL and not args.check:
                 # `--check` stays a READ-ONLY preview and must never prompt: it falls through
                 # to the plan render below (which prints the binary plan without applying).
@@ -1495,7 +1495,7 @@ def _run(argv: list[str] | None = None) -> int:
         aid = getattr(args, "attempt_id", "") or ""
         if (_g := _web_job_gate(svc, web, f"install-{args.stack}.log", "install", args.stack or "", aid)) is not None:
             return _g
-        _wchan = args.source or (svc.default_channel(args.stack) if args.stack else "pinned")
+        _wchan = args.source or (manual_pin.start_lane(svc, args.stack) if args.stack else "pinned")
         # The BUILD dep gate applies to source installs only (see _do_install).
         res = None                                         # the dep gate carries no pin refusal
         if _wchan != svc.BINARY_CHANNEL and _print_install_dep_gate(svc, args.stack, check=False, source=_wchan):

@@ -74,11 +74,13 @@ class BinaryChannelMixin:
 
     def stack_lane(self, target: str) -> str:
         """A bare `update`'s lane (CLI and web): `binary` while binary-installed, for a fetched release the same or `manual`,
-        else "" (`update` keeps each source on its own recorded selector; a source without a valid record: `pinned`)."""
+        else "" (`update` keeps each source on its own recorded selector; a source without a valid record: `pinned`). "" too
+        for a binary with a part beside it on Manual, which "binary" would bring back to Known working."""
         sid = self.stack_of(target) or target
         if (target if target == version_pin.TOOL else sid) in version_pin.in_effect(self._paths):
             return version_pin.LANE
-        if target != WEB_CLIENT and sid and (self.fetched_version_state(sid) or self.on_binary_channel(sid)):
+        if target != WEB_CLIENT and sid and (self.fetched_version_state(sid) or (
+                self.on_binary_channel(sid) and not binary_extras.on_manual(self, sid))):
             return self.BINARY_CHANNEL
         return ""
 

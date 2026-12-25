@@ -1,17 +1,25 @@
 """The sources a binary install adopts beside its artifact (meshtastic's bridge).
 
 A stack's artifact covers some of its components; a component another one names by `backend_depends` and the
-artifact does not cover is installed from source at its manifest pin, and builds like any source. The one definition
-(`components`) serves install, update, build and their remedies; `adopt` is the install's own step (it also builds
-them, outside auto-install, which builds them as its own rows);
-`build_block_reason` is the one build gate of `lhpc build` and the console's build job.
+artifact does not cover is installed from source at its manifest pin, on the lane Manual at the user's pin, and builds
+like any source. The one definition (`components`) serves install, update, build and their remedies; `adopt` is the
+install's own step (it also builds them, outside auto-install, which builds them as its own rows); `channel_update` is
+the part of an update that has to do with a binary; `build_block_reason` is the one build gate of `lhpc build` and the
+console's build job.
 """
 from __future__ import annotations
 
 import contextlib
 import dataclasses
 
-from . import instances, reslock, source_registry, web_client
+from . import (
+    build_plan,
+    instances,
+    manual_pin,
+    reslock,
+    update_plan,
+    web_client,
+)
 from .service_base import ActionResult, AdmissionRefused
 
 
@@ -37,9 +45,62 @@ def build_block_reason(svc, target: str) -> str:
     return blk
 
 
-def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> ActionResult:
+def on_manual(svc, stack_id: str) -> bool:
+    """A part beside the binary of `stack_id` is recorded on the lane Manual."""
+    return any((rec := manual_pin.record(svc, c)) and rec.selector == "manual" for c in components(svc, stack_id))
+
+
+@dataclasses.dataclass(frozen=True)
+class Parts:
+    """What a binary install brings beside its artifact, read once before the artifact is touched (`plan`)."""
+    lane: str               # the lane asked for: "binary", "manual", or "" for a plain update
+    parts: tuple = ()       # `components`
+    groups: tuple = ()      # their source groups, `_plan_source_groups`
+    conflicts: tuple = ()
+    inst: object = None     # the installer, with the addresses of that moment
+    pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual
+    pins_inst: str = ""     # the same by the installer's addresses: another one = saved in between
+
+
+def plan(svc, stack_id: str, lane: str) -> Parts:
+    """The parts beside the binary on `lane`: Manual takes them all to Manual, but without a pin among them it is the
+    same as "binary", which takes them to Known working. A plain update keeps a part that is recorded on Manual there."""
+    if not (extras := components(svc, stack_id)):
+        return Parts(lane)
+    inst = svc._installer()
+    pinned = lane == "manual" and any(manual_pin.pin_of(svc.config(), svc.stacks(), c) for c in extras)
+
+    def lane_of(_sid, comp) -> str:
+        rec = manual_pin.record(svc, comp) if lane == "" else None
+        return "manual" if pinned or (rec is not None and rec.selector == "manual") else "pinned"
+    groups, conflicts = svc._plan_source_groups([(svc.stack(stack_id), c) for c in extras], lane_of, freeze=True)
+    manual = [c for c in extras if lane_of("", c) == "manual"]
+    return Parts(lane, extras, tuple(groups or ()), tuple(conflicts or ()), inst, *(
+        manual_pin.confirmation(cfg, svc.stacks(), manual) for cfg in (svc.config(), inst.config)))
+
+
+def command(stack_id: str, lane: str) -> str:
+    """The command that runs this binary install again on the same lane."""
+    return {"binary": f"lhpc install {stack_id} --yes", "": f"lhpc update {stack_id} --yes"}.get(
+        lane, f"lhpc install {stack_id} --source {lane} --yes")
+
+
+def refusal(svc, stack_id: str, todo: Parts, expected: str | None) -> ActionResult | None:
+    """The refusal of a binary install whose parts beside the binary would go to other pins than the confirmed ones."""
+    if expected is None or expected == todo.pins == todo.pins_inst:
+        return None
+    return update_plan.pins_refusal("update" if todo.lane == "" else "install", stack_id,
+                                    command(stack_id, todo.lane).removesuffix(" --yes"),
+                                    [f"  {comp.id}: {_label(comp, resolved)}" for _, comp, _, resolved in todo.groups])
+
+
+def _label(comp, resolved) -> str:
+    return (resolved or ("", ""))[1] or f"pinned {comp.source.pin_commit[:9]}"
+
+
+def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, beside: Parts) -> ActionResult:
     """After an ok binary install (fresh, already installed, or an update): each of `components` absent is adopted at
-    its manifest pin, one at another commit is moved to the pin, one at the pin is kept — the source channel's own
+    its target in `beside`, one at another commit is moved to it, one at it is kept — the source channel's own
     plan, reconcile and adoption. `locked`: under the caller's held source locks (auto-install, whose plan locks every
     sourced path of the stack); else the adoption takes its own. A failure leaves the artifact installed and names the
     same install again, never a source install of the stack.
@@ -47,42 +108,49 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> A
     Then, outside auto-install (not `locked`: its rows build them), each extra this run adopted or moved, or not
     built, is built here, as `lhpc build <id> --yes` builds it; a dry run names it, and each counts as a change. A
     failed build keeps the binary and the checkout installed and names that build as the retry."""
-    extras = components(svc, stack_id) if res.ok else ()
-    if not extras:
+    if not res.ok:
         return res
-    st = svc.stack(stack_id)
-    groups, conflicts = svc._plan_source_groups([(st, c) for c in extras], "pinned", freeze=True)
-    lines, failed = [], [f"  {c}" for c in conflicts or ()]
-    todo = []
-    for path, comp, selector, resolved in () if conflicts else groups:
+    lines = []
+    if beside.lane != "binary":                                      # else exactly the binary install's own result
+        lines += [f"  no part in the binary has a pin: on Manual '{stack_id}' uses its ready-made binary"] * (beside.lane == "manual")
+        res = dataclasses.replace(res, data={**res.data, "pins": beside.pins}, next_commands=[
+            command(stack_id, beside.lane) if c.startswith("lhpc install ") else c for c in res.next_commands])
+    if not beside.parts:
+        return dataclasses.replace(res, details=[*res.details, *lines])
+    failed, again = [f"  {c}" for c in beside.conflicts], command(stack_id, beside.lane)
+    todo, moved = [], set()
+    for path, comp, selector, resolved in beside.groups:
         action, why = svc._reconcile_group(path, comp)
         want = (resolved or ("",))[0] or comp.source.pin_commit       # "pinned": the manifest pin
+        rec = manual_pin.record(svc, comp)
+        remote = beside.inst.config.remotes.get(comp.id) or comp.source.remote
         if action == "blocked":
             failed.append(f"  {comp.id}: {why}")
-        elif action == "install" or source_registry.record_state(svc._paths, path)[1].resolved_commit != want:
+        elif action == "install" or not manual_pin.holds(rec, selector, want, remote):
             todo.append((comp, selector, resolved, action == "update"))
-            lines.append(f"  {'update' if action == 'update' else 'adopt'} {comp.id} (pinned {want[:9]})")
+            if action == "update" and manual_pin.stands_at(rec, want, remote):
+                lines.append(f"  {comp.id}: already at {_label(comp, resolved)}, nothing is fetched")   # only its lane
+                continue
+            moved.add(comp.id)
+            lines.append(f"  {'update' if action == 'update' else 'adopt'} {comp.id} ({_label(comp, resolved)})")
     if apply and todo and not failed:
         with contextlib.ExitStack() as adm:
             try:
                 svc._admit(adm, "install", stack_id)
             except (AdmissionRefused, reslock.ResourceBusy) as exc:
                 failed.append(f"  task admission: {exc}")
-            inst = svc._installer()
             for comp, selector, resolved, force in () if failed else todo:
                 lines.append(f"  [log] {comp.id} -> tail -f {svc._paths.under('logs', f'adopt-{comp.id}.log')}")
-                a = svc._adopt_dev_fallback(inst, comp, selector, resolved, force=force, locked=locked)
+                a = svc._adopt_dev_fallback(beside.inst, comp, selector, resolved, force=force, locked=locked)
                 if a.status == "failed":
                     failed.append(f"  {comp.id}: {a.detail}")
                     break
     data = {**res.data, "changes": int(res.data.get("changes", 0)) + len(todo)}
     if failed:
-        again = f"lhpc install {stack_id} --yes"
         return ActionResult(False, f"{res.summary} — but its source part(s) for the backends did not install",
                             details=[*res.details, *lines, *failed, f"  the binary stays installed; retry: {again}"],
                             next_commands=[again], data={**data, "binary_extras_failed": True})
-    moved = {comp.id for comp, *_ in todo}
-    builds = [] if locked else [c for c in extras if c.id in moved or not svc.is_built(c)]
+    builds = [] if locked else [c for c in beside.parts if c.id in moved or not svc.is_built(c)]
     # A build is a change: the CLI applies a plan only when it counts one (adapters/cli/main.py `_apply_flow`).
     data = {**data, "changes": data["changes"] + len(builds)}
     for comp in builds:
@@ -92,8 +160,59 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> A
         b = svc.build(comp.id, apply=True)
         lines += [f"  build {comp.id}: {b.summary}", *b.details]
         if not b.ok:
-            again = f"lhpc build {comp.id} --yes"
+            retry = f"lhpc build {comp.id} --yes"
             return ActionResult(False, f"{res.summary} — but {comp.id} did not build",
-                                details=[*res.details, *lines, f"  the binary stays installed; retry: {again}"],
-                                next_commands=[again], data=data)
+                                details=[*res.details, *lines, f"  the binary stays installed; retry: {retry}"],
+                                next_commands=[retry], data=data)
     return dataclasses.replace(res, details=[*res.details, *lines], data=data)
+
+
+def switches(svc, target: str) -> bool:
+    """An update of `target` on the lane Manual takes its app from the binary to a build from source."""
+    sid = svc.stack_of(target) or target
+    return svc.on_binary_channel(sid) and target in (sid, *svc.binary_spec(sid).covers) and \
+        manual_pin.meaning(svc, target) == "manual"
+
+
+def channel_update(svc, target: str, source: str, apply: bool, build: bool, expect_pins: str | None) -> ActionResult | None:
+    """The part of an update that has to do with a binary; None: the ordinary update of sources goes on. A change onto the
+    published artifact is an install: the source planners know no binary."""
+    if target and source == "manual":
+        if manual_pin.channel(svc, target, source) == svc.BINARY_CHANNEL:
+            return svc.binary_install(svc.stack_of(target) or target, apply=apply, lane=source, expect_pins=expect_pins)
+        return _switch(svc, target, apply, build, expect_pins) if switches(svc, target) else None
+    if target and svc.on_binary_channel(target):
+        # From binary to binary is an install too: its pin check against the index decides if the published artifact fits.
+        if source in ("", svc.BINARY_CHANNEL):
+            return svc.binary_install(target, apply=apply, lane=source, expect_pins=expect_pins)
+        # Another selector is a channel switch, which the install does: it retires the binary and clones.
+        return ActionResult(
+            False, f"'{target}' is installed from a binary — switching to the "
+                   f"{source} source channel is an install, not an update.",
+            next_commands=[f"lhpc install {target} --source {source} --yes"], data={"channel": "binary"},
+            details=[web_client.SWITCH_HINT] if target == web_client.DAEMON else [])
+    if source != svc.BINARY_CHANNEL:
+        return None
+    if not target:
+        return ActionResult(False, "The binary channel installs ONE stack at a time — name the stack.",
+                            next_commands=["lhpc install daemon --yes"])
+    if err := svc.channel_error(target, source):
+        why, nxt = build_plan.binary_update_refusal(svc, target, err)
+        return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=nxt)
+    return svc.binary_install(target, apply=apply)
+
+
+def _switch(svc, target: str, apply: bool, build: bool, expect_pins: str | None) -> ActionResult:
+    """From the binary to Manual, the whole app, also when one part in it is named: the switch of `install`, then the
+    build, as after any update."""
+    sid = svc.stack_of(target) or target
+    res = svc.install(sid, apply=apply, source="manual", expect_pins=expect_pins)
+    if not (res.ok and apply):
+        return res
+    svc.invalidate_snapshot()
+    left = [sid] if svc.unbuilt_components(sid) else []
+    built = svc.build(sid, apply=True) if left and build else None
+    lines = [*res.details, *([f"  [{'built' if built.ok else 'build FAILED'}] {sid}: {built.summary}", *built.details] if built else [])]
+    if built and not built.ok:
+        return svc.needs_rebuild_result(target, left, "did not build", details=lines)
+    return dataclasses.replace(res, details=lines, data={**res.data, **({"needs_build": left} if left and not built else {})})

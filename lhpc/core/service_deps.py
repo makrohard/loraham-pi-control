@@ -3,7 +3,7 @@
 Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
-from . import deps
+from . import deps, manual_pin
 from . import instances as _instances
 from .lifecycle import GROUP_MISSING_HINT, GROUP_RESTART_HINT
 
@@ -65,7 +65,9 @@ class DepsGatesMixin:
         may proceed. Run-time capabilities (groups) are excluded from both (they gate start, not install).
         The SINGLE classifier reused by the CLI, web and auto-install gates. GET-safe (no subprocess).
         `source` = the install source about to be used (pinned | stable | dev); "" = each component's recorded one."""
-        missing = self.missing_system_deps(target, source=source)
+        # Manual on an app that stays on its binary: a download needs no build toolchain.
+        binary = source == "manual" and manual_pin.channel(self, target, source) == self.BINARY_CHANNEL
+        missing = [] if binary else self.missing_system_deps(target, source=source)
         # Unknown optionality defaults to mandatory (fail-safe: block rather than silently skip).
         return {"block": [d for d in missing if d.get("mandatory", True)],
                 "warn": [d for d in missing if not d.get("mandatory", True)]}

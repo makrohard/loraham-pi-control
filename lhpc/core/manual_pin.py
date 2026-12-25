@@ -64,6 +64,36 @@ def stands_at(rec, commit: str, remote: str) -> bool:
         source_registry.norm_remote(rec.remote) == source_registry.norm_remote(remote)
 
 
+def holds(rec, lane: str, commit: str, remote: str) -> bool:
+    """`stands_at`, and on this lane: with Manual as the old or the new one its record has to say so too."""
+    return stands_at(rec, commit, remote) and (rec.selector == lane or "manual" not in (rec.selector, lane))
+
+
+def start_lane(svc, stack_id: str) -> str:
+    """The lane an install of an app starts on: Manual with a part recorded so, else its usual one."""
+    st = svc.stack(stack_id)
+    parts = [c for c in st.components if c.source] if st is not None else []
+    return "manual" if any((rec := record(svc, c)) and rec.selector == "manual" for c in parts) else svc.default_channel(stack_id)
+
+
+def meaning(svc, target: str) -> str:
+    """What the lane Manual is for `target`, an app or one part. "binary": no part in the app's binary has a pin, and the
+    app is on that binary or would start on it; the parts beside it go to their pins (binary_extras.py). Else "manual":
+    from source."""
+    sid = svc.stack_of(target) or target
+    st, spec = svc.stack(sid), svc.binary_spec(sid)
+    if spec is None or target not in (sid, *spec.covers) or any(
+            pin_of(svc.config(), svc.stacks(), c) for c in st.components if c.id in spec.covers):
+        return "manual"
+    fresh = not svc.is_installed(sid) and svc.default_channel(sid) == svc.BINARY_CHANNEL
+    return svc.BINARY_CHANNEL if fresh or svc.binary_receipt_state(sid)[0] in ("valid", "unsafe") else "manual"
+
+
+def channel(svc, target: str | None, lane: str) -> str:
+    """The channel that `lane` takes `target` to: `lane` itself, for Manual its `meaning`."""
+    return meaning(svc, target) if target and lane == "manual" else lane
+
+
 def leads(svc, comp, lane: str, commit: str) -> bool:
     """Auto-install brings `comp` to `commit`, the target of `lane`, without the question whether that is a way forward:
     on Manual for a part that is on Manual already or has a pin, and when only the lane in its record changes."""

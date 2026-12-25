@@ -109,7 +109,7 @@ class JobsOpsMixin:
         return ""
 
     @invalidates_snapshot
-    def spawn_web_job(self, op: str, target: str, source: str = "pinned", pins: str = ""):
+    def spawn_web_job(self, op: str, target: str, source: str = "pinned", pins: str | None = None):
         """Start the detached build, test or install job(s) of `target`: (log name, admission, text), the admission
         "admitted", "pending" or "blocked" (no log name; the text says why). The main job goes first; when it is
         blocked, no other is started. `pins`: what an install on the lane Manual was confirmed for."""
@@ -269,7 +269,7 @@ class JobsOpsMixin:
 
             # the jobs, the main component's first
             if op == "install":
-                spawn_fns = [lambda: _spawn_cli("install", target, src_keys, ("--source", source, *(("--expect-pins", pins) if pins else ())))]
+                spawn_fns = [lambda: _spawn_cli("install", target, src_keys, ("--source", source, *(("--expect-pins", pins) if pins is not None else ())))]
             else:
                 bj = []
                 for c in comps:

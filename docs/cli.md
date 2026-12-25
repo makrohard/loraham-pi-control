@@ -142,8 +142,8 @@ version, on the lane `manual` with your pin, without network; `meshtastic-cli` o
 root. Channels and defaults: [provenance](provenance.md#selections); the binary channel in
 operation: [operations](operations.md#install-channels).
 
-- Without `--source`, a named stack takes its default channel; `lhpc install` without a stack uses
-  `pinned`; `dev` is always explicit.
+- Without `--source`, a named stack takes its default channel, `manual` when a part of it is recorded on that lane;
+  `lhpc install` without a stack uses `pinned`; `dev` is always explicit.
 - `--source manual` also takes the parts `meshtastic-web` and `meshtastic-cli`; for them and for `graywolf` it does the
   same as `lhpc update --source manual`.
 - A failed binary install asks whether to build from source; it never falls back silently.
@@ -430,7 +430,8 @@ is a host test too; it runs against the pinned upstream in the built environment
   else the stack's reason and the component's source update. For a component the binary does not ship, it names
   the stack's update (on its binary where available here, else on its own lane) and lhpc's own
   ([self-update](#self-update)).
-- Switching channels is an `install`, and the CLI says so.
+- Switching channels is an `install`, and the CLI says so; only `--source manual` with a pin for a part that the
+  binary ships switches here ([selections](provenance.md#selections)).
 - An update that builds from source (a stack's lane or `--source`, not `binary`; a bare `lhpc update`: each
   installed stack it updates from source) refuses, as `install` does, while a mandatory system dependency is
   missing, and names its install command.
