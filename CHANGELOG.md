@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Joining a Wi-Fi with "allow console from that network" no longer opens stack pages without a certificate login (access
+  mode `no-auth`) to that network; the question before the join names them
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
 - "No enabled radio in the hardware list": its "configure" link opens the Hardware page
 - "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
@@ -42,6 +44,13 @@
 - A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too
 - A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
 - Graywolf's Settings show the TNC port it really uses, not always 8001
+
+How to fix
+
+Only if you joined a Wi-Fi with "allow console from that network" and have a stack page with access mode `no-auth`: the
+join put that network into the page's list, where an update leaves it. To look, and to take it out: Apps, the stack,
+**Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type `enable-remote-danger` into
+**Confirm** and press **Apply**.
 
 ## 0.17.3
 

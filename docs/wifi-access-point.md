@@ -38,9 +38,9 @@ command when it is missing.
   records the outcome the panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
 - **Allow console from that network** (checkbox, default on): the helper adds the joined subnet
-  to the allow-list of the console and of every enabled remote stack proxy, and the joined
-  address and names to the server certificate
-  (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
+  to the allow-list of the console and of every remote stack page that asks for a client certificate
+  (one with access `no-auth` keeps its networks; the question names it), and the joined
+  address and names to the server certificate (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
   firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
   for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
   watchdog then completes it, or, when other webserver settings await an Apply, after you press Apply on the
