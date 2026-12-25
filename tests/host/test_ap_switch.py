@@ -869,10 +869,10 @@ def _without_login(svc, console, page_access):
     return page.page_id, page.label
 
 
-def _question(c, sent):
+def _question(c, sent, to="/network/ap"):
     """The page that asks before the access point goes on, and its form's fields: {name: value or, for a tick, on or off}."""
-    asked = htmlq.parse(c.post("/network/ap", data=sent).get_data(as_text=True))
-    form = asked.within(asked.find("form", action="/network/ap")[0])
+    asked = htmlq.parse(c.post(to, data=sent).get_data(as_text=True))
+    form = asked.within(asked.find("form", action=to)[0])
     return asked, {e["name"]: e.has_attr("checked") if e["type"] == "checkbox" else e["value"] for e in form.find("input") if e["name"]}
 
 
@@ -904,6 +904,25 @@ def test_the_access_point_opens_what_has_no_login_only_with_the_tick_beside_its_
     assert out["ok"] and out["console"] == ("applied" if tick else "off")
     assert ["10.42.0.0/24" in x.allowed_cidrs for x in (saved.webserver, saved.stackweb[page])] == [tick, tick]
     assert out.get("without_login", []) == (names.replace("PAGE", label).split(", ") if tick and names else [])
+
+
+@pytest.mark.parametrize("tick", [True, False])
+def test_the_first_on_opens_what_has_no_login_only_with_the_tick_beside_its_name(pc, web, csrf, monkeypatch, tick):
+    svc, nm, spawned = pc
+    page, label = _without_login(svc, "no-auth", "no-auth")
+    monkeypatch.setattr(svc, "webserver_apply", lambda: types.SimpleNamespace(ok=True, summary="", next_commands=[], data={}))
+    monkeypatch.setattr(svc, "_net_console_gate", lambda: (True, "", []))
+    c = web(service_factory=lambda: svc)
+    asked, fields = _question(c, {"_csrf": csrf(c)}, "/network/ap-on")
+    assert f"everybody on this access point could open the console, {label}." in asked.by_id("without-login").text
+    sent = {k: v for k, v in {**fields, "ssid": "shack-pc", "psk": PSK, "allow_console": "1"}.items() if tick or k != "allow_console"}
+    assert c.post("/network/ap-on", data=sent).status_code in (302, 303)
+    assert nm.on != HOTSPOT and nm.profiles[HOTSPOT][AUTO] == "yes" and len(spawned) == tick
+    if tick:
+        assert _helper(svc)["without_login"] == ["the console", label]
+    svc._invalidate_config()
+    saved = svc.config()
+    assert ["10.42.0.0/24" in x.allowed_cidrs for x in (saved.webserver, saved.stackweb[page])] == [tick, tick]
 
 
 @pytest.mark.parametrize("typed", [True, False])
