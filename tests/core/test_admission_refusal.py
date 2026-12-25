@@ -4,10 +4,13 @@ update row): the self-update recovery while an uninstall or a self-update is in 
 
 from __future__ import annotations
 
+import errno
+import os
+
 import pytest
 
 from remedy_contract import NOTHING_TO_RUN
-from lhpc.core import updater_units
+from lhpc.core import runtime_fs, updater_units
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -39,11 +42,18 @@ def _power_pending(svc, monkeypatch):
                         lambda self: ("a reboot is pending — refusing new work", "power-pending"))
 
 
+def _full_disk(svc, monkeypatch):
+    def fails(*_a, **_k):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    monkeypatch.setattr(runtime_fs, "write_marker", fails)
+
+
 @pytest.mark.parametrize("setup, tag, command", [
     (_uninstalling, "uninstalling", "lhpc self-update --recover-request"),
     (_update_pending, "pending", "lhpc self-update --recover-request"),
     (_unverifiable, "unverifiable", None),
     (_power_pending, "power-pending", None),
+    (_full_disk, "lock-failed", None),
 ])
 def test_an_admission_refusal_names_its_remedy(tmp_path, monkeypatch, setup, tag, command):
     svc = _svc(tmp_path)

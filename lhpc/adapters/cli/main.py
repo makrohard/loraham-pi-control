@@ -1395,7 +1395,8 @@ def _run(argv: list[str] | None = None) -> int:
             return done
         except (AdmissionRefused, reslock.ResourceBusy) as exc:
             why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
-            print(f"unit repair: busy: {' '.join(why.split())}")
+            word = "not finished" if getattr(exc, "tag", "") == "lock-failed" else "busy"
+            print(f"unit repair: {word}: {' '.join(why.split())}")
             return 1
         except (OSError, PathContainmentError) as exc:       # the lock or its owner record: a full disk, a file
             if done is not None:                              # the repair ran; only letting go of admission failed

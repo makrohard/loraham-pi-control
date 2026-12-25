@@ -7,6 +7,8 @@
 - The installer says when the web console did not start, and what to do, instead of calling it running
 - A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
   earlier no longer makes Home and the stack page fail with an error 500
+- A full or read-only disk: Start, Restart, Install, Build, Update and the other jobs say that the disk refuses the task
+  lock, instead of an internal error on the page
 - A start without a radio for the stack asks for the radio first, no longer for a node name or callsign that cannot be
   saved yet
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished

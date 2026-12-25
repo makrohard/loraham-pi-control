@@ -478,8 +478,8 @@ class AutoInstallOpsMixin:
                     pstate, pdata = ai_mod.read_plan(self._paths)
                     if pstate != "absent":
                         ai_mod.clear_plan(self._paths, (pdata or {}).get("run_id", ""))
-        except reslock.ResourceBusy as busy:
-            return ActionResult(False, f"Cannot acknowledge: {busy}")
+        except (reslock.ResourceBusy, reslock.LockOpenError) as exc:     # held, or not to be opened (a full disk)
+            return ActionResult(False, f"Cannot acknowledge: {exc}")
         ok = ok1 and ok2 and ok3
         return ActionResult(ok, "auto-install run state acknowledged and archived." if ok else
                             "Acknowledgement INCOMPLETE.",

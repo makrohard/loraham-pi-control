@@ -348,6 +348,11 @@ class AdmissionOpsMixin:
                     if _pb is not None:
                         raise AdmissionRefused(_pb[0], _pb[1])
                 return                      # the lock became available -> normal acquisition
+            except reslock.LockOpenError as exc:   # a full or read-only disk: every new task is refused here, with the reason
+                if k != self.ADMISSION_KEY:
+                    raise
+                raise AdmissionRefused(f"The task lock could not be opened or written ({exc.strerror}) — refusing to "
+                                       "start new work.", "lock-failed") from exc
             except reslock.ResourceBusy as busy:
                 holder = busy.holder if isinstance(busy.holder, dict) else {}
                 pid = holder.get("pid")
