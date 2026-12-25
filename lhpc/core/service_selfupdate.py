@@ -596,7 +596,7 @@ class SelfUpdateOpsMixin:
         if root is not None:
             t0 = _time.monotonic()
             pip = selfupdate.venv_sync(self._system.runner, _sys.executable, root, self._PIP_SYNC_TIMEOUT_S, lambda:
-                self._incomplete_outcome(res, "venv-unsynced", "the update was stopped before the unit refresh"))
+                self._incomplete_outcome(res, "venv-unsynced", "the update was stopped before the unit refresh")[0])
             res = _dc.replace(res, data={**res.data, "pip_sync_s": _time.monotonic() - t0})
             if pip.returncode != 0:
                 detail = selfupdate._summarize_output(pip.stderr or pip.stdout)

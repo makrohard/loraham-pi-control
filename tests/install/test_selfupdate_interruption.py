@@ -195,9 +195,11 @@ def test_ctrl_c_taken_after_the_sync_leaves_the_unit_refresh_to_the_next_apply(o
         return CommandResult(0, "", "")
     with monkeypatch.context() as during:
         during.setattr(selfupdate, "_venv_sync_steps", steps_with_ctrl_c)
-        with pytest.raises(KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt) as cut:
             svc.self_update_apply_operator()
     assert not refreshed
+    [said] = cut.value.__notes__                              # the command line prints it below "interrupted"
+    assert ("recovery-required" in said and svc._pip_sync_cmd() in said) if record else "--apply" in said, said
     if record:
         assert svc._incomplete_path().read_text() == record
         return
