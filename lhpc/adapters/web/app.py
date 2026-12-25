@@ -945,6 +945,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             console_restart_ok=service.console_restart_supported(),
             network_row=_network_row_safe(service),
             new_networks=_new_networks_safe(service),
+            open_now=_open_now_safe(service),
             autostart=_autostart_dash_safe(service),
             dash_sig=dash_sig)
 
@@ -1577,6 +1578,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """Home's questions, one for each new network; none when the network cannot be read."""
         try:
             return _open_network.questions(svc)
+        except Exception:
+            return []
+
+    def _open_now_safe(svc):
+        """Home's red line, one entry for each network the box is in; none when the network cannot be read."""
+        try:
+            return _open_network.open_now(svc)
         except Exception:
             return []
 

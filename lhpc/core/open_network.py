@@ -21,10 +21,10 @@ SAVED = "; {} is saved in the Allowed CIDRs and is let in at the next Apply that
 _ASKED_KEPT = 100
 
 
-def _ranges(settings) -> list:
-    """The networks these settings allow; an entry that does not parse allows nothing."""
+def _ranges(cidrs) -> list:
+    """These Allowed CIDRs as networks; an entry that does not parse allows nothing."""
     out = []
-    for c in settings.allowed_cidrs:
+    for c in cidrs:
         try:
             out.append(ipaddress.ip_network(c, strict=False))
         except ValueError:
@@ -47,13 +47,13 @@ def counted(svc, first: bool = False) -> list[tuple]:
 
 
 def _wide(settings) -> bool:
-    return any(n.num_addresses > 1 for n in _ranges(settings))
+    return any(n.num_addresses > 1 for n in _ranges(settings.allowed_cidrs))
 
 
 def closed(rows: list, cidr: str) -> list:
     """Those of `counted` that do not let all of the network `cidr` in."""
     net = ipaddress.ip_network(cidr)
-    return [(k, name, s) for k, name, s in rows if not open_ports.covered(net, _ranges(s)) or not (k or _listens(s))]
+    return [(k, name, s) for k, name, s in rows if not open_ports.covered(net, _ranges(s.allowed_cidrs)) or not (k or _listens(s))]
 
 
 def without_login(rows: list) -> dict[str, str]:
@@ -202,6 +202,26 @@ def networks(svc, view: dict) -> list[dict]:
                               "closed": [name for _, name, _ in shut], "opens": said(shut), "without_login": without_login(shut),
                               "new": bool(rows) and len(shut) == len(rows)})
     return list(out.values())
+
+
+def open_now(svc) -> list[dict]:
+    """Home's red line: each of `networks` where everybody can open something without a login now, as {name, cidr, pages:
+    their names for a sentence}. What counts is what nginx was last proven to run and still listens on, not the saved
+    settings: a change that waits for its Apply has closed nothing and opened nothing yet."""
+    ran = _ws.read_applied(svc._paths)
+    rows = [("", CONSOLE, ran["console"]), *((p.get("stack_id"), "", p) for p in ran["proxies"])] if ran else []
+    rows = [row for row in rows if row[2].get("access_mode") == "no-auth"]
+    if not rows:
+        return []
+    listeners = svc._request_memo(("tcp-listeners",), svc._system.procfs.tcp_listeners)
+    rows = [(k, name or getattr(svc.web_page(k), "label", k), _ranges(p.get("allowed_cidrs") or [])) for k, name, p in rows
+            if _ws.listener_scope(svc._system, p.get("port"), listeners) == "exposed"]
+    out = []
+    for n in networks(svc, svc.network_view()) if rows else []:
+        net = ipaddress.ip_network(n["cidr"])
+        if pages := said([row for row in rows if open_ports.covered(net, row[2])]):
+            out.append({"name": n["name"], "cidr": n["cidr"], "pages": pages})
+    return out
 
 
 def questions(svc) -> list[dict]:

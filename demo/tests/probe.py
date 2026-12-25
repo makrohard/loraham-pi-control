@@ -589,6 +589,10 @@ try:
         assert _br.set_box("pi-new") == "ok" and _asks(), "network: Home does not ask in a new network"
         assert _form("/new-network", cidr="192.168.7.0/24", answer=_answer)["status"] == 200 and not _asks()
         assert _nginx() == _open, ("network: the answer", _answer, _nginx())
+    _red = lambda: 'id="open-now"' in json.loads(_br.handle("GET", "/"))["body"]  # noqa: E731
+    assert not _red(), "network: Home's red line, and everything open there has a login"
+    assert _form("/stacks/graywolf/webserver", mode="lan", port="8500", access_mode="no-auth", cidrs="192.168.7.0/24",
+                 confirm_phrase="enable-remote-danger")["status"] == 200 and _red(), "network: a page without a login, and no red line"
     assert _br.reset_state() == "ok" and _set_up() == _own and "page 8500" not in _stopped(), "set up: Reset"
     R["set_up"] = "firewall active, a certificate, a stack web UI, a new network opened by tick and by answer, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok

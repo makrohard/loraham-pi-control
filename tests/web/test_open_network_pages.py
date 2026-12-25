@@ -148,8 +148,8 @@ def home(tmp_path, monkeypatch, web, csrf):
             view = {"ap": "", "mode": "client", "devices": [{"kind": "wifi", "device": "wlan0", "address": address, "network": "Camp", "label": "Wi-Fi"}], **more}
             monkeypatch.setattr(ControllerService, "network_view", lambda self: view)
 
-        def lists(self, *console, page=(HOME,), access="auth-everywhere", apply=True):
-            config.save_webserver_config(box.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console))
+        def lists(self, *console, page=(HOME,), access="auth-everywhere", console_access="local-open-remote-auth", apply=True):
+            config.save_webserver_config(box.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console), access_mode=console_access)
             config.save_stackweb_config(box.paths, PAGE, port=8451, mode="lan", access_mode=access, allowed_cidrs=list(page))
             if apply:
                 box.apply()
@@ -264,3 +264,55 @@ def test_a_restart_of_nginx_waits_for_the_answer_that_it_would_cut(home, monkeyp
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, **kw: seen.append(kw.get("restart_later", False)) or ActionResult(True, "ok"))
     home.c.post("/new-network", data={**home.form(), "answer": "open"}, headers=headers)
     assert seen == [later]
+
+
+# ---- Home's red line
+
+def _red(home):
+    doc, _q = home.see()
+    line = doc.by_id("open-now")
+    return line and " ".join(line.text.split())
+
+
+def test_home_says_in_red_what_everybody_in_a_network_with_the_same_addresses_can_open(home):
+    """Allowed at home, then a foreign network with the range of home, joined on the desktop."""
+    home.lists(HOME, access="no-auth")
+    home.at("192.168.1.50/24")
+    assert f"Everybody in the network Camp ({HOME}) can open Graywolf APRS @r1." in _red(home)
+    assert "depnote-bad" in home.see()[0].by_id("open-now")["class"]
+    home.at("192.168.7.50/24")
+    assert _red(home) is None
+
+
+@pytest.mark.parametrize("page, access", [((HOME,), "auth-everywhere"), (("192.168.1.0/25",), "no-auth"), (("192.168.1.9/32",), "no-auth")],
+                         ids=["a login", "half of the network", "one device"])
+def test_home_has_no_red_line_when_not_everybody_can_open_something(home, page, access):
+    home.lists(HOME, page=page, access=access)
+    home.at("192.168.1.50/24")
+    assert _red(home) is None
+
+
+def test_the_red_line_follows_what_nginx_runs_not_what_is_saved(home):
+    home.at("192.168.1.50/24")
+    home.lists(HOME, access="no-auth", apply=False)
+    assert _red(home) is None
+    home.lists(HOME, access="no-auth")
+    home.lists(HOME, access="auth-everywhere", apply=False)
+    assert "Graywolf APRS @r1" in _red(home)
+    home.nginx.loaded = ""                                                 # nginx stopped
+    assert _red(home) is None
+
+
+def test_the_red_line_names_the_console_and_each_network(home):
+    home.lists(HOME, CAMP, access="no-auth", console_access="no-auth")
+    cable = {"kind": "cable", "device": "eth0", "address": "192.168.1.50/24", "network": "Wired", "label": "Cable"}
+    wifi = {"kind": "wifi", "device": "wlan0", "address": "192.168.7.50/24", "network": "Camp", "label": "Wi-Fi"}
+    home.at("", devices=[cable, wifi])
+    red = _red(home)
+    assert f"Wired ({HOME}) can open LHPC and Graywolf APRS @r1." in red and f"Camp ({CAMP}) can open LHPC." in red
+
+
+def test_a_network_that_cannot_be_read_costs_home_only_the_red_line(home):
+    home.lists(HOME, access="no-auth")
+    home.at("no address")
+    assert _red(home) is None and home.see()[0].find("div", **{"data-card": "card-ws"})

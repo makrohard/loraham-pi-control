@@ -148,6 +148,13 @@
       {%- else %}<a href="{{ url_for('hardware_add_page') }}">Open Hardware &rarr;</a>{% endif %}
     {% endcall %}
   {% endif %}
+  {% if open_now %}
+    {% call(part) banner('bad', id='open-now', title='Open without a login') %}
+      {%- if part == 'body' %}<ul>{% for n in open_now %}<li>Everybody in the network {{ n.name }} ({{ n.cidr }}) can open {{ n.pages }}.</li>{% endfor %}</ul>
+      To close it, change the access mode or the Allowed CIDRs, on the Webserver page for LHPC and on the stack's own page for a stack, then press Apply.
+      {%- else %}<a href="{{ url_for('stacks_overview') }}#webserver-row">Open Webserver</a>{% endif %}
+    {% endcall %}
+  {% endif %}
   {% for new_network in new_networks %}{% set nth = loop.index %}{% include "_new_network.html" %}{% endfor %}
   {# The cards in rows: the default is the radio cards, then Webserver and System; dashdnd.js re-orders them by the
      layout this browser saved. dash.js reads the poll signature and the pending start off this container. #}

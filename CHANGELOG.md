@@ -16,6 +16,8 @@
   shows the settings that nginx really runs
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
   Only what you had opened before opens; what has no certificate login (`no-auth`) is named in red first
+- Home says in red when everybody in a network the box is in can open LHPC or a stack page without a login, also in a
+  foreign network with the same addresses as yours
 - LHPC names what stays open or opens again: after **Forget**, **Remove access point** and `lhpc webserver
   disable-remote`, at Enable of a radio whose page has no login, and when you save a stack page
 - **Start it now**, **Off**, **Remove access point**, **Forget**, **Join**, **Change password** and Reboot warn when the
