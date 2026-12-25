@@ -8,6 +8,7 @@ import multiprocessing as mp
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 
 import pytest
 import radios_fixture
@@ -93,6 +94,24 @@ def test_another_operation_fails_when_its_owner_record_cannot_be_written(tmp_pat
     assert ei.value.errno == errno.ENOSPC
     with reslock.operation_lock(p, "radio.433", "stop", "kiss"):          # and holds no lock
         pass
+
+
+@pytest.mark.parametrize("operation,ends_in_error", [("stop", False), ("kill", False), ("restart", True)])
+def test_an_owner_record_that_cannot_be_removed_ends_only_other_operations_in_an_error(tmp_path, monkeypatch, operation,
+                                                                                       ends_in_error):
+    # What the operation did stands: a stop or a kill reports it. The lock is free either way.
+    p, done = Paths(runtime_root=tmp_path), []
+
+    def full(paths, path, **kw):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(runtime_fs, "unlink", full)
+    with pytest.raises(OSError) if ends_in_error else nullcontext():
+        with reslock.operation_lock(p, "radio.433", operation, "kiss"):
+            done.append(operation)
+    assert done == [operation]
+    monkeypatch.undo()
+    with reslock.operation_lock(p, "radio.433", "start", "kiss"):
+        assert reslock.read_owner(p, "radio.433")["operation"] == "start"
 
 
 @pytest.fixture
