@@ -65,6 +65,17 @@ def test_it_asks_with_the_names_and_a_yes_opens(box, args):
     assert rc == 0 and "lready open" in out and box.asked == []
 
 
+def test_a_yes_opens_nothing_that_the_question_did_not_name(box, monkeypatch):
+    def meanwhile(_question):                                             # another window opens MeshCore's page at home
+        config.save_stackweb_config(box.paths, "meshcore@r2", port=8455, mode="lan", access_mode="auth-everywhere", allowed_cidrs=[HOME])
+        box.apply()
+        return True
+    monkeypatch.setattr(cli, "_confirm", meanwhile)
+    rc, out = box.run("--open")
+    assert rc == 1 and "changed meanwhile. Nothing was opened" in out and box.camp() == 0
+    assert box.run("--open")[0] == 0 and box.camp() == 3                  # asked again, with the page named
+
+
 def test_yes_alone_never_opens_what_has_no_login(box):
     box.lists(HOME, access="no-auth")
     rc, out = box.run("--open", "--yes")

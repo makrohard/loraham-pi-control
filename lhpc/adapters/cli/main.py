@@ -518,6 +518,9 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
                 return _render(ActionResult(False, "Nothing was opened. Add --without-login to open that too"))
         if not yes and not _confirm("\nOpen to this network? [y/N] "):
             return _render(ActionResult(False, "Nothing was opened"))
+        svc._invalidate_config()                            # another window may have changed it while the question stood
+        if net["opens"] not in [n["opens"] for n in open_network.networks(svc, svc.network_view()) if n["cidr"] == net["cidr"]]:
+            return _render(ActionResult(False, "What opens there changed meanwhile. Nothing was opened: try again"))
     return _render(open_network.open_to(svc, net["cidr"], net["without_login"]))
 
 
