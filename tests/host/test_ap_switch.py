@@ -682,6 +682,19 @@ def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
     assert "the only way to this box" in view["off_refused"] and ap_switch.no_way_in(view, view["ap"])
 
 
+def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_that_is_there(two):
+    """Its profile names the stick, so NetworkManager starts it on no other card."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    assert nm.where == {CARD: HOME, STICK: HOTSPOT} and _fresh(svc)["ap_auto"]
+    svc._system.fs.dirs["/sys/class/net"].remove(STICK)
+    del nm.where[STICK]
+    assert not _fresh(svc)["ap_auto"]
+    assert "has no connection" in " ".join(svc.network_autojoin(HOME, False, ask=True).details)
+    assert svc.network_ap_on(apply=True).ok and nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
+    assert _fresh(svc)["ap_auto"]
+
+
 def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):
     svc, nm, _ = pc
     _made(svc, nm)

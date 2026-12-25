@@ -202,8 +202,8 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, runs
 
 
 def own_ap_waits(svc) -> bool:
-    """Whether the box's own access point starts by itself when no network has its card: there is one, and its switch is on."""
-    return svc.network_supported() and bool(net_devices.ap_profile(svc, svc._nm_connections()).get("autoconnect"))
+    """Whether the box has its own access point, and it starts by itself when no network has its card."""
+    return svc.network_supported() and net_devices.ap_starts(svc, svc._nm_connections())
 
 
 def join_details(svc, label: str, new: bool, find: str, card: str, its_card: bool) -> list:

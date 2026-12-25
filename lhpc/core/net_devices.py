@@ -59,6 +59,14 @@ def ap_profile(svc, conns: list) -> dict:
     return wifi.get(svc.AP_PROFILE) or wifi.get(svc.HOTSPOT_PROFILE) or {}
 
 
+def ap_starts(svc, conns: list) -> bool:
+    """Whether NetworkManager starts the access point by itself: its switch is on, and the card its profile names is there."""
+    if not (ap := ap_profile(svc, conns)).get("autoconnect"):
+        return False
+    card = _profile_card(svc, ap["uuid"])
+    return not card or card in cards(svc)
+
+
 def _nm_devices(svc) -> dict[str, dict] | None:
     """{device: its NetworkManager fields}; None when NetworkManager is missing or does not run."""
     rc, text, _err = svc._nmcli(["-t", "-f", _NM_FIELDS, "device", "show"])
