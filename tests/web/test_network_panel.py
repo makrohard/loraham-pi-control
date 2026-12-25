@@ -22,7 +22,7 @@ def _view(**over):
     return {"home": False, "authorized": True, "mode": "off", "active": {}, "ethernet": {}, "stored": [],
             "hostname": "shack-pc", "ap": "lhpc-ap" if over.get("home") else "", "cuts": {}, "outcome": {}, "scan": [], "pending": False, "devices": [], "card": "wlan0", "can": "ok",
             "uplink": None, "ap_ssid": "", "ap_cidr": "10.42.0.0/24", "ap_cidr_confirm": "change-ap-subnet",
-            "off_refused": "", "looks": [c for c in over.get("stored", []) if c.get("autoconnect") and not c.get("active")], **over}
+            "looks": [c for c in over.get("stored", []) if c.get("autoconnect") and not c.get("active")], **over}
 
 
 @pytest.fixture
@@ -335,35 +335,20 @@ def test_without_the_authorization_a_box_with_its_own_access_point_shows_the_com
     assert "sudo install the-rule" in seg.text and seg.find("form") == []
 
 
-@pytest.mark.parametrize("home", [True, False], ids=["a box with home rules", "a PC"])
-def test_the_panel_says_why_the_access_point_cannot_go_off_except_at_the_box(panel, monkeypatch, home):
-    view = _view(home=home, mode="ap", ap="lhpc-ap" if home else "lhpc-hotspot", off_refused="it is the only way to this box",
-                 active={"name": "x", "device": "wlan0"}, devices=[_row("wifi", "wlan0", "10.42.0.1/24")])
-    at_box = panel(view)
-    assert "ap-off" in _ops(at_box) and at_box.by_id("network-off-refused") is None
-    assert ("ap-remove" in _ops(at_box)) is not home
-    monkeypatch.setitem(panel.client.environ_base, "HTTP_X_LHPC_PEER", "remote")
-    away = panel(view)
-    assert "it is the only way to this box" in away.by_id("network-off-refused").text
-    assert not {"ap-off", "ap-remove"} & set(_ops(away))
-
-
-@pytest.mark.parametrize("peer, at_box", [("remote", False), ("loopback", True)])
 @pytest.mark.parametrize("op, button", [("ap-off", "Yes, switch it off now"), ("ap-remove", "Yes, remove it now")])
-def test_off_and_remove_ask_first_and_know_who_is_at_the_box(panel, csrf, monkeypatch, op, button, peer, at_box):
+def test_off_and_remove_ask_first(panel, csrf, monkeypatch, op, button):
     calls = []
 
-    def off(self, *, remove=False, apply=False, at_box=False):
-        calls.append((remove, apply, at_box))
+    def off(self, *, remove=False, apply=False):
+        calls.append((remove, apply))
         return ActionResult(True, "Sure?", details=["  [warn] devices are cut off"])
     monkeypatch.setattr(ControllerService, "network_ap_off", off)
     panel(_view(**HOTSPOT, mode="ap", devices=[_row("wifi", "wlan0")]))
     form, c = {"_csrf": csrf(panel.client)}, panel.client
-    monkeypatch.setitem(c.environ_base, "HTTP_X_LHPC_PEER", peer)
     doc = parse(c.post(f"/network/{op}", data=form).get_data(as_text=True))
     assert "devices are cut off" in doc.text and button in [b.text for b in doc.find("button")]
     assert _press(c, doc).status_code in (302, 303)
-    assert calls == [(op == "ap-remove", False, at_box), (op == "ap-remove", True, at_box)]
+    assert calls == [(op == "ap-remove", False), (op == "ap-remove", True)]
 
 
 @pytest.fixture

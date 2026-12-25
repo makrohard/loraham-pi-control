@@ -299,25 +299,30 @@ def on_warning(svc, view: dict) -> str:
     return ""
 
 
-def off_refusal(svc, view: dict, now: bool = False) -> str:
-    """Why a browser on the network may not switch the running access point off, "" when it may: the box must stay
-    reachable over another connection, on a network the console lets in, or join a stored Wi-Fi by itself. `now`: only
-    what is connected already counts, as a stored Wi-Fi can be out of range."""
-    if _comes_back(view) and not now:
+def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
+    """The red warning before the running access point ends, "" while one of the box's other connections (`others`) is on a
+    network the console lets in, or when it does not let the access point in either. A stored Wi-Fi does not count: it can
+    be out of range."""
+    own = view["active"].get("address")
+    if any(ap_network.console_open_to(svc, d["address"]) for d in others) or (
+            others and own and not ap_network.console_open_to(svc, own)):
         return ""
-    others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"]["device"]]
-    if not others:
-        return "it is the only way to this box right now. Plug in a cable, or join a network"
-    nets = [str(ipaddress.ip_interface(d["address"]).network) for d in others]
-    if any(ap_network.console_open_to(svc, d["address"]) for d in others):
-        return ""
-    return (f"the console does not let {' or '.join(nets)} in, so you could not open it again. Add that network to its "
-            "Allowed CIDRs on the Webserver page and press Apply")
+    if others:
+        nets = " or ".join(str(ipaddress.ip_interface(d["address"]).network) for d in others)
+        why = (f"the console does not let {nets} in, so you cannot open it from there. To change that first, add that network "
+               "to its Allowed CIDRs on the Webserver page and press Apply")
+    else:
+        back = " or ".join(_comes_back(view))
+        why = ("it is the only way to this box right now: " + (f"unless {back} is in range," if back else "from then on")
+               + " this box cannot be reached over a network" + (" until you restart it" if view["home"] else ""))
+    # After Remove, `--ap start` makes a new access point, and the console stays closed to that one.
+    return (f"{why}. To get back in, {'use the box itself' if remove else 'run lhpc network --ap start on the box'}: over SSH "
+            "on a network cable, or with a screen and keyboard")
 
 
-def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
-    """Switch the access point off through the detached helper; `remove` also deletes the panel's own. At the box itself
-    (`at_box`) nothing can lock the operator out."""
+def switch_off(svc, *, remove: bool, apply: bool) -> ActionResult:
+    """Switch the access point off through the detached helper; `remove` also deletes the panel's own. Never refused for
+    being the only way to the box: the question warns."""
     name = svc._ap_profile()
     if not (name and svc._network_authorized()):
         return ActionResult(False, "network controls are not available on this box")
@@ -328,10 +333,8 @@ def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
     on = view["mode"] == "ap"
     if not (on or view["ap_auto"] or view["ap_gone"] or remove):
         return ActionResult(True, "The access point is off already", data={"done": True})
-    if on and not at_box and (why := off_refusal(svc, view)):
-        return ActionResult(False, f"Cannot switch the access point off from here: {why}")
     if not apply:
-        return _off_question(view, remove, on)
+        return _off_question(svc, view, remove, on)
     stack, err = svc._net_op_lock("network-ap-off", name)
     if err:
         return ActionResult(False, f"Cannot switch the access point off: {err}")
@@ -344,20 +347,20 @@ def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
     return ActionResult(True, "Removing the access point NOW" if remove else "Switching the access point off NOW")
 
 
-def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
+def _off_question(svc, view: dict, remove: bool, on: bool) -> ActionResult:
     others = [d for d in view["devices"] if net_devices.connects(d) and d["device"] != view["active"].get("device")]
-    details, back = [], _comes_back(view)
+    details, back, warn = [], _comes_back(view), _off_warning(svc, view, others, remove) if on else ""
     if on:
         details.append(f"  [warn] devices on the Wi-Fi '{view['ap_ssid']}' are cut off")
         details += [f"  [then] the box stays connected: {d['label']} {d['address']}" for d in others]
         if back:
             details.append(f"  [then] the box joins its usual Wi-Fi by itself if it is in range: {', '.join(back)}; the "
                            "console answers there only if its settings let that network in")
-        if not others or (not back and all(d["kind"] == "cable" for d in others)):
-            details.append("  [warn] " + ("leave the cable plugged in: without it" if others else
-                                          f"unless {' or '.join(back)} is in range," if back else "from then on")
-                           + " this box cannot be reached over a network"
+        if others and not back and all(d["kind"] == "cable" for d in others):
+            details.append("  [warn] leave the cable plugged in: without it this box cannot be reached over a network"
                            + (" until you restart it" if view["home"] else ""))
+        if warn:
+            details.append(f"  [warn] {warn}")
     if gone := only_until_lost(view):
         details.append(f"  [warn] {gone}")
     if remove:
@@ -368,7 +371,7 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
         details.append("  [note] it is on again after a restart" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details,
-                        data={"runs": on, "warns": bool(gone)})
+                        data={"runs": on, "warns": bool(gone or warn)})
 
 
 def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:

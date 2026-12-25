@@ -1706,7 +1706,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # Network panel (controller-row only): cached view, on every box.
         try:
             ctx.setdefault("network_view", service.network_view())
-            ctx.setdefault("at_box", peer_is_loopback())
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("network_view", None)        # never break the page over a view
         try:
@@ -2262,9 +2261,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op in ("ap-off", "ap-remove"):
-            res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed, at_box=peer_is_loopback())
+            res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed)
             if res.ok and not confirmed and op == "ap-off" and res.data.get("runs") is False and not res.data.get("warns"):
-                res = service.network_ap_off(apply=True, at_box=peer_is_loopback())
+                res = service.network_ap_off(apply=True)
             elif res.ok and not confirmed and not res.data.get("done"):
                 return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")

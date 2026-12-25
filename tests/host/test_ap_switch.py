@@ -617,41 +617,78 @@ def test_off_needs_only_one_of_two_other_connections_let_in(pc, lets_in):
         if argv[0] == "ip" else run(argv)
     _console(svc, lets_in)
     assert [d["device"] for d in _fresh(svc)["devices"] if net_devices.connects(d) and d["device"] != CARD] == ["enp3s0", "wwan0"]
-    assert svc.network_ap_off().ok
+    assert _loses_the_box(svc) == ""
+
+
+def _loses_the_box(svc, remove=False):
+    """The red warning that Off or Remove takes the last way to the box, "" without one."""
+    asked = svc.network_ap_off(remove=remove)
+    assert asked.ok, asked.summary
+    warned = [line.strip() for line in asked.details if "To get back in" in line]
+    assert len(warned) <= 1 and all(line.startswith("[warn]") and ("lhpc network --ap start" in line) is not remove for line in warned)
+    assert asked.data["warns"] or not warned
+    return "".join(warned)
 
 
 @pytest.mark.parametrize("joins, cable, vpn, lets_in, why", [
-    ("yes", "", "", (), ""),
+    ("yes", "", "", (), "unless HomeWiFi is in range"),
     ("no", "", "", (), "the only way to this box"),
     ("no", "", "10.8.0.2/24", ("10.8.0.0/24",), "the only way to this box"),
     ("no", "192.168.7.2/24", "", ("192.168.0.0/16",), ""),
     ("no", "192.168.7.2/24", "", ("10.42.0.0/24",), "does not let 192.168.7.0/24 in"),
-], ids=["usual Wi-Fi", "nothing else", "only a VPN", "cable", "cable the console does not let in"])
-def test_off_over_the_network_needs_another_way_to_the_box(pc, joins, cable, vpn, lets_in, why):
+    ("no", "192.168.7.2/24", "", (), ""),
+], ids=["usual Wi-Fi", "nothing else", "only a VPN", "cable", "cable the console does not let in", "console open to nobody"])
+def test_off_and_remove_warn_before_the_last_way_to_the_box_and_are_never_refused(pc, joins, cable, vpn, lets_in, why):
     svc, nm, _ = pc
     _made(svc, nm)
     nm.profiles[HOME]["connection.autoconnect"], nm.cable, nm.vpn = joins, cable, vpn
     _console(svc, *lets_in)
     svc._net_view_invalidate()
-    assert why in svc.network_view()["off_refused"] and bool(why) is bool(svc.network_view()["off_refused"])
     for remove in (False, True):
-        res = svc.network_ap_off(remove=remove, apply=True)
-        assert res.ok is not bool(why) and why in res.summary
-        svc._net_pending_path().unlink(missing_ok=True)
-        assert svc.network_ap_off(remove=remove, at_box=True).ok           # nobody at the box itself is locked out
+        warned = _loses_the_box(svc, remove)
+        assert why in warned and bool(why) is bool(warned)
+        assert svc.network_ap_off(remove=remove, apply=True).ok
+        svc._net_pending_path().unlink()
     assert nm.did("down", "delete") == []                                  # only the helper switches
 
 
-@pytest.mark.parametrize("carrier, goes_off", [("0", False), ("1", True)], ids=["cable out", "cable in"])
-def test_a_port_that_keeps_its_address_without_its_cable_is_no_other_way(pc, carrier, goes_off):
+def test_off_still_warns_while_the_access_points_address_is_not_known(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.cable = "192.168.7.2/24"
+    _console(svc, "10.42.0.0/24")
+    view = _fresh(svc)
+    view["active"]["address"] = ""
+    assert "does not let 192.168.7.0/24 in" in ap_switch._off_warning(svc, view, [d for d in view["devices"] if d["kind"] == "cable"], False)
+
+
+@pytest.mark.parametrize("op", ["ap-off", "ap-remove"])
+def test_a_browser_on_the_access_point_ends_it_after_the_red_warning(pc, web, csrf, monkeypatch, op):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME]["connection.autoconnect"] = "no"
+    svc._net_view_invalidate()
+    c = web(service_factory=lambda: svc)
+    monkeypatch.setitem(c.environ_base, "HTTP_X_LHPC_PEER", "remote")
+    panel = htmlq.parse(c.get("/stacks").get_data(as_text=True))
+    off = panel.find("button", **{"aria-label": "Access point off"})[0]
+    assert not off.has_attr("disabled") and off["formaction"].endswith("/network/ap-off")
+    assert any(f["action"].endswith("/network/ap-remove") for f in panel.find("form"))
+    asked, sent = _question(c, {"_csrf": csrf(c)}, f"/network/{op}")
+    assert any("the only way to this box" in d.text and "To get back in" in d.text for d in asked.find("div", class_="depnote-bad"))
+    assert c.post(f"/network/{op}", data=sent).status_code in (302, 303)
+    assert _helper(svc)["ok"] and nm.on != HOTSPOT and (HOTSPOT in nm.profiles) is (op == "ap-off")
+
+
+@pytest.mark.parametrize("carrier, warns", [("0", True), ("1", False)], ids=["cable out", "cable in"])
+def test_a_port_that_keeps_its_address_without_its_cable_is_no_other_way(pc, carrier, warns):
     svc, nm, _ = pc
     _made(svc, nm)
     nm.profiles[HOME]["connection.autoconnect"], nm.cable = "no", "192.168.7.2/24"
     svc._system.fs.files["/sys/class/net/enp3s0/carrier"] = carrier
     _console(svc, "192.168.7.0/24")
     svc._net_view_invalidate()
-    res = svc.network_ap_off()
-    assert res.ok is goes_off and ("the only way to this box" in res.summary) is not goes_off
+    assert ("the only way to this box" in _loses_the_box(svc)) is warns
 
 
 @pytest.mark.parametrize("home", [False, True], ids=["the panel's access point", "the box's own"])
@@ -668,9 +705,8 @@ def test_a_network_joined_on_a_usb_stick_is_no_way_back_without_the_stick(two, h
         svc._system.fs.dirs["/sys/class/net"].remove(STICK)
         del nm.where[STICK]
     view = _fresh(svc)
-    assert ("the only way to this box" in view["off_refused"]) is not there and svc.network_ap_off().ok is there
-    told = " ".join(svc.network_ap_off(at_box=True).details)
-    assert ("HomeWiFi" in told, "from then on this box cannot be reached over a network" in told) == (there, not there)
+    warned = _loses_the_box(svc)
+    assert ("unless HomeWiFi is in range" in warned, "from then on this box cannot be reached over a network" in warned) == (there, not there)
     assert bool(ap_switch.no_way_in(view, view["ap"])) is not there                 # the warning before Remove, Forget and Auto-join off
 
 
@@ -680,7 +716,7 @@ def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
     nm.profiles[HOME] |= {"802-11-wireless-security.key-mgmt": "wpa-psk", "802-11-wireless-security.psk-flags": "2"}
     view = _fresh(svc)
     assert view["stored"][0]["password"] == "asked" and view["stored"][0]["autoconnect"]
-    assert "the only way to this box" in view["off_refused"] and ap_switch.no_way_in(view, view["ap"])
+    assert "from then on this box cannot be reached" in _loses_the_box(svc) and ap_switch.no_way_in(view, view["ap"])
     nm.on = HOME
     assert _fresh(svc)["cuts"] == {"network": "HomeWiFi", "joins": False} and not svc.network_ap_now().data["cuts"]["joins"]
 
@@ -713,9 +749,9 @@ def test_off_warns_that_the_box_is_out_of_reach_when_its_usual_wifi_is_not_in_ra
         _made(svc, nm)
     nm.cable = cable
     assert _fresh(svc)["mode"] == "ap"
-    told = svc.network_ap_off(remove=remove, at_box=True).details
+    told = svc.network_ap_off(remove=remove).details
     assert any("joins its usual Wi-Fi" in line and "HomeWiFi" in line for line in told)
-    warned = [line for line in told if "[warn] unless HomeWiFi is in range, this box cannot be reached" in line]
+    warned = [line for line in told if "[warn]" in line and "unless HomeWiFi is in range, this box cannot be reached" in line]
     assert len(warned) == (not cable) and all(("until you restart it" in line) is home for line in warned)
 
 
@@ -760,7 +796,7 @@ def test_a_damaged_off_record_does_nothing(pc, change):
     if change.pop("own", True) is False:
         nm.profiles[HOTSPOT]["connection.id"] = "lhpc-ap"
         svc._net_cap_cache = None
-    assert svc.network_ap_off(apply=True, at_box=True).ok
+    assert svc.network_ap_off(apply=True).ok
     rec = json.loads(svc._net_pending_path().read_text())
     if "pwfile" in change:
         change["pwfile"] = str(svc._paths.under("state", f"network-psk-{rec['op_id']}"))
@@ -834,7 +870,7 @@ def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypa
     if before != "none":
         _made(svc, nm)
     if before == "off":
-        assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+        assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     nm.ups = ["fails"]
     assert (_on(svc) if before == "none" else _again(svc)).ok and not _helper(svc)["ok"]
     assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
@@ -925,7 +961,7 @@ def test_remove_keeps_the_network_open_while_the_cable_is_in_it_too(pc, monkeypa
     _shared_with(svc, "10.42.0.0/24", page=["10.42.0.0/24"])
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: pytest.fail("nothing changed for the web pages"))
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
-    assert svc.network_ap_off(remove=True, apply=True, at_box=True).ok
+    assert svc.network_ap_off(remove=True, apply=True).ok
     out, cfg = _helper(svc), svc.config()
     assert out["ok"] and "enp3s0" in out["note"] and HOTSPOT not in nm.profiles
     assert (cfg.webserver.allowed_cidrs, cfg.webserver.remote_exposed) == (("10.42.0.0/24",), True)
@@ -966,10 +1002,10 @@ def test_the_boxs_own_access_point_goes_off_but_is_never_removed(pc):
     svc._net_view_invalidate()
     nm.profiles[HOME]["connection.autoconnect"] = "no"
     svc._net_view_invalidate()
-    assert "only way" in svc.network_ap_off(apply=True).summary             # no network joins by itself
+    assert "until you restart it" in _loses_the_box(svc)                    # no network joins by itself
     nm.cable = "192.168.7.2/24"
     _console(svc, "192.168.7.0/24")
-    refused = svc.network_ap_off(remove=True, apply=True, at_box=True)
+    refused = svc.network_ap_off(remove=True, apply=True)
     assert not refused.ok and "cannot be removed" in refused.summary
     asked = "\n".join(svc.network_ap_off().details)
     assert "on again after a restart" in asked
@@ -1280,10 +1316,11 @@ def test_the_access_point_takes_the_free_card_and_the_network_stays(two):
     view = _fresh(svc)
     assert (view["mode"], view["active"]["name"], view["card"]) == ("ap", "lhpc-hotspot", STICK)
     assert [c["active"] for c in view["stored"]] == [True]
-    assert "does not let 192.168.1.0/24 in" in svc.network_ap_off().summary    # joined already: it is no new way to the box
+    _console(svc, "10.42.0.0/24")
+    assert "does not let 192.168.1.0/24 in" in _loses_the_box(svc)
     _console(svc, "192.168.1.0/24")
     svc._net_view_invalidate()
-    assert svc.network_ap_off().ok, "the other card's network keeps the box reachable"
+    assert _loses_the_box(svc) == "", "the other card's network keeps the box reachable"
     assert "usual Wi-Fi" not in "\n".join(svc.network_ap_off().details)
 
 
@@ -1466,7 +1503,7 @@ def test_the_boxs_own_access_point_is_promised_as_the_way_back_only_while_its_sw
     svc, nm, _ = pc
     _home_box(nm)
     if switch == "off":
-        assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+        assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     nm.profiles[HOME]["connection.autoconnect"], nm.where = "yes", {CARD: HOME}
     svc._net_view_invalidate()
     forget = "\n".join(svc.network_forget(HOME, ask=True).details)
@@ -1521,7 +1558,7 @@ def test_a_wifi_that_does_not_come_back_by_itself_is_named_before_its_last_help_
     def reboot():
         return any("[warn]" in line and "HomeWiFi" in line for line in svc.power_action("reboot").details)
     assert not reboot()                                                     # the access point starts then
-    assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     _fresh(svc)
     assert reboot() is warns
 
@@ -1579,8 +1616,8 @@ def test_an_access_point_that_runs_on_the_other_card_is_not_another_connection(t
     ap = nm.where[CARD]
     nm.profiles[ap]["connection.interface-name"] = ""
     nm.where = {CARD: "", STICK: ap}
-    assert "only way to this box" in svc.network_ap_off().summary
-    asked = "\n".join(svc.network_ap_off(at_box=True).details)
+    assert "only way to this box" in _loses_the_box(svc)
+    asked = "\n".join(svc.network_ap_off().details)
     assert "cannot be reached over a network" in asked and "stays connected" not in asked
 
 
@@ -1868,21 +1905,12 @@ def test_the_command_switches_off_without_the_question(cli):
     assert rc == 0 and "the only way to this box" in out and cli.asked()
 
 
-@pytest.mark.parametrize("came_in", ["", "10.42.0.20 50000 10.42.0.1 22"], ids=["at the box", "over the access point"])
-def test_a_cable_pulled_before_the_switch_is_noticed(cli, monkeypatch, came_in):
-    monkeypatch.setenv("SSH_CONNECTION", came_in)                       # a yes to its question says nothing about the last way
+def test_the_command_asks_before_only_a_network_is_left_that_the_console_does_not_let_in(cli):
     _made(cli.svc, cli.nm)
-    cli.nm.profiles[HOME]["connection.autoconnect"], cli.nm.cable = "no", "192.168.7.2/24"
-    _console(cli.svc, "192.168.7.0/24")
-    ask = cli.svc.network_ap_off
-
-    def pulled(**kw):
-        res = ask(**kw)
-        cli.nm.cable = ""
-        return res
-    monkeypatch.setattr(cli.svc, "network_ap_off", pulled)
-    rc, out = cli.run("--ap", "off", answer="y" if came_in else "")
-    assert rc == 1 and "the only way to this box" in out and not cli.asked()
+    cli.nm.cable = "192.168.7.2/24"
+    _console(cli.svc, "10.42.0.0/24")
+    rc, out = cli.run("--ap", "off", answer="n")
+    assert rc == 1 and "does not let 192.168.7.0/24 in" in out and not cli.asked()
 
 
 def test_the_command_has_nothing_to_switch_off_on_a_box_without_an_access_point(cli):
@@ -2127,7 +2155,7 @@ def test_off_takes_the_firewall_rules_of_a_new_subnet_that_waits_for_a_restart(p
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
     assert "until you restart" in svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).summary
     assert svc.config().firewall.ap_cidr == "10.43.0.0/24" and svc.network_view()["ap_restart"]
-    assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"] and not svc.config().firewall.ap_enabled
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and not svc.config().firewall.ap_enabled
 
 
 @pytest.mark.parametrize("saved_meanwhile", [False, True])
@@ -2138,7 +2166,7 @@ def test_the_boxs_own_access_point_is_off_until_the_next_restart(pc, monkeypatch
     nm.profiles[HOTSPOT][AUTO] = "yes"
     nm.on = HOTSPOT if runs else HOME
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
-    assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     assert nm.profiles[HOTSPOT][AUTO] == "no" and nm.on != HOTSPOT and svc.config().firewall.ap_enabled
     if saved_meanwhile:                                                    # writes the whole profile to the disk, "no" too
         nm.run(["nmcli", "connection", "modify", HOTSPOT, "ipv4.addresses", "10.43.0.1/24"])
@@ -2154,7 +2182,7 @@ def test_an_off_that_did_not_work_says_so(pc, monkeypatch, fault):
     svc, nm, _ = pc
     _home_box(nm)
     nm.profiles[HOTSPOT][AUTO] = "yes"
-    assert svc.network_ap_off(apply=True, at_box=True).ok
+    assert svc.network_ap_off(apply=True).ok
     if fault == "not recorded":
         write, mark = runtime_fs.atomic_write, svc._paths.under("state", "network-ap-off")
 

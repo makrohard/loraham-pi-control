@@ -13,14 +13,14 @@
     {% for c in join_cards %}<option value="{{ c.device }}">{{ c.device }} ({{ c.label }})</option>{% endfor %}
   </select>
 {% endmacro %}
-{% macro ap_switch(ap_is_on, waits_for, locked) %}{# On cuts nothing; Off asks when the access point runs #}
+{% macro ap_switch(ap_is_on, waits_for) %}{# On cuts nothing; Off asks when the access point runs #}
   <div class="btnrow">
     {% if nv.authorized and (nv.home or nv.ap or nv.can == 'ok') %}
       <form method="post" action="{{ url_for('network_action', op='ap-on') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <span class="bandswitch" role="group" aria-label="Access point">
           <button type="submit" name="_slot" value="slot-net-ap" aria-label="Access point on"{% if ap_is_on %} class="sel" aria-pressed="true" disabled{% endif %}>On</button>
-          <button type="submit" name="_slot" value="slot-net-off" aria-label="Access point off"{% if not ap_is_on %} class="sel" aria-pressed="true" disabled{% elif locked %} class="disabled" disabled{% else %} formaction="{{ url_for('network_action', op='ap-off') }}"{% endif %}>Off</button>
+          <button type="submit" name="_slot" value="slot-net-off" aria-label="Access point off"{% if not ap_is_on %} class="sel" aria-pressed="true" disabled{% else %} formaction="{{ url_for('network_action', op='ap-off') }}"{% endif %}>Off</button>
         </span>
       </form>
     {% endif %}
@@ -28,7 +28,6 @@
       {%- if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}
       {%- if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{{ ' · ' ~ nv.active.device if cards|length > 1 }}{% endif %}</span>
   </div>
-  {% if locked %}<p class="muted" id="network-off-refused">It cannot be switched off from here: {{ nv.off_refused }}.</p>{% endif %}
   <p class="muted">{% if nv.mode == 'ap' and wifi_on %}With two Wi-Fi cards both run at the same time. Its devices use the internet of {{ wifi_on.network or wifi_on.label }}.
     {% elif nv.mode == 'ap' and not waits_for and cards|length > 1 and nv.stored|selectattr('autoconnect')|list %}The other Wi-Fi card joins a network with Auto-join by itself when one is in range.
     {% elif nv.mode == 'ap' and not waits_for %}No known network that this box can join has Auto-join on, so the box stays on its access point.
@@ -141,11 +140,10 @@
     {% endif %}
 
     {% set waits_for = nv.looks|default([]) %}
-    {% set locked = nv.mode == 'ap' and nv.off_refused and not at_box %}
     <section class="cfgsec" id="network-ap">
       <h3>Access point</h3>
       {% if nv.home %}
-        {{ ap_switch(ap_is_on, waits_for, locked) }}
+        {{ ap_switch(ap_is_on, waits_for) }}
       {% elif nv.can == 'none' %}
         <p>Not possible without a Wi-Fi card.<br>
           <span class="muted">Plug in a USB Wi-Fi stick and its settings appear here.</span></p>
@@ -157,7 +155,7 @@
       {% elif nv.can == 'no-ap' %}
         <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
       {% else %}
-        {{ ap_switch(ap_is_on, waits_for, locked) }}
+        {{ ap_switch(ap_is_on, waits_for) }}
       {% endif %}
       {% if nv.ap_firewall and not (nv.ap_firewall.saved and nv.ap_firewall.live) %}
         <div class="depnote depnote-warn" id="network-ap-firewall">
@@ -187,7 +185,7 @@
           {% endif %}
         </div>
       {% endif %}
-      {% if nv.authorized and nv.ap and not nv.home and not locked %}
+      {% if nv.authorized and nv.ap and not nv.home %}
         <form method="post" action="{{ url_for('network_action', op='ap-remove') }}" class="btnrow">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <span class="act"><button type="submit" class="act" name="_slot" value="slot-net-off">Remove access point…</button></span>

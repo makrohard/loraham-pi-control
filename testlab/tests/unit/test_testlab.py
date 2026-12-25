@@ -137,7 +137,7 @@ def test_the_labs_access_point_goes_off_and_gives_way_to_a_network(tmp_path, mon
     assert svc._network_watch_tick()[0] and profiles()["lhpc-ap"]["priority"] == "-999" and profiles()[joined["name"]]["autoconnect"]
     on = svc.network_ap_on(apply=True)
     assert on.ok and profiles()["lhpc-ap"]["priority"] == "-999", on.summary
-    assert svc.network_ap_off(apply=True, at_box=True).ok
+    assert svc.network_ap_off(apply=True).ok
     rec = json.loads(svc._net_pending_path().read_text())
     svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0)
     assert json.loads(svc._net_outcome_path().read_text())["ok"] and profiles()["lhpc-ap"]["autoconnect"] is False

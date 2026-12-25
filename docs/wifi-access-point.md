@@ -127,10 +127,13 @@ settings, and what is connected stays connected.
 - **Join** keeps a new network only when the join worked. From then on the box joins it by itself when it is in range.
 
 **Off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
-a network with **Auto-join** is in range. While the AP runs, the panel refuses **Off** when you would lose the box: it needs a cable, a modem,
-a USB network or a second Wi-Fi card, connected to a network the console lets in, or a stored Wi-Fi with
-**Auto-join**. A VPN does not count. In a browser on the box itself the panel does not refuse it, and `lhpc network
---ap off` asks instead.
+a network with **Auto-join** is in range.
+
+You can always switch the running AP off, or remove one that the panel made. A red warning comes first when you could lose
+the box: without the AP, it has no cable, modem, USB network or second Wi-Fi card connected to a network the console lets
+in. A VPN does not count. To get back in, use the box itself: over SSH on a network cable, or with a screen and keyboard.
+After **Off**, `lhpc network --ap start` there starts the AP again. `lhpc network --ap off` and `--ap remove` show the same
+warning and ask.
 
 ## Two Wi-Fi cards
 

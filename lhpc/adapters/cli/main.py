@@ -417,7 +417,7 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     """`lhpc network --ap on|off|start|remove`: the Network panel's buttons. `on` ends no connection; one that
     ends the SSH session it runs in, or the last way to the box, says so and asks first."""
     from lhpc.core.ap_network import console_open_to, first_host
-    from lhpc.core.ap_switch import NOT_POSSIBLE, off_refusal, on_warning
+    from lhpc.core.ap_switch import NOT_POSSIBLE, on_warning
     view = svc.network_view()
     on, start, runs = act in ("on", "start"), act == "start", view["mode"] == "ap"
     if on and not view["ap"] and view["can"] in NOT_POSSIBLE:
@@ -430,13 +430,13 @@ def _network_ap(svc, act: str, yes: bool) -> int:
         return _render(ActionResult(True, "The access point is on already" + (
             "" if runs else " and waits; `lhpc network --ap start` starts it now")))
     turn_on = svc.network_ap_now if start else svc.network_ap_on
-    asked = turn_on() if on else svc.network_ap_off(remove=act == "remove", at_box=True)
+    asked = turn_on() if on else svc.network_ap_off(remove=act == "remove")
     if not asked.ok or asked.data.get("done"):
         return _render(asked)
     new = None
     if asked.data.get("make") and (new := _new_access_point(asked.data["ssid"])) is None:
         return 1
-    warn = on_warning(svc, view) if start else off_refusal(svc, view, now=True) if runs and not on else ""
+    warn = on_warning(svc, view) if start else ""
     goes = "" if act == "on" else view["active"].get("device") if runs else view["card"] if start else ""      # its card
     ssh = "this ends the SSH session you are in" if goes and _ssh_device(view) == goes else ""
     for line in [*asked.details, *(f"  [warn] {w}" for w in (ssh, warn) if w)]:
@@ -444,8 +444,8 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     if (warn or ssh or asked.data.get("warns")) and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
         return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
     # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
-    if not on:                                              # not asked about the last way: the service checks it again
-        return _render(svc.network_ap_off(remove=act == "remove", apply=True, at_box=bool(warn or yes)))
+    if not on:
+        return _render(svc.network_ap_off(remove=act == "remove", apply=True))
     res = turn_on(apply=True, allow_console=False, **({"ssid": new[0], "psk": new[1]} if new else {}))
     if new and res.ok and not console_open_to(svc, f"{first_host(svc)}/{ipaddress.ip_network(view['ap_cidr']).prefixlen}"):
         res.details.append(f"  [note] the console stays closed to its devices. To open it, add {view['ap_cidr']} to the Allowed "

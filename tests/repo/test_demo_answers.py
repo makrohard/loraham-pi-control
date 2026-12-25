@@ -313,6 +313,7 @@ def boxes():
         svc = bridge._svc
         out[name]["on"] = switch_on(ssid="demo-wifi", psk="a-demo-wifi-key")       # also the name of a stored network
         out[name]["stored"] = [c["name"] for c in svc.network_view()["stored"]]
+        out[name]["warned"] = ask("POST", "/network/ap-off", next(s for a, s in buttons(panel()) if a == "/network/ap-off"))[1].text
         out[name]["off"] = [press("/network/ap-off")[0], seen()]
         out[name]["again"] = switch_on()
         out[name]["removed"] = [press("/network/ap-remove")[0], seen()]
@@ -362,7 +363,7 @@ def ap_switch():
             steps.append([res.ok, res.summary, view["mode"], view["ap_auto"], (view["outcome"] or {}).get("ok")])
         if name == "pc":
             step(svc.network_ap_on(apply=True, ssid="demo-pc", psk="a-demo-wifi-key", allow_console=True))
-        step(svc.network_ap_off(apply=True, at_box=True))
+        step(svc.network_ap_off(apply=True))
         svc._network_watch_tick()
         step(svc.network_ap_on(apply=True))
         did[name] = steps
@@ -602,6 +603,8 @@ def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card,
     assert "name demo-wifi" in on["text"] and got["stored"] == ["demo-wifi", "demo-workshop"]
     assert status == 200 and dropdowns == (["Wi-Fi card"] if asks else []) and (asked, waits) == (True, "ap" if asks else "client")
     assert (on["mode"], on["ap"], on["devices"][card]) == ("ap", "lhpc-hotspot", "used by the access point · wlan0")
+    warned = " ".join(got["warned"].split())
+    assert ("unless demo-wifi is in range" in warned and "To get back in, run lhpc network --ap start" in warned) is (box == "pc")
     assert got["off"][0] == 200 and (got["off"][1]["ap"], got["off"][1]["devices"][card]) == ("lhpc-hotspot", wifi_1)
     assert got["again"][1] is False and got["again"][2]["mode"] == "ap"
     assert got["removed"][0] == 200 and (got["removed"][1]["ap"], got["removed"][1]["devices"][card]) == ("", wifi_1)

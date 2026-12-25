@@ -373,7 +373,6 @@ class NetworkOpsMixin:
         view["looks"] = ap_fallback.looks_for(self, conns, stored) if view["mode"] == "ap" else []
         view["hostname"] = socket.gethostname()
         view["outcome"] = self._net_outcome()
-        view["off_refused"] = ap_switch.off_refusal(self, view) if view["mode"] == "ap" else ""
         view["scan"] = list(getattr(self, "_net_scan_cache", ((), 0.0))[0]) \
             if now - getattr(self, "_net_scan_cache", ((), 0.0))[1] < 120.0 else []
         view["pending"] = self._net_pending_blocked() is not None
@@ -882,9 +881,9 @@ class NetworkOpsMixin:
         return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self)
 
     @invalidates_snapshot
-    def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False) -> ActionResult:
-        """Switch the access point off, or remove the one the panel made. `at_box`: asked at the box itself."""
-        return ap_switch.switch_off(self, remove=remove, apply=apply, at_box=at_box)
+    def network_ap_off(self, *, remove: bool = False, apply: bool = False) -> ActionResult:
+        """Switch the access point off, or remove the one the panel made."""
+        return ap_switch.switch_off(self, remove=remove, apply=apply)
 
     # ---- the stored networks ----------------------------------------------------------
 

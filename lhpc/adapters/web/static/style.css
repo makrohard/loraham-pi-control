@@ -511,7 +511,6 @@ input.wide { width: 100%; min-width: 16rem; }
 .net .nets form, .net .nets select { max-width: 100%; }
 .net .nets .btnrow { margin: 0; }
 .net .bandswitch button { border-width: 0 0 0 1px; border-radius: 0; opacity: 1; }
-.net .bandswitch button.disabled { color: var(--muted); background: var(--bg); }
 .net .sw { display: inline-flex; align-items: center; gap: .45rem; }
 .net .sw .l { color: var(--muted); font-size: .9rem; }
 .net .more { flex: 0 0 100%; }
