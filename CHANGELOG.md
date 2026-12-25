@@ -98,6 +98,8 @@ How to fix
 
 Upgrading from 0.17.4 or older:
 
+From 0.17.3 or older: also do the steps under 0.17.4 below.
+
 Only when the Network panel says "Not authorized", as on a box written from a Desktop or PC image made before this
 release: allow it once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its name in):
 

@@ -1368,7 +1368,6 @@ class WebserverOpsMixin:
             return _not_saved("web-UI config", exc)
         self._invalidate_config()
         details = [f"  {sid}: port {c.port}{'' if keeps_port[sid] else ' (assigned default)'}" for sid, c in candidates.items()]
-        # Same post-save presentation as the single-stack path (shared helper).
         for sid, c in candidates.items():
             details += self._stack_web_saved_details(sid, c)
         return self._apply_saved(lambda ar: ActionResult(
