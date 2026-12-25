@@ -100,3 +100,13 @@ def test_always_names_the_console_ssh_and_the_opened_ports(tmp_path, web):
     config.save_webserver_config(svc._paths, remote_exposed=True, bind="0.0.0.0", allowed_cidrs=(NET,), access_mode="no-auth")
     svc = ControllerService(system=svc._system, paths=svc._paths)
     assert "Console page 8443 · no password" in _page(web, svc, LEVELS[0]).find("div", class_="fwgrp")[0].text
+
+
+def test_an_opened_port_of_no_listed_page_is_named_with_its_address(tmp_path, web):
+    svc = _svc(tmp_path)
+    config.save_stackweb_config(svc._paths, "meshcom@r9", mode="lan", port=9999, scheme="https", access_mode="auth-everywhere",
+                                allowed_cidrs=(NET,))
+    page = _page(web, ControllerService(system=svc._system, paths=svc._paths), LEVELS[0])
+    always = page.within(page.find("div", class_="fwgrp")[0])
+    [row] = [r for e in always.find("tr") if (r := always.within(e)).find("th")[0].text == "Other page ports"]
+    assert [pill.text for pill in row.find("span", class_="pill")] == ["tcp/9999 @ *"]                    # every address
