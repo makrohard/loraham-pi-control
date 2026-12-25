@@ -19,6 +19,7 @@ from . import exposure_hints as _hints
 from . import firewall as _fw
 from . import listeners as _listener_inv
 from . import open_ports as _op
+from .commands import CommandError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
@@ -1248,7 +1249,10 @@ class FirewallOpsMixin:
                     ap_interface=(str(ap_interface).strip() if ap_interface is not None
                                   else cur.ap_interface),
                     ap_cidr=p_cidr)
-                cand = self.firewall_candidate(fwcfg=prospective)
+                try:
+                    cand = self.firewall_candidate(fwcfg=prospective)
+                except CommandError as exc:             # a stack port no save takes, from a file changed by hand
+                    return ActionResult(False, f"firewall settings invalid (not saved): {exc}")
                 errs = _fw.validate_candidate(cand)
                 if errs:
                     return ActionResult(False, "firewall settings invalid (not saved): "

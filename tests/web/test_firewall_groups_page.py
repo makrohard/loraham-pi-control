@@ -5,7 +5,7 @@ import pytest
 from firewall_fixture import NET, meshtastic_svc as _svc
 from htmlq import parse
 
-from lhpc.core import config
+from lhpc.core import commands, config
 from lhpc.core.services import ControllerService
 
 LEVELS = ("firewall-row--policy", "firewall-row--configure")
@@ -110,3 +110,13 @@ def test_an_opened_port_of_no_listed_page_is_named_with_its_address(tmp_path, we
     always = page.within(page.find("div", class_="fwgrp")[0])
     [row] = [r for e in always.find("tr") if (r := always.within(e)).find("th")[0].text == "Other page ports"]
     assert [pill.text for pill in row.find("span", class_="pill")] == ["tcp/9999 @ *"]                    # every address
+
+
+def test_a_stack_port_that_cant_be_used_is_the_reason_that_the_firewall_form_saves_nothing(tmp_path, web, csrf):
+    svc = _svc(tmp_path)                                   # by hand: r2 listens 133 above its base, on 65633
+    r2 = next(i for i in commands.stack_instances(svc.stack("kiss"), svc._paths) if i.rid == "r2")
+    config.save_stack_config(svc._paths, "kiss", {"kiss_port": "65500"}, inst=r2)
+    client = web(service_factory=lambda: svc)
+    for form in ({"mode": "secure-default"}, {"recommended": "yes"}):
+        r = client.post("/firewall/configure", data={"_csrf": csrf(client), **form}, follow_redirects=True)
+        assert r.status_code == 200 and "not saved" in r.get_data(as_text=True) and "65500" in r.get_data(as_text=True)
