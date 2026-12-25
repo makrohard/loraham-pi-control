@@ -175,9 +175,9 @@ class SecretsOpsMixin:
             return ActionResult(False, f"{out} cannot be created ({exc.strerror or exc}).")
         try:                                   # from here on the file is ours: remove it on failure
             if password is None:
-                sb.write_backup(os.dup(fd), dirfd, root, members, meta, absent)   # each writer closes its fd
+                sb.write_backup(fd, dirfd, root, members, meta, absent)
             else:
-                sb.write_encrypted(os.dup(fd), dirfd, root, members, meta, absent, password)
+                sb.write_encrypted(fd, dirfd, root, members, meta, absent, password)
             sb.recheck(root, members)
             size, digest = sb.file_digest(fd)
             details = sb.backup_details(out, size, digest, members, roots, absent, password is not None)

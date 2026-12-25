@@ -268,8 +268,8 @@ def test_an_interrupt_during_the_write_leaves_no_file(tmp_path, monkeypatch):
 
 
 def _failing_close(monkeypatch, path):
-    """Closing the file `path` closes it and then reports an I/O error. Returns the list of closed files; None in it
-    is a descriptor that was closed already."""
+    """Closing the file `path` or an unnamed one closes it and then reports an I/O error. Returns the list of closed
+    files; None in it is a descriptor that was closed already."""
     closed, real = [], os.close
 
     def close(fd):
@@ -278,27 +278,30 @@ def _failing_close(monkeypatch, path):
         except FileNotFoundError:
             closed.append(None)
         real(fd)
-        if closed[-1] == str(path):
+        if closed[-1] == str(path) or str(closed[-1]).endswith(" (deleted)"):
             raise OSError(errno.EIO, "close failed")
     monkeypatch.setattr(os, "close", close)
     return closed
 
 
+@pytest.mark.parametrize("password", [None, "pw-123456789012"])
 @pytest.mark.parametrize("first", [OSError(errno.ENOSPC, "disk full"), KeyboardInterrupt(), None])
-def test_a_failing_close_leaves_no_file_and_does_not_hide_the_first_error(tmp_path, monkeypatch, first):
+def test_a_failing_close_leaves_no_file_and_does_not_hide_the_first_error(tmp_path, monkeypatch, first, password):
     """`first` ends the write and the close fails, too; without it the close of a good write is the error."""
     a, out = _root(tmp_path, "a"), tmp_path / "b.tar"
     svc = _seed(a)
-    if first is not None:
-        def broken(*args, **kw):
+
+    def step(*args, **kw):
+        if first is not None:
             raise first
-        monkeypatch.setattr(sb, "recheck", broken)
+        return True
+    monkeypatch.setattr(sb, "gpg_run" if password else "recheck", step)
     closed = _failing_close(monkeypatch, out)
     if isinstance(first, KeyboardInterrupt):
         with pytest.raises(KeyboardInterrupt):
-            svc.secrets_backup(str(out))
+            svc.secrets_backup(str(out), password=password)
     else:
-        r = svc.secrets_backup(str(out))
+        r = svc.secrets_backup(str(out), password=password)
         assert not r.ok and ("disk full" if first else "close failed") in r.summary
     assert not out.exists()
     assert str(out) in closed and None not in closed

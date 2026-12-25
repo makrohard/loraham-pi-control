@@ -247,8 +247,8 @@ def refusal(exc: BaseException, gone: bool, out: str) -> str:
 def write_backup(fd: int, dirfd: int, root: Path, members: list, meta: dict, absent: list) -> dict:
     """Stream every member into the created file `fd` (each file as its own regular member, read
     once, size and sha256 recorded), then MANIFEST.json last; fsync it and its folder. Returns
-    the manifest. Closes `fd`; the caller unlinks the file on any error."""
-    with os.fdopen(fd, "wb") as f:
+    the manifest. `fd` stays open; the caller closes it, and unlinks the file on any error."""
+    with os.fdopen(fd, "wb", closefd=False) as f:
         with tarfile.open(fileobj=f, mode="w|", format=tarfile.PAX_FORMAT) as tar:
             for m in members:
                 if m.kind == "dir":
@@ -442,19 +442,16 @@ def gpg_run(args, src_fd: int, dst_fd: int, password: str, root: Path) -> bool:
 def write_encrypted(fd: int, dirfd: int, root: Path, members: list, meta: dict, absent: list,
                     password: str) -> None:
     """`write_backup` into an UNNAMED 0600 file in state/, then gpg from it into the created file
-    `fd`; fsync it and its folder. Closes `fd`; the caller unlinks the file on any error."""
+    `fd`; fsync it and its folder. `fd` stays open; the caller closes it, and unlinks the file on any error."""
+    tmp = os.open(root / "state", os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
     try:
-        tmp = os.open(root / "state", os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
-        try:
-            write_backup(os.dup(tmp), dirfd, root, members, meta, absent)   # it closes the fd it gets
-            os.lseek(tmp, 0, os.SEEK_SET)
-            if not gpg_run(GPG_ENCRYPT, tmp, fd, password, root):
-                raise SecretsError("gpg could not encrypt the file (needs gpg-agent too: sudo apt install -y gpg gpg-agent)")
-            os.fsync(fd)
-        finally:
-            os.close(tmp)
+        write_backup(tmp, dirfd, root, members, meta, absent)
+        os.lseek(tmp, 0, os.SEEK_SET)
+        if not gpg_run(GPG_ENCRYPT, tmp, fd, password, root):
+            raise SecretsError("gpg could not encrypt the file (needs gpg-agent too: sudo apt install -y gpg gpg-agent)")
+        os.fsync(fd)
     finally:
-        os.close(fd)
+        discard(tmp, dirfd, None)
     os.fsync(dirfd)
 
 
