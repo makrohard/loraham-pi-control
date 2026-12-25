@@ -3649,3 +3649,15 @@ def test_remove_says_when_its_own_range_stays(pc):
     _made(svc, nm)
     said = "\n".join(svc.network_ap_off(remove=True).details)
     assert "its own while another connection of the box is in that network" in said
+
+
+@pytest.mark.parametrize("rec, op", [
+    ({"ok": False, "uuid": HOTSPOT, "console": "off", "error": "activation failed"}, "ap"),
+    ({"ok": True, "uuid": HOTSPOT, "console": "off", "ssid": "lhpc-ap"}, "ap"),
+    ({"ok": False, "uuid": HOME, "console": "off", "error": "activation failed"}, None)],
+    ids=["a failed start", "a start", "a failed join"])
+def test_what_an_older_lhpc_did_last_is_told_by_the_profiles_id(pc, rec, op):
+    svc, nm, _ = pc
+    _home_box(nm)
+    svc._net_outcome_path().write_text(json.dumps(rec))                        # 0.17.4 and older wrote no "op"
+    assert _fresh(svc)["outcome"].get("op") == op

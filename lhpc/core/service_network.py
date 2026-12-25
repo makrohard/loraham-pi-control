@@ -137,8 +137,7 @@ class NetworkOpsMixin:
 
     def _ap_profile(self) -> str:
         """The name of the box's access point profile: `lhpc-ap`, else `lhpc-hotspot`, else "" (also without nmcli).
-        Cached both ways — the profile files themselves live in a
-        root-only directory, so the LIST (unprivileged) is the observable truth."""
+        Cached both ways: the profile files are in a root-only directory, so the LIST (unprivileged) is the observable truth."""
         if not self._nm_installed():
             return ""
         now = time.monotonic()
@@ -353,7 +352,9 @@ class NetworkOpsMixin:
         view["cuts"] = {} if view["mode"] == "ap" else ap_switch.cut_by(view, view["card"])
         view["looks"] = ap_fallback.looks_for(self, conns, stored) if view["mode"] == "ap" else []
         view["hostname"] = socket.gethostname()
-        view["outcome"] = self._net_outcome()
+        view["outcome"] = out = self._net_outcome()
+        if out and "op" not in out and out.get("uuid", "") == net_devices.ap_profile(self, conns).get("uuid"):
+            out["op"] = "ap"                                # LHPC 0.17.4 and older did not write it
         view["scan"] = list(getattr(self, "_net_scan_cache", ((), 0.0))[0]) \
             if now - getattr(self, "_net_scan_cache", ((), 0.0))[1] < 120.0 else []
         view["pending"] = self._net_pending_blocked() is not None
@@ -364,8 +365,7 @@ class NetworkOpsMixin:
         """What the detached helper wrote last, {} without a record."""
         try:
             rec = json.loads(runtime_fs.read_text_regular(self._paths, self._net_outcome_path(), max_bytes=8192) or "")
-            # LHPC 0.17.4 and older wrote no "op": an access point start is told by the name
-            return ({"op": "ap"} if rec.get("ssid") == self.AP_PROFILE else {}) | rec if isinstance(rec, dict) else {}
+            return rec if isinstance(rec, dict) else {}
         except Exception:
             return {}
 

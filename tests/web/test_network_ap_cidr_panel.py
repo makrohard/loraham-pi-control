@@ -117,7 +117,7 @@ def test_the_last_ap_start_is_not_shown_as_a_join(box, op, says, never):
                                             ("lhpc-ap", "look", "Last look")], ids=["its AP", "its join", "a failed join", "now"])
 def test_what_an_older_lhpc_did_last_keeps_its_name_after_the_update(box, name, op, says):
     svc, c = box                                                  # 0.17.4 and older wrote no "op"
-    out = {"ok": bool(name), "uuid": "U", "address": "10.42.0.1/24", "cidr": "10.42.0.0/24", "console": "off", "ssid": name, "op": op}
+    out = {"ok": bool(name), "uuid": "U1" if name == "lhpc-ap" else "U", "address": "10.42.0.1/24", "cidr": "10.42.0.0/24", "console": "off", "ssid": name, "op": op}
     path = svc._net_outcome_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({k: v for k, v in out.items() if v is not None}), encoding="utf-8")
