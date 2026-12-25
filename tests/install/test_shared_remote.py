@@ -2,6 +2,8 @@
 Saves atomically propagate a remote to every consumer (disclosed); conflicting submissions
 are rejected; legacy divergent configuration blocks update/uninstall/clean with a typed result and zero source mutation."""
 
+import pytest
+
 from lhpc.core import config, source_registry
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -58,6 +60,16 @@ def test_single_remote_save_propagates_to_all_consumers_and_discloses(tmp_path):
     assert res2.ok
     cfg2 = _svc(tmp_path).config()
     assert "loraham-kiss-tnc" not in cfg2.remotes and "loraham-kiss-serial" not in cfg2.remotes
+
+
+@pytest.mark.parametrize("save", [
+    lambda svc: svc.save_config_bundle("daemon", remotes={"loraham-daemon": _URL_A}),
+    lambda svc: svc.save_component_remote("loraham-chat", _URL_A)], ids=["page", "command"])
+def test_one_repository_has_one_address_also_in_two_folders(tmp_path, save):
+    (tmp_path / "config").mkdir()
+    res = save(_svc(tmp_path))
+    assert res.ok, res.details
+    assert _svc(tmp_path).config().remotes == {"loraham-daemon": _URL_A, "loraham-chat": _URL_A}
 
 
 def test_bundle_save_rejects_conflicting_shared_remotes(tmp_path):
