@@ -595,10 +595,11 @@ def test_an_access_point_that_is_on_is_not_made_anew_whatever_the_mark_says(pc):
     svc, nm, _ = pc
     _made(svc, nm)
     ap_network.unfinished(svc).write_text("")
-    assert not svc.network_ap_now().data.get("make")
+    asked = svc.network_ap_now()
     nm.mute = {"active"}                                                   # no answer is not "it is off"
-    assert not svc.network_ap_now().data.get("make")
+    unread = svc.network_ap_now()
     nm.mute = set()
+    assert asked.ok and unread.ok and not asked.data.get("make") and not unread.data.get("make")
     assert svc.network_ap_now(apply=True, allow_console=False).ok and nm.did("delete", "add") == []      # a restart
 
 
@@ -2326,7 +2327,7 @@ def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
     outcome = json.loads(cli.svc._net_outcome_path().read_text())
     cli.svc._net_outcome_path().write_text(json.dumps({k: v for k, v in outcome.items() if k != "ok"}))
     rc, out = cli.run()                                                         # a record that does not say how it ended
-    assert rc == 0 and "last change" not in out
+    assert rc == 0 and "Access point: on · name shack-pc · waiting" in out and "last change" not in out
 
 
 def test_the_command_says_what_stands_in_the_way(cli):
@@ -3085,9 +3086,15 @@ def test_look_now_does_not_wait_for_the_devices_on_the_access_point(pc, ups, joi
     assert res.ok and "HomeWiFi" in res.summary and nm.did("up") == []             # its answer goes out first
     out = _helper(svc)
     assert (out["ok"], out["op"], out["ssid"]) == (True, "look", joined) and nm.on == ends_on
+
+
+def test_a_look_by_hand_puts_the_next_one_off_by_ten_minutes(pc):
+    svc, nm, _ = pc
+    _away(svc, nm, *["fails"] * 4)
+    svc._system.fs.files["/proc/uptime"] = "800 0.0\n"
+    assert svc.network_look_now().ok and _helper(svc)["ok"]
     svc._safe_unlink(svc._net_pending_path())
-    nm.iw = NOBODY
-    assert ends_on == HOME or _minute(svc, nm, 600) == []                          # it was a look: the next one waits
+    assert [at for at in (1390, 1402) if _minute(svc, nm, at)] == [1402]
 
 
 def test_a_look_after_which_the_access_point_does_not_start_says_so(pc):
