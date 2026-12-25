@@ -359,6 +359,8 @@ class ParamsConfigMixin:
         """model.band_default with the pin preset and the power default of the instance's radio row (without an
         instance: of its band's first radio). A param with an `spi_radio_default` goes by its radio's model
         (instances.static_default)."""
+        if po := _instances.port_of_default(self, p, inst):
+            return po                                       # the other stack's port on that radio, as the start takes it
         if getattr(p, "spi_radio_default", ""):
             return _instances.static_default(self._paths, p, commands.own_rid(inst))
         rid = commands.own_rid(inst) or _instances.band_radio(self._paths, band) if getattr(p, "preset_defaults", ()) or getattr(p, "radio_power", False) else ""

@@ -65,6 +65,28 @@ def test_k6s2_graywolfs_default_tnc_port_is_kiss_at_its_radios_effective_port(tm
     assert _graywolf_tnc(svc, r2) == ["--tnc-host", "127.0.0.1", "--tnc-port", want]
 
 
+@pytest.mark.parametrize("saved,want", [(None, "8134"), ("9000", "9133")])
+def test_graywolfs_settings_show_the_tnc_port_its_start_uses(tmp_path, saved, want):
+    svc = _svc(tmp_path, radios_fixture.RADIOS)
+    r2 = Instance("r2", band="868")
+    if saved:
+        assert svc.save_config_bundle("kiss", values={"kiss_port": saved}, inst=r2).ok
+    [row] = [r for g in svc.config_param_groups("graywolf", inst=r2) for r in g["rows"] if r["name"] == "tnc_port"]
+    assert (row["value"], row["default"]) == (want, want)
+    # Saved as shown it stays unsaved, so it goes on following the TNC.
+    assert svc.save_config_bundle("graywolf", values={"tnc_port": row["value"]}, inst=r2).ok
+    assert svc.save_config_bundle("kiss", values={"kiss_port": "9001"}, inst=r2).ok
+    assert _graywolf_tnc(svc, r2)[-1] == "9134"
+
+
+def test_a_graywolf_tnc_port_typed_as_the_manifests_own_is_kept(tmp_path):
+    # 8001 is the manifest's port, not the one the TNC on the second radio listens on: typed there, it is a choice.
+    svc = _svc(tmp_path, radios_fixture.RADIOS)
+    r2 = Instance("r2", band="868")
+    assert svc.save_config_bundle("graywolf", values={"tnc_port": "8001"}, inst=r2).ok
+    assert _graywolf_tnc(svc, r2)[-1] == "8001"
+
+
 def test_k6s2_an_explicit_graywolf_tnc_port_wins(tmp_path):
     svc = _svc(tmp_path, radios_fixture.RADIOS)
     r2 = Instance("r2", band="868")

@@ -41,6 +41,7 @@
   only after a restart of the stack
 - A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too
 - A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
+- Graywolf's Settings show the TNC port it really uses, not always 8001
 
 ## 0.17.3
 
