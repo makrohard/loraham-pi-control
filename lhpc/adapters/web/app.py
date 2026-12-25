@@ -3853,7 +3853,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         f = request.form
         phrase = f.get("confirm_phrase", "").strip()
-        if _changed_since("shown_cidrs", service._stack_webs_common()["cidrs"]):
+        if _changed_since("shown_cidrs", service._stack_webs_common()["each"]):
             return redirect(url_for("stacks_overview", wsg=1) + "#ws-stackwebs")
         # No field defaults here: the service refuses an unset one. A default would rewrite
         # EVERY page's policy from a select the operator never touched.

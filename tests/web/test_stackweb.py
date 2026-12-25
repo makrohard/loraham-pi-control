@@ -2667,7 +2667,7 @@ def test_the_bulk_form_preselects_the_policy_the_pages_share(tmp_path, web):
                  allowed_cidrs=["192.168.7.0/24"])
     cur = svc.stack_webs_overview()["current"]
     assert cur == {"mode": "lan", "scheme": "https", "access_mode": "auth-everywhere",
-                   "cidrs": "192.168.7.0/24"}
+                   "cidrs": "192.168.7.0/24", "each": " ".join(["192.168.7.0/24"] * len(eligible))}
     c = web(service_factory=lambda: svc)
 
     def bulk_form():

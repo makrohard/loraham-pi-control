@@ -1278,16 +1278,17 @@ class WebserverOpsMixin:
     def _stack_webs_common(self) -> dict:
         """The policy the saved pages share, field by field; "" where they differ or nothing is saved. The bulk form
         preselects it. Without it the mode select would open on its first option, `local`, and an operator who only
-        fills in CIDRs and the confirmation would take every exposed page back to loopback."""
+        fills in CIDRs and the confirmation would take every exposed page back to loopback. `each`: every page's
+        CIDRs, by which the form sees that one of them changed."""
         saved = [swc for p in self.web_pages() if (swc := self._page_settings(p))]
         if not saved:
-            return {"mode": "", "scheme": "", "access_mode": "", "cidrs": ""}
+            return {"mode": "", "scheme": "", "access_mode": "", "cidrs": "", "each": ""}
         def one(get):
             vals = {get(c) for c in saved}
             return vals.pop() if len(vals) == 1 else ""
         return {"mode": one(lambda c: c.mode), "scheme": one(lambda c: c.scheme),
                 "access_mode": one(lambda c: c.access_mode),
-                "cidrs": one(lambda c: ",".join(c.allowed_cidrs))}
+                "cidrs": one(lambda c: ",".join(c.allowed_cidrs)), "each": " ".join(",".join(c.allowed_cidrs) for c in saved)}
 
     def stack_webs_overview(self) -> dict:
         """READ-ONLY context for the 'Stacks Web Proxies' bulk form (the shared candidate walk)."""
@@ -1534,7 +1535,7 @@ class WebserverOpsMixin:
         self._invalidate_config()
         stay = ", ".join(p.page_id for p in self._stack_web_proxies() if p.swc.remote)
         return ActionResult(True, "saved: remote access to the console off (bind 127.0.0.1); it stays reachable as before until you apply",
-                            details=[f"  still open to their networks: {stay}. Close one: lhpc webserver proxy <page> --mode local"] * bool(stay),
+                            details=[f"  the apply leaves open to their networks: {stay}. Close one before it: lhpc webserver proxy <page> --mode local"] * bool(stay),
                             next_commands=["lhpc webserver apply", "lhpc webserver verify"])
 
     @invalidates_snapshot
