@@ -99,7 +99,9 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 - **Change address range** stores the new AP subnet. If the console lets the old subnet in but not the new one, nothing
   is changed: first add the new one to its Allowed CIDRs, keep the old one and press **Apply**. The AP takes the new
   subnet at its next start once the firewall's rules for it are live. While the AP is on, **Restart the AP** moves the
-  box's Wi-Fi to it at once. If that start fails, LHPC tries to go back to the old subnet.
+  box's Wi-Fi to it at once. If that start fails, LHPC tries to go back to the old subnet. A red warning
+  names another network of the box with addresses of that range, for example a second LHPC box's access point: while both
+  run, the box may not be reachable from either.
 
 ## An access point on a PC or a Desktop box
 

@@ -192,6 +192,10 @@
         </form>
       {% endif %}
       {{ result_slot('slot-net-ap') }}{{ result_slot('slot-net-look') }}{{ result_slot('slot-net-off') }}
+      {% if nv.ap and nv.same_range %}
+        <p class="depnote depnote-bad" id="network-same-range"><strong>Warning:</strong> {{ nv.same_range }} has the access point's address
+          range {{ nv.ap_cidr }} too: while both run, this box may not be reachable from either. Change the address range.</p>
+      {% endif %}
       {% if nv.ap and nv.authorized and nv.ap_cidr %}
         {# The AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
         <details class="fold"><summary>Change the address range ({{ nv.ap_cidr }})…</summary>

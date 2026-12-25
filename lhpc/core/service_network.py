@@ -349,8 +349,8 @@ class NetworkOpsMixin:
         view["mode"] = ("ap" if name and act.get("name") == name
                         else ("client" if act else "off"))
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
-        view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
-        view["ap_cidr_confirm"] = ap_network.AP_CIDR_CONFIRM
+        view |= {"ap_cidr": ap_network.effective(self), "ap_cidr_confirm": ap_network.AP_CIDR_CONFIRM,     # the panel's fields
+                 "same_range": ap_network.same_range(self, view)}
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)

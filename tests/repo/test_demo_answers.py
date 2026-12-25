@@ -590,7 +590,8 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
         assert (status, after, lists, served) == (200, None, [opened] * 3, 3 * opened), answer
     assert first["not-allowed"]["forms"] == [] and "49-lhpc-network.rules" in first["not-allowed"]["text"]
     assert all("not set up yet" in first[name]["text"] and "/network/ap-on" in first[name]["forms"] for name in ("pc", "two"))
-    assert "this cuts demo-wifi, the only connection" in " ".join(got["pi"]["asked"].split())
+    asked = " ".join(got["pi"]["asked"].split())
+    assert "this cuts demo-wifi, the only connection" in asked and "also reach the networks this box is in" in asked
     assert got["pi-cable"]["off"][0] == 200 and got["pi-cable"]["off"][1]["mode"] == "off"
 
 

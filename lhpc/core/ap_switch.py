@@ -33,7 +33,7 @@ def question(svc, card: str = "") -> ActionResult:
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], {n["name"] for n in joins(view)}))), {})
-    details, warns = [ap_network.SHARES], False
+    details, warns = ap_network.device_notes(view), False
     for d in view["devices"]:
         if d["device"] in [c["device"] for c in cards] and net_devices.connects(d) and d["device"] != cuts.get("card"):
             on = f"on the Wi-Fi card {d['device']} " if len(cards) > 1 else ""
@@ -52,7 +52,7 @@ def on_question(svc) -> ActionResult:
     data = {"make": False, **asked.data, "cuts": {}, "warns": False}
     return ActionResult(True, "Switch the access point on?", data=data, details=[
         "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined",
-        ap_network.SHARES])
+        *ap_network.device_notes(svc.network_view())])
 
 
 def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login,

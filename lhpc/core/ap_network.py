@@ -411,7 +411,22 @@ def question_warning(svc) -> str:
                                                     "goes on only if they are live then")
 
 
-SHARES = "  [note] devices on the access point also reach the networks this box is in, for example over its cable"
+def same_range(svc, view: dict) -> str:
+    """Another network of the box that has addresses of the access point's range, "" without one. One on the access point's
+    own card ends when it starts."""
+    try:
+        own = ap_subnet.validate(effective(svc))
+    except ap_subnet.ApSubnetError:
+        return ""
+    return next((d["network"] or d["device"] for d in view["devices"] if d["address"] and d["device"] != view["card"]
+                 and ap_subnet.overlap(own, [ipaddress.ip_interface(d["address"]).network]) == "overlap"), "")
+
+
+def device_notes(view: dict) -> list[str]:
+    """What the question before a start says about the access point's devices."""
+    return [SHARES, *([f"  [warn] {view['same_range']} has the access point's address range {view['ap_cidr']} too: while both "
+                       "run, this box may not be reachable from either. Change the range first, with lhpc network --ap-cidr"]
+                      if view.get("same_range") else [])]
 
 
 def _new_subnet_notes(svc) -> list[str]:
@@ -435,6 +450,9 @@ def _new_subnet_notes(svc) -> list[str]:
     return notes
 
 
+SHARES = "  [note] devices on the access point also reach the networks this box is in, for example over its cable"
+
+
 def question(svc) -> ActionResult:
     """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP.
     `cuts`: the only connection a switch ends."""
@@ -444,10 +462,8 @@ def question(svc) -> ActionResult:
                   "session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
-               f"{svc._console_url(first_host(svc))}", *([] if restart else [SHARES])]
+               f"{svc._console_url(first_host(svc))}", *([] if restart else device_notes(svc.network_view()))]
     details += _new_subnet_notes(svc)
-
-
     if warning := question_warning(svc):
         details.append(f"  [warn] {warning}")
     cuts = {} if restart else svc.network_view()["cuts"]

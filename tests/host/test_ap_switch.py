@@ -628,6 +628,23 @@ def _console(svc, *cidrs):
         "console": {"bind": "0.0.0.0", "port": 8443, "allowed_cidrs": list(cidrs)}, "proxies": []}})
 
 
+@pytest.mark.parametrize("cable, ap_on, named", [
+    ("10.42.0.7/24", True, "enp3s0"), ("10.42.0.7/16", False, "enp3s0"), ("192.168.7.2/24", True, ""), ("", True, "")],
+    ids=["the same range", "a wider one", "another range", "no cable"])
+def test_the_panel_names_a_network_with_the_access_points_address_range(pc, web, cable, ap_on, named):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.cable = HOTSPOT if ap_on else HOME, cable
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
+    warned = page.by_id("network-same-range")
+    assert (warned is not None) is bool(named)
+    assert not named or (named in warned.text and "10.42.0.0/24" in warned.text)
+    if not ap_on:
+        assert all(f"[warn] {named} has the access point's address range" in "\n".join(asked().details)
+                   for asked in (svc.network_ap_now, svc.network_ap_on))
+
+
 @pytest.mark.parametrize("lets_in", ["192.168.7.0/24", "10.64.3.4/30"], ids=["the first", "the second"])
 def test_off_needs_only_one_of_two_other_connections_let_in(pc, lets_in):
     svc, nm, _ = pc
@@ -1938,6 +1955,19 @@ def test_the_page_before_start_it_now_says_that_the_box_leaves_its_wifi(pc, web,
     assert any("this cuts HomeWiFi, the only connection" in d for d in red) is (not cable)
 
 
+@pytest.mark.parametrize("own, path", [(True, "/network/ap"), (False, "/network/ap"), (False, "/network/ap-on")],
+                         ids=["start of lhpc-ap", "start of the panel's own", "the first On"])
+def test_the_question_before_the_access_point_says_that_its_devices_reach_the_boxs_networks(pc, web, csrf, own, path):
+    svc, nm, _ = pc
+    if own:
+        _home_box(nm)
+        nm.on = HOME
+    svc._net_view_invalidate()
+    c = web(service_factory=lambda: svc)
+    page, _sent = _question(c, {"_csrf": csrf(c)}, path)
+    assert any("also reach the networks this box is in" in " ".join(p.text.split()) for p in page.find("p", class_="muted"))
+
+
 def test_the_page_before_start_it_now_names_the_card_that_leaves_its_wifi(two):
     svc, nm, _ = two
     nm.cable = "192.168.7.2/24"
@@ -1952,19 +1982,6 @@ def test_the_page_before_start_it_now_names_the_card_that_leaves_its_wifi(two):
 
 @pytest.mark.parametrize("joins, cable", [("yes", ""), ("no", ""), ("yes", "192.168.7.2/24")],
                          ids=["a stored Wi-Fi", "nothing else", "a cable"])
-@pytest.mark.parametrize("own, path", [(True, "/network/ap"), (False, "/network/ap"), (False, "/network/ap-on")],
-                         ids=["start of lhpc-ap", "start of the panel's own", "the first On"])
-def test_the_question_before_the_access_point_says_that_its_devices_reach_the_boxs_networks(pc, web, csrf, own, path):
-    svc, nm, _ = pc
-    if own:
-        _home_box(nm)
-        nm.on = HOME
-    svc._net_view_invalidate()
-    c = web(service_factory=lambda: svc)
-    page, _sent = _question(c, {"_csrf": csrf(c)}, path)
-    assert any("also reach the networks this box is in" in " ".join(p.text.split()) for p in page.find("p", class_="muted"))
-
-
 def test_the_command_switches_off_and_asks_only_when_nothing_else_is_connected(cli, joins, cable):
     _made(cli.svc, cli.nm)
     cli.nm.profiles[HOME]["connection.autoconnect"], cli.nm.cable = joins, cable
