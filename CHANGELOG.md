@@ -6,6 +6,8 @@
   point, off on a PC or a Desktop box until you switch it on (`--ap on`). `--look` looks for known networks at once
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
   **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
+- While its access point runs, a box looks for its Wi-Fi networks every 10 minutes, but not while a cable is in; before, it
+  went back to the one set to **Prefer** also then. **Look now** looks at once, cable or not
 - A Wi-Fi that hides its name: a tick beside the typed name lets **Auto-join** find it at a new router or a second access
   point too
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
