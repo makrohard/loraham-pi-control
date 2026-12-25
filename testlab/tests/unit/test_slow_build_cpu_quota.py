@@ -137,12 +137,26 @@ def test_a_failed_timed_build_is_a_stop_naming_the_command_and_its_output(tmp_pa
     assert "stdout: partial" in why and "Permission denied" in why
 
 
-@pytest.mark.wallclock("a real stand-in hangs past the step's bound (0.5 s here)")
+@pytest.mark.wallclock("a real stand-in hangs past the step's bound (0.5 s here, from its own word that it runs)")
 def test_a_timed_build_that_hangs_is_a_stop_after_its_bound_and_its_container_is_removed(tmp_path, monkeypatch):
     """Ending the client does not end its container (G1-TC-T3-RE B1: it kept building after the STOP): the run is
-    named, and that name is removed after the bound."""
-    calls = _docker(tmp_path, monkeypatch, "import time\nprint('started', flush=True)\ntime.sleep(60)\n")
-    with pytest.raises(SystemExit) as stop:
+    named, and that name is removed after the bound. The stand-in says through a FIFO that it runs, its output written;
+    only then does its start return and the bound begin, so a slow start of it on a busy PC is not in the bound."""
+    ready = tmp_path / "ready"
+    os.mkfifo(ready)
+    calls = _docker(tmp_path, monkeypatch, "import time\nprint('started', flush=True)\n"
+                                           f"open({str(ready)!r}, 'w').write('r')\ntime.sleep(60)\n")
+    real = subprocess.Popen
+
+    def popen(argv, **kw):
+        proc = real(argv, **kw)
+        if argv[1] == "run" and not select.select([said], [], [], 30)[0]:   # wallclock: hang guard only; the byte ends the wait
+            proc.kill()
+            proc.wait()
+            pytest.fail("the timed build never started")
+        return proc
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with open(ready, "r+b", buffering=0) as said, pytest.raises(SystemExit) as stop:   # both ends: no open blocks
         cpu_quota.measure_w1("img", timeout=0.5)
     why = str(stop.value)
     assert "the timed build did not end within 0.5 s: docker run " in why and "stdout: started" in why
