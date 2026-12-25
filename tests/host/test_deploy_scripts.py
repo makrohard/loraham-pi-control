@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -567,6 +568,58 @@ def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path, gon
     assert not root.exists()
 
 
+_READDIR_FAILS_ONCE = """
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+static int fails(DIR *d) {
+    struct stat a, b;
+    return !fstat(dirfd(d), &a) && !stat(getenv("FAIL_DIR"), &b) && a.st_ino == b.st_ino && a.st_dev == b.st_dev
+        && open(getenv("FAIL_ONCE"), O_CREAT | O_EXCL, 0600) >= 0;
+}
+struct dirent *readdir(DIR *d) {
+    if (fails(d)) { errno = EIO; return 0; }
+    return ((struct dirent *(*)(DIR *))dlsym(RTLD_NEXT, "readdir"))(d);
+}
+struct dirent64 *readdir64(DIR *d) {
+    if (fails(d)) { errno = EIO; return 0; }
+    return ((struct dirent64 *(*)(DIR *))dlsym(RTLD_NEXT, "readdir64"))(d);
+}
+"""
+
+
+@pytest.mark.parametrize("folder", ["", "state"])
+def test_a_folder_whose_reading_fails_once_loses_nothing_to_a_failed_install(tmp_path, monkeypatch, folder):
+    """A dying SD card: the first listing of the kept folder ends in EIO, the later ones work, and the clone fails. What
+    the uninstall kept is still there; the next install takes it."""
+    if shutil.which("cc") is None:
+        assert not ci_env.under_ci(), "no C compiler"
+        pytest.skip("no C compiler (cc): the failing readdir() is a preloaded library")
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    _remainder(root)
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, clone_fails=True)
+    (tmp_path / "eio.c").write_text(_READDIR_FAILS_ONCE)
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", tmp_path / "eio.so", tmp_path / "eio.c", "-ldl"], check=True, timeout=60)
+    with monkeypatch.context() as m:
+        for name, value in (("LD_PRELOAD", tmp_path / "eio.so"), ("FAIL_DIR", root / folder), ("FAIL_ONCE", tmp_path / "failed")):
+            m.setenv(name, str(value))
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+    assert (tmp_path / "failed").exists() and r.returncode != 0, r.stdout + r.stderr
+    assert (root / "config" / "local.toml").is_file()
+    assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
+    assert "cannot be read" in r.stderr and "1/4" not in r.stdout, r.stdout + r.stderr
+    _fake_toolchain(fb)
+    r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 @pytest.mark.needs_nonroot
 @pytest.mark.parametrize("folder", ["", "state"])
 def test_install_refuses_a_remainder_it_cannot_list(tmp_path, folder):
@@ -635,6 +688,30 @@ def test_install_rollback_over_a_remainder_leaves_state_as_it_found_it(tmp_path)
         assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
 
 
+def test_a_failed_install_into_a_folder_that_was_there_leaves_a_remainder(tmp_path):
+    """The user made the folder, empty. The run is interrupted after bootstrap (the fake `systemctl` makes what bootstrap
+    and a started console make there, the fake `loginctl` sends SIGTERM): the program goes, the new settings stay, and
+    both the next install and the uninstall take what is left."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    root.mkdir()
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb)
+    made = " ".join(f'"{root}/{d}"' for d in ("bin", "build", "config", "logs", "profiles", "systemd", "state/run"))
+    (fb / "systemctl").write_text(
+        f'#!/usr/bin/env bash\n[ "$2 $3" != "enable --now" ] || {{ mkdir -p {made}; ln -s src/x/docs "{root}/docs"; }}\n')
+    (fb / "loginctl").write_text('#!/usr/bin/env bash\nkill -TERM "$PPID"\n')
+    for _run_no in (1, 2):                     # the second run is the user's next try: let on, not refused
+        r = _run(INSTALL, ["--target", str(root), "--no-path"], home, fb)
+        assert r.returncode != 0 and "rollback done" in r.stderr, r.stdout + r.stderr
+        assert "target safe" in r.stdout, r.stdout + r.stderr
+        assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
+        assert list((root / "state").iterdir()) == []
+    r = _run(UNINSTALL, ["--target", str(root), "--purge", "--yes"], home, fb)
+    assert r.returncode == 0 and not root.exists(), r.stdout + r.stderr
+
+
 def test_install_rollback_removes_units_written_before_a_render_failure(tmp_path):
     """A unit render failing part-way rolls back the units already written AND the empty file its
     redirect created — none is left to block the next install."""
@@ -661,6 +738,9 @@ def test_app_data_list_is_identical_in_both_scripts_and_in_the_docs():
     lines = {s: [ln for ln in (REPO / s).read_text().splitlines() if ln.startswith("APP_DATA=")]
              for s in ("install.sh", "uninstall.sh")}
     assert lines["install.sh"] == lines["uninstall.sh"] and len(lines["install.sh"]) == 1
+    # so is the list of the program's own folders, which the uninstall and a failed install's rollback remove
+    programs = [re.findall(r"for sub in (src [a-z ]*); do", (REPO / s).read_text()) for s in ("install.sh", "uninstall.sh")]
+    assert programs[0] == programs[1] and len(programs[0]) == 1
     listed = set(lines["install.sh"][0].split('"')[1].split())
     assert "state/graywolf" in listed and "state/meshchat" in listed
     ops = (REPO / "docs" / "operations.md").read_text()
