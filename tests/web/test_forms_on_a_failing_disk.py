@@ -13,7 +13,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
-FORMS = [("/auto-install/ack", {})]
+FORMS = [("/auto-install/ack", {}), ("/stacks/meshcom/hmac/renew/recover", {})]
 FORMS += [("/action", {"op": op, "target": "daemon", "confirmed": "yes", "confirm_text": "daemon"})
           for op in ("install", "update", "build", "test", "clean", "uninstall")]
 FORMS += [("/action", {"op": op, "target": "daemon@r1", "confirmed": "yes"}) for op in ("start", "restart")]
