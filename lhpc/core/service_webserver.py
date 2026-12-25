@@ -214,6 +214,7 @@ class WebserverOpsMixin:
     # The gate defers an Apply that the operator already confirmed, and a loopback-only start of nginx leaves one too
     # (`_ws_reopens`). The marker records it, so that the watchdog can run it once the firewall covers what nginx binds.
     # It goes as soon as the gate lets an apply run, whatever comes of it: a failed one is not retried in the background.
+    # An apply refused for a port in use drops it too, before the gate is asked.
     # It names the policy whose Apply was deferred: a save made meanwhile needs its own Apply.
 
     def _ws_apply_pending_path(self):
