@@ -48,6 +48,7 @@
   pills
 - An emptied number, port or frequency in a stack's Settings means its default again; it was saved empty, and the next
   start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
+- Reticulum's airtime limits take only a number above 0: `1,0` or `5 %` was saved, and the node then did not start
 
 How to fix
 
