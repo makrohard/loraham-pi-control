@@ -1270,7 +1270,7 @@ def build_parser() -> argparse.ArgumentParser:
     ws_sub.add_parser("verify", help="Check webserver settings and status and save the result")
     ws_sub.add_parser("apply", help="Validate + activate (reload) the current config")
     ws_sub.add_parser("start-service", help="Generate the config and enable/start nginx (run from a shell, not a unit)")
-    ws_sub.add_parser("disable-remote", help="Disable remote exposure (bind loopback)")
+    ws_sub.add_parser("disable-remote", help="Close the console to the network (bind loopback); stack pages stay as they are")
     ws_sub.add_parser("reset-defaults", help="Reset desired config to safe defaults")
     p_ws_tls = ws_sub.add_parser("tls-renew", help="Renew the HTTPS server certificate")
     _add_clock_override(p_ws_tls)

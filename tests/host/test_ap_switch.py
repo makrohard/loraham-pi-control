@@ -904,6 +904,7 @@ def test_remove_opens_nothing_that_was_only_saved(pc, monkeypatch):
     config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444, access_mode="no-auth", allowed_cidrs=["0.0.0.0/0"])
     svc._invalidate_config()
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: pytest.fail("the page that was only saved opens with it"))
+    assert ap_switch._close_pages(svc, "10.99.0.0/24") == []                    # let in nowhere: nothing to say
     assert svc.network_ap_off(remove=True, apply=True).ok
     out = _helper(svc)
     assert out["ok"] and "still let 10.42.0.0/24 in" in out["note"] and "Press Apply on the Webserver page" in out["note"]
