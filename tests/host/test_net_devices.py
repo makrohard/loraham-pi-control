@@ -79,6 +79,14 @@ def test_an_unplugged_port_inside_a_bridge_does_not_carry_the_bridges_address(tm
     assert got["uplink"]["device"] == "eth1"
 
 
+@pytest.mark.parametrize("carrier, address", [("0", ""), ("1", "192.168.1.9/24")], ids=["cable out", "cable in"])
+def test_a_port_that_keeps_its_address_without_its_cable_is_no_connection(tmp_path, carrier, address):
+    svc, _ = _box(tmp_path, {"eth0": {**PORT, "carrier": carrier}}, addresses=[("eth0", "192.168.1.9/24")])
+    got = net_devices.read(svc)
+    assert [(r["device"], r["address"]) for r in got["devices"]] == [("eth0", address)]
+    assert (got["uplink"] is not None) == net_devices.connects(got["devices"][0]) == bool(address)
+
+
 @pytest.mark.parametrize("devices, addresses, uplink", [
     ({"eth0": PORT, "wwan0": PORT, "tun0": {"type": "65534"}}, [("wwan0", "10.64.3.7/30"), ("tun0", "10.8.0.2/24")], "wwan0"),
     ({"eth0": PORT, "tun0": {"type": "65534"}, "wlan0": WLAN}, [("tun0", "10.8.0.2/24"), ("wlan0", "192.168.1.5/24")], None),
