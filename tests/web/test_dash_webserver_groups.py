@@ -84,6 +84,12 @@ def test_a_listener_that_nobody_has_seen_is_not_called_listening(tmp_path, row, 
     assert "unverified" in says or "may" in says
 
 
+def test_a_stopped_stacks_page_without_a_proxy_goes_by_its_own_port(tmp_path):
+    row = _page_row("Meshtastic @r2", "meshtastic", "r2", None, posture=None, live=False, direct_scope="exposed")
+    [(_heading, [shown])] = _groups(tmp_path, row)["stopped"]["radios"]
+    assert shown["listens"] == "still listens"
+
+
 def test_a_stopped_stacks_page_is_shut_when_the_listeners_were_read_and_it_has_none(tmp_path):
     row = _page_row("Meshtastic @r2", "meshtastic", "r2", 9444, live=False, direct_scope="exposed")     # its own port listens
     [(_heading, [shown])] = _groups(tmp_path, row, console={**CONSOLE, "unread": False})["stopped"]["radios"]
