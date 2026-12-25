@@ -137,11 +137,12 @@ APP_DATA="state/graywolf state/meshcom state/meshcore state/meshcore-webui state
 if [ -e "$TARGET_DIR" ]; then
 	no_symlink "$TARGET_DIR" "runtime root $TARGET_DIR"
 	[ -d "$TARGET_DIR" ] || die "$TARGET_DIR exists and is not a directory."
-	_names="$(names_in "$TARGET_DIR")" || die "$TARGET_DIR cannot be read — refusing."
+	_names="$(names_in "$TARGET_DIR")" || die "$TARGET_DIR cannot be read — refusing."; _state=0
 	while [ -n "$_names" ]; do
 		_n="${_names%%/*}"; _names="${_names#*/}"; _e="$TARGET_DIR/$_n"
 		case "$_n" in
-			config|backups|.lhpc-root|profiles|state) no_symlink "$_e" ;;
+			config|backups|.lhpc-root|profiles) no_symlink "$_e" ;;
+			state) no_symlink "$_e"; _state=1 ;;
 			# doc links an older default uninstall left (dangling); bootstrap re-creates them
 			docs|README.md)
 				[ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing."
@@ -149,7 +150,7 @@ if [ -e "$TARGET_DIR" ]; then
 			*) die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing." ;;
 		esac
 	done
-	if [ -d "$TARGET_DIR/state" ]; then
+	if [ "$_state" -eq 1 ]; then              # by the list above: `[ -d ]` also says no when the disk fails to answer
 		_names="$(names_in "$TARGET_DIR/state")" || die "$TARGET_DIR/state cannot be read — refusing."
 		while [ -n "$_names" ]; do
 			_n="${_names%%/*}"; _names="${_names#*/}"
