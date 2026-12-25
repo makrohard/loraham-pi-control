@@ -150,7 +150,8 @@
   {% endif %}
   {% if open_now %}
     {% call(part) banner('bad', id='open-now', title='Open without a login') %}
-      {%- if part == 'body' %}<ul>{% for n in open_now %}<li>Everybody in the network {{ n.name }} ({{ n.cidr }}) can open {{ n.pages }}.</li>{% endfor %}</ul>
+      {%- if part == 'body' %}<ul>{% for n in open_now %}<li>
+        {{- 'Devices' if n.part else 'Everybody' }} in the network {{ n.name }} ({{ n.cidr }}) {% if n.part %}with an address in {{ n.part }} {% endif %}can open {{ n.pages }}.</li>{% endfor %}</ul>
       To close it, change the access mode or the Allowed CIDRs, on the Webserver page for LHPC and on the stack's own page for a stack, then press Apply.
       {%- else %}<a href="{{ url_for('stacks_overview') }}#webserver-row">Open Webserver</a>{% endif %}
     {% endcall %}

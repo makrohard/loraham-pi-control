@@ -65,7 +65,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 - **Same addresses, same network.** LHPC tells networks apart by their addresses only. What you opened at home to
   192.168.1.0/24 is open in every other network with that range, also without the tick; the panel then says
   "Already open". Your client certificate stays the gate; what has access `no-auth` is open there too. While the box is
-  in a network where everybody can open LHPC or a stack page without a login, Home names both in a red box.
+  in a network where everybody can open LHPC or a stack page without a login, Home names both in a red box, and also
+  when only a part of that network's addresses can.
 - **A new network.** When the box is in a network with private addresses that nothing opened lets in, by cable or
   Wi-Fi and also after a **Join** without the tick, Home asks whether to open to it, once for each such network.
   **Open** does what the tick does, at once; **Not now** opens nothing. [`lhpc network --open`](cli.md#network)

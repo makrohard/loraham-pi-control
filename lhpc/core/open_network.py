@@ -205,9 +205,10 @@ def networks(svc, view: dict) -> list[dict]:
 
 
 def open_now(svc) -> list[dict]:
-    """Home's red line: each of `networks` where everybody can open something without a login now, as {name, cidr, pages:
-    their names for a sentence}. What counts is what nginx was last proven to run and still listens on, not the saved
-    settings: a change that waits for its Apply has closed nothing and opened nothing yet."""
+    """Home's red line: each of `networks` where others can open something without a login now, as {name, cidr, part: the
+    addresses there that can ("": all), pages: their names for a sentence}; a page let in for single addresses is left
+    out. What counts is what nginx was last proven to run and still listens on, not the saved settings: a change that
+    waits for its Apply has closed nothing and opened nothing yet."""
     ran = _ws.read_applied(svc._paths)
     rows = [("", CONSOLE, ran["console"]), *((p.get("stack_id"), "", p) for p in ran["proxies"])] if ran else []
     rows = [row for row in rows if row[2].get("access_mode") == "no-auth"]
@@ -218,9 +219,13 @@ def open_now(svc) -> list[dict]:
             if _ws.listener_scope(svc._system, p.get("port"), listeners) == "exposed"]
     out = []
     for n in networks(svc, svc.network_view()) if rows else []:
-        net = ipaddress.ip_network(n["cidr"])
-        if pages := said([row for row in rows if open_ports.covered(net, row[2])]):
-            out.append({"name": n["name"], "cidr": n["cidr"], "pages": pages})
+        net, parts = ipaddress.ip_network(n["cidr"]), {}
+        for row in rows:
+            inside = [net] if open_ports.covered(net, row[2]) else [
+                r for r in row[2] if r.version == net.version and r.num_addresses > 1 and r.subnet_of(net)]
+            if inside:
+                parts.setdefault(", ".join(map(str, ipaddress.collapse_addresses(inside))), []).append(row)
+        out += [{"name": n["name"], "cidr": n["cidr"], "part": "" if part == n["cidr"] else part, "pages": said(those)} for part, those in parts.items()]
     return out
 
 

@@ -284,9 +284,19 @@ def test_home_says_in_red_what_everybody_in_a_network_with_the_same_addresses_ca
     assert _red(home) is None
 
 
-@pytest.mark.parametrize("page, access", [((HOME,), "auth-everywhere"), (("192.168.1.0/25",), "no-auth"), (("192.168.1.9/32",), "no-auth")],
-                         ids=["a login", "half of the network", "one device"])
-def test_home_has_no_red_line_when_not_everybody_can_open_something(home, page, access):
+@pytest.mark.parametrize("address, page, says", [
+    ("192.168.1.50/22", (HOME,), f"Devices in the network Camp (192.168.0.0/22) with an address in {HOME} can open Graywolf APRS @r1."),
+    ("192.168.1.50/24", ("192.168.1.0/26", "192.168.1.64/26", "192.168.1.200/32"), "with an address in 192.168.1.0/25 can open"),
+    ("192.168.9.50/22", (HOME,), None)], ids=["a wider network", "two halves of a half", "no address in common"])
+def test_the_red_line_says_which_part_of_a_network_can_open_it(home, address, page, says):
+    home.lists(HOME, page=page, access="no-auth")
+    home.at(address)
+    red = _red(home)
+    assert red is None if says is None else says in red and "Everybody" not in red
+
+
+@pytest.mark.parametrize("page, access", [((HOME,), "auth-everywhere"), (("192.168.1.9/32",), "no-auth")], ids=["a login", "one device"])
+def test_home_has_no_red_line_when_no_network_is_let_in_without_a_login(home, page, access):
     home.lists(HOME, page=page, access=access)
     home.at("192.168.1.50/24")
     assert _red(home) is None
@@ -299,6 +309,8 @@ def test_the_red_line_follows_what_nginx_runs_not_what_is_saved(home):
     home.lists(HOME, access="no-auth")
     home.lists(HOME, access="auth-everywhere", apply=False)
     assert "Graywolf APRS @r1" in _red(home)
+    home.nginx.loaded = home.nginx.loaded.replace("listen 0.0.0.0:", "listen 127.0.0.1:")       # started for the box alone
+    assert _red(home) is None
     home.nginx.loaded = ""                                                 # nginx stopped
     assert _red(home) is None
 
