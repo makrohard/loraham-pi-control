@@ -986,7 +986,8 @@ def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, c
 
     assert _opened(svc, page) == [tick, tick]
     said = shown().by_id("controller-network").text
-    assert (f"Opened to {HOTEL}: LHPC and" in said) is tick and "NOT extended" not in said
+    opened = said.partition("Opened to")[2][:60]
+    assert (HOTEL in opened, "LHPC" in opened) == (tick, tick) and "NOT extended" not in said and "Not opened" not in said
     assert ("the tick was off" in said) is not tick
     assert (f"Allowed from there without a login: {names}." in said) is (tick and names is not None)
 
@@ -1013,6 +1014,29 @@ def _answered(svc, **record):
     """The record of a join whose tick was set under the red box."""
     _pend(svc, allow_console=True)
     svc._net_pending_path().write_text(json.dumps({**json.loads(svc._net_pending_path().read_text()), "without_login": ["console", *svc.config().stackweb], **record}))
+
+
+@pytest.mark.parametrize("access, named, state", [
+    (LOGIN, False, "applied"), (LOGIN, False, "pending"), (LOGIN, True, "applied"),
+    ("no-auth", False, "refused"), ("no-auth", True, "refused")])
+def test_the_panel_names_a_page_that_lost_its_login_while_the_box_joined(web, tmp_path, monkeypatch, access, named, state):
+    """The question did not name it, so it stays closed in the joined network; one that was named opens and is not called
+    left out. A console that lost its login keeps all closed."""
+    from lhpc.core.services import ActionResult
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, access, "no-auth")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    if state == "pending":
+        monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(
+            False, "the firewall waits", next_commands=["sudo lhpc firewall-apply"]))
+    _answered(svc, without_login=[page] if named else [])
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    assert svc.network_view()["outcome"]["console"] == state and _opened(svc, page) == [state != "refused", named and state != "refused"]
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    label = next(p.label for p in svc.web_pages() if p.page_id == page)
+    left = said.partition("Not opened")[2][:60]
+    assert (label in left, "the console" in left) == (not named, access == "no-auth")
 
 
 @pytest.mark.parametrize("commands, said", [

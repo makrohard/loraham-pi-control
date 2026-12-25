@@ -72,7 +72,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   Ticked or answered with **Open**, that network is added to all of it and applied as above, without the Webserver
   page's confirm phrase; an allow-list that would become public is refused. Else nothing is added, and what already lets
   that network in stays open. When something more has lost its login since the question, nothing is changed: LHPC says
-  what, and you answer again. Graywolf and openHop's dashboard still ask for their own password.
+  what, and you answer again. A stack page that loses it while the box joins stays closed there, and the panel names it.
+  Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
   or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
   network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the

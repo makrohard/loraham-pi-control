@@ -85,7 +85,7 @@
     {% endif %}
     {% if nv.authorized %}
     {% if nv.outcome and nv.outcome.uuid %}
-      <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' or nv.outcome.note else '' }}">
+      <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' or nv.outcome.note or nv.outcome.left_out else '' }}">
         {% set ap_start = nv.outcome.op == 'ap' %}
         {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
         <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended else 'Last look:' if nv.outcome.op == 'look' else 'Last join:' }}</strong>
@@ -129,6 +129,7 @@
           {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
             {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
+          {% if nv.outcome.left_out %}Not opened: {{ nv.outcome.left_out|join(', ') }} (no login, which the question did not say).{% endif %}
           {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}LHPC did not open itself to that network (the tick was off).{% endif %}
         {% endif %}
       </div>

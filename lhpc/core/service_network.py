@@ -753,9 +753,7 @@ class NetworkOpsMixin:
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
                                                                extra_dns=names, without_login=without_login, first=first)
-        still = {key for key, *_ in open_network.closed(open_network.counted(self, first), cidr)}
-        outcome["opened"] = open_network.said([row for row in shut if row[0] not in still])       # "": it was open before
-        outcome["without_login"] = open_network.open_without_login(self, cidr)           # as saved now
+        outcome.update(open_network.came_of(self, shut, cidr, without_login, first))
         outcome["console"] = state               # applied | pending | refused | error
         outcome["console_detail"] = msg
         if state == "pending" and pending_cmd:

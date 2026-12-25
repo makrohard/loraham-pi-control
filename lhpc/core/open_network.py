@@ -148,6 +148,17 @@ def let_in(svc, cidr: str, ip: str, names, approved, first: bool) -> tuple[str, 
     return "", svc._net_certificate_note(ip)
 
 
+def came_of(svc, shut: list, cidr: str, approved, first: bool) -> dict:
+    """What a tick did, by the settings saved now: {opened: which of `shut`, closed before it, let `cidr` in ("": it was open
+    before), left_out: the names that stay closed because their login went after the question, without_login: what
+    everybody there can open}."""
+    now = closed(counted(svc, first), cidr)
+    still = {key for key, *_ in now}
+    return {"opened": said([row for row in shut if row[0] not in still]),
+            "left_out": [name for key, name in without_login(now).items() if key not in approved],
+            "without_login": open_without_login(svc, cidr)}
+
+
 def networks(svc, view: dict) -> list[dict]:
     """The networks the box is in by cable or Wi-Fi, from a `network_view`, without its own access point: {device, name,
     cidr, ip, closed: the names that do not let all of it in, opens: the same for a sentence, without_login: those of them
