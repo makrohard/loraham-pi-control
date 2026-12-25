@@ -40,7 +40,10 @@
     if (!el) return;
     var field = el.tagName === "INPUT";
     function show(on) {
-      if (field) el.type = on ? "text" : "password"; else el.classList.toggle("masked", !on);
+      if (field) {
+        el.autocomplete = "off";      // else Chrome stores a shown backup password in its session file
+        el.type = on ? "text" : "password";
+      } else el.classList.toggle("masked", !on);
       btn.classList.toggle("on", on);
       btn.title = on ? "Hide the password" : "Show the password";
       btn.setAttribute("aria-label", btn.title);

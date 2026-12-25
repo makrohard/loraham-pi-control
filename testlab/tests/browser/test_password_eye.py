@@ -25,6 +25,7 @@ def test_the_eye_shows_the_typed_password_until_it_is_pressed_again_or_the_form_
     assert field.get_attribute("type") == "password" and _says(eye) == SHOW
     eye.click()
     assert field.get_attribute("type") == "text" and _says(eye) == HIDE and field.input_value() == "typed here"
+    assert field.get_attribute("autocomplete") == "off"                # else Chrome keeps the shown text in its session file
     assert other.get_attribute("type") == "password" and _says(_eye(page, "backup-password-again")) == SHOW
     eye.press("Space")                                                 # by keyboard too
     assert field.get_attribute("type") == "password" and _says(eye) == SHOW
