@@ -487,7 +487,8 @@ try:
         got = (r.status_code, v["mode"], v["active"].get("name"), [n["name"] for n in v["stored"] if n["autoconnect"]])
         assert got == (200, *want), (url, got)
         return r.get_data(as_text=True)
-    _net = {f["action"] for f in htmlq.parse(c.get("/stacks/controller/menu/controller-row").get_data(as_text=True)).find("form")}
+    _net = htmlq.parse(c.get("/stacks/controller/menu/controller-row").get_data(as_text=True))
+    _net = {f["action"] for f in _net.find("form")} | {b["formaction"] for b in _net.find("button")}      # a button can name its own
     assert all(f"/network/{op}" in _net for op in ("ap-cidr", "ap", "connect", "autojoin", "password", "ap-off", "forget")), "network: a form is hidden"
     assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", [])) + c.get(
         "/stacks/controller/menu/controller-row").get_data(as_text=True), "network: the scan shows no network"
