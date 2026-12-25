@@ -70,7 +70,7 @@ def test_a_kept_networks_result_stays_under_its_own_row(web, csrf, tmp_path):
             patch.object(ControllerService, "network_autojoin", autojoin):
         page = c.get("/stacks").get_data(as_text=True)
         r = c.post("/network/autojoin", data={"_csrf": csrf(c), "uuid": "bbbb-2222", "on": "1",
-                                             "_slot": "slot-net-stored-" + _slot(page, "Join NetB").rpartition("-")[2]}, follow_redirects=True)
+                                             "_slot": _slot(page, "Auto-join NetB on")}, follow_redirects=True)
         body = r.get_data(as_text=True)
     assert "Auto-join of NetB is on" in _row(body, "NetB") and "is on" not in _row(body, "NetA")
 
