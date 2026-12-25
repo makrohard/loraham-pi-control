@@ -206,7 +206,7 @@ rollback() {
 			app_data "${_e##*/}" || rm -rf -- "$_e"
 		done
 	fi
-	warn "rollback done: created items removed; any pre-existing config left intact."
+	warn "rollback done: the program's files are removed; in a folder that was there before, settings and app data stay."
 	exit "$ec"
 }
 trap rollback EXIT

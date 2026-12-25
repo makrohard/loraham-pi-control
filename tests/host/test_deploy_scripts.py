@@ -255,6 +255,19 @@ def test_install_refuses_symlinked_config_remainder(tmp_path):
     assert r.returncode != 0 and "symlink" in (r.stdout + r.stderr)
 
 
+def test_install_refuses_linked_app_data_in_state(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    _remainder(root)
+    outside = tmp_path / "outside"
+    (root / "state" / "meshcore").rename(outside)
+    (root / "state" / "meshcore").symlink_to(outside)
+    r = _run(INSTALL, ["--target", str(root), "--no-service"], home, _fake_bin(tmp_path))
+    assert r.returncode != 0 and "state/meshcore is a symlink" in r.stderr, r.stdout + r.stderr
+    assert "1/4" not in r.stdout and outside.is_dir() and (root / "config" / "local.toml").is_file()
+
+
 def test_install_refuses_symlinked_ancestor(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     realparent = tmp_path / "realparent"; realparent.mkdir()
