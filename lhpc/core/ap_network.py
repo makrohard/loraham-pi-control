@@ -423,22 +423,19 @@ def _new_subnet_notes(svc) -> list[str]:
 
 def question(svc) -> ActionResult:
     """What an AP start would do, asked before it: a switch from a joined network, or a restart of the running AP.
-    `cuts`: the only connection a switch ends; the box does not join it again by itself."""
+    `cuts`: the only connection a switch ends."""
     restart = svc._nm_active().get("name") == _name(svc)
     act = svc._nm_active(only=net_devices.wifi_card(svc))       # a second card keeps its network
-    preferred = svc._net_preferred().get("uuid")
     details = [*(["  [warn] the box's own Wi-Fi goes off while it restarts, longer if it has to go back — your "
                   "session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
                f"{svc._console_url(first_host(svc))}"]
-    if not restart and preferred and net_devices.other_card(svc, preferred) == "":
-        details.append("  [note] the preferred-network flag is CLEARED — the box stays on its AP until you join a network "
-                       "again")
     details += _new_subnet_notes(svc)
     if warning := question_warning(svc):
         details.append(f"  [warn] {warning}")
-    cuts = {} if restart else net_devices.only_connection(svc.network_view()["devices"], net_devices.wifi_card(svc), set())
+    cuts = {} if restart else net_devices.only_connection(
+        (view := svc.network_view())["devices"], net_devices.wifi_card(svc), {c["name"] for c in view["stored"] if c["autoconnect"]})
     return ActionResult(True, f"Restart the AP on {effective(svc)}?" if restart else "Switch the access point on?",
                         details=details, data={"restart": restart, "cuts": cuts})
 
@@ -580,6 +577,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc == 0:
         svc._safe_unlink(unfinished(svc))
+        ap_fallback.in_use(svc)
         if why := ap_fallback.arm(svc, uuid):
             outcome["note"] = f"the access point runs, but it does not start by itself: {why}"
     elif made:

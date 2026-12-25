@@ -27,6 +27,7 @@ from lhpc.core.services import ControllerService
 NM = "/usr/bin/nmcli"
 AP_ROW = "AP-UUID-1:lhpc-ap:802-11-wireless:yes:0\n"
 CL_ROW = "CL-UUID-2:HomeNet:802-11-wireless:no:0\n"
+CL_JOINS = "CL-UUID-2:HomeNet:802-11-wireless:yes:0\n"
 PERMS_YES = ("org.freedesktop.NetworkManager.network-control:yes\n"
              "org.freedesktop.NetworkManager.settings.modify.system:yes\n"
              "org.freedesktop.NetworkManager.wifi.share.open:yes\n"
@@ -66,13 +67,16 @@ def _fake_nmcli(svc, replies):
     return calls
 
 
+_DETAILS = ("connection.uuid:AP-UUID-1\nconnection.interface-name:wlan0\nconnection.timestamp:0\n\n"
+            "connection.uuid:CL-UUID-2\nconnection.interface-name:\nconnection.timestamp:0\n")
+
+
 def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n",
                  addr="10.42.0.1/24\n", perms=PERMS_YES):
     return {
         "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show": (0, conns, ""),
         "connection show --active": (0, active, ""),
-        "connection.uuid,connection.interface-name connection show": (0, "connection.uuid:AP-UUID-1\nconnection.interface-name:"
-                                                                      "wlan0\n\nconnection.uuid:CL-UUID-2\nconnection.interface-name:\n", ""),
+        "connection.uuid,connection.interface-name,connection.timestamp connection show": (0, _DETAILS, ""),
         "general permissions": (0, perms, ""),
         "IP4.ADDRESS device show": (0, addr, ""),
         "station dump": (0, "", ""),                   # idle AP: no associated station
@@ -290,8 +294,8 @@ def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypat
     # a second click is refused typed while the record is fresh
     res2 = svc.network_connect(ssid="X", psk="y", apply=True)
     assert not res2.ok and "in progress" in res2.summary
-    # …and prefer/forget refuse too
-    assert not svc.network_prefer("CL-UUID-2", True).ok
+    # …and Auto-join/forget refuse too
+    assert not svc.network_autojoin("CL-UUID-2", True).ok
     assert not svc.network_forget("CL-UUID-2").ok
 
 
@@ -334,24 +338,6 @@ def test_failed_join_deletes_only_the_profile_it_created(tmp_path, monkeypatch, 
         assert deletes == []
     else:
         assert [c[-1] for c in deletes] == ["33333333-4444-5555-6666-777777777777"]
-
-
-def test_ap_now_spawn_failure_does_not_claim_nothing_changed(tmp_path, monkeypatch):
-    """The preferred flag is cleared before the helper is spawned (so the watchdog cannot pull
-    the box back); a spawn failure must say so rather than claim nothing changed."""
-    svc = _svc(tmp_path)
-    _fake_nmcli(svc, {**_std_replies(
-        conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
-        active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
-        "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
-                        lambda self, argv, log, cwd=None, env=None:
-                        (_ for _ in ()).throw(OSError("no fds")))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    res = svc.network_ap_now(apply=True)
-    assert not res.ok and not svc._net_preferred_path().exists()
-    assert "nothing was changed" not in res.summary and "preferred" in res.summary
 
 
 # --- finalize helper ------------------------------------------------------------------------------
@@ -535,23 +521,7 @@ def test_extend_console_refuses_no_auth_without_elevation(tmp_path, monkeypatch)
     assert "192.168.178.0/24" not in cfg.allowed_cidrs    # nothing saved either
 
 
-# --- prefer / forget / watchdog -------------------------------------------------------------------
-
-
-def test_prefer_sets_one_and_clears_others(tmp_path):
-    svc = _svc(tmp_path)
-    two = (AP_ROW + CL_ROW
-           + "CL-UUID-3:CafeNet:802-11-wireless:yes:10\n")   # stale second autoconnect
-    calls = _fake_nmcli(svc, {**_std_replies(conns=two),
-                              "connection modify": (0, "", "")})
-    res = svc.network_prefer("CL-UUID-2", True)
-    assert res.ok, res.summary
-    mods = [" ".join(c) for c in calls if "connection modify" in " ".join(c)]
-    assert any("CL-UUID-2" in m and "autoconnect yes" in m and
-               "autoconnect-priority 10" in m for m in mods)
-    assert any("CL-UUID-3" in m and "autoconnect no" in m for m in mods)
-    assert not any("AP-UUID-1" in m for m in mods)         # the AP profile is never touched
-    assert svc._net_preferred()["uuid"] == "CL-UUID-2"
+# --- forget / watchdog -------------------------------------------------------------------
 
 
 def test_forget_refuses_the_ap_profile(tmp_path):
@@ -561,34 +531,16 @@ def test_forget_refuses_the_ap_profile(tmp_path):
     assert not res.ok and "never removable" in res.summary
 
 
-def test_watchdog_tick_retries_preferred_on_ap_and_respects_interval(tmp_path,
-                                                                     monkeypatch):
-    svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {**_std_replies(),
-                              "connection up": (0, "activated\n", ""),
-                              "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    ok, msg = svc._network_watch_tick()                    # first attempt: interval empty
-    assert ok and "reconnected" in msg
-    ups = [c for c in calls if "up" in c and "CL-UUID-2" in c]
-    assert len(ups) == 1
-    ok, msg = svc._network_watch_tick()                    # inside the interval: no attempt
-    assert ok and "interval" in msg
-    assert len([c for c in calls if "up" in c and "CL-UUID-2" in c]) == 1
-    assert svc.network_retry_now().ok                      # force ignores the interval
-    assert len([c for c in calls if "up" in c and "CL-UUID-2" in c]) == 2
-
-
 def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {"-g connection.interface-name connection show lhpc-ap": (0, "wlp2s0\n", ""),
-                              **_std_replies(), "connection modify": (0, "", ""), "connection up": (0, "", ""),
+    calls = _fake_nmcli(svc, {"-g connection.interface-name connection show lhpc-ap": (0, "wlp2s0\n", ""), **_std_replies(
+        conns=AP_ROW + CL_JOINS, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlp2s0\n"), "station dump": (0, "", ""),
+                              "connection.uuid,connection.interface-name,": (0, _DETAILS.replace("wlan0", "wlp2s0"), ""),
+                              "connection modify": (0, "", ""), "connection up": (0, "", ""),
                               "connection add": (0, "Connection 'New' (12345678-1234-1234-1234-123456789abc) added.\n", "")})
-    _prefer_homenet(svc, monkeypatch)
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: type("L", (), {"_spawn": staticmethod(lambda *a: 4711)}))
-    assert svc._network_watch_tick()[0]                                         # the retry of the preferred network
+    assert svc._network_watch_tick()[0]                                         # a look
     assert svc.network_connect(ssid="New", allow_console=False, apply=True).ok  # the new profile
     _pend(svc, uuid="AP-UUID-1")
     assert svc.network_finalize(uuid="AP-UUID-1", op_id="tok1", delay=0.0) == 0         # activation, router name
@@ -597,248 +549,21 @@ def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, 
     assert [c[-1] for c in calls if "DHCP4.OPTION" in c] == ["wlp2s0"]
 
 
-def _prefer_homenet(svc, monkeypatch):
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "refused"])
+def test_the_watch_switches_the_boxs_own_access_point_on_again_and_looks_only_then(tmp_path, monkeypatch, stored):
+    svc = _svc(tmp_path)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    calls = _fake_nmcli(svc, {**_std_replies(conns=AP_ROW.replace("yes", "no") + CL_JOINS), "connection up": (0, "", ""),
+                              "station dump": (0, "", ""),
+                              "connection modify": (0, "", "") if stored else (1, "", "Error: not authorized")})
+    ok, said = svc._network_watch_tick()
+    assert [c for c in calls if "modify" in c] == [["nmcli", "connection", "modify", "AP-UUID-1", "connection.autoconnect", "yes",
+                                                    "connection.autoconnect-priority", "-999"]]
+    assert ok and ("joined 'HomeNet'" in said, "not on standby" in said) == (stored, not stored)
+    assert ["up" in c for c in calls].count(True) == stored
 
 
-def _ups(calls):
-    return [c for c in calls if "up" in c and "CL-UUID-2" in c]
-
-
-def _tick_at(tmp_path, monkeypatch, uptime, station=""):
-    """One watchdog pass at a given /proc/uptime, against the state left by earlier passes."""
-    svc = _svc(tmp_path, uptime=f"{uptime} 200.0\n")
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (0, station, "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    return svc, calls, ok, msg
-
-
-STATION = "Station aa:bb:cc:dd:ee:ff (on wlan0)\n\tinactive time:\t10 ms\n"
-
-
-def test_a_client_seen_while_the_interval_was_not_due_still_defers_when_it_becomes_due(
-        tmp_path, monkeypatch):
-    """The sequence the whole change exists for, and the one the first design missed.
-
-    _ap_idle() used to run only AFTER the retry-interval early return, so a client that associated
-    AND left inside one 600 s interval left no trace at all — and the moment the interval expired
-    the AP was torn down, seconds after the operator's phone dropped. Sampling now happens BEFORE
-    that return, so the observation survives to the pass where it matters.
-
-    t=100  AP idle, interval due (no prior attempt)  -> attempt runs, attempt stamp written
-    t=690  a client is associated; interval NOT due  -> observation stamped anyway
-    t=705  client gone, interval now due             -> grace must still defer"""
-    _, calls1, _, _ = _tick_at(tmp_path, monkeypatch, 100.0)
-    assert _ups(calls1), "the first pass should have attempted (idle AP, no prior attempt)"
-
-    svc2, _, _, _ = _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    rec = json.loads(svc2._net_retry_path().read_text())
-    assert rec["last_nonidle_uptime"] == 690.0, "the observation must be stamped even when the interval is not due"
-    assert rec["attempt_uptime"] == 100.0, "the earlier attempt must survive the observation"
-    assert rec["uuid"] == "CL-UUID-2", "the attempt's own uuid must survive the observation too"
-
-    svc3, calls3, ok, msg = _tick_at(tmp_path, monkeypatch, 705.0)
-    assert ok and "not provably idle" in msg, msg
-    assert not _ups(calls3), "the AP was torn down 15 s after the client left"
-
-
-def test_the_grace_expires_and_the_retry_then_runs(tmp_path, monkeypatch):
-    """The other side: the window must end. Otherwise one association would defer forever."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    _, calls, ok, msg = _tick_at(tmp_path, monkeypatch, 690.0 + 181.0)
-    assert _ups(calls), f"grace should have expired: {msg}"
-
-
-def test_an_explicit_retry_ignores_the_grace(tmp_path, monkeypatch):
-    """force=True is the operator pressing Retry. It bypasses the automatic grace entirely — and
-    must not sample or stamp either, or a manual retry would arm a window against the next pass."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    svc = _svc(tmp_path, uptime="700.0 200.0\n")
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (0, STATION, "")})
-    _prefer_homenet(svc, monkeypatch)
-    assert svc.network_retry_now().ok
-    assert len(_ups(calls)) == 1
-    assert not [c for c in calls if os.path.basename(c[0]) == "iw"], "force must not probe the AP"
-
-
-def test_a_stamp_from_a_previous_boot_is_not_honoured(tmp_path, monkeypatch):
-    """The stamp is uptime-based, so it is meaningless across a reboot — and a previous boot's
-    uptime is usually LARGER, which would defer the retry for as long as that boot ran."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps(
-        {"boot_id": "an-older-boot", "last_nonidle_uptime": 5000.0,
-         "attempt_uptime": 4000.0, "uuid": "CL-UUID-OLD"}))
-    _, calls, ok, msg = _tick_at(tmp_path, monkeypatch, 800.0)
-    assert _ups(calls), f"a previous boot's stamp must not defer this boot: {msg}"
-
-
-def test_a_busy_pass_normalises_a_previous_boots_stamp(tmp_path, monkeypatch):
-    """The normalization itself, which only runs when a stamp is actually WRITTEN. A pass over an
-    idle AP never calls _net_stamp_nonidle, so the case has to be driven with the AP busy: the
-    previous boot's attempt fields must not survive into this boot's record, or a stale
-    attempt_uptime would look current and defer a needed retry for that boot's uptime."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps(
-        {"boot_id": "an-older-boot", "last_nonidle_uptime": 5000.0,
-         "attempt_uptime": 4000.0, "uuid": "CL-UUID-OLD"}))
-    _tick_at(tmp_path, monkeypatch, 900.0, station=STATION)
-    rec = json.loads((tmp_path / "state" / "network-retry.json").read_text())
-    assert rec["boot_id"] == "boot-1" and rec["last_nonidle_uptime"] == 900.0
-    assert "attempt_uptime" not in rec, "a previous boot's attempt survived the stamp"
-    assert "uuid" not in rec, "a previous boot's uuid survived the stamp"
-
-
-def test_a_future_stamp_is_rejected_as_corrupt(tmp_path, monkeypatch):
-    """A stamp later than now cannot have been observed. Honouring it would defer far beyond the
-    window — the same failure the attempt stamp's negative-delta guard already prevents."""
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps(
-        {"boot_id": "boot-1", "last_nonidle_uptime": 99999.0}))
-    _, calls, ok, msg = _tick_at(tmp_path, monkeypatch, 800.0)
-    assert _ups(calls), f"a future stamp must not defer: {msg}"
-
-
-def test_an_empty_boot_id_never_matches(tmp_path, monkeypatch):
-    """current_boot_id() can return empty; an empty stored id must not match it, exactly as the
-    attempt stamp requires (`rec.get("boot_id") == cur_boot and cur_boot`)."""
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps({"boot_id": "", "last_nonidle_uptime": 795.0}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "")
-    svc2 = _svc(tmp_path, uptime="800.0 200.0\n")
-    calls = _fake_nmcli(svc2, {**_std_replies(), "connection modify": (0, "", ""),
-                               "connection up": (0, "activated\n", ""),
-                               "station dump": (0, "", "")})
-    svc2._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "")
-    svc2._network_watch_tick()
-    assert _ups(calls), "an empty boot id must not match an empty stored one"
-
-
-OTHER_CL_ROW = "CL-UUID-3:OtherNet:802-11-wireless:no:0\n"
-
-
-def test_the_grace_survives_a_change_of_preferred_network(tmp_path, monkeypatch):
-    """The attempt stamp is uuid-bound because an attempt belongs to the network it targeted. A
-    station does not: a client is associated to the AP whatever the console currently prefers, so
-    binding this stamp to the uuid too would drop the grace whenever preference changed.
-
-    The preferred network must therefore become a DIFFERENT uuid, not merely a different ssid — a
-    uuid-bound implementation would sail through a rename."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    assert json.loads((tmp_path / "state" / "network-retry.json").read_text())["uuid"] == "CL-UUID-2"
-
-    svc = _svc(tmp_path, uptime="705.0 200.0\n")
-    calls = _fake_nmcli(svc, {**_std_replies(conns=AP_ROW + CL_ROW + OTHER_CL_ROW),
-                              "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""), "station dump": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-3", "ssid": "OtherNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    ok, msg = svc._network_watch_tick()
-    assert ok and "not provably idle" in msg, msg
-    assert not [c for c in calls if "up" in c and "CL-UUID-3" in c]
-
-
-def test_watchdog_defers_retry_while_a_client_is_on_the_ap(tmp_path, monkeypatch):
-    # Single radio: the attempt takes the AP down, never under a connected client.
-    svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (0, "Station aa:bb:cc:dd:ee:ff (on wlan0)\n"
-                                                  "\tinactive time:\t10 ms\n", "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()                    # retry due (no stamp yet)
-    assert ok and "client is connected" in msg
-    # No attempt, and — the point — the ATTEMPT stamp is not written, so deferring never consumes
-    # the retry interval. The record itself now exists to carry the grace stamp: the AP was seen
-    # not-idle, and that observation is exactly what must survive to the next pass.
-    assert not _ups(calls)
-    rec = json.loads(svc._net_retry_path().read_text())
-    assert "attempt_uptime" not in rec
-    assert "last_nonidle_uptime" in rec
-    assert [c[1:] for c in calls if os.path.basename(c[0]) == "iw"] == [
-        ["dev", "wlan0", "station", "dump"]]
-    assert svc.network_retry_now().ok                      # explicit Retry still acts
-    assert len(_ups(calls)) == 1
-
-
-@pytest.mark.parametrize("rc,err", [(127, "iw: not found"), (126, "permission denied")])
-def test_watchdog_defers_retry_when_the_station_table_is_unreadable(tmp_path, monkeypatch, rc, err):
-    # Fail-safe: no iw / a failing iw is not "no client". rc 126 joins rc 127 and the exceptions:
-    # _ap_idle is two-valued and cannot tell a real station from a broken probe; both defer.
-    svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (rc, "", err)})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    assert ok and "retry deferred" in msg
-    assert not _ups(calls)
-    # A failed probe is "not provably idle" and stamps exactly like a real station does — the
-    # fail-safe direction. The attempt stamp still must not be written.
-    rec = json.loads(svc._net_retry_path().read_text())
-    assert "attempt_uptime" not in rec and "last_nonidle_uptime" in rec
-
-
-def test_watchdog_rearms_a_disarmed_ap_profile(tmp_path, monkeypatch):
-    svc = _svc(tmp_path)
-    disarmed = "AP-UUID-1:lhpc-ap:802-11-wireless:no:0\n" + CL_ROW
-    calls = _fake_nmcli(svc, {**_std_replies(conns=disarmed), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconnected" in msg                     # repaired, then the retry ran
-    rearm = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]
-             and "AP-UUID-1" in c]
-    assert rearm == [["nmcli", "connection", "modify", "AP-UUID-1",
-                      "connection.autoconnect", "yes", "connection.autoconnect-priority", "999"]]
-    # already armed: no modify of the AP
-    calls2 = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", "")})
-    svc._net_apply_preference(svc._nm_connections(), "CL-UUID-2")
-    assert not [c for c in calls2 if "modify" in c and "AP-UUID-1" in c]
-
-
-def test_watchdog_blocks_the_retry_when_the_ap_rearm_fails(tmp_path, monkeypatch):
-    # Without the way home a failed attempt strands the box: no automatic retry.
-    svc = _svc(tmp_path)
-    disarmed = "AP-UUID-1:lhpc-ap:802-11-wireless:no:0\n" + CL_ROW
-    calls = _fake_nmcli(svc, {**_std_replies(conns=disarmed),
-                              "connection modify": (1, "", "Error: not authorized"),
-                              "connection up": (0, "activated\n", "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconciliation failed" in msg
-    assert not _ups(calls) and not svc._net_retry_path().exists()
-
-
-def test_watchdog_reads_preference_fresh_and_skips_without_one(tmp_path, monkeypatch):
-    svc = _svc(tmp_path)
-    _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", "")})
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    ok, msg = svc._network_watch_tick()
-    assert ok and "no preferred network" in msg
-    # a preference set AFTER the worker started is picked up on the next tick
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                      "connection up": (0, "ok\n", "")})
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconnected" in msg
-
-
-@pytest.mark.parametrize("by, waits", [("_network_watch_tick", True), ("network_retry_now", False)], ids=["watchdog", "retry-now"])
-def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monkeypatch, by, waits):
+def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
@@ -859,8 +584,8 @@ def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monk
         done.append((automatic, wait))
         return ActionResult(True, "applied")
     monkeypatch.setattr(ControllerService, "webserver_apply", fake_apply)
-    getattr(svc, by)()
-    assert done == [(True, waits)]                         # an automatic one; "Retry now" is a web request
+    svc._network_watch_tick()
+    assert done == [(True, True)]                          # an automatic one, and it may wait
     out = json.loads(svc._net_outcome_path().read_text())
     assert out["console"] == "applied" and "firewall_cmd" not in out
 
@@ -1051,20 +776,12 @@ def test_watchdog_tick_heals_expired_crl(tmp_path, monkeypatch):
 # --- back to AP mode ------------------------------------------------------------------------------
 
 
-def test_ap_now_clears_preference_and_spawns_finalize(tmp_path, monkeypatch):
-    """Operator ruling: client mode needs a way home. The switch clears the preferred flag
-    (else the watchdog would yank the box back) and rides the SAME finalize helper."""
+def test_ap_now_changes_no_network_and_spawns_finalize(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     calls = _fake_nmcli(svc, {**_std_replies(
-        conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
-        active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
-        "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    # dry-run names the AP and the cleared preference
+        conns=AP_ROW + CL_JOINS, active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"), "connection modify": (0, "", "")})
     dr = svc.network_ap_now(apply=False)
     assert dr.ok and any("10.42.0.1:8443" in d for d in dr.details)
-    assert any("CLEARED" in d for d in dr.details)
     spawned = []
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
                         lambda self, argv, log, cwd=None, env=None:
@@ -1072,9 +789,7 @@ def test_ap_now_clears_preference_and_spawns_finalize(tmp_path, monkeypatch):
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     res = svc.network_ap_now(apply=True)
     assert res.ok, res.summary
-    assert not svc._net_preferred_path().exists()          # preference cleared
-    mods = [" ".join(c) for c in calls if "connection modify" in " ".join(c)]
-    assert any("CL-UUID-2" in m and "autoconnect no" in m for m in mods)
+    assert not [c for c in calls if "modify" in c]
     argv = spawned[0]
     assert "_network-finalize" in argv and "AP-UUID-1" in argv   # the AP profile's uuid
     rec = json.loads(svc._net_pending_path().read_text())
@@ -1458,25 +1173,6 @@ def test_finalize_requires_a_matching_record(tmp_path, monkeypatch):
                         (called.append(True) or ("applied", "", "x")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 0 and not called                          # record decides: console off
-
-
-def test_retry_stamp_is_boot_and_uuid_bound(tmp_path, monkeypatch):
-    """AUDIT: a stamp from the previous boot (large uptime) must not postpone the retry —
-    boot mismatch, uuid mismatch, or a negative delta all mean 'attempt now'."""
-    svc = _svc(tmp_path)                                   # uptime 100s this boot
-    _fake_nmcli(svc, {**_std_replies(),
-                      "connection up": (0, "ok\n", ""),
-                      "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-2")
-    # previous boot's stamp: huge uptime, old boot id
-    svc._net_retry_path().write_text(json.dumps(
-        {"attempt_uptime": 500000.0, "boot_id": "boot-1", "uuid": "CL-UUID-2"}))
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconnected" in msg                     # attempted despite the stamp
-    rec = json.loads(svc._net_retry_path().read_text())
-    assert rec["boot_id"] == "boot-2" and rec["uuid"] == "CL-UUID-2"
 
 
 def test_finalize_refuses_stale_and_other_boot_records_even_with_token(tmp_path,

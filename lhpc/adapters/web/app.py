@@ -2197,14 +2197,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             res = service.network_scan()
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "prefer":
-            res = service.network_prefer(request.form.get("uuid", ""),
-                                         request.form.get("on") == "1")
-            flash(res.summary, "ok" if res.ok else "warn")
-            return back
-        if op == "forget":
+        if op in ("autojoin", "forget"):
             uuid = request.form.get("uuid", "")
-            res = service.network_forget(uuid, ask=not confirmed)
+            res = (service.network_autojoin(uuid, request.form.get("on") == "1", ask=not confirmed) if op == "autojoin" else
+                   service.network_forget(uuid, ask=not confirmed))
             if res.data.get("ask"):
                 return render_template("network_confirm.html", op_target=op, uuid=uuid, question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
@@ -2215,8 +2211,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                               request.form.get("confirm_phrase", "").strip())
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "retry":
-            res = service.network_retry_now()
+        if op == "look":
+            res = service.network_look_now()
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op == "ap":

@@ -450,9 +450,8 @@ failed write never blocks the action.
 
 ## Network
 
-The **Network** panel: [wifi-access-point.md](wifi-access-point.md#the-network-panel). An uninstall (`uninstall.sh`,
-with or without `--purge`) removes the preferred-network record (`state/network-preferred.json`);
-declare the preferred WLAN again in the Network panel afterwards.
+The **Network** panel: [wifi-access-point.md](wifi-access-point.md#the-network-panel). The stored networks and their
+**Auto-join** are NetworkManager's: an uninstall leaves them as they are.
 
 ## Clock
 

@@ -172,20 +172,12 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     if not now:
         return _stand_by(svc, uuid, psk, allow_console, without_login, act.get("name") == name)
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
-    preferred = svc._net_preferred().get("uuid")
     url, joins = svc._console_url(ap_network.first_host(svc)), ap_network.ssid(svc) if home or restart else ""
-    clears = home and not restart and (not preferred or net_devices.other_card(svc, preferred) == "")
-    if clears:
-        # Clear the preference FIRST (intent file + NM flags) so the watchdog never yanks the box back onto the WLAN
-        # after this deliberate switch.
-        svc._safe_unlink(svc._net_preferred_path())
-        svc._net_apply_preference(svc._nm_connections(), "")
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
                               "without_login": allow_console and without_login, "made": made, "cidr": cidr, "card": was,
                               "armed": armed}, psk)
     if why:
-        return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
-                                   + ("; the preferred-network flag was already cleared" if clears else ""))
+        return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network")
     if joins:
         return ActionResult(True, ("Restarting the access point" if restart else "Switching the access point on")
                                   + f" NOW — reconnect your device to '{joins}' and open {url}")
@@ -227,10 +219,10 @@ def join_details(svc, label: str, new: bool, find: str, allow_console: bool, nam
 def actions(svc) -> set:
     """The panel's actions on this box, by their route names; the buttons and the routes follow it."""
     if svc.network_supported():
-        return {"scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr", "ap-off"}
+        return {"scan", "connect", "autojoin", "forget", "look", "ap", "ap-cidr", "ap-off"}
     view = svc.network_view()
-    return ({"scan", "connect", "forget"} if view["can"] in ("ok", "no-ap") else set()) | (
-        {"ap", "ap-cidr", "ap-off", "ap-remove"} if view["ap"] else {"ap"} if view["can"] == "ok" else set())
+    return ({"scan", "connect", "autojoin", "forget"} if view["can"] in ("ok", "no-ap") else set()) | (
+        {"ap", "ap-cidr", "ap-off", "ap-remove", "look"} if view["ap"] else {"ap"} if view["can"] == "ok" else set())
 
 
 def no_way_in(view: dict, goes: str) -> str:
@@ -246,9 +238,9 @@ def no_way_in(view: dict, goes: str) -> str:
 
 
 def _comes_back(view: dict) -> list:
-    """The stored Wi-Fi networks a box without home rules joins by itself once its access point is off; one that is joined
-    already, on the other card, is no new way to the box."""
-    return [] if view["home"] else [c["name"] for c in view["stored"] if c["autoconnect"] and not c["active"]]
+    """The stored Wi-Fi networks the box joins by itself once its access point is off; one that is joined already, on the
+    other card, is no new way to the box."""
+    return [c["name"] for c in view["stored"] if c["autoconnect"] and not c["active"]]
 
 
 def on_warning(svc, view: dict) -> str:
@@ -256,7 +248,7 @@ def on_warning(svc, view: dict) -> str:
     the only one the console lets in."""
     if cut := view["cuts"]:
         return f"this cuts {cut['network']}, the only connection of this box" + (
-            "" if view["home"] or cut["joins"] else ", which does not connect again by itself")
+            "" if cut["joins"] else ", which does not connect again by itself")
     here = [] if view["mode"] == "ap" else [d for d in view["devices"] if net_devices.connects(d)]
     ends = next((d for d in here if d["device"] == view["card"]), None)
     if ends and ap_network.console_open_to(svc, ends["address"]) and not any(
@@ -327,8 +319,7 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
         details.append("  [remove] its name and password are deleted, its network is taken out of the Allowed CIDRs of the "
                        "console and of the stack pages (a wider entry stays), and the firewall's AP rules for it are switched off")
     else:
-        kept = view["preferred"].get("ssid")
-        details.append(("  [note] it comes back after a restart" + (f", unless '{kept}' is in range" if kept else "")) if view["home"] else
+        details.append("  [note] it is on again after a restart" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details)
 

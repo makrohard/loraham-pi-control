@@ -884,11 +884,9 @@ def test_the_helpers_checks_count_only_for_the_approved_subnet(tmp_path, monkeyp
 @pytest.mark.parametrize("when", ["press", "after the checks", "helper", "after the helper's checks"])
 @pytest.mark.parametrize("query", ["active", "address"])
 def test_an_unread_wifi_state_changes_nothing(tmp_path, monkeypatch, query, when):
-    """No answer about the running Wi-Fi looked like "the AP is off": the restart cleared the preferred network, and the
-    way back would have led to the profile's address instead of the running one."""
+    """No answer about the running Wi-Fi is not "the AP is off": the way back would lead to the profile's address instead
+    of the running one."""
     svc, nm, spawned, _ = _changed_box(tmp_path, monkeypatch, addr="10.44.0.1/24")            # edited by hand
-    preferred = svc._net_preferred_path()
-    preferred.write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
     if when == "press":
         nm.unread = query
     elif when == "after the checks":
@@ -906,7 +904,7 @@ def test_an_unread_wifi_state_changes_nothing(tmp_path, monkeypatch, query, when
     else:
         assert not res.ok and res.data == {"reason": "wifi-state-unread"} and spawned == []
         assert not svc._net_pending_path().exists()
-    assert preferred.exists() and not [c for c in nm.calls if "modify" in c or "up" in c]
+    assert not [c for c in nm.calls if "modify" in c or "up" in c]
 
 
 def _no_space(*_args, **_kw):
@@ -993,19 +991,17 @@ def _asks(svc):
     return asked.summary, "\n".join(asked.details)
 
 
-@pytest.mark.parametrize("on, kept", [("10.42.0.1/24", True), ("", False)], ids=["ap-on", "client"])
-def test_a_restart_of_the_ap_keeps_the_preferred_network_a_switch_clears_it(tmp_path, monkeypatch, on, kept):
+@pytest.mark.parametrize("on, restart", [("10.42.0.1/24", True), ("", False)], ids=["ap-on", "client"])
+def test_the_question_tells_a_restart_from_a_switch_and_neither_changes_a_network(tmp_path, monkeypatch, on, restart):
     svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on)
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
     title, lines = _asks(svc)
-    assert ("CLEARED" not in lines) is kept and (NEW in title) is kept and "10.43.0.1:8443" in lines
-    assert ("leaves the Wi-Fi" not in lines) is kept and ("longer" in lines) is kept and "minute" not in lines
+    assert (NEW in title) is restart and "10.43.0.1:8443" in lines
+    assert ("leaves the Wi-Fi" not in lines) is restart and ("longer" in lines) is restart and "minute" not in lines
     res = svc.network_ap_now(apply=True)
-    assert res.ok and ("Restarting" in res.summary) is kept
+    assert res.ok and ("Restarting" in res.summary) is restart
     out = _helper(svc)
     assert out["ok"] and out["op"] == "ap"
-    assert svc._net_preferred_path().exists() is kept
-    assert any("CL-UUID-2" in c and "modify" in c for c in nm.calls) is not kept
+    assert not any("CL-UUID-2" in c and "modify" in c for c in nm.calls)
 
 
 @pytest.mark.parametrize("on, local, due", [

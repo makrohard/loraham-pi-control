@@ -21,8 +21,8 @@ the network devices and switches the access point on and off in a terminal.
 On the Lite image, first boot creates `lhpc-ap`: `802-11-wireless.mode ap`, band `bg`,
 `ipv4.method shared` (the box is `10.42.0.1/24` and runs DHCP + DNS for its clients), WPA2-PSK,
 `autoconnect yes`. Its SSID defaults to the hostname's `lhpc-<suffix>`; the passphrase comes with
-the image's first steps. It is the **recovery** network: up after every boot unless a preferred
-WLAN is visible, back about a minute after losing a WLAN, and never deletable from the panel. Its rank in
+the image's first steps. It is the **recovery** network: up after every boot unless a network with
+**Auto-join** is in range, back about a minute after losing a WLAN, and never deletable from the panel. Its rank in
 NetworkManager (`connection.autoconnect-priority`, kept by LHPC) is -999 while a network that joins by itself needs its
 card, so the network wins, and 999 while none does.
 
@@ -36,7 +36,7 @@ The panel (Apps page, **Network**) shows the box's cable, Wi-Fi cards, modem, US
 address, on every box. The list below describes a box with a Wi-Fi profile `lhpc-ap`
 ([creating the profile](#creating-lhpc-ap-by-hand)); without one,
 [a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box) has **Join**, **Scan**, **Reconnect** and **Forget**
-too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
+too. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 `--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Join** (SSID + password). With one Wi-Fi card, **Scan** shows only while the box is not hosting its AP (the
@@ -59,23 +59,23 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
   open. Ticked, all of it is opened there, without the Webserver page's confirm phrase; not ticked, nothing is. The join
   is never refused for the missing login. **Reconnect** shows neither box nor checkbox, and opens nothing new. Graywolf
   and openHop's dashboard still ask for their own password.
-- **AP fallback.** Client profiles are created `autoconnect no`, so after a reboot the box is
-  its AP again; a lost WLAN brings the AP back within seconds, a failed join (wrong password,
-  network gone) within about a minute. On a joined network, the console uses the configured
-  scheme and port (default `https://<hostname>.local:8443`); on the AP, the same (default
-  `https://10.42.0.1:8443`).
-- **Prefer** (exactly one stored network): its profile gets `autoconnect yes`, priority 10,
-  so NM picks it at boot when visible; while the box sits on the AP a watchdog retries it
-  every 10 minutes. It looks once a minute whether the AP is idle (`iw` station table): automatic retries wait
-  until three minutes after the last check that found a client or could not establish that the AP was idle.
-  **Retry … now** tries at once, also while a device is on the AP. **Stop preferring** clears it.
-- **Reconnect** and **Forget** for stored networks; **Forget** asks first for the network in use. **Switch access point
-  on** switches now and clears the preference so the watchdog does not re-join, unless that network joins on a
-  [second card](#two-wi-fi-cards).
+- **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
+  or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
+  network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the
+  same (default `https://10.42.0.1:8443`).
+- **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
+  (`connection.autoconnect yes`). A join that worked switches it on; **Stop Auto-join** switches it off. With several in
+  range, NetworkManager takes the highest `connection.autoconnect-priority`, then the one used last.
+- **Look for my networks now.** While the AP runs on the only Wi-Fi card, the box cannot see its networks. So every 10
+  minutes it switches the AP off, tries to join, and is the AP again after about half a minute when there is nothing to
+  join; a network that gives no address costs a good minute. It does not look while the box has another connection, while a
+  device is on the AP (`iw` station table), or in the 10 minutes after that or after **Switch access point on**. The
+  button looks at once, also while a device is on the AP.
+- **Reconnect** and **Forget** for stored networks; **Forget** asks first for the network in use.
 - **Change address range** stores the new AP subnet. An AP that waits takes it at its next start. While the AP is on,
-  **Restart the AP** then moves the box's Wi-Fi to it. If the console lets the old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the
-  old one and press **Apply**: the AP start is refused until then. If the start fails, LHPC tries to go back to the
-  old subnet.
+  **Restart the AP** then moves the box's Wi-Fi to it. If the console lets the old subnet in but not the new one,
+  first add the new one to its Allowed CIDRs, keep the old one and press **Apply**: the AP start is refused until
+  then. If the start fails, LHPC tries to go back to the old subnet.
 
 ## An access point on a PC or a Desktop box
 
@@ -100,11 +100,11 @@ The box's own networks keep their settings. If the first start fails, the profil
   itself.
 - **Join** keeps a new network only when the join worked. From then on the box joins it by itself when it is in range.
 
-**Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless the
-preferred network is in range. The panel refuses it when you would lose the box: it needs a cable, a modem, a USB network
-or a second Wi-Fi card, connected to a network the console lets in, or a stored Wi-Fi that a box without `lhpc-ap` joins by
-itself. A VPN does not count. In a browser on the box itself the panel does not refuse it, and `lhpc network --ap off` asks
-instead.
+**Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
+a network with **Auto-join** is in range. The panel refuses it when you would lose the box: it needs a cable, a modem,
+a USB network or a second Wi-Fi card, connected to a network the console lets in, or a stored Wi-Fi with
+**Auto-join**. A VPN does not count. In a browser on the box itself the panel does not refuse it, and `lhpc network
+--ap off` asks instead.
 
 ## Two Wi-Fi cards
 
@@ -117,8 +117,7 @@ a restart.
   For the access point a free card stands first, for a join one without the access point. `lhpc-ap` runs on the card its
   profile names.
 - A network joined in the panel stays on its card. To move it, **Forget** it and join it again on the other one.
-- On a box with `lhpc-ap`, a joined network comes back after a restart only when it is the preferred one, as with one
-  card. A preferred network on the other card is joined by NetworkManager; the access point stays on for it.
+- A network on the other card and the access point run at the same time, also after a restart.
 
 ## Creating `lhpc-ap` by hand
 

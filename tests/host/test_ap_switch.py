@@ -17,6 +17,7 @@ from radios_fixture import NO_PID
 
 from lhpc.adapters.cli import main as cli_main
 from lhpc.core import (
+    ap_fallback,
     ap_network,
     config,
     net_devices,
@@ -32,6 +33,8 @@ from lhpc.core.services import ControllerService
 CARD, STICK, PSK = "wlp2s0", "wlx7", "correct horse 7"
 HOME, HOTSPOT = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 ACTIONS = ControllerService._NET_ACTIONS
+RANK, AUTO, USED = "connection.autoconnect-priority", "connection.autoconnect", "connection.timestamp"
+NOBODY, SOMEBODY = (0, ""), (0, "Station aa:bb:cc:dd:ee:ff (on wlp2s0)\n")      # iw: who is on the access point
 
 
 class _Pc:
@@ -55,6 +58,7 @@ class _Pc:
         self.stuck = False
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
+        self.iw = (1, "")                                # its answer: the devices on the access point
         self.allowed = "yes"                             # NetworkManager's answer for every permission
         self.silent = ""                                 # the profile whose card NetworkManager does not tell
 
@@ -66,6 +70,8 @@ class _Pc:
             on = {HOME: "192.168.1.40/24", HOTSPOT: "10.42.0.1/24"}
             here = {**{c: on.get(uuid) for c, uuid in self.where.items()}, "enp3s0": self.cable, "wg0": self.vpn}
             return self._res(0, "".join(f"3: {dev}    inet {a} scope global {dev}\n" for dev, a in here.items() if a))
+        if argv[3:] == ["station", "dump"]:
+            return self._res(*self.iw)
         if argv[0] != "nmcli":
             return self._res(1, "")
         self.calls.append(list(argv[1:]))
@@ -100,10 +106,11 @@ class _Pc:
             case ["-t", "-f", _, "connection", "show", "--active"]:
                 return 0, "".join(f"{u}:{self.profiles[u]['connection.id']}:802-11-wireless:{c}\n"
                                   for c, u in self.where.items() if u)
-            case ["-t", "-f", "connection.uuid,connection.interface-name", "connection", "show", *uuids]:
+            case ["-t", "-f", "connection.uuid,connection.interface-name,connection.timestamp", "connection", "show", *uuids]:
                 gone = self.silent in uuids or any(u not in self.profiles for u in uuids)
                 return 10 if gone else 0, "\n".join(f"connection.uuid:{u}\nconnection.interface-name:"
                                                     f"{self.profiles[u].get('connection.interface-name', '')}\n"
+                                                    f"connection.timestamp:{self.profiles[u].get('connection.timestamp', '0')}\n"
                                                     for u in uuids if u in self.profiles)
             case ["-g", "connection.interface-name", "connection", "show", key] if self.silent and self._name(key) == self.silent:
                 return 1, ""
@@ -138,6 +145,10 @@ class _Pc:
                 if "802-11-wireless-security.key-mgmt" in self.profiles[uuid] and uuid not in self.secrets:
                     return 4, ""
                 how = self.ups.pop(0) if self.ups else "ok"
+                self.state = "70 (connecting)" if how == "hangs" else "100 (connected)"
+                if how == "hangs":                       # the network gives no address: nothing else starts meanwhile
+                    self.where[card] = uuid
+                    return 4, ""
                 if how == "fails":                       # NetworkManager starts what connects automatically, on this card
                     elsewhere = {u for c, u in self.where.items() if c != card}
                     self.where[card] = max((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
@@ -203,9 +214,10 @@ def pc(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "absent")
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
-                        lambda self, argv, log, cwd=None, env=None: spawned.append(list(argv)) or NO_PID)
-    monkeypatch.setattr(ap_network, "time", types.SimpleNamespace(
-        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+                        lambda self, argv, log, cwd=None, env=None: spawned.append(list(argv)) or radios_fixture.NO_PID)
+    clock = types.SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    for module in (ap_network, ap_fallback):
+        monkeypatch.setattr(module, "time", clock)
     return svc, nm, spawned
 
 
@@ -266,8 +278,8 @@ def test_the_minute_watch_leaves_every_network_of_the_box_alone(pc, on):
     svc, nm, _ = pc
     _made(svc, nm)
     nm.on = on
-    svc._net_preferred_path().write_text(json.dumps({"uuid": HOME, "ssid": "HomeWiFi"}))      # left by an older set-up
-    assert svc._network_watch_tick()[0] and svc._network_watch_tick(force=True)[0]
+    (svc._paths.runtime_root / "state/network-preferred.json").write_text(json.dumps({"uuid": HOME, "ssid": "HomeWiFi"}))  # an older LHPC's
+    assert svc._network_watch_tick()[0]
     assert nm.did("modify", "up", "down", "add", "delete") == []
     assert nm.profiles[HOME]["connection.autoconnect"] == "yes"
 
@@ -818,16 +830,15 @@ def test_the_boxs_own_access_point_goes_off_but_is_never_removed(pc):
     nm.profiles[HOTSPOT]["connection.id"] = "lhpc-ap"
     svc._net_cap_cache = None
     svc._net_view_invalidate()
-    assert "only way" in svc.network_ap_off(apply=True).summary             # HomeWiFi comes back only without home rules
+    nm.profiles[HOME]["connection.autoconnect"] = "no"
+    svc._net_view_invalidate()
+    assert "only way" in svc.network_ap_off(apply=True).summary             # no network joins by itself
     nm.cable = "192.168.7.2/24"
     _console(svc, "192.168.7.0/24")
     refused = svc.network_ap_off(remove=True, apply=True, at_box=True)
     assert not refused.ok and "cannot be removed" in refused.summary
     asked = "\n".join(svc.network_ap_off().details)
-    assert "comes back after a restart" in asked and "unless" not in asked
-    svc._net_preferred_path().write_text(json.dumps({"uuid": HOME, "ssid": "HomeWiFi"}))
-    svc._net_view_invalidate()
-    assert "comes back after a restart, unless 'HomeWiFi' is in range" in "\n".join(svc.network_ap_off().details)
+    assert "on again after a restart" in asked
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and nm.on != HOTSPOT
 
 
@@ -944,7 +955,7 @@ def test_a_join_that_worked_says_when_it_will_not_come_back_by_itself(pc):
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
     nm.stuck = True
     out = _helper(svc)
-    assert out["ok"] and nm.on == HOTSPOT and "join it again" in out["note"]
+    assert out["ok"] and nm.on == HOTSPOT and "join this network again" in out["note"]
 
 
 def test_a_stored_network_that_does_not_answer_is_kept(pc):
@@ -1136,72 +1147,46 @@ def test_the_scan_asks_the_card_without_the_access_point(two):
 
 
 @pytest.mark.parametrize("bound, ups", [("", []), (STICK, []), (CARD, [CARD])], ids=["any card", "the other", "the access point's"])
-def test_the_retry_takes_the_access_point_down_only_for_a_network_on_its_card(two, monkeypatch, bound, ups):
+def test_a_look_takes_the_access_point_down_only_for_a_network_on_its_card(two, bound, ups):
     svc, nm, _ = two
     _home_box(nm)
-    nm.profiles[HOME]["connection.interface-name"] = bound
-    monkeypatch.setattr(svc, "_ap_idle", lambda _dev: True)
-    assert svc.network_prefer(HOME, True).ok
+    nm.profiles[HOME] |= {"connection.interface-name": bound, AUTO: "yes"}
+    nm.iw = NOBODY
+    assert svc.network_look_now().ok is bool(ups)
+    svc._safe_unlink(svc._net_pending_path())
     nm.calls.clear()
     assert svc._network_watch_tick()[0]
     assert nm.did("up") == [["connection", "up", HOME, "ifname", c] for c in ups]
-    if not ups:
-        assert svc.network_retry_now().ok and nm.did("up") == [["connection", "up", HOME, "ifname", STICK]]
 
 
-def test_the_retry_forgets_the_preferred_network_only_when_its_profile_is_gone(two, monkeypatch):
+@pytest.mark.parametrize("bound", [STICK, CARD], ids=["the other card", "its card"])
+def test_starting_the_access_point_leaves_auto_join_as_it_is(two, bound):
     svc, nm, _ = two
     _home_box(nm)
-    nm.profiles[HOME]["connection.interface-name"] = CARD
-    monkeypatch.setattr(svc, "_ap_idle", lambda _dev: True)
-    assert svc.network_prefer(HOME, True).ok
-    nm.mute = {"profiles"}
-    nm.calls.clear()
-    for again in (lambda: svc._network_watch_tick()[1], lambda: svc.network_retry_now().summary):
-        svc._net_cap_cache = ("lhpc-ap", float("inf"))                         # NetworkManager restarts: its last answer stands
-        assert "does not list" in again()
-    svc._net_cap_cache = None
-    assert svc._net_preferred().get("uuid") == HOME and nm.did("up", "modify", "delete") == []
-    nm.mute = set()
-    assert svc._network_watch_tick()[0] and nm.did("up") == [["connection", "up", HOME, "ifname", CARD]]
-    del nm.profiles[HOME]
-    svc._network_watch_tick()
-    assert svc._net_preferred() == {}
-
-
-@pytest.mark.parametrize("bound, kept", [(STICK, True), (CARD, False)], ids=["the other card", "its card"])
-def test_switching_on_keeps_a_preferred_network_on_the_other_card(two, bound, kept):
-    svc, nm, _ = two
-    _home_box(nm)
-    nm.profiles[HOME]["connection.interface-name"] = bound
-    assert svc.network_prefer(HOME, True).ok
+    nm.profiles[HOME] |= {"connection.interface-name": bound, AUTO: "yes"}
     nm.where = {CARD: "", STICK: ""} | {bound: HOME}
-    asked = "\n".join(svc.network_ap_now().details)
-    assert ("leaves the Wi-Fi" in asked, "CLEARED" in asked) == (not kept, not kept)
-    assert svc.network_ap_now(apply=True).ok
-    assert (svc._net_preferred().get("uuid") == HOME) is kept
+    assert ("leaves the Wi-Fi" in "\n".join(svc.network_ap_now().details)) is (bound == CARD)
+    assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"] and nm.profiles[HOME][AUTO] == "yes"
 
 
 @pytest.mark.parametrize("silent", [HOTSPOT, HOME], ids=["the access point's card", "the network's card"])
 def test_a_card_networkmanager_does_not_tell_is_never_guessed(two, silent):
-    """The access point runs on the stick, a network is preferred: with the wrong guess the first card loses its network."""
+    """The access point runs on the stick, a network joins by itself: with the wrong guess the first card loses its network."""
     svc, nm, spawned = two
     _home_box(nm)
     nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = STICK, {CARD: "", STICK: HOTSPOT}
-    nm.profiles[HOME]["connection.interface-name"] = STICK
-    assert svc.network_prefer(HOME, True).ok
-    nm.silent = silent
+    nm.profiles[HOME] |= {"connection.interface-name": STICK, AUTO: "yes"}
+    nm.silent, nm.iw = silent, NOBODY
     svc._net_view_invalidate()
     nm.calls.clear()
-    for again in (svc._network_watch_tick()[1], svc.network_retry_now().summary):
-        assert "does not say which Wi-Fi card" in again
+    assert svc._network_watch_tick()[0] and "does not describe them" in svc.network_look_now().summary
     for apply in (False, True):
         res = svc.network_connect(uuid=HOME, allow_console=False, apply=apply)
         assert not res.ok and "does not say which Wi-Fi card" in res.summary
     assert not nm.did("up", "add") and not spawned
     nm.silent = ""
     svc._net_view_invalidate()
-    assert svc.network_retry_now().ok and nm.did("up")[0][-1] == STICK
+    assert svc.network_look_now().ok and _helper(svc)["ok"] and nm.did("up")[0][-1] == STICK
 
 
 def test_with_one_card_a_failed_answer_leaves_no_doubt_which_it_is(pc):
@@ -1209,15 +1194,6 @@ def test_with_one_card_a_failed_answer_leaves_no_doubt_which_it_is(pc):
     _home_box(nm)
     nm.silent = HOTSPOT
     assert _fresh(svc)["card"] == net_devices.wifi_card(svc) == CARD
-
-
-def test_switching_on_keeps_a_preferred_network_whose_card_is_not_told(two):
-    svc, nm, _ = two
-    _home_box(nm)
-    assert svc.network_prefer(HOME, True).ok
-    nm.where, nm.silent = {CARD: "", STICK: ""}, HOME
-    assert "CLEARED" not in "\n".join(svc.network_ap_now().details)
-    assert svc.network_ap_now(apply=True).ok and svc._net_preferred().get("uuid") == HOME
 
 
 def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):
@@ -1250,14 +1226,6 @@ def test_forget_warns_of_the_only_connection_only_when_it_is_one(two):
     assert "only connection" not in "\n".join(svc.network_forget(HOME, ask=True).details)
 
 
-@pytest.mark.parametrize("bound, says", [(STICK, "the AP stays on"), (CARD, "AP only while it is not")])
-def test_prefer_says_whether_the_access_point_stays_on(two, bound, says):
-    svc, nm, _ = two
-    _home_box(nm)
-    nm.profiles[HOME]["connection.interface-name"] = bound
-    assert says in svc.network_prefer(HOME, True).summary
-
-
 def test_an_access_point_that_runs_on_the_other_card_is_not_another_connection(two):
     """`lhpc-ap` made by hand can name no card, and NetworkManager then picks one."""
     svc, nm, _ = two
@@ -1279,7 +1247,7 @@ def test_an_access_point_that_names_no_card_keeps_the_one_it_runs_on(two, order)
     assert _fresh(svc)["card"] == STICK and _fresh(svc)["join_cards"][0]["device"] == CARD
     asked = svc.network_connect(uuid=HOME, card=STICK)
     assert asked.data["own_ap"] and "goes DOWN" in asked.details[0]
-    assert svc.network_prefer(HOME, True).ok and svc.network_retry_now().ok
+    assert svc.network_connect(uuid=HOME, card=CARD, allow_console=False, apply=True).ok and _helper(svc)["ok"]
     assert nm.where == {CARD: HOME, STICK: HOTSPOT}
     _subnet(svc, "10.43.0.0/24")
     assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"] and nm.where == {CARD: HOME, STICK: HOTSPOT}
@@ -1305,14 +1273,13 @@ def test_a_card_that_cannot_be_an_access_point_is_not_offered_for_one(two, stick
     assert [c["device"] for c in plan["cards"]] == [CARD] and _fresh(svc)["card"] == CARD
 
 
-def test_a_second_card_that_is_not_managed_changes_nothing(two, monkeypatch):
+def test_a_second_card_that_is_not_managed_changes_nothing(two):
     svc, nm, _ = two
     _home_box(nm)
     nm.stick = {"state": "10 (unmanaged)"}
     assert [c["device"] for c in _fresh(svc)["join_cards"]] == [CARD]
     assert svc.network_connect(ssid="Club").data["own_ap"]
-    monkeypatch.setattr(svc, "_ap_idle", lambda _dev: True)
-    assert svc.network_prefer(HOME, True).ok
+    nm.iw, nm.profiles[HOME][AUTO] = NOBODY, "yes"
     nm.calls.clear()
     assert svc._network_watch_tick()[0] and [c[4] for c in nm.did("up")] == [CARD]
 
@@ -1571,9 +1538,6 @@ def test_the_command_restarts_a_running_access_point_only_for_a_new_subnet(cli):
 
 # --- the switch: on lets NetworkManager start the access point by itself ---
 
-RANK, AUTO = "connection.autoconnect-priority", "connection.autoconnect"
-
-
 def _switch(svc, **over):
     return svc.network_ap_on(apply=True, **{"ssid": "", "psk": "", **over})
 
@@ -1802,3 +1766,133 @@ def test_a_refused_move_to_a_free_card_never_starts_there(two, monkeypatch, chan
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
     assert not change(svc, card=STICK).ok and nm.where == {CARD: HOME, STICK: ""}
     assert (nm.profiles[HOTSPOT]["connection.interface-name"], nm.profiles[HOTSPOT][AUTO]) == (CARD, "yes")
+
+
+# --- the look: a card that runs the access point sees no other network ---
+
+def _minute(svc, nm, at=None):
+    """One pass of the minute watch, at this uptime: the profiles it started."""
+    if at is not None:
+        svc._system.fs.files["/proc/uptime"] = f"{at} 0.0\n"
+    nm.calls.clear()
+    assert svc._network_watch_tick()[0]
+    return [c[2] for c in nm.did("up")]
+
+
+def _away(svc, nm, *ups):
+    """The access point runs since uptime 100, nobody is on it, and the next starts end like this."""
+    _made(svc, nm)
+    nm.iw, nm.ups = NOBODY, list(ups)
+
+
+def test_the_box_looks_every_ten_minutes_and_ten_minutes_after_the_last_device(pc):
+    svc, nm, _ = pc
+    _away(svc, nm, "fails", "fails", "ok")
+    assert [at for at in (160, 699, 701, 760, 1300, 1302) if _minute(svc, nm, at)] == [701, 1302]      # started by hand at 100
+    nm.iw = SOMEBODY
+    assert _minute(svc, nm, 1500) == []
+    nm.iw = NOBODY
+    assert [at for at in (1560, 1903, 2099, 2101) if _minute(svc, nm, at)] == [2101] and nm.on == HOME
+
+
+@pytest.mark.parametrize("what", ["nothing", "a device", "iw does not say", "a cable", "no Auto-join", "it does not run",
+                                  "NetworkManager does not say"])
+def test_one_thing_in_the_way_is_enough_for_no_look(pc, what):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    if what in ("a device", "iw does not say"):
+        nm.iw = SOMEBODY if what == "a device" else (1, "")
+    elif what == "a cable":
+        nm.cable = "192.168.7.2/24"
+    elif what == "no Auto-join":
+        nm.profiles[HOME][AUTO] = "no"
+    elif what == "it does not run":
+        nm.on = ""
+    elif what != "nothing":
+        nm.silent = HOME
+    assert _minute(svc, nm, 800) == ([HOME] if what == "nothing" else [])
+
+
+@pytest.mark.parametrize("ups, started, ends_on", [
+    (["ok"], [HOME], HOME), (["fails"], [HOME], CLUB),
+    (["hangs"], [HOME, CLUB], CLUB),
+    (["hangs", "hangs"], [HOME, CLUB, HOTSPOT], HOTSPOT)],
+    ids=["joined", "NetworkManager takes the second", "no address", "none gives an address"])
+def test_after_a_failed_try_networkmanager_chooses_and_only_when_it_finds_nothing_the_next_one_is_tried(pc, ups, started, ends_on):
+    svc, nm, _ = pc
+    _away(svc, nm, *ups)
+    nm.profiles[HOME][USED] = "20"
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes", USED: "10"}
+    assert _minute(svc, nm, 800) == started and nm.on == ends_on
+
+
+@pytest.mark.parametrize("home, club, first", [(("0", "10"), ("0", "20"), CLUB), (("0", "20"), ("0", "10"), HOME),
+                                               (("10", "10"), ("0", "20"), HOME)], ids=["last used", "last used too", "rank first"])
+def test_a_look_starts_with_the_highest_rank_then_the_one_used_last(pc, home, club, first):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes"}
+    for uuid, (rank, used) in ((HOME, home), (CLUB, club)):
+        nm.profiles[uuid] |= {RANK: rank, USED: used}
+    assert _minute(svc, nm, 800) == [first]
+
+
+@pytest.mark.parametrize("record", [
+    {"boot_id": "boot-0", "seen": 700.0, "looked": 700.0}, {"boot_id": "boot-1", "seen": 9000.0, "looked": 9000.0},
+    {"boot_id": "boot-1", "seen": "soon"}, None], ids=["another boot", "still to come", "damaged", "none"])
+def test_a_time_that_says_nothing_about_this_boot_delays_no_look(pc, record):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    path = svc._paths.runtime_root / "state/network-look.json"
+    path.unlink() if record is None else path.write_text(json.dumps(record))
+    assert _minute(svc, nm, 800) == [HOME]
+
+
+@pytest.mark.parametrize("ups, joined, ends_on", [("ok", "HomeWiFi", HOME), ("fails", "", HOTSPOT)], ids=["in range", "away"])
+def test_look_now_does_not_wait_for_the_devices_on_the_access_point(pc, ups, joined, ends_on):
+    svc, nm, _ = pc
+    _away(svc, nm, ups)
+    nm.iw = SOMEBODY
+    res = svc.network_look_now()
+    assert res.ok and "HomeWiFi" in res.summary and nm.did("up") == []             # its answer goes out first
+    out = _helper(svc)
+    assert (out["ok"], out["op"], out["ssid"]) == (True, "look", joined) and nm.on == ends_on
+    svc._safe_unlink(svc._net_pending_path())
+    nm.iw = NOBODY
+    assert ends_on == HOME or _minute(svc, nm, 600) == []                          # it was a look: the next one waits
+
+
+@pytest.mark.parametrize("what, says", [("it does not run", "looks by itself"), ("no Auto-join", "no network with Auto-join"),
+                                        ("NetworkManager does not say", "does not describe them"), ("no helper", "no pid"),
+                                        ("not allowed", "not available on this box")])
+def test_look_now_says_why_there_is_nothing_to_do(pc, monkeypatch, what, says):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    if what == "it does not run":
+        nm.on = HOME
+    elif what == "no Auto-join":
+        nm.profiles[HOME][AUTO] = "no"
+    elif what == "no helper":
+        monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda *a, **kw: None)
+    elif what == "not allowed":
+        nm.allowed, svc._net_auth_cache = "auth", None
+    else:
+        nm.silent = HOME
+    res = svc.network_look_now()
+    assert not res.ok and says in res.summary and nm.did("up") == []
+
+
+def test_a_look_whose_network_was_forgotten_meanwhile_does_nothing(pc):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    assert svc.network_look_now().ok
+    del nm.profiles[HOME]
+    assert "changed meanwhile" in _helper(svc)["error"] and nm.did("up") == [] and nm.on == HOTSPOT
+
+
+def test_a_join_that_worked_switches_auto_join_on_also_on_a_box_with_its_own_access_point(pc):
+    svc, nm, _ = pc
+    _home_box(nm)
+    assert nm.profiles[HOME][AUTO] == "no"
+    assert svc.network_connect(uuid=HOME, allow_console=False, apply=True).ok and _helper(svc)["ok"]
+    assert nm.on == HOME and nm.profiles[HOME][AUTO] == "yes"

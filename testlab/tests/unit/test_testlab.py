@@ -134,6 +134,7 @@ def test_the_labs_access_point_goes_off_and_gives_way_to_a_network(tmp_path, mon
     joined = next(c for c in profiles().values() if c["name"] != "lhpc-ap")
     assert svc._system.runner.run(["nmcli", "connection", "modify", joined["uuid"], "connection.autoconnect", "yes"], 5.0).returncode == 0
     assert [c["name"] for c in ap_fallback.needs_ap_card(svc, svc._nm_connections())] == [joined["name"]]
+    assert svc._network_watch_tick()[0] and profiles()["lhpc-ap"]["priority"] == "-999" and profiles()[joined["name"]]["autoconnect"]
     on = svc.network_ap_on(apply=True)
     assert on.ok and profiles()["lhpc-ap"]["priority"] == "-999", on.summary
     assert svc.network_ap_off(apply=True, at_box=True).ok

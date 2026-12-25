@@ -11,13 +11,12 @@ from lhpc.core.services import ControllerService
 
 
 def _net(uuid, name):
-    return {"uuid": uuid, "name": name, "type": "802-11-wireless", "autoconnect": False, "priority": "0",
-            "preferred": False}
+    return {"uuid": uuid, "name": name, "type": "802-11-wireless", "autoconnect": False, "priority": "0"}
 
 
 def _view(stored):
     return {"home": True, "authorized": True, "mode": "ap", "active": {}, "stored": list(stored),
-            "preferred": {}, "hostname": "zero2w-ref", "outcome": {}, "scan": [], "pending": False}
+            "hostname": "zero2w-ref", "outcome": {}, "scan": [], "pending": False}
 
 
 def _row(body, name):
@@ -58,22 +57,22 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
 
 
 def test_a_kept_networks_result_stays_under_its_own_row(web, csrf, tmp_path):
-    # prefer reorders nothing here, but the slot must still name the connection: NetB's result under NetB only
+    # Auto-join reorders nothing here, but the slot must still name the connection: NetB's result under NetB only
     state = [_net("aaaa-1111", "NetA"), _net("bbbb-2222", "NetB")]
 
-    def prefer(self, uuid, on, **_kw):
+    def autojoin(self, uuid, on, ask=False):
         net = next(c for c in state if c["uuid"] == uuid)
-        net["preferred"] = True
-        return ActionResult(True, f"Preferring {net['name']}")
+        net["autoconnect"] = on
+        return ActionResult(True, f"Auto-join of {net['name']} is on")
     c = _client(web, tmp_path, state)
     with patch.object(ControllerService, "network_view", lambda self: _view(state)), \
             patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"), \
-            patch.object(ControllerService, "network_prefer", prefer):
+            patch.object(ControllerService, "network_autojoin", autojoin):
         page = c.get("/stacks").get_data(as_text=True)
-        r = c.post("/network/prefer", data={"_csrf": csrf(c), "uuid": "bbbb-2222", "on": "1",
-                                             "_slot": _slot(page, "Prefer NetB")}, follow_redirects=True)
+        r = c.post("/network/autojoin", data={"_csrf": csrf(c), "uuid": "bbbb-2222", "on": "1",
+                                             "_slot": _slot(page, "Auto-join NetB")}, follow_redirects=True)
         body = r.get_data(as_text=True)
-    assert "Preferring NetB" in _row(body, "NetB") and "Preferring NetB" not in _row(body, "NetA")
+    assert "Auto-join of NetB is on" in _row(body, "NetB") and "is on" not in _row(body, "NetA")
 
 
 def test_a_scanned_networks_join_slot_names_the_network_not_its_place(web, tmp_path):

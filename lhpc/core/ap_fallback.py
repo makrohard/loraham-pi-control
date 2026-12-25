@@ -1,20 +1,30 @@
 """The access point as the box's fallback: while its switch is on, NetworkManager may start it by itself (autoconnect).
 
 Its rank says when. On the only card of a network that joins by itself it comes last, so it runs while no such network can be
-joined; with a card for each both run, and the higher rank keeps the network off the access point's card after a restart."""
+joined; with a card for each both run, and the higher rank keeps the network off the access point's card after a restart.
+
+NetworkManager picks among the networks. The one thing it cannot do is find them while the only card runs the access point:
+a card with an access point hears no other channel. So the minute watch looks from time to time (`look_when_due`)."""
 from __future__ import annotations
 
+import json
+import shutil
+import time
 from pathlib import Path
 
 from . import net_devices, runtime_fs
 from .paths import PathContainmentError
+from .service_base import ActionResult
 
 LAST, BESIDE = "-999", "999"                             # the access point's connection.autoconnect-priority
+LOOK_EVERY_S, UNUSED_S = 600.0, 600.0                    # between two looks, and since a device was last on the access point
+UP_S, SETTLE_S = 45.0, 30.0                              # one try to join; then NetworkManager's own choice, 4 to 5 s when measured
 
 
 def needs_ap_card(svc, conns: list) -> list[dict] | None:
     """The networks among the box's profiles `conns` that join by themselves and need the access point's Wi-Fi card: bound
-    to it, or to none while it is the only one that can be used. None when NetworkManager does not say."""
+    to it, or to none while it is the only one that can be used; the first to try first. None when NetworkManager does not
+    say."""
     ap = net_devices.ap_profile(svc, conns)
     joins = [c for c in conns if c["autoconnect"] and c["type"].startswith("802-11-wireless")
              and c["name"] not in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE)]
@@ -22,15 +32,17 @@ def needs_ap_card(svc, conns: list) -> list[dict] | None:
         return None
     if not joins:
         return []
-    rc, out, _err = svc._nmcli(["-t", "-f", "connection.uuid,connection.interface-name", "connection", "show",
+    rc, out, _err = svc._nmcli(["-t", "-f", "connection.uuid,connection.interface-name,connection.timestamp", "connection", "show",
                                 ap["uuid"], *(c["uuid"] for c in joins)])
     if rc != 0:
         return None
-    bound = dict((svc._nm_split(line)[-1] for line in block.splitlines()[:2]) for block in out.strip().split("\n\n"))
-    if not (card := bound.get(ap["uuid"]) or net_devices.wifi_card(svc)):
+    said = {uuid: (card, int(used or 0)) for uuid, card, used in (
+        [svc._nm_split(line)[-1] for line in block.splitlines()] for block in out.strip().split("\n\n"))}
+    if not (card := said[ap["uuid"]][0] or net_devices.wifi_card(svc)):
         return None
     alone = not net_devices.other_cards(svc, card)
-    return [c for c in joins if (on := bound.get(c["uuid"])) == card or (not on and alone)]
+    needs = [c for c in joins if (on := said[c["uuid"]][0]) == card or (not on and alone)]
+    return sorted(needs, key=lambda c: (int(c["priority"]), said[c["uuid"]][1]), reverse=True)
 
 
 def arm(svc, uuid: str) -> str:
@@ -89,3 +101,137 @@ def _off_in_this_boot(svc) -> bool:
     except (OSError, PathContainmentError):
         return False
     return bool(off) and off == current_boot_id()
+
+
+# ---- looking for the networks while the access point has their card ----
+
+def look_when_due(svc, conns: list) -> str:
+    """The minute watch: look when the access point runs on the card a network needs, the box has no other connection,
+    nobody was on the access point for a while, and the last look is a while ago. What came of it, or why not."""
+    ap, act = net_devices.ap_profile(svc, conns), svc._nm_active()
+    if not ap or act.get("uuid") != ap["uuid"]:
+        return "the access point does not run"
+    now, rec = _uptime(svc), _record(svc)
+    if not _unused(svc, act["device"]):                  # each minute: a device that comes and goes between two looks counts
+        _note(svc, seen=now)
+        return "a device is on the access point, or iw does not say"
+    if not (needs := needs_ap_card(svc, conns)):
+        return "no network needs its card"
+    if any(net_devices.connects(d) and d["device"] != act["device"] for d in net_devices.read(svc)["devices"]):
+        return "the box has another connection"
+    if now - rec.get("seen", -UNUSED_S) < UNUSED_S:
+        return "the access point was in use a short while ago"
+    if now - rec.get("looked", -LOOK_EVERY_S) < LOOK_EVERY_S:
+        return "the last look is a short while ago"
+    joined = look(svc, needs, ap, act["device"])
+    return f"joined '{joined}'" if joined else "no network could be joined"
+
+
+def look(svc, needs: list, ap: dict, card: str) -> str:
+    """Try to join; the name of the network the box is on then, "" when it is the access point again. A failed try leaves
+    the choice to NetworkManager: it knows by then what is in range, and starts the access point when there is nothing.
+    Only when it settles for nothing, as with a network that gives no address, the next one gets its try."""
+    _note(svc, looked=_uptime(svc))
+    for c in needs:
+        up = svc._nmcli(["connection", "up", c["uuid"], "ifname", card], timeout=UP_S)[0] == 0
+        if name := c["name"] if up else _settled_on(svc, card):
+            break
+    else:
+        name = ap["name"]
+        svc._nmcli(["connection", "up", ap["uuid"], "ifname", card], timeout=UP_S)
+    svc._net_view_invalidate()
+    return "" if name == ap["name"] else name
+
+
+def look_now(svc) -> ActionResult:
+    """Look at once, also while a device is on the access point; the detached helper does it."""
+    if not (svc._ap_profile() and svc._network_authorized()):
+        return ActionResult(False, "network controls are not available on this box")
+    stack, err = svc._net_op_lock("network-look", "Wi-Fi")
+    if err:
+        return ActionResult(False, f"Cannot look for your networks: {err}")
+    with stack:
+        conns = svc._nm_connections()
+        ap, act = net_devices.ap_profile(svc, conns), svc._nm_active()
+        if not ap or act.get("uuid") != ap["uuid"]:
+            return ActionResult(False, "Nothing to look for: the access point does not run, so NetworkManager looks by itself")
+        if (needs := needs_ap_card(svc, conns)) is None:
+            return ActionResult(False, "Cannot look for your networks: NetworkManager does not describe them; try again")
+        if not needs:
+            return ActionResult(False, "Nothing to look for: no network with Auto-join needs the access point's Wi-Fi card")
+        if why := svc._net_hand_over({"op": "look", "uuid": ap["uuid"], "ssid": ap["name"], "allow_console": False}, ""):
+            return ActionResult(False, f"Cannot look for your networks: {why}")
+    return ActionResult(True, f"Looking for {', '.join(c['name'] for c in needs)} NOW. The access point goes off for about half "
+                              "a minute, and is back when none can be joined")
+
+
+def finish_look(svc, outcome: dict) -> int:
+    """The detached helper's part of `look_now`, under its network lock."""
+    conns, act = svc._nm_connections(), svc._nm_active()
+    ap, needs = net_devices.ap_profile(svc, conns), needs_ap_card(svc, conns)
+    if not (ap and needs and act.get("uuid") == ap["uuid"]):
+        outcome["error"] = "the networks changed meanwhile; look again"
+        return 1
+    outcome.update(ok=True, ssid=look(svc, needs, ap, act["device"]))
+    return 0
+
+
+def in_use(svc) -> None:
+    """The access point was started by hand: that counts as somebody on it, so the next look waits."""
+    _note(svc, seen=_uptime(svc))
+
+
+def _settled_on(svc, card: str) -> str:
+    """The network or access point that NetworkManager put on the card after a failed try, "" when there is none in time."""
+    deadline = time.monotonic() + SETTLE_S
+    while True:
+        row = next((d for d in net_devices.read(svc, card)["devices"] if d["device"] == card), {})
+        if row.get("state") == "100" and row["network"]:
+            return row["network"]
+        if time.monotonic() >= deadline:
+            return ""
+        time.sleep(2.0)
+
+
+def _unused(svc, card: str) -> bool:
+    """Whether the access point provably has no device on it. No `iw`, or one that fails, is no proof."""
+    # PATH first, then the sbin folder: a shell-started `lhpc web` can have a PATH without it.
+    exe = shutil.which("iw") or "/usr/sbin/iw"
+    try:
+        r = svc._system.runner.run([exe, "dev", card, "station", "dump"], 10.0)
+    except Exception:
+        return False
+    return getattr(r, "returncode", 1) == 0 and not (getattr(r, "stdout", "") or "").strip()
+
+
+def _uptime(svc) -> float:
+    try:
+        return float((svc._system.fs.read_text("/proc/uptime", 128) or "0").split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def _record_path(svc) -> Path:
+    return svc._paths.under("state", "network-look.json")
+
+
+def _record(svc) -> dict:
+    """{seen, looked}: the uptime when a device was last on the access point and of the last look, in this boot. A time
+    that is still to come is a damaged one."""
+    from .lifecycle import current_boot_id
+    try:
+        rec = json.loads(runtime_fs.read_text_regular(svc._paths, _record_path(svc), max_bytes=512) or "")
+        if not current_boot_id() or rec["boot_id"] != current_boot_id():
+            return {}
+        return {k: float(rec[k]) for k in ("seen", "looked") if k in rec and 0 <= float(rec[k]) <= _uptime(svc)}
+    except (OSError, PathContainmentError, ValueError, TypeError, KeyError):
+        return {}
+
+
+def _note(svc, **times: float) -> None:
+    from .lifecycle import current_boot_id
+    try:
+        runtime_fs.atomic_write(svc._paths, _record_path(svc), json.dumps(
+            {**_record(svc), **times, "boot_id": current_boot_id()}), 0o600)
+    except (OSError, PathContainmentError):
+        pass

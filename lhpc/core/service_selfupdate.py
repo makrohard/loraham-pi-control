@@ -211,11 +211,10 @@ class SelfUpdateOpsMixin:
                 {"what": "iw", "required": False,
                  "satisfied": have_cmd("iw", "/usr/sbin/iw", "/sbin/iw"),
                  "install": "sudo apt install -y iw",
-                 # OPTIONAL: the AP watchdog retries the preferred Wi-Fi only when the AP
-                 # provably has no associated station (iw station dump). Without it the
-                 # automatic retry stays deferred; the console's Retry still works.
-                 "purpose": "AP client detection — the automatic preferred-Wi-Fi retry runs "
-                            "only while no client is connected to the box's AP"},
+                 # OPTIONAL: without it the box does not look for its networks by itself while the access point has
+                 # their card; "look now" still works.
+                 "purpose": "AP client detection — the box looks for its Wi-Fi networks by itself only while no "
+                            "device is on its access point"},
                 {"what": "gpg", "required": False,
                  "satisfied": (have_cmd("gpg", "/usr/bin/gpg", "/bin/gpg")
                                and have_cmd("gpg-agent", "/usr/bin/gpg-agent", "/bin/gpg-agent")),

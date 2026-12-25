@@ -480,20 +480,21 @@ try:
     def _answers(url, want, **form):
         r = c.post(url, data={"_csrf": _csrf(), "confirmed": "yes", **form}, follow_redirects=True)
         v = svc.network_view()
-        got = (r.status_code, v["mode"], v["active"].get("name"), (v["preferred"] or {}).get("ssid", ""))
+        got = (r.status_code, v["mode"], v["active"].get("name"), [n["name"] for n in v["stored"] if n["autoconnect"]])
         assert got == (200, *want), (url, got)
         return r.get_data(as_text=True)
     _net = c.get("/stacks/controller/menu/controller-row").get_data(as_text=True)
-    assert all(f'action="/network/{op}"' in _net for op in ("ap-cidr", "ap", "connect", "forget")), "network: a form is hidden"
-    assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", "")) + c.get(
+    assert all(f'action="/network/{op}"' in _net for op in ("ap-cidr", "ap", "connect", "autojoin", "forget")), "network: a form is hidden"
+    assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", [])) + c.get(
         "/stacks/controller/menu/controller-row").get_data(as_text=True), "network: the scan shows no network"
-    _answers("/network/connect", ("client", "demo-workshop", ""), uuid=_wifi["demo-workshop"])
-    _answers("/network/ap-cidr", ("client", "demo-workshop", ""), ap_cidr="10.55.0.0/24", confirm_phrase=svc.AP_CIDR_CONFIRM)
-    _answers("/network/ap", ("ap", "lhpc-ap", ""))
+    _answers("/network/connect", ("client", "demo-workshop", ["demo-workshop"]), uuid=_wifi["demo-workshop"])
+    _answers("/network/ap-cidr", ("client", "demo-workshop", ["demo-workshop"]), ap_cidr="10.55.0.0/24", confirm_phrase=svc.AP_CIDR_CONFIRM)
+    _answers("/network/ap", ("ap", "lhpc-ap", ["demo-workshop"]))
     assert svc.network_view()["active"]["address"] == "10.55.0.1/24", "network: the AP is not on the set subnet"
-    _answers("/network/prefer", ("ap", "lhpc-ap", "demo-wifi"), uuid=_wifi["demo-wifi"], on="1")
-    _answers("/network/retry", ("client", "demo-wifi", "demo-wifi"))
-    _answers("/network/forget", ("client", "demo-wifi", "demo-wifi"), uuid=_wifi["demo-workshop"])
+    _answers("/network/autojoin", ("ap", "lhpc-ap", []), uuid=_wifi["demo-workshop"], on="0")
+    _answers("/network/autojoin", ("ap", "lhpc-ap", ["demo-wifi"]), uuid=_wifi["demo-wifi"], on="1")
+    _answers("/network/look", ("client", "demo-wifi", ["demo-wifi"]))
+    _answers("/network/forget", ("client", "demo-wifi", ["demo-wifi"]), uuid=_wifi["demo-workshop"])
     assert [n["name"] for n in svc.network_view()["stored"]] == ["demo-wifi"], "network: the forgotten network is still stored"
     assert "Restarting" in c.post("/console/restart", data={"_csrf": _csrf()}, follow_redirects=True).get_data(as_text=True)
     assert svc.start("graywolf", apply=True, band="433", stop_owners=True).ok

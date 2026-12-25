@@ -74,7 +74,7 @@ def _save(paths, st: dict) -> None:
 
 def simulate_iw(paths, argv: list[str]) -> CommandResult:
     """`iw dev <dev> station dump`: the simulated AP never has an associated station, so the
-    watchdog's preferred-network retry is allowed exactly as on an idle real box."""
+    minute watch may look for the box's networks, as on an idle real box."""
     if argv[1:2] == ["dev"] and argv[3:5] == ["station", "dump"]:
         return _ok("")
     return _err(1, "testlab: iw simulates only `dev <dev> station dump`")
@@ -112,7 +112,7 @@ def _property(p: dict, name: str) -> str:
     ap = p["name"] == AP_NAME
     return {"802-11-wireless.ssid": p["ssid"], "connection.interface-name": WIFI,
             "ipv4.method": "shared" if ap else "auto",
-            "ipv4.addresses": p.get("address", "10.42.0.1/24" if ap else ""), "connection.uuid": p["uuid"],
+            "ipv4.addresses": p.get("address", "10.42.0.1/24" if ap else ""), "connection.uuid": p["uuid"], "connection.timestamp": "0",
             "802-11-wireless-security.key-mgmt": "wpa-psk" if ap or p.get("secured") else "",
             "802-11-wireless-security.psk-flags": "0"}[name]
 

@@ -1,14 +1,8 @@
 """Console Wi-Fi client mode with AP fallback — the Network panel.
 
-An AP-managed box (one whose `lhpc-ap` NetworkManager profile exists) joins an existing
-WLAN from the console (scan, pick, password) while that managed AP profile stays the
-automatic safety net: NM-native semantics give
-"AP on reboot" (client profiles default to autoconnect=no) and "AP within seconds of link
-loss" (autoconnect re-evaluation). A single PREFERRED network flips its profile to
-autoconnect=yes/priority=10 — NM then picks it at boot when visible — and a retry
-watchdog periodically re-attempts it while the box sits on the AP, because NM never
-abandons an active connection for a better one and AP-mode scanning is unreliable on
-brcmfmac.
+A box joins an existing WLAN from the console (scan, pick, password). A join that worked switches the
+network's Auto-join on (autoconnect=yes), so NetworkManager picks it after a restart when it is in range; the
+box's own access point is the fallback (ap_fallback.py).
 
 Identity is the NM profile UUID everywhere (SSIDs/names are not unique); the SSID is
 display-only. The PSK never appears in argv/logs/state/responses: profiles are created
@@ -58,18 +52,6 @@ class NetworkOpsMixin:
     # then.
     NET_PENDING_TTL_S: ClassVar[float] = 240.0
     NET_HELPER_BUDGET_S: ClassVar[float] = 120.0        # a join's; an AP start has its own limits (ap_network.py)
-    # Preferred-network retry cadence: each attempt costs a bounded AP outage while the
-    # WLAN is away, so this is deliberately generous. The panel offers "Retry now".
-    NET_RETRY_INTERVAL_S: ClassVar[float] = 600.0
-    # Grace after the AP was last seen NOT provably idle. A phone that locks its screen, or that
-    # leaves an SSID with no internet (which an AP-mode box by definition has), ends the
-    # association while the operator is still sitting in front of the box; a retry would then tear the
-    # AP down seconds later. Sized from measurement: the longest observed flap was
-    # 63 s and the shortest genuine departure 1172 s, an empty band 1109 s wide between them.
-    # The watchdog samples once a minute, so the effective protection is 120-180 s after the real
-    # disassociation, not a literal 180 s — still ~2x the longest flap at its worst. One line to
-    # move if a longer flap is ever observed.
-    AP_CLIENT_GRACE_S: ClassVar[float] = 180.0
     # Capability/authorization verdicts re-probe at most this often — both ways.
     _NET_PROBE_TTL_S: ClassVar[float] = 60.0
     _NET_VIEW_TTL_S: ClassVar[float] = 10.0
@@ -263,9 +245,6 @@ class NetworkOpsMixin:
     def _net_outcome_path(self):
         return self._paths.under("state", "network-outcome.json")
 
-    def _net_retry_path(self):
-        return self._paths.under("state", "network-retry.json")
-
     def _net_pending_blocked(self, token: str = "") -> tuple[str, str] | None:
         """(reason, tag) while a network operation is pending THIS boot and younger than
         the TTL — unless `token` matches the record's op_id (the detached helper resuming
@@ -378,13 +357,11 @@ class NetworkOpsMixin:
                   and c["name"] not in (self.AP_PROFILE, self.HOTSPOT_PROFILE)]
         view["cuts"] = ({} if view["mode"] == "ap" else
                         net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in stored if c["autoconnect"]}))
-        pref = self._net_preferred()
         in_use = {line.partition(":")[0] for line in listed[1].splitlines()} if listed[0] == 0 else set()
         for c in stored:
-            c["preferred"], c["active"] = c["uuid"] == pref.get("uuid"), c["uuid"] in in_use
+            c["active"] = c["uuid"] in in_use
         view["join_cards"] = net_devices.choice(view, for_ap=False)
         view["stored"] = stored
-        view["preferred"] = pref
         view["hostname"] = socket.gethostname()
         view["outcome"] = self._net_outcome()
         view["off_refused"] = ap_switch.off_refusal(self, view) if view["mode"] == "ap" else ""
@@ -454,21 +431,6 @@ class NetworkOpsMixin:
             return ActionResult(True, "found 0 networks — scanning is limited while this "
                                       "box runs its own AP; enter the network name below")
         return ActionResult(True, f"found {len(rows)} network(s)")
-
-    # ---- preferred-network setting ---------------------------------------------------
-
-    def _net_preferred_path(self):
-        return self._paths.under("state", "network-preferred.json")
-
-    def _net_preferred(self) -> dict:
-        try:
-            rec = json.loads(runtime_fs.read_text_regular(
-                self._paths, self._net_preferred_path(), max_bytes=1024) or "")
-            return rec if isinstance(rec, dict) and rec.get("uuid") else {}
-        except Exception:
-            return {}
-
-    # ---- connect ---------------------------------------------------------------------
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
@@ -662,10 +624,11 @@ class NetworkOpsMixin:
         allow_console, without_login = rec.get("allow_console"), rec.get("without_login", False)
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
-        if (op not in ("connect", "ap", "console", "off", "remove") or not isinstance(allow_console, bool)
+        if (op not in ("connect", "ap", "console", "look", "off", "remove") or not isinstance(allow_console, bool)
                 or not isinstance(without_login, bool) or (without_login and not allow_console)
                 or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
-                or (op in ("off", "remove") and (allow_console or pwfile)) or (op == "console" and (pwfile or not allow_console)) or (op == "remove" and not own)
+                or (op in ("look", "off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
+                or (op == "console" and (pwfile or not allow_console))
                 or (op == "ap" and not own and (allow_console or pwfile))):
             return 1                                    # malformed record: never act
         # Hold the network-op lock for the WHOLE finalize (others are already refused by
@@ -693,6 +656,8 @@ class NetworkOpsMixin:
                 outcome.update(ok=True, address=ap_network.set_address(self), cidr=ap_network.effective(self))
                 self._net_open_console(outcome, without_login)
                 return 0
+            if op == "look":
+                return ap_fallback.finish_look(self, outcome)
             if op in ("off", "remove"):
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
             home = self.network_supported()
@@ -725,9 +690,9 @@ class NetworkOpsMixin:
             if not addr:
                 outcome["error"] = f"no IP address received in time{self._net_drop_made(uuid) if made else ''}"
                 return 1
-            # only now: a new profile that connects automatically starts at once, without its password
-            if made and self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])[0] != 0:
-                outcome["note"] = "forget this network and join it again, else the box does not join it by itself: that could not be stored"
+            # only now: a new profile with Auto-join starts at once, without its password
+            if self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])[0] != 0:
+                outcome["note"] = "join this network again, else the box does not join it by itself: that could not be stored"
             outcome["ok"] = True
             outcome["address"] = addr
             outcome["ssid"] = next((c["name"] for c in self._nm_connections()
@@ -923,9 +888,8 @@ class NetworkOpsMixin:
     @invalidates_snapshot
     def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
                        without_login: bool = False, card: str = "") -> ActionResult:
-        """Switch the access point on (operator ruling: client mode needs a way home), or restart the running one on the set
-        subnet. A switch to `lhpc-ap` clears a preferred network of its card first, else the watchdog would join it again
-        within the retry interval. The other arguments are for the panel's own access point. Respond-first, as a join."""
+        """Start the access point now, or restart the running one on the set subnet. The box looks for its networks again
+        once nobody has used it for a while. The arguments are for the panel's own access point. Respond-first, as a join."""
         return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self)
 
     @invalidates_snapshot
@@ -939,63 +903,7 @@ class NetworkOpsMixin:
         """Switch the access point off, or remove the one the panel made. `at_box`: asked at the box itself."""
         return ap_switch.switch_off(self, remove=remove, apply=apply, at_box=at_box)
 
-    # ---- prefer / forget / retry -----------------------------------------------------
-
-    @invalidates_snapshot
-    def network_prefer(self, uuid: str, on: bool) -> ActionResult:
-        if not (self.network_supported() and self._network_authorized()):
-            return ActionResult(False, "network controls are not available on this box")
-        conns = self._nm_connections()
-        target = next((c for c in conns if c["uuid"] == uuid
-                       and c["type"].startswith("802-11-wireless")
-                       and c["name"] != self.AP_PROFILE), None)
-        if target is None:
-            return ActionResult(False, "no stored Wi-Fi network with that id")
-        stack, err = self._net_op_lock("network-prefer", target["name"])
-        if err:
-            return ActionResult(False, f"Cannot change preference: {err}")
-        with stack:
-            # Intent FIRST (the watchdog reconciles NM to it after partial failures).
-            try:
-                if on:
-                    runtime_fs.atomic_write(self._paths, self._net_preferred_path(),
-                                            json.dumps({"uuid": uuid,
-                                                        "ssid": target["name"]}), 0o600)
-                else:
-                    self._safe_unlink(self._net_preferred_path())
-            except (OSError, PathContainmentError) as exc:
-                return ActionResult(False, f"could not persist the preference ({exc})")
-            problems = self._net_apply_preference(conns, uuid if on else "")
-            self._net_view_invalidate()
-            if problems:
-                return ActionResult(False, "preference saved but NM profiles only partly "
-                                           "updated — the watchdog will reconcile: "
-                                           + "; ".join(problems))
-            verb = "preferred" if on else "no longer preferred"
-            return ActionResult(True, f"'{target['name']}' is {verb}. "
-                                + ("The box will return to it whenever it is reachable "
-                                   f"({'the AP stays on' if net_devices.other_card(self, uuid) else 'AP only while it is not'})." if on else
-                                   "The AP stays up after reboots and link loss."))
-
-    def _net_apply_preference(self, conns: list, preferred_uuid: str) -> list:
-        """Drive NM to the one-preferred invariant; returns human-readable problems. A home rule: without the `lhpc-ap`
-        profile no network of the box is changed."""
-        problems = []
-        for c in conns if any(c["name"] == self.AP_PROFILE for c in conns) else ():
-            if not c["type"].startswith("802-11-wireless") or c["name"] == self.AP_PROFILE:
-                continue
-            want_on = bool(preferred_uuid) and c["uuid"] == preferred_uuid
-            in_shape = (c["autoconnect"] and c.get("priority") == "10") if want_on \
-                else not c["autoconnect"]
-            if in_shape:
-                continue
-            rc, _out, err = self._nmcli(
-                ["connection", "modify", c["uuid"],
-                 "connection.autoconnect", "yes" if want_on else "no",
-                 "connection.autoconnect-priority", "10" if want_on else "0"])
-            if rc != 0:
-                problems.append(f"{c['name']}: {err.strip()[:120]}")
-        return problems
+    # ---- the stored networks ----------------------------------------------------------
 
     @invalidates_snapshot
     def network_forget(self, uuid: str, ask: bool = False) -> ActionResult:
@@ -1022,8 +930,6 @@ class NetworkOpsMixin:
             rc, _out, cerr = self._nmcli(["connection", "delete", uuid])
             if rc != 0:
                 return ActionResult(False, f"forget failed: {cerr.strip()[:200]}")
-            if self._net_preferred().get("uuid") == uuid:
-                self._safe_unlink(self._net_preferred_path())
             self._net_view_invalidate()
             return ActionResult(True, f"forgot '{target['name']}'")
 
@@ -1035,76 +941,15 @@ class NetworkOpsMixin:
     def network_password(self, uuid: str, psk: str) -> ActionResult:
         return wifi_profiles.set_password(self, uuid, psk)
 
-    def _ap_idle(self, device: str) -> bool:
-        """True ONLY when the AP provably has no associated station: `iw dev <dev> station
-        dump` succeeded and printed nothing. Any station, a missing `iw`, or any failure is
-        False — the automatic retry then stays deferred rather than tearing the AP down under
-        a connected client (fail-safe by design)."""
-        import shutil
-        # PATH first, then the sbin locations: a shell-started `lhpc web` can have a PATH
-        # without /usr/sbin (the ssh user's PATH lacks it, the user unit's has it).
-        exe = shutil.which("iw") or "/usr/sbin/iw"
-        try:
-            r = self._system.runner.run([exe, "dev", device, "station", "dump"], 10.0)
-        except Exception:
-            return False
-        return (getattr(r, "returncode", 1) == 0
-                and not (getattr(r, "stdout", "") or "").strip())
-
-    def _net_grace_remaining(self, rec: dict, cur_boot: str, now_up: float):
-        """Seconds of AP_CLIENT_GRACE_S still to run since the AP was last NOT provably idle, or
-        None when the grace does not apply.
-
-        Bound to boot_id ONLY, deliberately NOT to the preferred network's uuid. The attempt stamp
-        beside it IS uuid-bound, because an attempt belongs to the network it targeted; a station
-        does not — a client is associated to the AP whatever the console currently prefers. Binding
-        this to the uuid would silently drop the grace the moment the operator changed preference.
-
-        Same two guards the attempt stamp uses: an empty boot id never matches (not even another
-        empty one), and a stamp in the future is stale or corrupt — honouring it would defer the
-        automatic retry for far longer than the window."""
-        if not cur_boot or rec.get("boot_id") != cur_boot:
-            return None
-        try:
-            seen = float(rec["last_nonidle_uptime"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        if seen > now_up:
-            return None                      # future stamp: stale/corrupt, do not honour it
-        left = self.AP_CLIENT_GRACE_S - (now_up - seen)
-        return left if left > 0 else None
-
-    def _net_stamp_nonidle(self, rec: dict, cur_boot: str, now_up: float) -> None:
-        """Record that the AP was not provably idle just now, in the EXISTING retry record.
-
-        A record from a previous boot is normalized first: its attempt_uptime is meaningless under
-        this boot, and carrying it across while stamping the current boot_id would make a stale
-        attempt look current and defer a needed retry for up to the previous boot's uptime. On the
-        same boot the attempt's own fields are preserved untouched — in particular its uuid is NOT
-        rewritten just because the preferred network has since changed."""
-        out: dict = {"boot_id": cur_boot, "last_nonidle_uptime": now_up}
-        if rec.get("boot_id") == cur_boot and cur_boot:
-            if "attempt_uptime" in rec:
-                out["attempt_uptime"] = rec["attempt_uptime"]
-            if "uuid" in rec:
-                out["uuid"] = rec["uuid"]
-        try:
-            runtime_fs.atomic_write(self._paths, self._net_retry_path(),
-                                    json.dumps(out), 0o600)
-        except (OSError, PathContainmentError):
-            pass
-
     @invalidates_snapshot
-    def network_retry_now(self) -> ActionResult:
-        ok, msg = self._network_watch_tick(force=True)
-        return ActionResult(ok, msg or "nothing to retry")
+    def network_look_now(self) -> ActionResult:
+        return ap_fallback.look_now(self)
 
     # ---- watchdog tick (ONE worker thread calls this; started from run_server) -------
 
-    def _network_watch_tick(self, force: bool = False) -> tuple[bool, str]:
-        """One pass: prime caches, reconcile the one-preferred invariant, complete a
-        pending console apply once the firewall is ok, and re-attempt the preferred
-        network while the box sits on the AP. Every mutation under the network-op lock;
+    def _network_watch_tick(self) -> tuple[bool, str]:
+        """One pass: prime caches, complete a pending console apply once the firewall is ok, keep the access point's rank
+        and look for the networks that wait for its card (ap_fallback.py). Every mutation under the network-op lock;
         a busy lock or fresh pending record just skips the tick (never an error)."""
         try:
             if not self._net_watched():
@@ -1123,14 +968,11 @@ class NetworkOpsMixin:
                 pass
             if not self._network_authorized():
                 return (False, "operator not authorized for NetworkManager")
-            pref = self._net_preferred()
             # complete a console apply that waited for the operator's firewall step
             try:
                 outcome = (view or {}).get("outcome") or {}
                 if outcome.get("console") == "pending" and not self._fw_nginx_decision():
-                    # "Retry now" is a web request: it waits for no restart, and the console stays "pending" for the
-                    # watchdog's own pass.
-                    res = self.webserver_apply(automatic=True, wait=not force)
+                    res = self.webserver_apply(automatic=True)
                     waits = res.data.get("reason") == "waits"       # stays "pending": the pass after that Apply ends it
                     if res.ok or (waits and "firewall_cmd" in outcome):
                         outcome["console"] = "applied" if res.ok else "pending"
@@ -1142,103 +984,14 @@ class NetworkOpsMixin:
                         self._net_view_invalidate()
             except Exception:
                 pass
-            stack, err = self._net_op_lock("network-watchdog", pref.get("ssid", ""))
+            stack, err = self._net_op_lock("network-watchdog")
             if err:
                 return (False, f"skipped: {err}")
             with stack:
-                if (conns := net_devices.connections(self)) is None:     # not known, so no profile counts as gone
-                    return (not force, "NetworkManager does not list the stored networks; try again")
-                if pref.get("uuid") and not any(c["uuid"] == pref["uuid"] for c in conns):
-                    self._safe_unlink(self._net_preferred_path())   # profile vanished
-                    pref = {}
-                problems = self._net_apply_preference(conns, pref.get("uuid", ""))
-                problems += filter(None, [ap_fallback.follow(self, self._nm_connections())])
-                if not force and problems:
-                    # An unarmed AP must never be torn down by a retry: without the way home
-                    # a failed attempt strands the box.
-                    return (True, "network profile reconciliation failed — retry deferred")
-                if not pref.get("uuid"):
-                    return (True, "no preferred network")
-                act = self._nm_active()
-                if act.get("name") != self.AP_PROFILE:
-                    return (True, "not on the AP — nothing to retry")
-                other = net_devices.other_card(self, pref["uuid"])
-                if not (card := net_devices.wifi_card(self) if other == "" else other):
-                    return (not force, f"cannot join '{pref.get('ssid', '')}': {net_devices.NOT_TOLD}")
-                if other and not force:
-                    return (True, f"NetworkManager joins '{pref.get('ssid', '')}' by itself on {other} — the AP stays up")
-                try:
-                    now_up = float((self._system.fs.read_text("/proc/uptime", 128)
-                                    or "0 0").split()[0])
-                except (OSError, ValueError, IndexError):
-                    now_up = 0.0
-                # No recorded attempt (fresh boot / first preference) means ATTEMPT NOW —
-                # comparing against 0.0 would silently defer the first retry by up to the
-                # whole interval. The stamp is uptime-based, so it is
-                # bound to boot_id AND the preferred uuid — a stale stamp from a previous
-                # boot (or another network), or a NEGATIVE delta, would otherwise postpone
-                # reconnection for up to the previous boot's whole uptime.
-                from .lifecycle import current_boot_id
-                cur_boot = current_boot_id()
-                last = None
-                rec: dict = {}          # always bound: the grace code below reads it
-                try:
-                    rec = json.loads(runtime_fs.read_text_regular(
-                        self._paths, self._net_retry_path(), max_bytes=512) or "")
-                    if (isinstance(rec, dict) and "attempt_uptime" in rec
-                            and rec.get("boot_id") == cur_boot and cur_boot
-                            and rec.get("uuid") == pref.get("uuid")):
-                        last = float(rec["attempt_uptime"])
-                        if last > now_up:
-                            last = None      # negative delta: stale, attempt now
-                except Exception:
-                    last = None
-                    rec = {}
-                if not isinstance(rec, dict):
-                    rec = {}
-                # Sample before the interval check so a client observed during the
-                # interval gets the full departure grace.
-                # ONE sample per automatic pass, reused by the decision below: `iw` must not run
-                # twice on an interval-due pass.
-                #
-                # `_ap_idle` is two-valued on purpose: False means a station is associated OR the
-                # probe failed (no `iw`, bad rc, an exception). It cannot tell those apart, and no
-                # tri-state probe is wanted just for this, so the stamp records "not provably
-                # idle" and is named for that. Both branches want the same fail-safe outcome.
-                ap_idle = None
-                if not force:
-                    ap_idle = self._ap_idle(act.get("device") or card)
-                    if not ap_idle:
-                        self._net_stamp_nonidle(rec, cur_boot, now_up)
-                    else:
-                        grace = self._net_grace_remaining(rec, cur_boot, now_up)
-                        if grace is not None:
-                            # NOT "a client was connected": the stamp is written for a failed probe
-                            # too, and this cannot tell the two apart. Say what is actually known.
-                            return (True, f"the AP was not provably idle within the last "
-                                          f"{int(self.AP_CLIENT_GRACE_S)}s — retry deferred")
-                if not force and last is not None \
-                        and now_up - last < self.NET_RETRY_INTERVAL_S:
-                    return (True, "retry interval not elapsed")
-                # Single radio: the attempt takes the AP down. Never do that under a connected
-                # client, and never on a guess — the stamp stays untouched, so the next minute
-                # re-checks and the retry runs as soon as the AP is provably idle.
-                if not force and not ap_idle:
-                    return (True, "a client is connected to the AP (or its station table "
-                                  "is unreadable) — retry deferred")
-                try:
-                    runtime_fs.atomic_write(self._paths, self._net_retry_path(),
-                                            json.dumps({"attempt_uptime": now_up,
-                                                        "boot_id": cur_boot,
-                                                        "uuid": pref.get("uuid", "")}),
-                                            0o600)
-                except (OSError, PathContainmentError):
-                    pass
-                rc, _out, err2 = self._nmcli(["connection", "up", pref["uuid"], "ifname", card], timeout=45.0)
-                self._net_view_invalidate()
-                if rc == 0:
-                    return (True, f"reconnected to '{pref.get('ssid', '')}'")
-                return (True, f"'{pref.get('ssid', '')}' still unreachable — AP stays up "
-                              f"({err2.strip()[:120]})")
+                if (conns := net_devices.connections(self)) is None:
+                    return (True, "NetworkManager does not list the stored networks")
+                if why := ap_fallback.follow(self, conns):              # no look while the way back is not sure
+                    return (True, f"the access point is not on standby: {why}")
+                return (True, ap_fallback.look_when_due(self, conns))
         except Exception as exc:
             return (False, f"watchdog tick failed: {exc}")

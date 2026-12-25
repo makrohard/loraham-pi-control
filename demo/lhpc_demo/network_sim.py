@@ -33,7 +33,7 @@ def _profile(name: str, ssid: str = "", autoconnect: str = "no", card: str = "",
     """One stored Wi-Fi profile by nmcli's own property names; its uuid is fixed by its name."""
     return {"connection.uuid": str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"{name}.demo.invalid")), "connection.id": name,
             "connection.type": _WIFI, "connection.autoconnect": autoconnect, "connection.autoconnect-priority": "0",
-            "connection.interface-name": card, "802-11-wireless.ssid": ssid or name, "ipv4.method": "auto",
+            "connection.timestamp": "0", "connection.interface-name": card, "802-11-wireless.ssid": ssid or name, "ipv4.method": "auto",
             "ipv4.addresses": "", _KEY: "", _FLAGS: "0", **more}
 
 
@@ -105,7 +105,7 @@ class NetworkSim:
         self._settle()
 
     def _settle(self, ended: str = "") -> None:
-        """A free card joins a stored network that connects automatically, the preferred one first; not the one that was
+        """A free card joins a stored network that connects automatically, the highest rank first; not the one that was
         just switched off (`ended`)."""
         for card in [c for c, uuid in self._on.items() if not uuid]:
             free = [p for p in self._profiles if p["connection.autoconnect"] == "yes" and p["connection.interface-name"] in ("", card)

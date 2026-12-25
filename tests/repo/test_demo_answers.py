@@ -95,8 +95,8 @@ if STATE == "running":
         assert svc.run_action("start", sid, apply=True, stop_owners=True, band=band).ok
     for part in ("loraham-kiss-serial", "meshcore-webui"):   # an optional part has a Kill button of its own
         assert svc.run_action("start", part, apply=True).ok
-elif STATE == "ap":                                          # out of range of its preferred network: it can be retried
-    assert svc.network_prefer(uuid=svc._nm.find("demo-wifi")["connection.uuid"], on=True).ok
+elif STATE == "ap":                                          # its access point runs, and it can look for a network
+    assert svc.network_autojoin(svc._nm.find("demo-wifi")["connection.uuid"], True).ok
     svc._nm.up(svc._nm.find("lhpc-ap"))
     svc._net_view_invalidate()
 elif STATE in ("pc", "two"):                                 # another box, its access point made and on
@@ -155,7 +155,7 @@ with bridge._client.session_transaction() as s:
     session_was = dict(s)
 posted = set()
 def put_back():
-    # The box as the page showed it: its files (settings, hardware list, preferred network), the model, the session.
+    # The box as the page showed it: its files (settings, hardware list), the model, the session.
     if files() != files_was:                                 # not after every button: a rewrite waits for the disk
         shutil.rmtree(root)
         shutil.copytree(root + ".was", root, symlinks=True)
@@ -240,13 +240,14 @@ def forms():
 def network():
     def seen():
         v = svc.network_view()
-        return [v["mode"], v["active"].get("name"), v["active"].get("address"), (v["preferred"] or {}).get("ssid", ""),
+        return [v["mode"], v["active"].get("name"), v["active"].get("address"), sorted(c["name"] for c in v["stored"] if c["autoconnect"]),
                 sorted(c["name"] for c in v["stored"])]
     first = svc.network_view()
     uuid = {c["name"]: c["uuid"] for c in first["stored"]}
     did = {"scan": [press("/network/scan")[0], panel().text]}
     did["connect"] = [press("/network/connect", uuid=uuid["demo-workshop"])[0], seen()]
-    did["prefer"] = [press("/network/prefer", uuid=uuid["demo-workshop"])[0], seen()]
+    did["autojoin"] = [press("/network/autojoin", uuid=uuid["demo-wifi"])[0], seen()]
+    did["autojoin-off"] = [press("/network/autojoin", uuid=uuid["demo-workshop"])[0], seen()]
     did["ap-cidr"] = [press("/network/ap-cidr", typed={"ap_cidr": "10.55.0.0/24", "confirm_phrase": svc.AP_CIDR_CONFIRM})[0],
                       svc.ap_cidr()]
     did["ap"] = [press("/network/ap")[0], seen()]
@@ -255,8 +256,7 @@ def network():
     due = panel().by_id("network-ap-restart")
     did["ap-restart"] = [press("/network/ap")[0], due and due.text, seen()[2],
                          [i for i in ("network-ap-cidr", "network-ap-restart") if panel().by_id(i)]]
-    press("/network/prefer", uuid=uuid["demo-wifi"])         # preferred, and the box is on its AP: it can be retried
-    did["retry"] = [press("/network/retry")[0], seen()]
+    did["look"] = [press("/network/look")[0], seen()]        # the box is on its AP, and one network joins by itself
     did["forget"] = [press("/network/forget", uuid=uuid["demo-workshop"])[0], seen()]
     reset()
     did["reset"] = svc.network_view() == first
@@ -459,9 +459,9 @@ print(json.dumps(out, default=str))
 # The buttons a crawl of the box in each state must have met: one that lost its pages meets none of them.
 _MET = {
     "idle": {"/action start", "/console/restart",
-             *(f"/network/{op}" for op in ("scan", "connect", "prefer", "forget", "ap", "ap-cidr"))},
+             *(f"/network/{op}" for op in ("scan", "connect", "autojoin", "forget", "ap", "ap-cidr"))},
     "running": {"/action stop", "/action restart", "/kill/kiss", "/kill/meshcore"},
-    "ap": {"/network/retry"},
+    "ap": {"/network/look"},
     "pc": {f"/network/{op}" for op in ("ap-off", "ap-remove", "ap-cidr", "connect", "forget")},
     "two": {f"/network/{op}" for op in ("ap-off", "ap-remove", "scan", "connect", "forget")},
 }
@@ -504,22 +504,23 @@ def test_no_button_of_the_demo_answers_with_an_error(tmp_path, state):
 
 
 def test_every_network_button_shows_its_result(views):
-    assert views["forms"] == [f"/network/{op}" for op in ("ap", "ap-cidr", "connect", "forget", "prefer", "scan")]
+    assert views["forms"] == [f"/network/{op}" for op in ("ap", "ap-cidr", "autojoin", "connect", "forget", "scan")]
     steps = dict(views["network"])
     assert steps.pop("reset", None) is True
     assert steps.pop("warned") == [None, None]                   # the firewall has the AP's rules: on the set subnet, and reset
-    assert {op: s[0] for op, s in steps.items()} == dict.fromkeys(("scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr",
+    assert {op: s[0] for op, s in steps.items()} == dict.fromkeys(("scan", "connect", "autojoin", "autojoin-off", "forget", "look", "ap", "ap-cidr",
                                                                  "ap-restart"), 200)
     assert "demo-guest" in steps["scan"][1]                      # only in range, never stored
     both = ["demo-wifi", "demo-workshop"]
-    assert steps["connect"][1] == ["client", "demo-workshop", "192.168.1.50/24", "", both]
-    assert steps["prefer"][1] == ["client", "demo-workshop", "192.168.1.50/24", "demo-workshop", both]
+    assert steps["connect"][1] == ["client", "demo-workshop", "192.168.1.50/24", ["demo-workshop"], both]    # a joined network joins by itself
+    assert steps["autojoin"][1] == ["client", "demo-workshop", "192.168.1.50/24", both, both]
+    assert steps["autojoin-off"][1] == ["client", "demo-workshop", "192.168.1.50/24", ["demo-wifi"], both]
     assert steps["ap-cidr"][1] == "10.55.0.0/24"
-    assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", "", both]         # the set subnet, no preferred network
+    assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", ["demo-wifi"], both]         # the set subnet
     # a subnet changed while the AP is on: the panel says so and restarts it there
     assert "10.55.0.0/24" in steps["ap-restart"][1] and steps["ap-restart"][2:] == ["10.66.0.1/24", ["network-ap-cidr"]]
-    assert steps["retry"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", both]
-    assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", "demo-wifi", ["demo-wifi"]]
+    assert steps["look"][1] == ["client", "demo-wifi", "192.168.1.50/24", ["demo-wifi"], both]
+    assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", ["demo-wifi"], ["demo-wifi"]]
 
 
 def test_the_demos_stored_networks_take_a_new_password_and_auto_join(views):

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import cmdbox %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
-{% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
+{% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi', 'autojoin': 'Auto-join'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
 {# The one tick, right under what it would open. `without_login` tells the last step that this was shown. #}
 {% macro no_login(names, who, tick, ticked, otherwise) %}
   <div class="depnote depnote-bad" id="without-login">
@@ -30,7 +30,8 @@
         <div class="depnote depnote-bad" id="network-cuts"><strong>Warning: {% if plan.cards|length > 1 %}on the Wi-Fi card
           {{ cut.card }} {% endif %}this cuts {{ cut.network }}, the only connection of this box.</strong> A page opened over
           it stops answering at once{% if plan.cards|length > 1 %}. Pick another card to keep it.{% else %}, and the box has no
-          internet while the access point is on. It does not switch back by itself.{% endif %}{% if not cut.joins %}
+          internet while the access point is on.{% if cut.joins %} It goes back to {{ cut.network }} by itself when no device was on the access
+          point for 10 minutes.{% endif %}{% endif %}{% if not cut.joins %}
           {{ cut.network }} is not set to connect automatically: the box stays without it, also after a restart.{% endif %}</div>
       {% endif %}
       {% if details %}
@@ -95,7 +96,7 @@
           <button type="submit" class="warnbtn">Yes, join now{{ ' — the AP goes down' if own_ap }}</button>
         {% elif op_target != 'ap' %}
           {% if uuid %}<input type="hidden" name="uuid" value="{{ uuid }}">{% endif %}
-          <button type="submit" class="warnbtn">{{ {'ap-off': 'Yes, switch it off now', 'ap-remove': 'Yes, remove it now', 'forget': 'Yes, forget it'}[op_target] }}</button>
+          <button type="submit" class="warnbtn">{{ {'ap-off': 'Yes, switch it off now', 'ap-remove': 'Yes, remove it now', 'forget': 'Yes, forget it', 'autojoin': 'Yes, switch it off'}[op_target] }}</button>
         {% else %}
           <button type="submit" class="warnbtn">{{ 'Yes, restart the AP now' if restart else 'Yes, switch it on now' }}</button>
         {% endif %}

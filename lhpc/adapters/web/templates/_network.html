@@ -61,11 +61,13 @@
       <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' or nv.outcome.note else '' }}">
         {% set ap_start = nv.outcome.op == 'ap' %}
         {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
-        <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended else 'Last join:' }}</strong>
+        <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended else 'Last look:' if nv.outcome.op == 'look' else 'Last join:' }}</strong>
         {% if nv.outcome.ok and ended %}
           {{ ended }}.{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
         {% elif nv.outcome.ok and ap_start %}
           the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
+        {% elif nv.outcome.ok and nv.outcome.op == 'look' %}
+          {{ 'joined ' ~ nv.outcome.ssid if nv.outcome.ssid else 'none of your networks could be joined, and the access point is on again' }}.
         {% elif nv.outcome.ok and nv.outcome.op == 'console' %}
           the access point is on ({{ nv.outcome.address }}).
         {% elif nv.outcome.ok %}
@@ -99,7 +101,7 @@
           {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
             {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
-          {% if nv.outcome.console == 'off' and not (ap_start or ended) %}Console not opened to that network (checkbox was off).{% endif %}
+          {% if nv.outcome.console == 'off' and not (ap_start or ended or nv.outcome.op == 'look') %}Console not opened to that network (checkbox was off).{% endif %}
         {% endif %}
       </div>
     {% endif %}
@@ -187,26 +189,27 @@
       {% if nv.stored %}
         <section class="cfgsec">
           <h3>Stored networks</h3>
-          {% if nv.home %}<p class="muted">A <strong>preferred</strong> network is joined again whenever it is back; each try switches the
-            access point off for up to a minute, and waits while it is in use and for three minutes after. <strong>Retry</strong>
-            does not wait.</p>{% endif %}
+          <p class="muted">The box joins a network with <strong>Auto-join</strong> by itself when it is in range.{% if nv.ap %} While the
+            access point runs on the only Wi-Fi card it cannot see them, so it looks every 10 minutes: the access point is off
+            for about half a minute then. It does not look while a device is on the access point and for 10 minutes after;
+            <strong>Look for my networks now</strong> does not wait.{% endif %}</p>
           <ul class="nets">
             {% for c in nv.stored %}
               <li>
-                <span class="n"><strong>{{ c.name }}</strong>{% if c.preferred %} <span class="pill pill-ok">preferred</span>{% endif %}
-                  <small>{% if c.active %}connected now{% elif c.preferred or (c.autoconnect and not nv.home) %}connects automatically when in range{% else %}kept for one-click reconnect{% endif %}</small></span>
+                <span class="n"><strong>{{ c.name }}</strong>{% if c.autoconnect %} <span class="pill pill-ok">Auto-join</span>{% endif %}
+                  <small>{% if c.active %}connected now{% elif c.autoconnect %}joined by itself when in range{% else %}kept for one-click reconnect{% endif %}</small></span>
                 <div class="btnrow">
                   <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
                     <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="Reconnect to {{ c.name }}">Reconnect…</button>
                   </form>
-                  {% if nv.home %}<form method="post" action="{{ url_for('network_action', op='prefer') }}" class="act">
+                  <form method="post" action="{{ url_for('network_action', op='autojoin') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                    <input type="hidden" name="on" value="{{ '0' if c.preferred else '1' }}">
-                    <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="{{ 'Stop preferring' if c.preferred else 'Prefer' }} {{ c.name }}">{{ 'Stop preferring' if c.preferred else 'Prefer' }}</button>
-                  </form>{% endif %}
+                    <input type="hidden" name="on" value="{{ '0' if c.autoconnect else '1' }}">
+                    <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="{{ 'Stop Auto-join' if c.autoconnect else 'Auto-join' }} {{ c.name }}">{{ 'Stop Auto-join' if c.autoconnect else 'Auto-join' }}</button>
+                  </form>
                   <form method="post" action="{{ url_for('network_action', op='forget') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
@@ -218,12 +221,12 @@
             {% endfor %}
           </ul>
           {{ result_slot('slot-net-stored') }}{# a Forget: its row is gone, so its result sits under the list #}
-          {% if nv.preferred and nv.mode == 'ap' and not nv.stored|selectattr('preferred')|selectattr('active')|list %}
-            <form method="post" action="{{ url_for('network_action', op='retry') }}" class="btnrow" data-busy-form>
+          {% if nv.mode == 'ap' and nv.stored|selectattr('autoconnect')|rejectattr('active')|list %}
+            <form method="post" action="{{ url_for('network_action', op='look') }}" class="btnrow" data-busy-form>
               <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-              <span class="act"><button type="submit" class="act" name="_slot" value="slot-net-retry" data-busy-label="Retrying…">Retry {{ nv.preferred.ssid }} now</button></span>
+              <span class="act"><button type="submit" class="act" name="_slot" value="slot-net-look" data-busy-label="Looking…">Look for my networks now</button></span>
             </form>
-            {{ result_slot('slot-net-retry') }}
+            {{ result_slot('slot-net-look') }}
           {% endif %}
         </section>
       {% endif %}
