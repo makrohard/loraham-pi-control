@@ -3837,10 +3837,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @_one_at_a_time
     def backup_restore():
         """Restore, step 2: the plan shown is applied only with the word `overwrite`, a kept plan and an
-        unchanged staged file; Cancel applies nothing. Only the request that took the plan removes the staged file."""
+        unchanged staged file; Cancel applies nothing. The staged file goes with its plan, also with one that is too old."""
         state = _Path(service.runtime_root) / "state"
         kept = _restores.take(request.form.get("token", ""))
-        if kept is None:                    # a second press too; a staged upload is then another plan's
+        if kept is None:                    # a second press too; a staged upload is then another plan's, or of none
+            if not len(_restores):
+                _sb.drop_upload(state)
             flash("This restore plan is gone: it was used, replaced or too old, or the console was restarted. If you "
                   "pressed Restore before, that restore may be done. To restore again, upload the file again.", "err")
             return _backup_back()

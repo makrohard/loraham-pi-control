@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from htmlq import parse
 
+from lhpc.adapters.web.oneshot import OneShot
 from lhpc.core import config
 from lhpc.core import secrets_backup as sb
 from lhpc.core.paths import Paths
@@ -363,6 +364,19 @@ def test_a_new_upload_after_a_plan_left_open_replaces_the_staged_file(box):
     again, second = _planned(c, token, body)
     assert again == plan and second != first
     assert (root / "state" / sb.UPLOAD).read_bytes() == body
+
+
+def test_a_press_on_an_old_plan_removes_the_staged_file_unless_it_is_a_newer_plans(staged, monkeypatch):
+    """A staged upload (a plain backup: every secret in clear) goes with its plan, also when that got too old."""
+    c, token, root, _want, _plan, first = staged
+    body = (root / "state" / sb.UPLOAD).read_bytes()
+    _again, second = _planned(c, token, body)
+    prune = OneShot._prune
+    for old, kept, later in ((first, True, 0), (second, False, 1801)):
+        monkeypatch.setattr(OneShot, "_prune", lambda self, now, later=later: prune(self, now + later))
+        r = c.post("/backup/restore", data={"_csrf": token, "token": old, "cancel": "1", "_slot": "slot-restore"})
+        _refused_on_the_page(c, r, "This restore plan is gone")
+        assert (root / "state" / sb.UPLOAD).exists() is kept
 
 
 def test_a_console_start_removes_an_upload_left_staged(box, web):
