@@ -42,6 +42,14 @@ def test_every_console_page_shows_the_banner_without_a_list_but_home_its_card(we
 
 
 @pytest.mark.no_default_hardware
+def test_a_stack_that_needs_a_radio_links_the_page_that_adds_one(web):
+    doc = parse(web(installed=("kiss",)).get("/stacks/kiss/menu/stack-install-kiss--actions").get_data(as_text=True))
+    (box,) = [n for n in doc.within(doc.by_id("stack-install-kiss--actions")).find("div", class_="depnote")
+              if "no enabled radio in the hardware list" in n.text]
+    assert [a["href"] for a in doc.within(box).find("a")] == ["/hardware"]
+
+
+@pytest.mark.no_default_hardware
 @pytest.mark.parametrize("local,want", [('[radio]\nmode = "dual"\n', radio_daemon.OLD_CONFIG_TEXT),       # W12
                                         ("[radio\n", radio_daemon.OLD_CONFIG_UNREADABLE)],
                          ids=["W12", "unreadable"])

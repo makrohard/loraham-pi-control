@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
+- "No enabled radio in the hardware list": its "configure" link opens the Hardware page
 
 ## 0.17.3
 
