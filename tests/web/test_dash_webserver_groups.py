@@ -89,9 +89,11 @@ def test_a_stopped_stack_without_a_listener_says_what_it_would_open(tmp_path, mo
 
 def test_a_stopped_stack_that_opens_its_port_on_the_box_alone_has_its_row_too(tmp_path, monkeypatch):
     # Running, KISS stands there with its port on 127.0.0.1; a Stop must not take it out of the box.
-    monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "kiss")
-    rows = [w for _heading, ws in _groups(tmp_path)["stopped"]["radios"] for w in ws]
-    assert [(w["name"], w["quiet"][0]) for w in rows][:1] == [("LoRaHAM KISS TNC @r1", ":8001 · no password · not listening")]
+    monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id in ("kiss", "graywolf"))
+    config.save_stackweb_config(meshtastic_svc(tmp_path)._paths, "graywolf@r1", port=9447, mode="local", access_mode="no-auth")
+    says = {w["name"]: w["quiet"] for _heading, ws in _groups(tmp_path)["stopped"]["radios"] for w in ws}
+    assert says["LoRaHAM KISS TNC @r1"] == [":8001 · no password · not listening"]
+    assert says["Graywolf APRS @r1"] == ["page 9447 · no password · stack stopped", ":8080 · login · not listening"]
 
 
 def test_a_stopped_stack_whose_settings_cant_be_read_says_so_and_the_box_keeps_its_rows(tmp_path, monkeypatch):
@@ -114,7 +116,8 @@ def test_a_stopped_stack_has_one_row_and_a_page_that_is_off_is_not_named(tmp_pat
     assert _names(_groups(tmp_path, listens)["stopped"]) == [("", ["Meshtastic @r2"])]
 
 
-def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_reasons_until_a_click(tmp_path, web):
+def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_reasons_until_a_click(tmp_path, web, monkeypatch):
+    monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "meshtastic")
     svc = meshtastic_svc(tmp_path, running=["r1"])
     svc._system.procfs.listeners[:] = [Listener("ipv4", "0.0.0.0", 8001, 5)]          # the KISS port, its stack stopped
     doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
@@ -126,5 +129,7 @@ def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_
     assert "KISS" in red.text and "port 8001 still listens, open without a password" in red.text
     [pill] = box.find("button", class_="hintpill")
     assert pill["aria-expanded"] == "false" and "pill-bad" in pill.classes
+    assert groups["wsgrp-running"][1].find("span", class_="names")[0].text == "Meshtastic @r1"
+    assert [h.text for h in groups["wsgrp-stopped"][1].find("div", class_="radio")] == ["Radio r1", "Radio r2"]
     lines = [doc.by_id(i) for i in pill["aria-controls"].split()]                     # the open box's and the folded one's
     assert len(lines) == 2 and all(el.has_attr("hidden") and "8001" in el.text for el in lines)
