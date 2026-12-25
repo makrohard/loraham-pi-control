@@ -65,11 +65,11 @@ def set_autojoin(svc, uuid: str, on: bool, ask: bool) -> ActionResult:
 
 def set_password(svc, uuid: str, psk: str) -> ActionResult:
     """Replace the password of a stored network; the box uses it at the next join."""
+    if isinstance(target := _stored(svc, uuid), ActionResult):
+        return target
     if not _PASSWORD.fullmatch(psk):        # a line break would be one more command to the editor
         return ActionResult(False, "The password needs 8 to 63 printable ASCII characters without a space at either end, "
                                    "or 64 hexadecimal digits")
-    if isinstance(target := _stored(svc, uuid), ActionResult):
-        return target
     name = target["name"]
     stack, err = svc._net_op_lock("network-password", name)
     if err:

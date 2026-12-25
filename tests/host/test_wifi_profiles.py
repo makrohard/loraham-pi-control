@@ -167,10 +167,11 @@ def test_a_new_password_is_stored_for_the_whole_box_and_shows_up_nowhere(box, fl
 
 @pytest.mark.parametrize("psk", ["", "short77", "z" * 64, "0" * 65, " leading8", "trailing8 ", "caf\u00e9caf\u00e9", "good pass\nquit", "good pass\n",
                                  "tab\tinside"])
-def test_a_password_nmcli_cannot_take_is_refused_before_it_runs(box, psk):
+def test_a_password_nmcli_cannot_take_never_reaches_it(box, psk):
     svc, nm = box
     res = svc.network_password(HOME, psk)
-    assert not res.ok and "8 to 63" in res.summary and not nm.calls and not nm.typed
+    assert not res.ok and "8 to 63" in res.summary and not nm.typed
+    assert not any({"edit", "modify"} & set(c) for c in nm.calls) and not (psk and any(psk in word for c in nm.calls for word in c))
 
 
 @pytest.mark.parametrize("key, says", [("", "open network"), ("wpa-eap", "login")])
@@ -227,6 +228,12 @@ def test_the_warning_that_no_way_into_a_network_is_left(ap, auto, mode, stored, 
     why = ap_switch.no_way_in(view, goes)
     assert (warns in why) if warns else why == ""
     assert ("restart" in why) == (ap == "lhpc-ap")
+
+
+def test_a_network_that_is_gone_is_named_as_the_reason_and_not_its_password(box):
+    svc, _nm = box
+    res = svc.network_password("no-such-id", "")               # what the page sends for a network that is not in its list
+    assert not res.ok and "no stored Wi-Fi network" in res.summary
 
 
 def test_a_network_that_networkmanager_does_not_describe_keeps_its_password(box):
