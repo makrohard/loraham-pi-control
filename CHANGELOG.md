@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
+
 ## 0.17.3
 
 - The online demo shows a box that is set up: Network, Firewall, Webserver, Doctor, update checks and Install Stacks
