@@ -19,7 +19,11 @@ def test_the_button_puts_the_free_port_into_the_form_and_goes_to_confirm(flask_p
     for name, value in (("port", "9000"), ("cidrs", "192.168.1.0/24"), ("confirm_phrase", "enable-remote")):
         page.fill(f"{FORM} [name={name}]", value)
     page.click(f"{FORM} button:text-is('Apply')")
-    page.click("button:text-is('Use 9001')")                          # shown by banners.js
+    page.wait_for_selector("button:text-is('Use 9001')")              # shown by banners.js
+    # the answer's address names a section: the browser's jump to it takes the focus away, so click once that is over
+    page.wait_for_load_state("load")
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    page.click("button:text-is('Use 9001')")
     form = page.locator(FORM)
     assert form.locator("[name=port]").input_value() == "9001"
     assert form.locator("[name=mode]").input_value() == "lan" and form.locator("[name=cidrs]").input_value() == "192.168.1.0/24"
