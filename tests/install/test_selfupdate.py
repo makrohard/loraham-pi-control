@@ -506,12 +506,12 @@ def test_a_late_helpers_venv_sync_gets_only_what_is_left(env, monkeypatch):
     assert seen == [7.0, 2.0], seen
 
 
-def _two_real_steps(monkeypatch, tmp_path, sig: str):
+def _two_real_steps(monkeypatch, tmp_path, sig: str, first_ends: int = 0):
     """The venv sync as two real steps of the real runner: the first sends `sig` to this process (as the terminal's
     Ctrl-C reaches LHPC and not the step, which has its own process group), each writes its line when it ends."""
     out = tmp_path / "steps.txt"
     monkeypatch.setattr(selfupdate, "venv_sync_argvs", lambda python, root: [
-        ["sh", "-c", f"kill -{sig} {os.getpid()}; echo one >> {shlex.quote(str(out))}"],
+        ["sh", "-c", f"kill -{sig} {os.getpid()}; echo one >> {shlex.quote(str(out))}; exit {first_ends}"],
         ["sh", "-c", f"echo two >> {shlex.quote(str(out))}"]])
     return out
 
@@ -537,6 +537,21 @@ def test_ctrl_c_during_the_venv_sync_is_taken_after_its_last_step(monkeypatch, t
         assert signal.getsignal(signum) is (way_out if sig == "HUP" else before)
     finally:
         signal.signal(signum, before)
+
+
+def test_a_step_that_fails_after_ctrl_c_is_reported_as_the_failure_it_is(monkeypatch, tmp_path):
+    """pip fails in the time Ctrl-C is held back: the failed result comes out, not the interrupt, so the operator
+    learns that the packages are not in and what to run."""
+    import signal
+    from lhpc.core.probes.backends import RealCommandRunner
+    before = signal.getsignal(signal.SIGINT)
+    out = _two_real_steps(monkeypatch, tmp_path, "INT", first_ends=3)
+    try:
+        result = selfupdate.venv_sync(RealCommandRunner(), sys.executable, tmp_path, 60.0)
+    except KeyboardInterrupt:                                 # let through, it would end the whole test run
+        pytest.fail("the held Ctrl-C hid the failed step")
+    assert result.returncode == 3
+    assert out.read_text() == "one\n" and signal.getsignal(signal.SIGINT) is before
 
 
 def test_an_ignored_ctrl_c_stays_ignored_during_the_venv_sync(monkeypatch, tmp_path):

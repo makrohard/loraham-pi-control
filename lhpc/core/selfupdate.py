@@ -870,12 +870,14 @@ def venv_sync_command(python: str, root) -> str:
     return " && ".join(shlex.join(argv) for argv in venv_sync_argvs(python, root))
 
 
-def venv_sync(runner, python: str, root, timeout: float):
+def venv_sync(runner, python: str, root, timeout: float, before_stop=lambda: None):
     """Run the venv sync's steps in order; the first failing result, else the last one.
 
     Ctrl-C (and a hang-up that has a handler) is held back while the steps run and takes its way out after them:
     a step runs in a process group of its own, so it would go on alone in the venv that the console is started on
-    again, and ending pip half-way can leave LHPC itself without a package."""
+    again, and ending pip half-way can leave LHPC itself without a package. When a step fails, its result is
+    returned all the same: the failure and its way out are what the operator has to see. `before_stop` runs right
+    before a held Ctrl-C is taken: the versions agree by then, so only a record makes the next `--apply` go on."""
     held, old = [], {}
 
     def hold(signum, _frame):
@@ -895,7 +897,8 @@ def venv_sync(runner, python: str, root, timeout: float):
     finally:
         for sig, handler in old.items():
             signal.signal(sig, handler)
-    if held:
+    if held and result.returncode == 0:
+        before_stop()
         old[held[0]](held[0], None)                       # the way out it would have taken
     return result
 

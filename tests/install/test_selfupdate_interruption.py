@@ -11,6 +11,8 @@ saved, no migration journal and no git anchor.
 """
 from __future__ import annotations
 
+import os
+import signal
 import types
 
 import pytest
@@ -22,7 +24,7 @@ from lhpc.core import config as cfgmod
 from lhpc.core import selfupdate
 from lhpc.core import updater_units as U
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import RealSystem
+from lhpc.core.probes.backends import CommandResult, RealSystem
 from lhpc.core.services import ActionResult, ControllerService
 
 pytestmark = pytest.mark.safety("selfupdate-transaction")
@@ -171,6 +173,37 @@ def test_an_interrupted_sync_to_refresh_gap_keeps_the_record(op_svc, monkeypatch
     with pytest.raises(KeyboardInterrupt):
         svc.self_update_apply_operator() if path == "apply" else svc.self_update_run_service()
     assert svc.self_update_incomplete()[0] == "venv-unsynced"
+
+
+@pytest.mark.parametrize("record", ["", "{cut off"], ids=["none", "unreadable"])
+def test_ctrl_c_taken_after_the_sync_leaves_the_unit_refresh_to_the_next_apply(op_svc, monkeypatch, record):
+    """Ctrl-C in the venv sync goes its way out once the packages are in, before the unit refresh: it is recorded, so
+    the next `--apply`, which finds the checkout current, does the refresh. A record nobody can read stays as it is."""
+    results = [{}, {"already": True}]
+    monkeypatch.setattr(ControllerService, "self_update_apply", lambda self, *, force=False, stop_console=None:
+                        ActionResult(True, "x", data=results.pop(0)))
+    svc, _fake = op_svc(dict(WEB_INACTIVE), invocation=False)
+    refreshed = []
+    monkeypatch.setattr(ControllerService, "_refresh_units_post_update",
+                        lambda self: (refreshed.append(1), (True, "units canonical"))[1])
+    if record:
+        svc._incomplete_path().parent.mkdir(parents=True, exist_ok=True)
+        svc._incomplete_path().write_text(record)
+
+    def steps_with_ctrl_c(*_a):
+        os.kill(os.getpid(), signal.SIGINT)
+        return CommandResult(0, "", "")
+    with monkeypatch.context() as during:
+        during.setattr(selfupdate, "_venv_sync_steps", steps_with_ctrl_c)
+        with pytest.raises(KeyboardInterrupt):
+            svc.self_update_apply_operator()
+    assert not refreshed
+    if record:
+        assert svc._incomplete_path().read_text() == record
+        return
+    assert svc.self_update_incomplete()[0] == "venv-unsynced"
+    assert svc.self_update_apply_operator().ok and refreshed
+    assert svc.self_update_incomplete() == ("", "")
 
 
 def test_a_firewall_marker_that_cannot_be_written_stops_the_update_before_it_moves(
