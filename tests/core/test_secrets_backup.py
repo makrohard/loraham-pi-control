@@ -248,16 +248,68 @@ def test_an_interrupt_during_the_write_leaves_no_file(tmp_path, monkeypatch):
     a = _root(tmp_path, "a")
     svc = _seed(a)
 
-    def ctrl_c(*args, **kw):
-        raise KeyboardInterrupt
-    monkeypatch.setattr(sb, "recheck", ctrl_c)                     # after the whole file was written
-    with pytest.raises(KeyboardInterrupt):
-        svc.secrets_backup(str(tmp_path / "b.tar"))
+    hit = []
+
+    def ctrl_c_in(step):
+        def stub(*args, **kw):
+            hit.append(step)
+            raise KeyboardInterrupt
+        return stub
+    with monkeypatch.context() as m:
+        m.setattr(sb, "recheck", ctrl_c_in("recheck"))             # after the whole file was written
+        with pytest.raises(KeyboardInterrupt):
+            svc.secrets_backup(str(tmp_path / "b.tar"))
     assert not (tmp_path / "b.tar").exists()
-    monkeypatch.setattr(sb, "gpg_run", ctrl_c)                     # while gpg encrypts
+    monkeypatch.setattr(sb, "gpg_run", ctrl_c_in("gpg"))           # while gpg encrypts
     with pytest.raises(KeyboardInterrupt):
         svc.secrets_backup(str(tmp_path / "b.gpg"), password="pw-123456789012")
     assert not (tmp_path / "b.gpg").exists()
+    assert hit == ["recheck", "gpg"]
+
+
+def _failing_close(monkeypatch, path):
+    """Closing the file `path` closes it and then reports an I/O error. Returns the list of closed files; None in it
+    is a descriptor that was closed already."""
+    closed, real = [], os.close
+
+    def close(fd):
+        try:
+            closed.append(os.readlink(f"/proc/self/fd/{fd}"))
+        except FileNotFoundError:
+            closed.append(None)
+        real(fd)
+        if closed[-1] == str(path):
+            raise OSError(errno.EIO, "close failed")
+    monkeypatch.setattr(os, "close", close)
+    return closed
+
+
+@pytest.mark.parametrize("first", [OSError(errno.ENOSPC, "disk full"), KeyboardInterrupt(), None])
+def test_a_failing_close_leaves_no_file_and_does_not_hide_the_first_error(tmp_path, monkeypatch, first):
+    """`first` ends the write and the close fails, too; without it the close of a good write is the error."""
+    a, out = _root(tmp_path, "a"), tmp_path / "b.tar"
+    svc = _seed(a)
+    if first is not None:
+        def broken(*args, **kw):
+            raise first
+        monkeypatch.setattr(sb, "recheck", broken)
+    closed = _failing_close(monkeypatch, out)
+    if isinstance(first, KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            svc.secrets_backup(str(out))
+    else:
+        r = svc.secrets_backup(str(out))
+        assert not r.ok and ("disk full" if first else "close failed") in r.summary
+    assert not out.exists()
+    assert str(out) in closed and None not in closed
+
+
+def test_an_upload_whose_close_fails_is_not_kept(tmp_path, monkeypatch):
+    closed = _failing_close(monkeypatch, tmp_path / sb.UPLOAD)
+    with pytest.raises(OSError, match="close failed"):
+        sb.stage_upload(tmp_path, io.BytesIO(b"x"))
+    assert not (tmp_path / sb.UPLOAD).exists()
+    assert None not in closed
 
 
 def test_a_failure_after_the_write_leaves_no_file_and_no_open_descriptor(tmp_path, monkeypatch):

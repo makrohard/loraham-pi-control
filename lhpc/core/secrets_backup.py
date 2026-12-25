@@ -13,6 +13,7 @@ before it leaves the box.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -219,10 +220,12 @@ def create_file(dirfd: int, name: str | None) -> int:
     return fd
 
 
-def discard(fd: int, dirfd: int, name: str | None) -> bool:
-    """Close the created file `fd` and remove its name (an unnamed one is gone with its fd); False when the
-    name could not be removed."""
-    os.close(fd)
+def discard(fd: int | None, dirfd: int, name: str | None) -> bool:
+    """Close the created file `fd` (None: closed already) and remove its name (an unnamed one is gone with its
+    fd); False when the name could not be removed. An error of the close is dropped: the caller has its own."""
+    if fd is not None:
+        with contextlib.suppress(OSError):
+            os.close(fd)
     if name is not None:
         try:
             os.unlink(name, dir_fd=dirfd)
@@ -335,10 +338,11 @@ def stage_upload(state: Path, stream) -> tuple[str, bool]:
                 _write_all(fd, b)
             os.fsync(fd)
             staged = (file_digest(fd)[1], is_encrypted(fd))
+            done, fd = fd, None                # closed once, also when the close fails
+            os.close(done)
         except BaseException:
             discard(fd, dirfd, UPLOAD)
             raise
-        os.close(fd)
         return staged
     finally:
         os.close(dirfd)
