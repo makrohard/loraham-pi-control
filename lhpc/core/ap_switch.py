@@ -221,11 +221,18 @@ def actions(svc) -> set:
         {"ap", "ap-on", "ap-cidr", "ap-off", "ap-remove", "look"} if view["ap"] else {"ap", "ap-on"} if view["can"] == "ok" else set())
 
 
+def _joins(view: dict) -> list[dict]:
+    """The stored Wi-Fi networks the box joins by itself: with Auto-join, and bound to no card or to one that is there. A
+    network joined on a USB stick is bound to it, and never comes back without it."""
+    cards = {d["device"] for d in view["devices"] if d["kind"] == "wifi"}
+    return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)]
+
+
 def no_way_in(view: dict, goes: str) -> str:
     """The red warning before Auto-join off, Forget, access point off and Remove: "" while the box still gets into a
     network without the profile `goes` (its name): a Wi-Fi it joins by itself, its access point, or another connection."""
     ap = view["ap"]
-    if any(c["autoconnect"] and c["name"] != goes for c in view["stored"]) \
+    if any(c["name"] != goes for c in _joins(view)) \
             or (ap and ap != goes and (view["ap_auto"] or view["mode"] == "ap")) \
             or any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
         return ""
@@ -236,7 +243,7 @@ def no_way_in(view: dict, goes: str) -> str:
 def _comes_back(view: dict) -> list:
     """The stored Wi-Fi networks the box joins by itself once its access point is off; one that is joined already, on the
     other card, is no new way to the box."""
-    return [c["name"] for c in view["stored"] if c["autoconnect"] and not c["active"]]
+    return [c["name"] for c in _joins(view) if not c["active"]]
 
 
 def on_warning(svc, view: dict) -> str:

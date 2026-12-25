@@ -20,6 +20,7 @@ from lhpc.adapters.cli import main as cli_main
 from lhpc.core import (
     ap_fallback,
     ap_network,
+    ap_switch,
     config,
     net_devices,
     runtime_fs,
@@ -114,6 +115,9 @@ class _Pc:
                                                     f"{self.profiles[u].get('connection.interface-name', '')}\n"
                                                     f"connection.timestamp:{self.profiles[u].get('connection.timestamp', '0')}\n"
                                                     for u in uuids if u in self.profiles)
+            case ["-t", "-f", fields, "connection", "show", *uuids] if fields.startswith("connection.uuid,connection.permissions,"):
+                return 0, "\n".join("".join(f"{f}:{u if f == 'connection.uuid' else self.profiles[u].get(f, '')}\n" for f in fields.split(","))
+                                    for u in uuids)
             case ["-g", "connection.interface-name", "connection", "show", key] if self.silent and self._name(key) == self.silent:
                 return 1, ""
             case ["-g", _, "connection", "show", _] if "profile" in self.mute:
@@ -635,6 +639,26 @@ def test_off_over_the_network_needs_another_way_to_the_box(pc, joins, cable, vpn
         svc._net_pending_path().unlink(missing_ok=True)
         assert svc.network_ap_off(remove=remove, at_box=True).ok           # nobody at the box itself is locked out
     assert nm.did("down", "delete") == []                                  # only the helper switches
+
+
+@pytest.mark.parametrize("home", [False, True], ids=["the panel's access point", "the box's own"])
+@pytest.mark.parametrize("there", [True, False], ids=["the stick is there", "the stick is gone"])
+def test_a_network_joined_on_a_usb_stick_is_no_way_back_without_the_stick(two, home, there):
+    svc, nm, _ = two
+    if home:
+        _home_box(nm)
+    else:
+        _made(svc, nm)
+    nm.profiles[HOME] |= {"connection.interface-name": STICK, AUTO: "yes"}
+    nm.where = {CARD: HOTSPOT, STICK: ""}
+    if not there:
+        svc._system.fs.dirs["/sys/class/net"].remove(STICK)
+        del nm.where[STICK]
+    view = _fresh(svc)
+    assert ("the only way to this box" in view["off_refused"]) is not there and svc.network_ap_off().ok is there
+    told = " ".join(svc.network_ap_off(at_box=True).details)
+    assert ("HomeWiFi" in told, "cannot be reached over a network" in told) == (there, not there)
+    assert bool(ap_switch.no_way_in(view, view["ap"])) is not there                 # the warning before Remove, Forget and Auto-join off
 
 
 def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):

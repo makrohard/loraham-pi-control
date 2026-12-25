@@ -367,7 +367,8 @@ class NetworkOpsMixin:
         in_use = {line.partition(":")[0] for line in listed[1].splitlines()} if listed[0] == 0 else set()
         details = wifi_profiles.wifi_details(self, [c["uuid"] for c in stored])
         view["join_cards"] = net_devices.choice(view, for_ap=False)
-        view["stored"] = [{**c, "active": c["uuid"] in in_use, "password": "", "user": "", **details.get(c["uuid"], {})} for c in stored]
+        view["stored"] = [{**c, "active": c["uuid"] in in_use, "password": "", "user": "", "card": "",
+                           **details.get(c["uuid"], {})} for c in stored]
         view["looks"] = ap_fallback.looks_for(self, conns, stored) if view["mode"] == "ap" else []
         view["hostname"] = socket.gethostname()
         view["outcome"] = self._net_outcome()

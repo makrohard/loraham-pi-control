@@ -27,7 +27,7 @@ class _Nm:
 
     @staticmethod
     def wifi(name, key="wpa-psk", flags="0", auto="yes"):
-        return {"id": name, "connection.autoconnect": auto, "connection.permissions": "", f"{SEC}.key-mgmt": key, f"{SEC}.psk-flags": flags, "psk": "old"}
+        return {"id": name, "connection.autoconnect": auto, "connection.permissions": "", "connection.interface-name": "", f"{SEC}.key-mgmt": key, f"{SEC}.psk-flags": flags, "psk": "old"}
 
     def run(self, argv, timeout=None, stdin_text=None, **_kw):
         if argv[0] != "nmcli":
@@ -199,12 +199,12 @@ def test_a_keyring_networkmanager_does_not_release_stops_the_change(box):
     assert not svc.network_password(HOME, PSK).ok and not nm.typed
 
 
-def _wifi(name, auto=True):
-    return {"name": name, "autoconnect": auto}
+def _wifi(name, auto=True, card=""):
+    return {"name": name, "autoconnect": auto, "card": card}
 
 
 def _device(kind, network="", address="192.168.1.4/24"):
-    return {"kind": kind, "network": network, "address": address}
+    return {"kind": kind, "device": "wlan0", "network": network, "address": address}
 
 
 @pytest.mark.parametrize("ap, auto, mode, stored, devices, goes, warns", [
@@ -214,12 +214,13 @@ def _device(kind, network="", address="192.168.1.4/24"):
     ("lhpc-ap", True, "ap", [_wifi("Home", False)], [_device("wifi", "lhpc-ap")], "lhpc-ap", "until the next restart"),
     ("lhpc-hotspot", False, "client", [_wifi("Home")], [_device("vpn"), _device("cable", address="")], "Home", "has no connection"),
     ("lhpc-hotspot", False, "client", [_wifi("Home"), _wifi("Club")], [], "Home", ""),
+    ("lhpc-hotspot", False, "client", [_wifi("Home"), _wifi("Club", card="wlan1")], [_device("wifi", "Home")], "Home", "has no connection"),
     ("lhpc-hotspot", True, "client", [_wifi("Home")], [], "Home", ""),
     ("lhpc-hotspot", False, "ap", [_wifi("Home")], [], "Home", ""),
     ("lhpc-hotspot", True, "ap", [_wifi("Home")], [], "lhpc-hotspot", ""),
     ("lhpc-hotspot", False, "client", [_wifi("Home")], [_device("cable")], "Home", ""),
     ("lhpc-hotspot", True, "ap", [], [_device("wifi", "Club"), _device("wifi", "lhpc-hotspot")], "lhpc-hotspot", ""),
-], ids=["last network", "last network, no access point", "last access point", "the box's own", "VPN and a dead cable", "another network",
+], ids=["last network", "last network, no access point", "last access point", "the box's own", "VPN and a dead cable", "another network", "another network on a card that is gone",
         "access point waits", "access point runs", "a network joins", "cable", "joined on the other card"])
 def test_the_warning_that_no_way_into_a_network_is_left(ap, auto, mode, stored, devices, goes, warns):
     view = {"ap": ap, "ap_auto": auto, "mode": mode, "home": ap == "lhpc-ap", "stored": stored, "devices": devices}
