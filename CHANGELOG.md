@@ -6,6 +6,8 @@
 - "No enabled radio in the hardware list": its "configure" link opens the Hardware page
 - "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
 - The online demo: a button beside another one in a form (Apply live, Daemon defaults beside Save) does what it says
+- A power cut right after a prebuilt binary was installed or updated no longer leaves empty program files, with a
+  stack that does not start
 
 ## 0.17.3
 
