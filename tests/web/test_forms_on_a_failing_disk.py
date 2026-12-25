@@ -26,6 +26,7 @@ FORMS = [
     ("/stacks/daemon/daemon-params/apply", {"radio": "r1", "dp_SF": "9"}),
     ("/backup/download", {}),
     ("/auto-install/ack", {}),
+    ("/stacks/meshcom/hmac/renew/recover", {}),
 ]
 FORMS += [("/action", {"op": op, "target": "daemon", "confirmed": "yes", "confirm_text": "daemon"})
           for op in ("install", "update", "build", "test", "clean", "uninstall")]

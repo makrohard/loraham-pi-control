@@ -714,6 +714,8 @@ class HmacOpsMixin:
                                     "process remains before applying again.")
         except reslock.ResourceBusy:
             return ActionResult(False, "HMAC recovery is busy — try again shortly.")
+        except reslock.LockOpenError as exc:                    # a full or read-only disk
+            return ActionResult(False, f"Cannot recover: {exc}")
 
     def _hmac_mark_failed(self, marker: dict, step_key, detail: str) -> bool:
         """End a run as `failed`, which does not block a retry. False when the marker could not be written."""
