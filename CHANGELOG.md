@@ -59,6 +59,7 @@
   goes on)
 - Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
   then joined the node at its next start
+- A Reticulum Connect that is declined or fails no longer removes a radio that was a member already; Remove takes it off
 - The RF log of Meshtastic decodes the default channel also with another modem preset than LongFast; before, it said that
   there is no key
 - The RF log of Meshtastic still decodes when a settings file of the node is damaged; before, it decoded nothing

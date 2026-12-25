@@ -316,6 +316,22 @@ def test_ctrl_c_right_after_the_joins_save_leaves_no_intent_behind(box, monkeypa
     assert saved[0] and _intent(box, "r1") == ""
 
 
+@pytest.mark.parametrize("how", ["declined", "failed", "failed job"])
+def test_a_connect_that_comes_to_nothing_keeps_an_earlier_membership(box, monkeypatch, how):
+    # r1 is a member that is not connected: its card offers Connect and Remove, and only Remove takes it off
+    from lhpc.core import reticulum_members
+    _owner_up(box)
+    reticulum_members._save_intent(box.svc, "r1", "r2")
+    box.node.unlisted = {"LoRa r1"}                                 # the node drops the attached interface
+    if how == "failed job":
+        rc = _connect_job(box, monkeypatch, "r1")[0]
+    else:
+        monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+        rc = cli.main(["stack", "start", "reticulum@r1", "--join", *(["--yes"] if how == "failed" else [])])
+    assert rc == (0 if how == "declined" else 1)
+    assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "r2")
+
+
 def test_a_join_of_the_owners_own_radio_is_refused_and_leaves_the_node_alone(box):
     _owner_up(box)
     assert cli.main(["stack", "start", "reticulum@r2", "--join"]) == 1
@@ -593,7 +609,7 @@ def test_a_connect_refused_while_the_node_restarts_keeps_the_membership(box, mon
     config = _rm._node_file(box.svc)
     before = config.stat().st_ino
     with _another_operation(box, monkeypatch, "restart", "r2"):
-        _rm.drop_join(box.svc, commands.Instance("r4"))
+        _rm.drop_join(box.svc, commands.Instance("r4"), "")
     assert joins or config.stat().st_ino == before
     assert (len(_member(box, "r4")), _intent(box, "r4")) == (joins, "r2")
 

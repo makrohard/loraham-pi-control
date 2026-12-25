@@ -352,11 +352,14 @@ def save_join(svc, sid: str, inst) -> tuple[bool, str]:
     return True, ""
 
 
-def drop_join(svc, inst) -> None:
+def drop_join(svc, inst, saved_before: str) -> None:
     """After a Connect: a radio without a member record goes through `teardown`, its saved intent included; one with a
-    record stays as it is. While another operation holds the node lock only the intent goes, under the config lock; with
-    that lock busy too, it stays. `reconcile` does not call this, so a member that fails there keeps its intent."""
+    record stays as it is, and so does one whose saved intent is what it was before this Connect (`saved_before`).
+    While another operation holds the node lock only the intent goes, under the config lock; with that lock busy too,
+    it stays. `reconcile` does not call this, so a member that fails there keeps its intent."""
     from .reslock import ResourceBusy
+    if instances.member_of(svc, STACK_ID, commands.own_rid(inst)) == saved_before:
+        return
     try:
         with svc._keys_guard("disconnect", STACK_ID, [NODE_LOCK]):
             if member_record(svc, inst.rid) is None:

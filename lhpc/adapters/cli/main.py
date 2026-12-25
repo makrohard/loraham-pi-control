@@ -1692,6 +1692,7 @@ def _run(argv: list[str] | None = None) -> int:
                 return 1
 
         if args.join:                               # Connect: the intent first (`lhpc stack start ... --join`)
+            saved_before = instances.member_of(svc, args.target, commands.own_rid(inst))
             ok, why = reticulum_members.save_join(svc, args.target, inst)
             if not ok:
                 why = f"Cannot connect {args.target}@{args.radio}: {why}"
@@ -1718,7 +1719,7 @@ def _run(argv: list[str] | None = None) -> int:
         rc = _render(res)
         ok = res.ok or manual_required_only(res.results)
         if args.join and not ok:
-            reticulum_members.drop_join(svc, inst)                     # clean up a failed Connect
+            reticulum_members.drop_join(svc, inst, saved_before)       # clean up a failed Connect
         notes = svc.start_notes(res)
         detail = " ".join([res.summary, *notes]).strip()
         jobresult.terminalize(svc.paths, web, aid, "done" if ok else "failed", detail=detail[:400])
@@ -1781,7 +1782,7 @@ def _run(argv: list[str] | None = None) -> int:
             if args.stack_action == "start":
                 from lhpc.core import reticulum_members
                 join = getattr(args, "join", False)
-                ok = True
+                saved_before = instances.member_of(svc, sid, commands.own_rid(inst)) if join else ""
                 try:
                     if join:
                         ok, msg = reticulum_members.save_join(svc, sid, inst)      # the intent, then the start joins
@@ -1791,8 +1792,8 @@ def _run(argv: list[str] | None = None) -> int:
                     return _start_flow(_run, args.stack, yes=args.yes, stop_cmds=svc.owner_stop_commands,
                                        stop_labels=svc.owner_stops, join=join)
                 finally:
-                    if join and ok:                # clean up a declined, interrupted or failed Connect
-                        reticulum_members.drop_join(svc, inst)
+                    if join:                       # clean up a declined, interrupted or failed Connect
+                        reticulum_members.drop_join(svc, inst, saved_before)
             return _apply_flow(_run, yes=args.yes)
         # Not through argparse's --help action: it calls sys.exit(0), so `lhpc stack || handle_error` would pass.
         # Every sibling (config, logs, build, daemon, ...) exits 2 on a missing argument; match them.

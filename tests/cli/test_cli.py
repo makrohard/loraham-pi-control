@@ -899,7 +899,7 @@ def test_the_held_radio_refusal_repeats_the_join(monkeypatch, capsys):
     from lhpc.core import reticulum_members
     _held_band(monkeypatch, tty=False)
     monkeypatch.setattr(reticulum_members, "save_join", lambda svc, sid, inst: (True, ""))
-    monkeypatch.setattr(reticulum_members, "drop_join", lambda svc, inst: None)
+    monkeypatch.setattr(reticulum_members, "drop_join", lambda svc, inst, saved_before: None)
     assert main(["stack", "start", "reticulum@r2", "--join"]) == 1
     assert "lhpc stack start reticulum@r2 --join --yes" in capsys.readouterr().out
 
