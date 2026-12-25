@@ -941,6 +941,21 @@ def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_no
     assert "[warn]" in asked.text or asked.find("div", class_="depnote-bad")
 
 
+def test_forget_of_the_network_in_use_waits_when_only_the_second_answer_comes(pc, monkeypatch):
+    svc, nm, _ = pc
+    _fresh(svc)
+    run, nm.mute = nm.run, {"active"}
+
+    def once(argv, *a, **kw):
+        res = run(argv, *a, **kw)
+        if argv[-1] == "--active":
+            nm.mute = set()
+        return res
+    monkeypatch.setattr(svc._system.runner, "run", once)
+    res = svc.network_forget(HOME, ask=True)
+    assert not nm.mute and not res.ok and res.data == {"reason": "wifi-state-unread"} and HOME in nm.profiles
+
+
 @pytest.mark.parametrize("answers_again", [True, False], ids=["the helper reads it", "the helper does not either"])
 def test_off_after_the_question_ends_the_access_point_also_without_an_answer(pc, answers_again):
     svc, nm, _ = pc
@@ -2443,11 +2458,13 @@ def test_switching_off_the_access_point_the_ssh_session_came_in_on_asks_first(cl
 
 
 @pytest.mark.parametrize("args", [("--look",), ("--ap", "off"), ("--ap", "remove"), ("--ap", "start")], ids=" ".join)
-@pytest.mark.parametrize("server, asks", [("203.0.113.9", True), ("2001:db8::99", True), ("192.168.7.2", False), ("", False)],
-                         ids=["not known", "IPv6, not known", "the cable", "no session"])
-def test_a_session_over_an_address_that_no_device_is_known_for_is_asked_about(cli, monkeypatch, tmp_path, args, server, asks):
+@pytest.mark.parametrize("server, table, asks", [
+    ("203.0.113.9", "none", True), ("2001:db8::99", "none", True), ("2001:db8::99", "if_inet6", True), ("192.168.7.2", "none", False), ("", "none", False)],
+    ids=["not known", "IPv6, no table", "IPv6, not in the table", "the cable", "no session"])
+def test_a_session_over_an_address_that_no_device_is_known_for_is_asked_about(cli, monkeypatch, tmp_path, args, server, table, asks):
     _put(cli, runs="start" not in args)
-    monkeypatch.setattr(cli_main, "_IF_INET6", str(tmp_path / "none"))
+    (tmp_path / "if_inet6").write_text(f"20010db8{'0' * 23}7 02 40 00 00   enp3s0\n")
+    monkeypatch.setattr(cli_main, "_IF_INET6", str(tmp_path / table))
     monkeypatch.setenv("SSH_CONNECTION", server and f"192.0.2.5 50000 {server} 22")
     rc, out = cli.run(*args, answer="n")
     assert ("this may end the SSH session you are in" in out, rc, cli.asked()) == (asks, int(asks), not asks)
