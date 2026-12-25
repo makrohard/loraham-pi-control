@@ -493,8 +493,8 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
         where = ", ".join(n["cidr"] for n in nets)
         return _render(ActionResult(False, f"This box is not in the network {cidr} now, but in: {where}") if cidr else
                        ActionResult(True, f"Already open to every network this box is in: {where}"))
-    if len(hit) > 1:
-        return _render(ActionResult(False, "This box is in more than one network that something is closed to. Nothing was changed",
+    if len(nets) > 1 and not cidr:
+        return _render(ActionResult(False, "This box is in more than one network: name the one to open to. Nothing was changed",
                                     next_commands=[f"lhpc network --open {n['cidr']}" for n in hit]))
     [net] = hit
     if net["closed"]:

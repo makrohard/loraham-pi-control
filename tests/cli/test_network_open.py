@@ -87,8 +87,17 @@ def test_with_several_networks_it_names_them_and_changes_nothing(box):
     box.lists("10.0.0.0/8", page=("10.0.0.0/8",))
     box.at(CABLE, WIFI)
     rc, out = box.run("--open", "--yes")
-    assert rc == 1 and f"--open {HOME}" in out and f"--open {CAMP}" in out and box.camp() == 0
+    assert rc == 1 and f"lhpc network --open {HOME}" in out and f"lhpc network --open {CAMP}" in out and box.camp() == 0
     assert box.run("--open", CAMP, "--yes")[0] == 0 and box.camp() == 2
+
+
+@pytest.mark.parametrize("args", [("--open",), ("--open", "--yes")])
+def test_with_several_networks_the_closed_one_is_not_picked_by_itself(box, args):
+    box.at(CABLE, WIFI)
+    rc, out = box.run(*args, answer="y")
+    assert rc == 1 and f"lhpc network --open {CAMP}" in out and f"--open {HOME}" not in out and not box.asked and box.camp() == 0
+    assert box.run("--open", CAMP, "--yes")[0] == 0 and box.camp() == 2
+    assert box.run(*args)[0] == 0                                          # open in both: nothing to name
 
 
 @pytest.mark.parametrize("args, says", [
@@ -125,8 +134,8 @@ def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypat
     box.at(*devices)
     gate = (False, "the firewall waits", ["sudo bash firewall-apply.sh"])
     monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": gate)
-    for says in (f"{CAMP} is not let in yet", "the firewall waits"):
-        rc, out = box.run("--open", "--yes")
+    for args, says in ((("--open", CAMP), f"{CAMP} is not let in yet"), (("--open",), "the firewall waits")):
+        rc, out = box.run(*args, "--yes")
         assert rc == 1 and says in out and "sudo bash firewall-apply.sh" in out and HOME not in out and box.camp() == 0
         out = box.run()[1]
         assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in out and f"{CAMP}: open" not in out
