@@ -243,7 +243,7 @@ def no_way_in(view: dict, goes: str) -> str:
             or (ap and ap != goes and (view["ap_auto"] or view["mode"] == "ap")) \
             or any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
         return ""
-    return ("No other network has Auto-join on" + ("" if ap == goes else ", and the access point is off" if ap else "")
+    return ("No other network that this box can join has Auto-join on" + ("" if ap == goes else ", and the access point is off" if ap else "")
             + ". Without a cable the box then has no connection" + (" until the next restart" if ap == goes and view["home"] else ""))
 
 

@@ -215,7 +215,7 @@ def _device(kind, network="", address="192.168.1.4/24"):
     ("lhpc-ap", True, "ap", [_wifi("Home", False)], [_device("wifi", "lhpc-ap")], "lhpc-ap", "until the next restart"),
     ("lhpc-hotspot", False, "client", [_wifi("Home")], [_device("vpn"), _device("cable", address="")], "Home", "has no connection"),
     ("lhpc-hotspot", False, "client", [_wifi("Home"), _wifi("Club")], [], "Home", ""),
-    ("lhpc-hotspot", False, "client", [_wifi("Home"), _wifi("Club", card="wlan1")], [_device("wifi", "Home")], "Home", "has no connection"),
+    ("lhpc-hotspot", False, "client", [_wifi("Home"), _wifi("Club", card="wlan1")], [_device("wifi", "Home")], "Home", "that this box can join has Auto-join on"),
     ("lhpc-hotspot", True, "client", [_wifi("Home")], [], "Home", ""),
     ("lhpc-hotspot", False, "ap", [_wifi("Home")], [], "Home", ""),
     ("lhpc-hotspot", True, "ap", [_wifi("Home")], [], "lhpc-hotspot", ""),

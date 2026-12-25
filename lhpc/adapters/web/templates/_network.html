@@ -31,7 +31,7 @@
   {% if locked %}<p class="muted" id="network-off-refused">It cannot be switched off from here: {{ nv.off_refused }}.</p>{% endif %}
   <p class="muted">{% if nv.mode == 'ap' and wifi_on %}With two Wi-Fi cards both run at the same time. Its devices use the internet of {{ wifi_on.network or wifi_on.label }}.
     {% elif nv.mode == 'ap' and not waits_for and cards|length > 1 and nv.stored|selectattr('autoconnect')|list %}The other Wi-Fi card joins a network with Auto-join by itself when one is in range.
-    {% elif nv.mode == 'ap' and not waits_for %}No known network has Auto-join on, so the box stays on its access point.
+    {% elif nv.mode == 'ap' and not waits_for %}No known network that this box can join has Auto-join on, so the box stays on its access point.
     {% elif nv.mode == 'ap' and nv.uplink %}The box does not look for its networks by itself while {{ nv.uplink.label }} is connected.
     {% elif nv.mode == 'ap' %}No network with Auto-join is joined. When nobody has used the access point for 10 minutes, the box looks for
       them, then every 10 minutes. A look switches the access point off for about half a minute; a network

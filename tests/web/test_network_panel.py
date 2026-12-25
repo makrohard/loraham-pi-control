@@ -505,7 +505,7 @@ def test_the_look_is_offered_while_the_access_point_runs_and_a_network_joins_by_
 @pytest.mark.parametrize("over, says", [
     ({}, "every 10 minutes. A look switches the access point off for about half a minute; a network that gives no address costs"),
     ({"uplink": {"label": "Cable"}}, "does not look for its networks by itself while Cable is connected"),
-    ({"looks": []}, "No known network has Auto-join on"),
+    ({"looks": []}, "No known network that this box can join has Auto-join on"),
     ({"looks": [], "devices": [_row("wifi", "wlan0"), _row("wifi", "wlan1")]}, "The other Wi-Fi card joins a network with Auto-join by itself"),
     ({"devices": [_row("wifi", "wlan0"), _row("wifi", "wlan1")]}, "every 10 minutes. A look switches"),        # it needs this card
 ], ids=["looks", "a cable", "none", "the other card is free", "bound to the access point's card"])
