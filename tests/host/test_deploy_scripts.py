@@ -691,6 +691,43 @@ def test_uninstall_default_preserves_config_removes_rest(tmp_path):
     assert log.index("disable lhpc-selfupdate.path") < log.index("stop lhpc-web.service")
 
 
+@pytest.mark.parametrize("cut", ["signal", "terminal-gone"])
+def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
+    """Ctrl-C or a dropped session while the files go: the uninstall still ends with a remainder that install.sh
+    and a second uninstall take, never with a half-removed root no command finishes. The fake `rm` that removes
+    src/ sends SIGTERM (`signal`), or waits until the test has closed the other end of the script's terminal, so
+    that every later progress line fails (`terminal-gone`)."""
+    import pty
+    import select
+    from threading import Thread
+    home = tmp_path / "home"; home.mkdir()
+    root, at_rm, closed = home / "loraham-pi-control", tmp_path / "rm-runs", tmp_path / "terminal-closed"
+    _deployment(root, unit_home=home)
+    fb = _fake_bin(tmp_path)
+    cut_cmd = 'kill -TERM "$PPID"' if cut == "signal" else (
+        f'touch "{at_rm}"; for _ in $(seq 100); do [ ! -e "{closed}" ] || break; sleep 0.1; done')
+    (fb / "rm").write_text(f'#!/usr/bin/env bash\ncase "$*" in *"/src") {cut_cmd} ;; esac\nexec /bin/rm "$@"\n')
+    (fb / "rm").chmod(0o755)
+    master, slave = pty.openpty()
+
+    def hang_up():                                    # reads what the script prints until `rm` runs, then hangs up
+        while not at_rm.exists():
+            if select.select([master], [], [], 0.05)[0]:
+                os.read(master, 4096)
+        os.close(master)
+        closed.touch()
+    if cut == "terminal-gone":
+        Thread(target=hang_up, daemon=True).start()
+    with os.fdopen(slave, "w") as tty:
+        r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb, stdout=tty if cut == "terminal-gone" else None)
+    if cut == "signal":
+        os.close(master)
+        assert r.returncode == 0, r.stdout + r.stderr
+    assert closed.exists() or cut == "signal"
+    assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"], r.stderr
+    assert [p.name for p in (root / "state").iterdir()] == ["graywolf"]
+
+
 def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):
     """Only bootstrap's `docs` + `README.md` LINKS go with a default uninstall: a real file or dir
     under those names is the operator's and stays."""

@@ -10,6 +10,8 @@
   stack that does not start
 - An install cut off by Ctrl-C or a dropped SSH session is rolled back and the web console it started is stopped, so
   the next install is no longer refused
+- An uninstall cut off the same way while it removes the files finishes, instead of leaving a folder that neither
+  `uninstall.sh` nor `install.sh` takes
 
 ## 0.17.3
 
