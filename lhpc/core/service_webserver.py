@@ -1564,7 +1564,7 @@ class WebserverOpsMixin:
         ev = self._ws_verify(cfg, proxies)
         if not ok:
             return ActionResult(False, "reset requested; loopback config invalid — remote "
-                                f"access not proven off ({msg})", data=ev)
+                                f"access not proven off ({msg}){kept}", data=ev)
         # Claim nothing while a saved proxy is still remote.
         remaining = [sid for sid, c in self.config().stackweb.items() if c.enabled and c.remote]
         detail = ([f"  disabled stack web-UI proxy: {sid}" for sid in disabled]
@@ -1617,22 +1617,22 @@ class WebserverOpsMixin:
                                         details=detail, data=ev)
                 if unread and not (remaining or console_exposed):
                     return ActionResult(False, "config reset and nginx reloaded, but the listeners can't be read — remote "
-                                        "access not proven off", details=detail, next_commands=["lhpc webserver verify"], data=ev)
+                                        f"access not proven off{kept}", details=detail, next_commands=["lhpc webserver verify"], data=ev)
                 what = ("the console listener" if console_exposed and not remaining
                         else "a stack web-UI proxy" if remaining and not console_exposed
                         else "the console listener and a stack web-UI proxy")
                 way_out = ("; Apply (`lhpc webserver apply`) restarts nginx to move it"
                            if console_exposed else "")
                 return ActionResult(False, f"config reset and nginx reloaded, but {what} is STILL "
-                                    f"bound remotely — remote access not proven off{way_out}", details=detail,
+                                    f"bound remotely — remote access not proven off{way_out}{kept}", details=detail,
                                     next_commands=["lhpc webserver apply"] if console_exposed else [],
                                     data=ev)
             return ActionResult(False, f"reset requested; nginx reload failed — remote access "
-                                f"not proven off ({rmsg})", details=detail, data=ev)
+                                f"not proven off ({rmsg}){kept}", details=detail, data=ev)
         ev["effective"] = {**ev.get("effective", {}), "remote_cessation_proven": False}
         _ws.store_checks(self._paths, ev)
         return ActionResult(False, "reset requested; nginx is not running — remote access "
-                            "not proven off (start/repair the service to prove it)",
+                            f"not proven off (start/repair the service to prove it){kept}",
                             details=detail, next_commands=["lhpc webserver verify"], data=ev)
 
     # --- the clock gate ---------------------------------------------------------------------

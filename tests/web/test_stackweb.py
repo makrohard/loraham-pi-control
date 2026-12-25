@@ -1629,10 +1629,8 @@ def test_reset_proves_cessation_when_the_restart_removes_the_console_and_a_stack
     assert res.data["effective"]["remote_cessation_proven"] is True
 
 
-def test_reset_keeps_the_consoles_port_while_another_program_holds_the_default_one(tmp_path, monkeypatch):
-    # nginx cannot move to a port that another program holds: a reload would change nothing, a restart would leave nginx
-    # down. What a reset is for, the end of remote access, needs no other port.
-    monkeypatch.delenv("INVOCATION_ID", raising=False)
+def _reset_svc_default_port_taken(tmp_path):
+    """The console is on the network on port 9000 with a stack page beside it; another program holds 8443."""
     svc = _reset_svc(tmp_path)
     cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=9000, remote_exposed=True, allowed_cidrs=["192.168.0.0/24"])
     other = Listener("ipv4", "127.0.0.1", 8443, 5)
@@ -1641,12 +1639,44 @@ def test_reset_keeps_the_consoles_port_while_another_program_holds_the_default_o
     fake.after_restart = [Listener("ipv4", "127.0.0.1", 9000, 8), other]
     svc = ControllerService(system=fake.system, paths=svc._paths)
     _with_a_remote_stack_proxy(svc)
+    return svc, fake
+
+
+def test_reset_keeps_the_consoles_port_while_another_program_holds_the_default_one(tmp_path, monkeypatch):
+    # nginx cannot move to a port that another program holds: a reload would change nothing, a restart would leave nginx
+    # down. What a reset is for, the end of remote access, needs no other port.
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    svc, _fake = _reset_svc_default_port_taken(tmp_path)
     res = svc.webserver_reset_defaults()
     assert res.ok and "stays on port 9000" in res.summary and "8443 is in use" in res.summary, res.summary
     saved = svc.config()
     assert (saved.webserver.bind, saved.webserver.port, saved.webserver.remote_exposed) == ("127.0.0.1", 9000, False)
     assert not saved.stackweb["meshcom@r1"].enabled
     assert webserver.read_applied(svc._paths)["console"]["port"] == 9000
+
+
+@pytest.mark.parametrize("why, says", [("console", "STILL bound remotely"), ("stopped", "nginx is not running"),
+                                       ("reload", "nginx reload failed"), ("unread", "listeners can't be read"),
+                                       ("invalid", "loopback config invalid")])
+def test_reset_that_proves_nothing_names_the_kept_port_too(tmp_path, monkeypatch, why, says):
+    # The console's page shows the summary alone.
+    monkeypatch.setenv("INVOCATION_ID", "x")                      # the managed console: no restart
+    svc, fake = _reset_svc_default_port_taken(tmp_path)
+    if why == "stopped":
+        svc._paths.under(*webserver.NGINX_PID).unlink()
+    elif why == "reload":
+        monkeypatch.setattr(webserver, "reload", lambda system, paths: ("failed", "no answer"))
+    elif why == "unread":
+        def reload(system, paths):
+            fake.listeners = []
+            return "reloaded", "nginx reloaded"
+        monkeypatch.setattr(webserver, "reload", reload)
+    elif why == "invalid":
+        monkeypatch.setattr(webserver, "stage_and_validate", lambda *a, **k: (False, "bad line", None))
+    res = svc.webserver_reset_defaults()
+    assert not res.ok and says in res.summary, res.summary
+    assert "stays on port 9000" in res.summary and "8443 is in use" in res.summary, res.summary
+    assert svc.config().webserver.port == 9000
 
 
 def test_reset_does_not_claim_cessation_while_a_stack_proxy_listener_survives(tmp_path, monkeypatch):
