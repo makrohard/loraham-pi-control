@@ -40,8 +40,7 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 `--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Access point: On / Off.** **On** ends no connection: the AP starts by itself when no network with **Auto-join** can be
-  joined. **Start it now** starts it at once and asks first. **Off** asks first while the AP runs, or when the
-  box does not join the network it is in by itself.
+  joined. **Start it now** starts it at once and asks first. **Off** asks first while the AP runs.
 - **Join** (SSID + password). With one Wi-Fi card, **Scan for networks** shows only while the box is not hosting its AP (the
   card cannot survey other channels then). A confirm page comes first, because a join on the access point's card
   ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the
@@ -80,8 +79,9 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   what, and you answer again. A stack page that loses it while the box joins stays closed there, and the panel names it.
   Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. While its
-  switch is on, a lost WLAN or a failed join (wrong password, network gone) brings the AP back within about a minute; after
-  **Off** nothing does before the next restart. On a joined network, the console uses the configured scheme and port (default
+  switch is on, the box is back within about a minute after a lost WLAN or a failed join (wrong password, network gone), on
+  such a network or as its AP; after **Off** the AP stays away until the next restart. On a joined network, the console uses the
+  configured scheme and port (default
   `https://<hostname>.local:8443`); on the AP, the same (default `https://10.42.0.1:8443`).
 - **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
   (`connection.autoconnect yes`). A join that worked switches it on. Switching it off asks first when the box would have no
@@ -118,7 +118,8 @@ settings, and what is connected stays connected.
   greyed out while other webserver settings are saved and not applied. On a box without a record of an Apply, the tick
   also opens what is only saved, to the networks saved for it; the question names both.
 - **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
-  stays off until you switch it on again, and the firewall's AP rules for it go off too.
+  stays off until you switch it on again, and the firewall's AP rules for it go off too. While the AP waits, **Off** asks
+  first when the box has only a Wi-Fi without **Auto-join** and knows no other that it joins by itself.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
   and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
   network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box
