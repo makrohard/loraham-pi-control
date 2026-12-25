@@ -200,6 +200,8 @@ def test_home_says_that_a_stopped_stacks_page_still_listens_only_when_it_was_see
     for text in (red.text, pill["title"]):
         assert ("still listens" in text, "may still listen" in text) == (read, not read)
     assert "9450" in red.text
+    said = {link.text for link in stopped.find("a", class_="wsurl")}
+    assert ("listener unverified" in said) is not read and "proxy not active — Apply" not in said, said
 
 
 def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_reasons_until_a_click(tmp_path, web, monkeypatch):

@@ -86,6 +86,8 @@
 - Home, the Hardware pages and an opened stack need about a quarter less computing time to show
 - A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
 - A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
+- Home's **Webserver** box, while the listening ports can't be read: a page says *listener unverified*, no longer *proxy
+  not active — Apply*
 - The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
   most they looked like any other button
 - Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
