@@ -66,7 +66,7 @@
 - The MeshCore chat node keeps 512 messages for an app that is away, as openHop does: the oldest channel messages go
   first; before, it kept all of them
 - After this update the pages of MeshCore, Graywolf and Meshtastic can say *Rebuild available*; they still start as built.
-  MeshCore's limit of 512 messages needs `lhpc build meshcore --yes`
+  MeshCore's limit of 512 messages needs `lhpc build meshcore --yes`, then a restart of MeshCore if it runs
 - An allowed-networks list that names everyone (`0.0.0.0/0`) and one more network: the firewall no longer lets only
   that network in
 - Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
