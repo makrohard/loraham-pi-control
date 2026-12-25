@@ -69,7 +69,7 @@ def test_the_monitor_names_the_address_with_the_saved_scheme(box, scheme):
     svc._invalidate_config()
     doc = parse(client.get("/stacks/controller/menu/webserver-row--monitor").get_data(as_text=True))
     line = next(li.text for li in doc.within(doc.by_id("webserver-row--monitor")).find("li") if "Local IP" in li.text)
-    assert f" {scheme}://192.168.7.5:8443/" in line
+    assert f" {scheme}://192.168.7.5:8443/" in line and "desired" in line        # saved: nginx may still run another one
 
 
 def test_every_page_of_every_stack_opens_on_its_saved_proxy_and_apply_keeps_it(box):

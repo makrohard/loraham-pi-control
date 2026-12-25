@@ -42,7 +42,7 @@
 - "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
 - Saving the +20 dBm permission stays on the radio it was saved for; on a box with two radios it went to the first one's
   switch, where the save looked undone
-- The Webserver Monitor names the box's address with `http://` when the console is served over plain `http`
+- The Webserver Monitor names the box's saved address with `http://` when the console is set to plain `http`
 - The online demo: a button beside another one in a form (Apply live, Daemon defaults beside Save) does what it says
 - A power cut in the seconds after a settings save no longer undoes that save at the next start
 - On a full disk `lhpc stack stop` and `lhpc kill` stop the stack instead of ending with a Python error
