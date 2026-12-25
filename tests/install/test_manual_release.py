@@ -93,7 +93,7 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
         b.asked.append(argv[-1])
         b.asking()
         number = next((n for n in (OWN, OTHER) if f"/v{n}" in argv[-1] or argv[-1].endswith(f"/meshtastic/{n}/json")), "")
-        body = ('{"urls": [{}]}' if "pypi.org" in argv[-1] else json.dumps({"assets": [{"name": "build.tar", "digest": f"sha256:{SHA}"}]}) if "/meshtastic/web/" in argv[-1]
+        body = ('{"info": {"version": "%s"}, "urls": [{}]}' % argv[-1].split("/")[-2] if "pypi.org" in argv[-1] else json.dumps({"assets": [{"name": "build.tar", "digest": f"sha256:{SHA}"}]}) if "/meshtastic/web/" in argv[-1]
                 else f"{SHA}  graywolf_{number}_arm64.deb\n")
         return CommandResult(0, f"{body}\n200" if number else "\n404", "")
 

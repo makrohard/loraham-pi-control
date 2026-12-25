@@ -3259,7 +3259,7 @@ def sideband(box, monkeypatch):
         if "pypi.org" not in argv[-1]:
             return run(self, argv, *a, **kw)
         box.asked.append(argv[-1].split("/")[-2])
-        return CommandResult(0, "\n404" if box.asked[-1] == GONE else '{"urls": [{}]}\n200', "")
+        return CommandResult(0, "\n404" if box.asked[-1] == GONE else '{"info": {"version": "%s"}, "urls": [{}]}\n200' % box.asked[-1], "")
 
     def pip(self, argv, *a, **kw):
         if "sbapp" not in argv[-1]:

@@ -93,6 +93,8 @@ def lookup(run, cid: str, number: str) -> tuple[str, str]:
     try:
         found = json.loads(body)
         if cid in _PYPI:                                    # pip checks each file against PyPI's own sha256
+            if (name := found["info"]["version"]) != number:                       # it answers for 2.7 with 2.7.0
+                return f"{where} names it {name}, not {number}: please enter it like that", ""
             return ("" if found["urls"] else f"version {number} has nothing to download at {where}"), ""
         sums = [str(a.get("digest") or "") for a in found["assets"] if a["name"] == "build.tar"]
     except (ValueError, KeyError, TypeError):

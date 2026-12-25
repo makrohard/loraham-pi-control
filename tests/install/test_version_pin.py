@@ -32,9 +32,9 @@ ANSWERS = {
     WEB.format("2.6.5"): ("200", _web()),                  # a release without the archive
     WEB.format("2.8.1"): ("403", '{"message": "rate limit"}'),
     WEB.format("2.8.0"): ("200", "<html>"),
-    PYPI.format("meshtastic", "2.7.10"): ("200", '{"urls": [{"filename": "x.whl"}]}'),
-    PYPI.format("sbapp", "2.3.1"): ("200", '{"urls": [{"filename": "x.whl"}]}'),
-    PYPI.format("sbapp", "2.3.0"): ("200", '{"urls": []}'),
+    PYPI.format("meshtastic", "2.7.10"): ("200", '{"info": {"version": "2.7.10"}, "urls": [{"filename": "x.whl"}]}'),
+    PYPI.format("sbapp", "2.3.1"): ("200", '{"info": {"version": "2.3.1"}, "urls": [{"filename": "x.whl"}]}'),
+    PYPI.format("sbapp", "2.3.0"): ("200", '{"info": {"version": "2.3.0"}, "urls": []}'),
 }
 RIGHT = [("graywolf", "graywolf", "0.14.12"), ("meshtastic", "meshtastic-web", "2.8.2"),
          ("meshtastic", "meshtastic-cli", "2.7.10"), ("reticulum", "sideband", "2.3.1")]
@@ -196,7 +196,7 @@ def test_a_running_console_sees_the_number_that_a_terminal_put_in_effect(box, mo
     terminal = ControllerService(system=RealSystem(), paths=box.svc._paths)
     for number in ("2.3.1", "2.3.1rc1"):
         box.svc.stacks()
-        monkeypatch.setitem(ANSWERS, PYPI.format("sbapp", number), ("200", '{"urls": [{}]}'))
+        monkeypatch.setitem(ANSWERS, PYPI.format("sbapp", number), ("200", '{"info": {"version": "%s"}, "urls": [{}]}' % number))
         assert terminal.save_config_bundle("reticulum", pins={"sideband": number}).ok and _on_manual(terminal, "sideband").ok
         assert f"sbapp=={number}" in _parts(box.svc, "reticulum", "sideband")[0]
 
@@ -237,3 +237,12 @@ def test_a_record_that_cannot_be_read_is_known_working(box, text):
     (box.svc._paths.under("state")).mkdir(exist_ok=True)
     box.svc._paths.under("state", "version-pins.json").write_text(text)
     assert box.svc.stacks() == before
+
+
+@pytest.mark.parametrize("part, short, name", [("meshtastic-cli", "2.7", "2.7.0"), ("sideband", "1.8", "1.8.0")])
+def test_a_shortened_number_is_refused_with_the_name_of_its_release(box, monkeypatch, capsys, part, short, name):
+    monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)
+    package = {"meshtastic-cli": "meshtastic"}.get(part, "sbapp")               # PyPI answers for 2.7 with 2.7.0
+    monkeypatch.setitem(ANSWERS, PYPI.format(package, short), ("200", '{"info": {"version": "%s"}, "urls": [{}]}' % name))
+    assert cli.main(["pin", part, short]) == 1 and box.pins() == {}
+    assert f"PyPI names it {name}, not {short}" in capsys.readouterr().out
