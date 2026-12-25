@@ -1113,7 +1113,7 @@ def test_the_page_before_start_it_now_says_that_the_way_back_needs_somebody_logg
     c = web(service_factory=lambda: svc)
     page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
     said = " ".join(page.text.split())
-    assert "the box joins HomeWiFi" in said and ("only while somebody is logged in at it" in said) is login
+    assert "the box has no other connection, it joins HomeWiFi" in said and ("only while somebody is logged in at it" in said) is login
     assert svc.network_ap_now().data["cuts"].get("login", False) is login
     assert ("only while somebody is logged in at it" in ap_switch.on_warning(svc.network_view())) is login       # the command's line
 

@@ -96,7 +96,7 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   that network is bound to), the box cannot see that network. So every 10
   minutes, and the first time right after a restart, it switches the AP off, tries to join, and is the AP again after about
   half a minute when there is nothing to join; a network that gives no address costs a good minute. It does not look while
-  the box has another connection, while a device is on the AP (`iw` station table), or in the 10 minutes after that or
+  the box is also on a cable, a modem, a USB network or another Wi-Fi card, while a device is on the AP (`iw` station table), or in the 10 minutes after that or
   after **Start it now**. The button asks, then looks at once, also while a device is on the AP.
 - **Join**, **Change password** and **Forget** for stored networks; **Forget** asks first for the network in use, and
   for another one with **Auto-join** when the box would have no way into a network then. It says when the console lets none of the box's other

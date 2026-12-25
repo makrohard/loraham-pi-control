@@ -199,8 +199,8 @@ def test_the_question_of_the_boxs_own_access_point_warns_in_red_too(panel, csrf,
     assert "stays without it" in " ".join(warned.text.split()) and "Pick another card" not in warned.text
 
 
-@pytest.mark.parametrize("joins, says, never", [(True, "the box joins HomeWiFi or another network with Auto-join", "joins a network"),
-                                                (False, "the box joins a network with Auto-join", "joins HomeWiFi")])
+@pytest.mark.parametrize("joins, says, never", [(True, "it joins HomeWiFi or another network with Auto-join", "joins a network"),
+                                                (False, "no other connection, it joins a network with Auto-join", "joins HomeWiFi")])
 def test_the_question_says_how_to_get_back(panel, csrf, monkeypatch, joins, says, never):
     monkeypatch.setattr(ControllerService, "network_ap_now", lambda self, apply=False, **kw: ActionResult(
         True, "Start?", data={"restart": False, "cuts": {"network": "HomeWiFi", "joins": joins}}))
