@@ -747,7 +747,8 @@ def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypat
         _console_runs_for(svc, "192.168.1.0/24", "10.42.0.0/24", "10.43.0.0/24")
         assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok
         nm.calls.clear()
-    assert "deleted" in "\n".join(svc.network_ap_off(remove=True).details)
+    asked = "\n".join(svc.network_ap_off(remove=True).details)
+    assert "deleted" in asked and "range it had before" in asked                # Remove does not know that range
     assert svc.network_ap_off(remove=True, apply=True).ok
     out, cfg = _helper(svc), svc.config()
     assert out["ok"] and "note" not in out and list(nm.profiles) == [HOME] and nm.did("modify") == []

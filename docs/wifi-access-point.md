@@ -120,7 +120,7 @@ settings, and what is connected stays connected.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
   and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
   network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box
-  itself.
+  itself. An address range that the access point had before a change stays in the lists: take it out by hand.
 - **Join** keeps a new network only when the join worked. From then on the box joins it by itself when it is in range.
 
 **Off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
