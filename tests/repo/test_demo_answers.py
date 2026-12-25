@@ -282,13 +282,13 @@ def boxes():
         return {"mode": v["mode"], "ap": v["ap"], "forms": forms(), "text": " ".join(cells.text.split()),
                 "devices": {cells.within(r).find("th")[0].text: " ".join(cells.within(r).find("td")[0].text.split()) for r in rows}}
     def switch_on(**typed):
-        page = ask("POST", "/network/ap-on", next(s for a, s in buttons(panel()) if a == "/network/ap-on"))[1]
-        asks = page.by_id("network-ap-psk") is not None
+        status, page = ask("POST", "/network/ap-on", next(s for a, s in buttons(panel()) if a == "/network/ap-on"))
+        asks, answers = page.by_id("network-ap-psk") is not None, [status]
         if asks:
-            ask("POST", "/network/ap-on", {**next(s for a, s in buttons(page) if a == "/network/ap-on"), **typed})
-        waits = seen()["mode"]
-        started = 200 if waits == "ap" else press("/network/ap")[0]        # On starts it on a card that is free
-        return [started, asks, seen(), [s["aria-label"] for s in page.find("select")] if asks else [], waits]
+            answers.append(ask("POST", "/network/ap-on", {**next(s for a, s in buttons(page) if a == "/network/ap-on"), **typed})[0])
+        if (waits := seen()["mode"]) != "ap":                              # On starts it on a card that is free
+            answers.append(press("/network/ap")[0])
+        return [answers, asks, seen(), [s["aria-label"] for s in page.find("select")] if asks else [], waits]
     for name in out["names"]:
         assert bridge.set_box(name) == "ok"
         svc = bridge._svc
@@ -600,14 +600,14 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
     ("two", "Wi-Fi card 1", True, "not connected · wlan0", "demo-wifi · 192.168.1.50/24 · wlan1")])
 def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card, asks, wifi_1, wifi_2):
     got = views["boxes"][box]
-    status, asked, on, dropdowns, waits = got["on"]
+    answers, asked, on, dropdowns, waits = got["on"]
     assert "name demo-wifi" in on["text"] and got["stored"] == ["demo-wifi", "demo-workshop"]
-    assert status == 200 and dropdowns == (["Wi-Fi card"] if asks else []) and (asked, waits) == (True, "ap" if asks else "client")
+    assert answers == [200] * (2 if asks else 3) and dropdowns == (["Wi-Fi card"] if asks else []) and (asked, waits) == (True, "ap" if asks else "client")
     assert (on["mode"], on["ap"], on["devices"][card]) == ("ap", "lhpc-hotspot", "used by the access point · wlan0")
     warned = " ".join(got["warned"].split())
     assert ("unless demo-wifi is in range" in warned and "To get back in, run lhpc network --ap start" in warned) is (box == "pc")
     assert got["off"][0] == 200 and (got["off"][1]["ap"], got["off"][1]["devices"][card]) == ("lhpc-hotspot", wifi_1)
-    assert got["again"][1] is False and got["again"][2]["mode"] == "ap"
+    assert got["again"][:2] == [[200] * (1 if asks else 2), False] and got["again"][2]["mode"] == "ap"
     assert got["removed"][0] == 200 and (got["removed"][1]["ap"], got["removed"][1]["devices"][card]) == ("", wifi_1)
     for step in (on, got["off"][1], got["removed"][1]):
         assert step["devices"].get("Wi-Fi card 2", "") == wifi_2
