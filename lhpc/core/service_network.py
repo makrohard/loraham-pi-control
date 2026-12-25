@@ -466,8 +466,7 @@ class NetworkOpsMixin:
                 "asks your router for its local DNS name during the join (works on most "
                 "home routers, whatever their domain) — the exact phone address appears "
                 "in the join outcome on this panel, with the plain IP as the fallback",
-                "  [self-heal] wrong password / network gone -> the box is back as its "
-                "own AP within about a minute",
+                f"  [self-heal] wrong password / network gone -> {ap_switch.BACK}",
             ]
             if not runs:
                 details = ap_switch.join_details(self, label, bool(ssid), details[2], card, home)
@@ -675,7 +674,7 @@ class NetworkOpsMixin:
             own_card = net_devices.wifi_card(self) if home or not card else ""
             card = card or own_card
             back = ("the box's own access point was not touched" if home and card != own_card else
-                    "the box returns as its own AP" if ap_switch.own_ap_waits(self) else
+                    ap_switch.BACK if ap_switch.own_ap_waits(self) else
                     "the box goes back to a Wi-Fi it knows, if one is in range")
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
@@ -898,12 +897,7 @@ class NetworkOpsMixin:
             return ActionResult(False, "no forgettable Wi-Fi network with that id "
                                        "(the AP profile is never removable)")
         if ask and (act := self._nm_active(only=uuid)):
-            then = ("the box is back as its own AP then" if act["device"] == net_devices.wifi_card(self)
-                    and ap_switch.own_ap_waits(self) else "it is the box's only connection"
-                    if net_devices.only_connection(self.network_view()["devices"], act["device"], set()) else "")
-            return ActionResult(True, f"Forget '{target['name']}'?", data={"ask": True}, details=[
-                "  [warn] the box uses this network now: the connection ends, and its password is deleted",
-                *(f"  [warn] {what}" for what in (then, open_network.kept(self)) if what)])
+            return ap_switch.forget_question(self, target["name"], act["device"])
         stack, err = self._net_op_lock("network-forget", target["name"])
         if err:
             return ActionResult(False, f"Cannot forget: {err}")

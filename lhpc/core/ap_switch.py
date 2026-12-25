@@ -206,6 +206,9 @@ def own_ap_waits(svc) -> bool:
     return svc.network_supported() and net_devices.ap_starts(svc, svc._nm_connections())
 
 
+BACK = "the box is back within about a minute: on a network it joins by itself, or as its own AP when none is in range"
+
+
 def join_details(svc, label: str, new: bool, find: str, card: str, its_card: bool) -> list:
     """What the question before a join says while the box's own access point does not run on that card, or the box has none.
     `its_card`: that access point's card is the one that joins."""
@@ -215,7 +218,7 @@ def join_details(svc, label: str, new: bool, find: str, card: str, its_card: boo
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
             "  [fails] the box's own access point is not touched" if home and not its_card else
-            "  [fails] the box is back as its own AP within about a minute" if own_ap_waits(svc) else
+            f"  [fails] {BACK}" if own_ap_waits(svc) else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
 
@@ -253,6 +256,19 @@ def _comes_back(view: dict) -> list:
     """The stored Wi-Fi networks the box joins by itself once its access point is off; one that is joined already, on the
     other card, is no new way to the box."""
     return [c["name"] for c in _joins(view) if not c["active"]]
+
+
+def forget_question(svc, name: str, card: str) -> ActionResult:
+    """Asked before the network `name`, in use on `card`, is forgotten: what the box does then."""
+    view = svc.network_view()
+    then = ("the box is back as its own AP then" if card == net_devices.wifi_card(svc) and own_ap_waits(svc) else
+            "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
+    joins = " or ".join(_comes_back(view))
+    return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[
+        "  [warn] the box uses this network now: the connection ends, and its password is deleted",
+        *(f"  [warn] {what}" for what in (then, open_network.kept(svc)) if what),
+        *([f"  [then] if {joins} is in range, the box joins it by itself instead; the console answers there only if its settings "
+           "let that network in"] if joins else [])])
 
 
 def on_warning(svc, view: dict) -> str:

@@ -34,6 +34,7 @@ from lhpc.core.services import ControllerService
 
 CARD, STICK, PSK = "wlp2s0", "wlx7", "correct horse 7"
 HOME, HOTSPOT = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+CLUB = "33333333-3333-3333-3333-333333333333"
 ACTIONS = ControllerService._NET_ACTIONS
 RANK, AUTO, USED = "connection.autoconnect-priority", "connection.autoconnect", "connection.timestamp"
 NOBODY, SOMEBODY = (0, ""), (0, "Station aa:bb:cc:dd:ee:ff (on wlp2s0)\n")      # iw: who is on the access point
@@ -1473,6 +1474,31 @@ def test_the_boxs_own_access_point_is_promised_as_the_way_back_only_while_its_sw
     assert ("own AP" in error, "goes back to a Wi-Fi it knows" in error) == (switch == "on", switch == "off")
 
 
+@pytest.mark.parametrize("auto", ["yes", "no"], ids=["joins by itself", "Auto-join off"])
+def test_another_known_network_is_named_before_the_boxs_own_access_point(pc, auto):
+    """NetworkManager ranks it higher, so the operator would look for an access point that does not come."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.profiles[CLUB], nm.on = {"connection.id": "Club", AUTO: auto}, HOME
+    _fresh(svc)
+    forget = svc.network_forget(HOME, ask=True).details
+    assert any("own AP" in line for line in forget)
+    assert any("if Club is in range, the box joins it by itself instead" in line for line in forget) is (auto == "yes")
+
+
+@pytest.mark.parametrize("on", [HOME, HOTSPOT], ids=["on another network", "on its own AP"])
+def test_a_join_that_fails_promises_a_known_network_before_the_own_access_point(pc, on):
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.profiles[HOME][AUTO], nm.on = "yes", on
+    _fresh(svc)
+    asked = "\n".join(svc.network_connect(ssid="Club").details)
+    nm.ups = ["fails"]
+    assert svc.network_connect(uuid=HOME, apply=True).ok
+    for text in (asked, _helper(svc)["error"]):
+        assert "on a network it joins by itself, or as its own AP when none is in range" in text
+
+
 def test_a_switched_off_access_point_can_be_removed_with_only_a_cable(pc):
     svc, nm, _ = pc
     _made(svc, nm)
@@ -1548,9 +1574,6 @@ def test_a_second_card_that_is_not_managed_changes_nothing(two):
     nm.iw, nm.profiles[HOME][AUTO] = NOBODY, "yes"
     nm.calls.clear()
     assert svc._network_watch_tick()[0] and [c[4] for c in nm.did("up")] == [CARD]
-
-
-CLUB = "33333333-3333-3333-3333-333333333333"
 
 
 @pytest.mark.parametrize("order", [(CARD, STICK), (STICK, CARD)], ids=["its card first", "the other first"])
