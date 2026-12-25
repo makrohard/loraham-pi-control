@@ -134,6 +134,26 @@ def test_upstream_update_fetches_verifies_and_remarks_built(tmp_path, monkeypatc
     assert not calls
 
 
+@pytest.mark.parametrize("command", [("--source", "stable"), ("--upstream",)])
+def test_the_update_command_installs_the_newest_release(tmp_path, monkeypatch, command):
+    from lhpc.adapters.cli import main as cli_main
+    svc = _svc(tmp_path, installed="0.14.12")
+    _cache(svc, "0.15.0")
+    fetched = []
+
+    class R:
+        returncode = 0; stdout = ""; stderr = ""
+
+    def run(argv, timeout=None, env=None):
+        fetched.extend([argv[3:]] if argv[0] == "bash" else [])
+        return R()
+    monkeypatch.setattr(svc._system.runner, "run", run)
+    monkeypatch.setattr(ControllerService, "stack_running", lambda self, t: False)
+    monkeypatch.setattr(cli_main, "ControllerService", lambda *a, **k: svc)
+    assert cli_main.main(["update", "graywolf", *command, "--yes"]) == 0
+    assert fetched == [["0.15.0", "--from-upstream"]]
+
+
 def test_default_fetch_path_is_unchanged_no_upstream_flag(tmp_path):
     """The image/auto-install fetch (no --from-upstream) still requires the reviewed table
     entry — the upstream mode is opt-in and never the default."""

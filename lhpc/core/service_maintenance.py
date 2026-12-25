@@ -775,7 +775,7 @@ class MaintenanceOpsMixin:
         if not apply:
             return ActionResult(True, f"Update plan for '{target}': fetch upstream {version} "
                                       "(verified against its checksums.txt) and restart.",
-                                next_commands=[f"lhpc update {target} --source stable --yes"])
+                                next_commands=[f"lhpc update {target} --source stable --yes"], data={"changes": 1})
         # Under the task admission, so that a build or clean cannot race the fetch.
         from . import reslock
         try:
