@@ -68,7 +68,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   in a network where everybody can open LHPC or a stack page without a login, Home names both in a red box, and also
   when only a range of that network's addresses can.
 - **A new network.** When the box is in a network with private addresses that nothing opened lets in, by cable or
-  Wi-Fi and also after a **Join** without the tick, Home asks whether to open to it, once for each such network.
+  Wi-Fi and also after a **Join** without the tick, Home asks whether to open to it, once for each such network; not
+  before something was opened to a network, nor while other webserver settings wait for an Apply.
   **Open** does what the tick does, at once; **Not now** opens nothing. [`lhpc network --open`](cli.md#network)
   does it in a terminal, also in a network with public addresses. Home never asks about a network with public
   addresses, a VPN or a modem. Of a card with two addresses LHPC sees the first.
