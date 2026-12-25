@@ -35,6 +35,7 @@ HTTPS_UP=0
 MANUAL_STEPS=""          # mandatory operator commands, printed as ONE block at the very bottom
 ROLLBACK_ARMED=0
 TARGET_CHECKED=0         # the root was there, and "Target safety" let in what it holds
+DOC_LINKS="docs README.md"   # bootstrap's links into src/, without those that were there before
 TARGET_CREATED=0         # this run made the root
 CREATED_LINK=""
 CREATED_UNITS=""
@@ -142,7 +143,9 @@ if [ -e "$TARGET_DIR" ]; then
 		case "$_n" in
 			config|backups|.lhpc-root|profiles|state) no_symlink "$_e" ;;
 			# doc links an older default uninstall left (dangling); bootstrap re-creates them
-			docs|README.md) [ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing." ;;
+			docs|README.md)
+				[ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing."
+				DOC_LINKS="${DOC_LINKS/"$_n"/}" ;;
 			*) die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing." ;;
 		esac
 	done
@@ -199,7 +202,7 @@ rollback() {
 		rm -rf -- "${TARGET_DIR:?}"
 	elif [ "$TARGET_CHECKED" -eq 1 ]; then
 		for sub in src venv logs build bin systemd; do rm -rf -- "${TARGET_DIR:?}/${sub}"; done
-		for sub in docs README.md; do [ ! -L "$TARGET_DIR/$sub" ] || rm -f -- "$TARGET_DIR/$sub"; done
+		for sub in $DOC_LINKS; do [ ! -L "$TARGET_DIR/$sub" ] || rm -f -- "$TARGET_DIR/$sub"; done
 		# "Target safety" let only app data into state/: the rest is what this run made in it (the started console's run/
 		# and locks/), which the next install and the uninstall would both refuse.
 		for _e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do

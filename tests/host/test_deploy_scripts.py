@@ -715,6 +715,26 @@ def test_install_rollback_over_a_remainder_leaves_state_as_it_found_it(tmp_path)
         assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
 
 
+@pytest.mark.parametrize("before", [("docs",), ("README.md",), ("docs", "README.md")], ids="+".join)
+def test_a_failed_install_removes_the_doc_links_it_made_and_no_other(tmp_path, before):
+    """An older uninstall left doc links. The run is interrupted when both links are there (the fake `systemctl` makes
+    the missing one, as bootstrap does)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    _remainder(root)
+    for name in before:
+        (root / name).symlink_to(f"src/loraham-pi-control/{name}")
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb)
+    (fb / "systemctl").write_text('#!/usr/bin/env bash\n[ "$2 $3" != "enable --now" ] || for n in docs README.md; do '
+                                  f'[ -L "{root}/$n" ] || ln -s "src/x/$n" "{root}/$n"; echo "$n" >> "{tmp_path}/linked"; done\n')
+    (fb / "loginctl").write_text('#!/usr/bin/env bash\nkill -TERM "$PPID"\n')
+    r = _run(INSTALL, ["--target", str(root), "--no-path"], home, fb)
+    assert r.returncode != 0 and "rollback done" in r.stderr and (tmp_path / "linked").exists(), r.stdout + r.stderr
+    assert {p.name for p in root.iterdir() if p.is_symlink()} == set(before)
+
+
 def test_a_failed_install_leaves_a_root_alone_that_it_neither_checked_nor_made(tmp_path):
     """The root is not there when "Target safety" looks, and there a moment later, with settings and a program (the fake
     `mkdir` makes it first): the install stops, and its rollback removes none of it."""
