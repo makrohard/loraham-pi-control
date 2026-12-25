@@ -674,7 +674,7 @@ class ParamsConfigMixin:
                                                        modes, _live_seen, inst))
         try:
             _commit_config(self._paths, targets, held=self._holds_config_exclusive())
-        except ConfigError as exc:
+        except (ConfigError, PathContainmentError, OSError) as exc:      # OSError: a full or read-only disk
             return ActionResult(False, f"Config not saved for '{target}'.", details=[str(exc)],
                                 data={"reason": exc.reason} if getattr(exc, "reason", "") else {})
         self._invalidate_config()               # saved operator/remotes visible immediately

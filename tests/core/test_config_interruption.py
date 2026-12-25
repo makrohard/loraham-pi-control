@@ -18,8 +18,10 @@ import pytest
 
 from interrupts import FAILURES, durable_writes, run_interrupted, tree
 from lhpc.core import config as cfgmod
+from lhpc.core import runtime_fs
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
 pytestmark = pytest.mark.safety("config-transaction")
@@ -233,3 +235,26 @@ def test_a_recovery_whose_removal_is_not_safe_on_disk_is_not_finished(tmp_path, 
         outcome, events = _watch(tmp_path, monkeypatch, recover)
         assert outcome is cfgmod.ConfigRecovery.RECOVERED
         assert ("fsync", folder) in events[:events.index(_JOURNAL)], events
+
+
+@pytest.mark.parametrize("failure", ["ENOSPC", "EIO"])
+@pytest.mark.parametrize("point", range(len(POINTS)), ids=[f"{w}:{p}" for w, p in POINTS])
+def test_a_save_the_disk_refuses_answers_with_the_reason(tmp_path, point, failure):
+    """A full or failing disk is an answer to the page and the command line, never an exception out of the service."""
+    svc = _seeded(tmp_path)
+    _, outcome = run_interrupted(tmp_path, lambda: _save(svc), fail_at=point, exc=FAILURES[failure])
+    assert isinstance(outcome, ActionResult), outcome
+    assert not outcome.ok and FAILURES[failure]().strerror in " ".join(outcome.details), outcome.details
+
+
+def test_a_save_on_a_read_only_disk_answers_with_the_reason(tmp_path, monkeypatch):
+    """There the config lock's own file is the first that cannot be opened, before any durable write."""
+    svc = _seeded(tmp_path)
+    before = tree(tmp_path, skip=SKIP)
+
+    def refused(paths, path):
+        raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+    monkeypatch.setattr(runtime_fs, "open_lock", refused)
+    r = _save(svc)
+    assert not r.ok and os.strerror(errno.EROFS) in " ".join(r.details), r.details
+    assert tree(tmp_path, skip=SKIP) == before

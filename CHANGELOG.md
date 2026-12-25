@@ -35,6 +35,8 @@
   then joined the node at its next start
 - Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
   or says that nothing was changed
+- A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
+  traceback from `lhpc config`
 
 ## 0.17.3
 
