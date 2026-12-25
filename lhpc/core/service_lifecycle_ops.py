@@ -1500,7 +1500,7 @@ class LifecycleOpsMixin:
         return any(venv.glob("python3*/site-packages/loraham_rns/framing.py"))
 
     def _reticulum_internet_verdict(self, order, band: str, inst=None) -> tuple[str, str]:
-        """`(sentence, reason token)` of the check across the Internet interface's values, both "" when nothing refuses
+        """`(sentence, reason token)` of the checks of the airtime limits and the Internet interface, both "" when nothing refuses
         or the RNS node is not in the order. The token is `reticulum_interfaces.reason()`'s, or "secrets-unreadable".
 
         The values must resolve as in the config generation, else a restart stops the node and is refused then: a
@@ -1509,7 +1509,9 @@ class LifecycleOpsMixin:
         if not any(c.id == _ri.NODE_ID for _stack, c in order):
             return "", ""
         vals = {n: (self._resolved_param_value(_ri.STACK_ID, "file", _ri.NODE_ID, n, band, inst) or "")
-                for n in (_ri.ENABLED, _ri.HOST, _ri.PORT, _ri.NETNAME)}
+                for n in (*_ri.AIRTIME, _ri.ENABLED, _ri.HOST, _ri.PORT, _ri.NETNAME)}
+        if why := _ri.airtime_problem(vals, self._panel_owned(_ri.STACK_ID, inst)):
+            return why, _ri.REASON_AIRTIME
         if not _ri.enabled(vals[_ri.ENABLED]):
             return "", ""
         try:
