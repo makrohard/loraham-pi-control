@@ -939,6 +939,25 @@ def test_a_refused_access_point_asks_again_with_the_tick_as_it_was_set(pc, web, 
     assert fields["allow_console"] is typed
 
 
+@pytest.mark.parametrize("access", ["local-open-remote-auth", "no-auth"])
+def test_a_refused_access_point_greys_a_tick_that_cannot_be_followed_any_more(pc, web, csrf, access):
+    """Web server settings were saved in another tab after the question: the page shows the tick off, and goes on without it."""
+    svc, nm, _ = pc
+    _without_login(svc, access, "auth-everywhere")
+    nginx_fixture.runs_saved(svc)
+    c = web(service_factory=lambda: svc)
+    config.save_webserver_config(svc._paths, allowed_cidrs=["10.0.0.0/8"])
+    svc._invalidate_config()
+    sent = {"_csrf": csrf(c), "confirmed": "yes", "ssid": "shack-pc", "psk": PSK, "without_login": "console"}
+    asked, fields = _question(c, {**sent, "allow_console": "1"})
+    [tick] = asked.find("input", name="allow_console")
+    said = asked.by_id("network-refused").text
+    assert "clear the tick" in said and ".." not in said
+    assert tick.has_attr("disabled") and fields["allow_console"] is False and HOTSPOT not in nm.profiles
+    c.post("/network/ap", data=sent)
+    assert HOTSPOT in nm.profiles
+
+
 @pytest.mark.parametrize("to, sent, limits", [
     ("/network/ap-on", {}, ("8", "63", True)), ("/network/connect", {"ssid": "Club"}, (None, None, False)),
     ("/network/password", {"uuid": HOME}, ("8", "64", True))])

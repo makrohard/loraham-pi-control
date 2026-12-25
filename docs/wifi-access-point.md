@@ -66,7 +66,7 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   does it in a terminal, also in a network with public addresses. Home never asks about a network with public
   addresses, a VPN or a modem. Of a card with two addresses LHPC sees the first.
 - **To close a network again**, take it out of the Allowed CIDRs on the Webserver page and on each stack page. Home
-  does not ask about it again.
+  asks about it at most once more.
 - **Something open without a login.** When the console or a stack page has access `no-auth` (`http` always has), the
   tick stands in a red box that names what everybody in that Wi-Fi could open; Home names it in red above **Open**.
   Ticked or answered with **Open**, that network is added to all of it and applied as above, without the Webserver

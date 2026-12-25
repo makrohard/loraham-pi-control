@@ -126,7 +126,7 @@ def _refusal(svc, allow_console: bool, can: str, without_login) -> ActionResult 
                             next_commands=["sudo apt install -y dnsmasq-base"], data={"reason": "dnsmasq-missing"})
     if allow_console and (why := open_network.refusal(svc, ap_network.effective(svc), without_login, first=True)):
         return ActionResult(False, f"Cannot open the console to the access point: {why}"
-                                   + (" Or clear the tick." if why == open_network.UNAPPLIED else
+                                   + (" Or clear the tick" if why == open_network.UNAPPLIED else
                                       ". Change that on the Webserver page, or clear the checkbox"),
                             data={"reason": ap_network.REASON_CONSOLE})
     return None

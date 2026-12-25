@@ -2251,7 +2251,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 # and the password empty.
                 plan = plan or switch(apply=False)
                 # The tick is on at first also beside the names of what has no login: this access point is a way to the box.
-                shown = {**plan.data, "allow_console": form["allow_console"] if res else not plan.data.get("why_not"), "picked": form["card"]}
+                shown = {**plan.data, "allow_console": (form["allow_console"] or not res) and not plan.data.get("why_not"), "picked": form["card"]}
                 if res and shown.get("make"):
                     shown["ssid"] = form["ssid"]
                 return render_template("network_confirm.html", op_target=op, uuid="", refused=res, plan=shown,
