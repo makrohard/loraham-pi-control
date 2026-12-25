@@ -459,3 +459,22 @@ def test_a_message_that_cannot_be_stored_evicts_none(tmp_path, monkeypatch):
     store._db().execute("DROP TRIGGER disk_full")
     assert store.push_message({"text": "newer", "is_channel": True}) and store.pop_message()["text"] == "newer"
     store.close()
+
+
+async def test_a_flush_names_the_columns_it_fills(tmp_path):
+    """The channels' columns stand in another order in the file: name and secret still go into their own."""
+    import sqlite3
+
+    from openhop_core.companion.channel_store import ChannelStore
+    from openhop_core.companion.models import Channel
+    os.makedirs(os.path.dirname(db_path(tmp_path)))
+    with contextlib.closing(sqlite3.connect(db_path(tmp_path))) as conn:
+        conn.execute("CREATE TABLE channels (idx INTEGER PRIMARY KEY, secret BLOB NOT NULL, name TEXT NOT NULL)")
+        conn.commit()
+    companion, store = SimpleNamespace(channels=ChannelStore(4)), CompanionStore(db_path(tmp_path))
+    companion.channels.set(1, Channel(name="Lab", secret=bytes(range(16))))
+    store.open()
+    store.save_channels(companion)
+    store.close()
+    with contextlib.closing(sqlite3.connect(db_path(tmp_path))) as conn:
+        assert conn.execute("SELECT name, secret FROM channels WHERE idx=1").fetchone() == ("Lab", bytes(range(16)))
