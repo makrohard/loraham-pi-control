@@ -10,6 +10,7 @@ import types
 import pytest
 
 from lhpc.core import gps as _gps
+from lhpc.core import system_box
 from lhpc.core.config import save_gps
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -336,7 +337,7 @@ def test_auto_probes_live_without_touching_config(tmp_path, monkeypatch):
     assert svc.gps_monitor()["state"] == "auto-off"
     monkeypatch.setattr(_gps, "local_gpsd_listening", lambda: True)
     monkeypatch.setattr(_gps, "gpsd_snapshot",
-                        lambda h, p, timeout=2.5: {**_EMPTY, "ok": True, "state": "3d",
+                        lambda h, p, **k: {**_EMPTY, "ok": True, "state": "3d",
                                                    "lat": 1.0, "lon": 2.0})
     m = svc.gps_monitor()
     assert m["state"] == "3d" and m["resolved_source"] == "gpsd"
@@ -365,6 +366,63 @@ def test_gpsd_source_unreachable_is_unavailable_and_never_raises(tmp_path):
     with _refusing_port() as port:
         m = _svc(tmp_path, source="gpsd", host="127.0.0.1", port=port).gps_monitor()
     assert m["state"] == "unavailable" and m["label"] == "gpsd unavailable" and not m["nmea_ok"]
+
+
+# --- the state alone, for the GNSS pin (`system_box.gnss`, `state_only`) ----------------------------------
+
+def _read(monkeypatch, fake_clock, script):
+    monkeypatch.setattr(_gps.time, "monotonic", fake_clock.monotonic)
+    monkeypatch.setattr(_gps, "_gpsd_lines", _scripted_read(fake_clock, script))
+    _gps._SKY_MEMO.clear()
+    start = fake_clock.monotonic()
+    got = _gps.gpsd_snapshot("gpsd.test", 2947, state_only=True)
+    return got["state"], round(fake_clock.monotonic() - start, 3)
+
+
+@pytest.mark.parametrize("script, state, ended", [
+    ([(0.0, DEV_A), (0.3, _tpv(3)), (1.0, _tpv(3))], "3d", 0.3),                           # ends at the first 3D fix
+    ([(0.0, DEV_A), (0.3, _tpv(1)), (0.1, _tpv(3))], "3d", 0.4),                           # not at a report without one
+    ([(0.0, DEV_A), (0.3, _tpv(2)), (0.1, _tpv(3))], "3d", 0.4),                           # nor at 2D
+    ([(0.0, DEV_A), (0.3, _tpv(2))], "2d", 2.5),
+    ([(0.0, DEV_A), (0.3, _tpv(1))], "no-fix", 2.5),
+    ([(0.0, DEV_A)], "gpsd-no-data", 2.5),
+    ([(0.0, DEV_AB), (0.3, _tpv(3)), (0.6, _tpv(3, device="/dev/ttyACM1"))], "ambiguous", 2.5),
+])
+def test_a_state_read_ends_at_a_3d_fix_and_never_waits_for_satellites(fake_clock, monkeypatch, script, state, ended):
+    assert _read(monkeypatch, fake_clock, script) == (state, ended)
+
+
+def test_a_state_read_leaves_no_satellite_list_for_the_monitor(fake_clock, monkeypatch):
+    """It can end within gpsd's burst of growing lists: a part of one must not become the Monitor's list."""
+    assert _read(monkeypatch, fake_clock, [(0.0, DEV_A), (0.2, _sky([_sat(3)])), (0.1, _tpv(3))])[0] == "3d"
+    assert _gps._SKY_MEMO == {}
+
+
+def test_the_pins_state_is_the_monitors_state_and_label(tmp_path, monkeypatch):
+    monkeypatch.setattr(_gps, "local_gpsd_listening", lambda: False)
+    assert system_box.gnss(_svc(tmp_path)) == {"state": "auto-off", "label": _gps.monitor_label("auto-off")}
+    svc = _svc(tmp_path / "g", source="gpsd", host="127.0.0.1", port=2947)
+    asked = []
+
+    def snapshot(state):
+        return lambda h, p, **k: (asked.append(k), {**_EMPTY, "ok": True, "state": state})[1]
+    monkeypatch.setattr(_gps, "gpsd_snapshot", snapshot("no-fix"))
+    assert system_box.gnss(svc) == {"state": "no-fix", "label": "no fix"} and asked == [{"state_only": True}]
+    monkeypatch.setattr(_gps, "gpsd_snapshot", snapshot("gpsd-no-data"))
+    assert system_box.gnss(svc) == {"state": "", "label": ""}                     # it may only be waking its receiver
+
+
+def test_the_pins_state_never_opens_a_direct_receiver(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, source="nmea", device="/dev/ttyACM0", nmea_baud=9600)
+    monkeypatch.setattr(ControllerService, "_gps_monitor_nmea", lambda self: pytest.fail("the Monitor's read ran"))
+    monkeypatch.setattr(ControllerService, "_gps_direct_sample", lambda self, plan: pytest.fail("the receiver was opened"))
+    monkeypatch.setattr(ControllerService, "_all_gps_feed_ids", lambda self: {"meshcom-gps"})
+    monkeypatch.setattr(_gps, "feed_state_dirs", lambda paths, consumer: ["/run/a", "/run/b"])
+    monkeypatch.setattr(ControllerService, "_gps_feed_monitor", lambda self, consumer, state_dir="": None)
+    assert system_box.gnss(svc) == {"state": "", "label": ""}                     # no feed runs: only the Monitor can tell
+    monkeypatch.setattr(ControllerService, "_gps_feed_monitor", lambda self, consumer, state_dir="":
+                        {"ok": True, "state": "2d"} if state_dir == "/run/b" else None)
+    assert system_box.gnss(svc) == {"state": "2d", "label": "2D fix"}
 
 
 def test_gps_nmea_is_a_plain_list_and_gpsd_only(tmp_path, monkeypatch):

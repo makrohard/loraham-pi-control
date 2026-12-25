@@ -121,7 +121,7 @@ class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
     daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), an installed stack
     has its source folders, and the Time page's two stored times read as on a Pi 5: its hardware clock, and
-    fake-hwclock's hourly save. nmcli is installed (network_sim.py answers it). Everything else: the stock fake."""
+    fake-hwclock's hourly save. The host figures behind the System box's folded lines are system_sim's. nmcli is installed (network_sim.py answers it). Everything else: the stock fake."""
 
     _SAVED = "/etc/fake-hwclock.data"
     _FILES = (_SAVED, "/usr/bin/nmcli")
@@ -150,8 +150,11 @@ class _DemoFs:
 
     def read_text(self, path, max_bytes):
         from . import system_sim
-        if path == "/proc/uptime":
-            return system_sim.uptime()
+        live = {"/proc/uptime": system_sim.uptime, "/proc/stat": system_sim.proc_stat, "/proc/meminfo": system_sim.meminfo,
+                "/proc/net/wireless": system_sim.proc_wireless,
+                "/sys/class/thermal/thermal_zone0/temp": lambda: f"{system_sim.temp_mc()}\n"}.get(path)
+        if live:
+            return live()
         if path == self._SAVED:
             return time.strftime("%Y-%m-%d %H:17:01\n", time.gmtime(time.time() - 3600))
         if path.startswith("/sys/class/rtc/rtc0/"):
@@ -581,7 +584,7 @@ class DemoService(ControllerService):
             snap.feed(line)
         return snap.snapshot()
 
-    def gps_monitor(self) -> dict:
+    def gps_monitor(self, state_only: bool = False) -> dict:
         from lhpc.core import gps as _gps
         s = self._gps_sim_snapshot()
         out = {"source": "nmea", "resolved_source": "nmea", "available": True,
@@ -681,19 +684,17 @@ class DemoService(ControllerService):
     #     derives rates from the growing counters between polls. -----------------------------
     def system_stats(self) -> dict:
         from lhpc.core import service_system as ss
+        from lhpc.core import system_box
 
         from . import system_sim
         out: dict = {"ts": system_sim.ts()}
         out["cpu"] = ss.parse_proc_stat(system_sim.proc_stat())
         out["load"] = ss.parse_loadavg(system_sim.loadavg())
-        out["mem"] = ss.parse_meminfo(system_sim.meminfo())
         out["net"] = ss.parse_net_dev(system_sim.net_dev())
         out["wifi"] = ss.parse_proc_wireless(system_sim.proc_wireless())
-        out["temp_mc"] = system_sim.temp_mc()
         out["uptime_s"] = ss.parse_uptime(system_sim.uptime())
-        out["disk"] = self._disk_stats(self._system.fs)             # _DemoFs.statvfs: one filesystem, as on a Pi's card
-        out["power"] = system_sim.power()
-        out["info"] = system_sim.info()
+        out.update(system_box.health_stats(self))    # _DemoFs.statvfs: one filesystem, as on a Pi's card
+        out["info"] = self._host_info(self._system.fs)
         # The clock IS real (time.time() in the browser); reuse the product's own time row so
         # local/utc/tz render, degrading gracefully when the demo fs lacks the sync sources.
         try:
@@ -701,6 +702,14 @@ class DemoService(ControllerService):
         except Exception:
             pass
         return out
+
+    def _power_stats(self, fs) -> dict:
+        from . import system_sim
+        return system_sim.power()
+
+    def _host_info(self, fs) -> dict:
+        from . import system_sim
+        return system_sim.info()
 
     # --- auto-install and the binary channel, from the model: the demo models a Raspberry Pi 5 on Trixie (box H), whose
     #     binary target offers the manifest's prebuilt stacks; Pyodide's own platform (wasm32) is not a target. ---------

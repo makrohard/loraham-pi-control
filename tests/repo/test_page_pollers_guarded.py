@@ -22,7 +22,7 @@ GUARDED = {                                   # file -> each poller's guard chec
     "hmac.js": ("if (inFlight || document.hidden) return;",),
     "logs.js": ("if (inFlight) return;",),
     "rflog.js": ("if (outGen === gen) return;",),
-    "system.js": ("if (inflightCtl) return;",),
+    "system.js": ("if (inflightCtl) return;", "if (gpsCtl ||", "if (ctl) return;"),        # `slow`: the folded lines
     "taskbanner.js": ("if (polling || document.hidden) return;",),
     "time.js": ("if (inFlight || --wait > 0) return;", "if (asking || --nextAsk > 0) return;"),
 }
@@ -36,8 +36,8 @@ PAUSES = {                                    # file -> each poller's hidden-tab
     "hmac.js": ("if (inFlight || document.hidden) return;", "if (!document.hidden && !reloaded) { tick();"),
     "logs.js": ("if (!document.hidden) { poll();",),
     "rflog.js": ("if (!document.hidden) { poll();",),
-    "system.js": ("if (document.hidden) stop(); else start();", "if (box.open && !document.hidden) start();",
-                  "box.open && !document.hidden ? start() : stop();"),
+    "system.js": ("var shown = !document.hidden, open = shown && box.open;", "if (live) start(); else stop();",
+                  "folded(!shown || live ? \"\" :", "foldedGps(open && !gps ?"),
     "taskbanner.js": ("if (reloading || document.hidden) return;", "if (polling || document.hidden) return;"),
     "time.js": ("if (!window.lhpcShown(row)) { wait = nextAsk = 0; return; }",),
 }

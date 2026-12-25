@@ -134,6 +134,8 @@ try {
     const box = doc().getElementById("sysbox");
     if (box && !box.open) (box.querySelector("summary") || box).click();
   });
+  const managed = (open) => page.evaluate((v) => {
+    const s = doc().getElementById("sys-managed"); if (s.open !== v) s.querySelector(":scope > summary").click(); }, open);
   const sysLive = () => page.waitForFunction(() => {
     const d = doc();
     const hasNum = (id) => { const el = d.getElementById(id);
@@ -154,6 +156,15 @@ try {
   await sysOpen();
   await sysLive();
   ok("System box live — values, gauge bars (one total-CPU bar), and sparklines");
+  // Its sections as on a box: Health open, the others folded, and Managed's line shows the pins of its rows.
+  const openIds = await page.evaluate(() => [...doc().querySelectorAll("#sysbox details.sysgroup")].map((d) => d.id + ":" + d.open).join(" "));
+  if (openIds !== "sys-health:true sys-managed:false sys-autostart:false sys-restart:false")
+    throw new Error("System sections: " + openIds);
+  await page.waitForFunction(() => {
+    const t = (id) => (doc().getElementById(id) || {}).textContent || "";
+    return t("sys-time-pin") === "NTP" && /^-\d+ dBm$/.test(t("sys-net-pin")) && t("sys-gps-pin") === "3D fix"; }, { timeout: 30000 });
+  await managed(true);
+  ok("System box: four sections, Managed folded with its three pins");
   // Time pill: the demo box is synced (timesyncd), so the product logic shows green "NTP".
   await page.waitForFunction(() => {
     const p = doc().getElementById("sys-time-pill");

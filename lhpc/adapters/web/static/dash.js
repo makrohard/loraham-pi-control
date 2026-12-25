@@ -364,6 +364,7 @@
   }
   remember(document.getElementById("wsbox"), "lhpc:wsbox");
   document.querySelectorAll("details.radiobox[id^='radiobox-']").forEach(function (box) { remember(box, "lhpc:" + box.id); });
+  document.querySelectorAll("#sysbox details.sysgroup").forEach(function (box) { remember(box, "lhpc:" + box.id); });
   // A radio card's stack blocks and component boxes keep the viewer's open/closed choice the same way (their
   // server-rendered defaults apply until one is toggled).
   document.querySelectorAll("details.runstack[id^='stk-'], details.cbox[id^='cbox-'], details.runon").forEach(function (box) {

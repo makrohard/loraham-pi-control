@@ -165,9 +165,10 @@ class GpsOpsMixin:
     _MONITOR_SAMPLE_S = 2.5
     _MONITOR_FEED_BUDGET_S = 1.0
 
-    def gps_monitor(self) -> dict:
+    def gps_monitor(self, state_only: bool = False) -> dict:
         """The Monitor snapshot for the console and `lhpc gps --monitor`; a failed read is its state `unavailable`. The
-        shapes: `gps.gpsd_snapshot` and `gps.NmeaSnapshot`."""
+        shapes: `gps.gpsd_snapshot` and `gps.NmeaSnapshot`. With
+        `state_only` (`system_box.gnss`) only state and label count: a shorter gpsd read, and a direct receiver is left closed."""
         from . import gps as _gps
         v = self.gps_settings()
         out = {"source": v["source"], "resolved_source": v["source"], "available": False,
@@ -196,7 +197,7 @@ class GpsOpsMixin:
                 host, port = ((_gps.AUTO_GPSD_HOST, _gps.AUTO_GPSD_PORT) if v["source"] == "auto"
                               else (v["host"], int(v["port"])))
                 out.update(resolved_source="gpsd", available=True)
-                snap = _gps.gpsd_snapshot(host, port)
+                snap = _gps.gpsd_snapshot(host, port, state_only=state_only)
                 out.update({k: snap[k] for k in ("state", "devices", "device", "mode", "lat",
                                                   "lon", "alt", "alt_kind", "time", "time_age",
                                                   "time_has_date", "sats_used", "sats_seen",
@@ -205,11 +206,19 @@ class GpsOpsMixin:
                     out.update(state="unavailable", nmea_ok=False)
             elif v["source"] == "nmea":
                 out.update(resolved_source="nmea", available=True)
-                out.update(self._gps_monitor_nmea())
+                out.update(self._gps_feed_state() if state_only else self._gps_monitor_nmea())
         except Exception as exc:
             out.update(state="unavailable", error=f"monitor failed ({type(exc).__name__})")
         out["label"] = _gps.monitor_label(out["state"])
         return out
+
+    def _gps_feed_state(self) -> dict:
+        """The state a running feed reports for the direct receiver, "" without one."""
+        from . import gps as _gps
+        consumers = sorted({_gps.consumer_for_component(c) for c in self._all_gps_feed_ids()})
+        got = next((g for c in consumers for d in _gps.feed_state_dirs(self._paths, c)
+                    if (g := self._gps_feed_monitor(c, str(d))) is not None), None)
+        return {"state": (got.get("state") or "no-data") if got else ""}
 
     def gps_nmea(self) -> list[str]:
         """gpsd's NMEA output for a gpsd source, bounded; [] for another source and on an error. A direct receiver is

@@ -1,5 +1,5 @@
-// System box: live host metrics, polled ONLY while the box is expanded AND the tab is visible —
-// a collapsed box costs the host nothing (the requirement, not an optimization). The server
+// System box: live host metrics, polled ONLY while its Health or its Managed section is open AND the tab is visible.
+// What the folded lines show comes from two light requests a minute (`slow` below, `sync` picks them). The server
 // returns RAW counters + a monotonic ts; rates are computed HERE between our own polls, so the
 // server stays stateless. Display-only; same-origin; DOM writes via textContent / classList /
 // CSSOM / SVG attributes (never innerHTML). The bar widths use element.style.width — a
@@ -9,7 +9,8 @@
   "use strict";
   var box = document.getElementById("sysbox");
   if (!box) return;
-  var POLL_MS = 2000, HIST = 60;
+  var health = document.getElementById("sys-health"), managed = document.getElementById("sys-managed");
+  var POLL_MS = 2000, CHECK_MS = 60000, HIST = 60;
   var timer = null, clockTimer = null;
   var inflightCtl = null;   // AbortController of the ACTIVE request — the ownership token:
                             // only the request holding it may clear the slot, so a late/aborted
@@ -75,6 +76,9 @@
     if (!rowEl) return;
     rowEl.classList.remove("sys-warn", "sys-crit");
     if (level) rowEl.classList.add(level);
+  }
+  function levelClass(level) {                      // the server's level; a row without one gets no class
+    return level === "critical" ? "sys-crit" : (level === "low" || level === "warn" ? "sys-warn" : "");
   }
   function pushHist(arr, v) { arr.push(v); if (arr.length > HIST) arr.shift(); }
   function drawSpark(svgId, series, lo, hi) {
@@ -151,7 +155,7 @@
       var mpct = 100 * usedKb / d.mem.total_kb;
       setBar("sys-mem-bar", mpct);
       set("sys-mem-val", fmtBytes(usedKb * 1024) + " / " + fmtBytes(d.mem.total_kb * 1024));
-      setLevel(rowOf("sys-mem-bar"), mpct >= 92 ? "sys-crit" : (mpct >= 80 ? "sys-warn" : ""));
+      setLevel(rowOf("sys-mem-bar"), levelClass(d.mem.level));
       pushHist(hist.mem, mpct);
       drawSpark("sys-mem-spark", [hist.mem], 0, 100);
       // Swap: own row — shown ONLY while the current sample has swap; anything else hides it
@@ -197,11 +201,7 @@
       prev.net = { rx: d.net.rx_bytes, tx: d.net.tx_bytes, ts: d.ts };
     }
     // Disk(s): used% bars; the optional runtime row appears only when the server sends it. The
-    // colour is the SERVER's level (the one classifier); no threshold lives here, and a row
-    // without a level gets no class.
-    function levelClass(level) {
-      return level === "critical" ? "sys-crit" : (level === "low" ? "sys-warn" : "");
-    }
+    // colour is the SERVER's level, like memory's and the temperature's.
     function inodeText(row) {
       return (row.reason === "inodes" && num(row.total_inodes) && row.total_inodes > 0)
         ? " · " + Math.floor(100 * row.free_inodes / row.total_inodes) + " % inodes free" : "";
@@ -229,7 +229,7 @@
       var c = d.temp_mc / 1000;
       setBar("sys-temp-bar", 100 * c / 90);
       set("sys-temp-val", c.toFixed(1) + " °C");
-      setLevel(rowOf("sys-temp-bar"), c >= 80 ? "sys-crit" : (c >= 70 ? "sys-warn" : ""));
+      setLevel(rowOf("sys-temp-bar"), levelClass(d.temp_level));
       pushHist(hist.temp, c);
       drawSpark("sys-temp-spark", [hist.temp], 0, 90);
     }
@@ -260,9 +260,7 @@
       // Label comes from the backend, which distinguishes the red cases (no source vs a clock
       // that reads earlier than files this box wrote); the fallback never invents a reason.
       tpill.textContent = d.time.label || "…";          // the backend names every state
-      tpill.className = "pill " + (tst === "green" ? "pill-ok"
-        : tst === "yellow" ? "pill-warn"
-        : tst === "red" ? "pill-bad" : "");
+      tpill.className = "pill " + (TIME_PILL[tst] || "");
       // TWO deliberate lines: local (with the zone that reading is actually in) above UTC.
       // The zone qualifies the LOCAL time, not the UTC one.
       //
@@ -312,7 +310,31 @@
       }
       trow.title = tbits.join("\n");
     }
-    // Info footer (static-ish; cheap to refresh each tick for load/uptime).
+  }
+
+  // --- pills: `cls` is "pill-ok", "pill-warn", "pill-bad" or "" (plain) ----------------------
+  function paint(id, text, cls) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove("pill-ok", "pill-warn", "pill-bad");
+    if (cls) el.classList.add(cls);
+    set(id, text);
+  }
+  function tip(id, text) { var el = document.getElementById(id); if (el) el.title = text; }
+  // The Wi-Fi pill in the Network row and its pin: the signal of `d.wifi` (dBm per associated
+  // interface). Approved bands: green >= -67, yellow -68..-75, red < -75.
+  function renderWifi(d) {
+    var pill = document.getElementById("sys-wifi-pill");
+    if (!pill) return;
+    var dbm = d && d.wifi ? d.wifi[pill.getAttribute("data-dev")] : null;
+    var cls = !num(dbm) ? "" : dbm >= -67 ? "pill-ok" : (dbm >= -75 ? "pill-warn" : "pill-bad");
+    ["sys-wifi-pill", "sys-net-pin"].forEach(function (id) {
+      paint(id, num(dbm) ? dbm + " dBm" : "Wi-Fi", cls);       // no sample: plain, as rendered
+    });
+  }
+  var TIME_PILL = { green: "pill-ok", yellow: "pill-warn", red: "pill-bad" };
+  // The line below the sections, from either request's answer.
+  function renderInfo(d) {
     if (d.info) {
       // ONE flowing line that only ever wraps BETWEEN values: each value is its own nowrap
       // <span> (built via createElement/textContent — never innerHTML), separators are plain
@@ -338,22 +360,25 @@
       }
     }
   }
-
-  // --- Wi-Fi pill in the Network row: the signal from this poll's own sample (`wifi`, dBm per
-  // associated interface). Approved bands: green >= -67, yellow -68..-75, red < -75. ---------
-  function renderWifi(d) {
-    var pill = document.getElementById("sys-wifi-pill");
-    if (!pill) return;
-    var dbm = d && d.wifi ? d.wifi[pill.getAttribute("data-dev")] : null;
-    pill.classList.remove("pill-ok", "pill-warn", "pill-bad");
-    if (!num(dbm)) { set("sys-wifi-pill", "Wi-Fi"); return; }   // no sample: plain, as rendered
-    pill.classList.add(dbm >= -67 ? "pill-ok" : (dbm >= -75 ? "pill-warn" : "pill-bad"));
-    set("sys-wifi-pill", dbm + " dBm");
+  // What the folded lines show, from either request's answer; null (it failed) says nothing: no health
+  // problem, plain pins.
+  function renderFolded(d) {
+    var h = d && d.health, t = d && d.time;
+    document.querySelectorAll("#sysbox .sys-health-pill").forEach(function (el) {
+      el.hidden = !h;
+      el.textContent = h ? h.text : "";
+      el.classList.toggle("pill-bad", !!h && h.level === "critical");
+      el.classList.toggle("pill-warn", !!h && h.level === "warn");
+    });
+    paint("sys-time-pin", t && t.label && t.label !== "…" ? t.label : "Time", t ? TIME_PILL[t.state] : "");
+    tip("sys-time-pin", "Time" + (t && t.detail ? ": " + t.detail : ""));
+    renderWifi(d);
+    if (d) renderInfo(d);
   }
   // --- GPS row: the GPS Monitor's OWN /api/gps, riding on this poll (no timer of its own) -----
   // Every GPS_EVERY-th poll (~4 s): never costlier than the Monitor itself (3 s), because an
   // idle direct receiver is sampled once per call. Same ownership-token rule as poll() below.
-  var GPS_EVERY = 2, gpsTick = 0, gpsCtl = null;
+  var GPS_EVERY = 2, gpsTick = 0, gpsCtl = null, gpsOn = false;   // gpsOn: the Managed section is polled
   // The pill's colour from the Monitor's state: green a 3D fix, yellow a 2D or unknown-dimension
   // fix, red a receiver/feed without navigation, plain everything else (no GPS, a configured
   // position, held, several sources, a failed request).
@@ -368,18 +393,18 @@
                    "ambiguous": "ambiguous" };
   function renderGps(d) {
     var pos = !!d && num(d.lat) && num(d.lon);
-    var pill = document.getElementById("sys-gps-state");
-    if (pill) {
-      pill.classList.remove("pill-ok", "pill-warn", "pill-bad");
-      if (d && GPS_PILL[d.state]) pill.classList.add(GPS_PILL[d.state]);
-      pill.title = d ? (d.label || d.state || "") : "request failed";
-    }
-    set("sys-gps-state", d ? (GPS_WORD[d.state] || d.state || "?") : "error");
+    paint("sys-gps-state", d ? (GPS_WORD[d.state] || d.state || "?") : "error", d ? GPS_PILL[d.state] : "");
+    tip("sys-gps-state", d ? (d.label || d.state || "") : "request failed");
     set("sys-gps-lat", pos ? d.lat.toFixed(6) : "—");  // coordinates only, space-separated;
     set("sys-gps-lon", pos ? d.lon.toFixed(6) : "");   // no position: one "—"
   }
+  function renderGpsPin(d) {                        // no state: only the open section can tell
+    var known = !!d && !!d.state;
+    paint("sys-gps-pin", known ? (GPS_WORD[d.state] || d.state) : "GNSS", known ? GPS_PILL[d.state] : "");
+    tip("sys-gps-pin", "GNSS" + (known ? ": " + (d.label || d.state) : ""));
+  }
   function gpsPoll() {
-    if (!document.getElementById("sys-gps-state")) return;
+    if (!gpsOn) return;
     if (gpsCtl || (gpsTick++ % GPS_EVERY) !== 0) return;
     var ctl = new AbortController();
     gpsCtl = ctl;
@@ -409,7 +434,7 @@
         inflightCtl = null;
         if (!d) return;
         apply(d);                                   // reads prev (rates), records new baselines
-        renderWifi(d);
+        renderFolded(d);
         prev = prev || {};
         prev.ts = d.ts;
       })
@@ -474,8 +499,6 @@
     hist = { cpu: [], rx: [], tx: [], temp: [], mem: [], disk: [], disk2: [], swap: [] };
     resetDynamic();
     restoreHist();                                  // graph shapes only; values stay …
-    gpsTick = 0;                                    // a (re)open asks for GPS on its first poll
-    renderGps(null); set("sys-gps-state", "…"); set("sys-gps-lat", "");   // plain "…" on (re)open
     renderWifi(null);                               // a (re)open never shows the last session's signal
     poll();
     timer = setInterval(poll, POLL_MS);
@@ -491,7 +514,6 @@
     if (clockTimer !== null) { clearInterval(clockTimer); clockTimer = null; }
     clock.skew = null;                              // a reopen re-anchors on a fresh sample
     if (inflightCtl) { inflightCtl.abort(); inflightCtl = null; }
-    if (gpsCtl) { gpsCtl.abort(); gpsCtl = null; }
     saveHist();                                     // BEFORE the wipe: collapse must not lose it
     prev = null;
     hist = { cpu: [], rx: [], tx: [], temp: [], mem: [], disk: [], disk2: [], swap: [] };
@@ -501,17 +523,53 @@
       if (timer !== null) saveHist();                   // signature reload) keeps the curves
     });
   }
+  // --- which requests run -----------------------------------------------------------------------
+  // One GET when its address is set, then one every CHECK_MS; another address drops the request in flight, "" stops it.
+  function slow(render) {
+    var url = "", ctl = null, every = null;
+    function ask() {
+      if (ctl) return;
+      var c = new AbortController();
+      ctl = c;
+      fetch(url, { cache: "no-store", signal: c.signal })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .then(function (d) { if (ctl === c) { ctl = null; render(d); } });
+    }
+    return function (next) {
+      if (next === url) return;
+      url = next;
+      if (ctl) { ctl.abort(); ctl = null; }
+      if (every !== null) { clearInterval(every); every = null; }
+      if (url) { ask(); every = setInterval(ask, CHECK_MS); }
+    };
+  }
+  var folded = slow(renderFolded), foldedGps = slow(renderGpsPin);
+  // Called on every change of what is open or visible.
+  function sync() {
+    var shown = !document.hidden, open = shown && box.open;
+    var live = open && (health.open || managed.open), gps = open && managed.open;
+    if (gps !== gpsOn) {
+      gpsOn = gps;
+      gpsTick = 0;                                  // a (re)open asks for GPS at once
+      if (gpsCtl) { gpsCtl.abort(); gpsCtl = null; }
+      if (gps) { renderGps(null); set("sys-gps-state", "…"); set("sys-gps-lat", ""); }   // plain "…" on (re)open
+    }
+    if (live) start(); else stop();
+    if (gps && gpsTick === 0) gpsPoll();            // Managed opened while the poll was already running
+    folded(!shown || live ? "" : open ? "/api/health?pins=1" : "/api/health");   // a folded box shows no pins
+    foldedGps(open && !gps ? "/api/gps/state" : "");
+  }
   var PERSIST = "lhpc:sysbox";
   try {   // remembered open state (manual reload/navigation): server renders collapsed, we reopen
     if (localStorage.getItem(PERSIST) === "1" && !box.open) box.open = true;
   } catch (e) { /* private mode */ }
   box.addEventListener("toggle", function () {
     try { localStorage.setItem(PERSIST, box.open ? "1" : "0"); } catch (e) { /* private mode */ }
-    box.open && !document.hidden ? start() : stop();   // a restore on a hidden tab waits until it shows
+    sync();                                         // a restore on a hidden tab waits until it shows
   });
-  document.addEventListener("visibilitychange", function () {
-    if (!box.open) return;
-    if (document.hidden) stop(); else start();      // visible again: fresh baseline
-  });
-  if (box.open && !document.hidden) start();   // the id-keyed restore may have opened it; a hidden tab waits
+  health.addEventListener("toggle", sync);
+  managed.addEventListener("toggle", sync);
+  document.addEventListener("visibilitychange", sync);   // visible again: fresh baseline
+  sync();                                           // the restores (here, dash.js) may have opened it
 })();

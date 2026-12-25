@@ -310,10 +310,16 @@ exposure: [webserver.md](webserver.md).
   answer, that the RF log is off, was or may have been switched since the daemon's start or was just cleared or rolled
   over, or that the packet is far back behind sent ones. **RX ok / err** counts received packets and receive errors.
   Also on Home: the banners (*Needs attention* among them), the Webserver box (what is not green and
-  [why](webserver.md#verifying-effective-state)) and the System box (host metrics, Autostart, Restart console,
-  Reboot / Shut down); the radios' list is under *Apps › Daemon › Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
+  [why](webserver.md#verifying-effective-state)) and the System box; the radios' list is under *Apps › Daemon › Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
   keyboard: the card's **Move** button, then the arrow keys); this browser keeps the layout (a new radio's card then
   comes first in the first row), and **Reset layout** below the cards restores the default.
+  The System box has four sections that fold, and the browser remembers each: **Health** (processor, memory, network
+  traffic, disks, temperature, power supply), **Managed** (time, network, GNSS), **Autostart** and **Restart & shut
+  down**. Health and Managed ask the box every 2 s while they are open. On its folded line Health shows a yellow or red
+  value, and Managed the pills of its rows, asked once a minute; a folded System box shows the health value only, from
+  the same check, which reads files. For the pills the console also asks chrony for
+  its source and reads gpsd for up to 2.5 s; it never opens a GPS receiver for them, so the GNSS pill can stay plain
+  until Managed is opened. A page in a background tab asks nothing.
 - **Apps** (`/stacks`) — the controller row, then every installed stack (its source or binary is on the box, or it
   runs; **Auto-install** in the controller row installs the others) with Install / Build / Start / Stop /
   Test / Update / Uninstall / Clean. Interactive (TUI) apps show the command to run yourself
@@ -411,9 +417,9 @@ not at all, until the console's next pass. The trigger sizes: [logs](logs.md).
 
 ## Restart console
 
-**Restart console** on Home's system card, before Reboot… / Shut down…, restarts only the web console
-(`lhpc-web.service`); the box, the running stacks and their build and test jobs keep running. It runs at once, with
-no confirm page, and shows the "Restarting" page; return to the console with its button. The self-update helper
+**Restart console** in the System box's section *Restart & shut down*, before Reboot… / Shut down…, restarts only the
+web console (`lhpc-web.service`); the box, the running stacks and their build and test jobs keep running. It runs at
+once, with no confirm page, and shows the "Restarting" page; return to the console with its button. The self-update helper
 unit stops and starts the console ([deployment.md](deployment.md#self-update)). The button shows only on the
 managed web service; a click is refused while an update or restart request, a reboot or a shutdown is pending.
 Each restart is one start of the web service, and systemd allows five starts in 60 seconds; past that it refuses the
@@ -421,7 +427,7 @@ start: start the console again with the [restart-limit recovery](deployment.md#r
 
 ## Reboot / Shut down
 
-Home's system card ends with **Reboot…** / **Shut down…** (each behind a confirm page).
+The same section has **Reboot…** and **Shut down…** (each behind a confirm page).
 They act through logind (`systemctl reboot|poweroff`), a graceful teardown; running stacks come
 back via boot restore. A button renders only when logind authorizes that action for the operator
 (`CanReboot` / `CanPowerOff`, probed per button), because the rule file

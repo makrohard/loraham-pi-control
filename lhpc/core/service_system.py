@@ -20,7 +20,7 @@ import re
 import socket
 import time
 
-from . import clock_controls, clock_page
+from . import clock_controls, clock_page, system_box
 from .clock import (  # noqa: F401  CLOCK_OVERRIDE_FLAG, clock_refusal: re-exported
     CLOCK_OVERRIDE_FLAG,
     GREEN_MAXERROR_US,
@@ -367,9 +367,6 @@ class SystemStatsMixin:
         load = parse_loadavg(fs.read_text("/proc/loadavg", _MAX_SMALL))
         if load is not None:
             out["load"] = load
-        mem = parse_meminfo(fs.read_text("/proc/meminfo", _MAX_READ))
-        if mem is not None:
-            out["mem"] = mem
         net = parse_net_dev(fs.read_text("/proc/net/dev", _MAX_READ))
         if net is not None:
             out["net"] = net
@@ -377,19 +374,7 @@ class SystemStatsMixin:
         if wifi:
             out["wifi"] = wifi              # dBm per associated interface (the network line's pill)
 
-        disk = self._disk_stats(fs)
-        if disk:
-            out["disk"] = disk
-
-        temp_raw = fs.read_text("/sys/class/thermal/thermal_zone0/temp", _MAX_SMALL).strip()
-        try:
-            out["temp_mc"] = int(temp_raw)
-        except ValueError:
-            pass
-
-        power = self._power_stats(fs)
-        if power is not None:
-            out["power"] = power
+        out.update(system_box.health_stats(self))
 
         uptime = parse_uptime(fs.read_text("/proc/uptime", _MAX_SMALL))
         if uptime is not None:

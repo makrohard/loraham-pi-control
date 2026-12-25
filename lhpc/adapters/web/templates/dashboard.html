@@ -563,16 +563,18 @@
   </div>
 
   {# System box: live host metrics. COLLAPSED BY DEFAULT and fully static markup — the server
-     renders no values and system.js polls /api/system ONLY while the box is open, so a collapsed
-     box costs the host nothing. Rows carry explicit per-metric classes (never nth-child): the
-     conditionally revealed runtime-disk/Power rows must not shift another row's hue. #}
+     renders no values and system.js polls /api/system ONLY while the box and its Health or Managed
+     section are open; else it asks the light /api/health once a minute. Rows carry explicit per-metric classes (never nth-child): the
+     conditionally revealed runtime-disk/Power rows must not shift another row's hue.
+     Its sections fold, and the page remembers each (dash.js). A folded line keeps what must not go unseen: a health
+     problem, the pins of the managed rows, the autostart state (`sys-folded`: shown only while folded). #}
   <div class="card sysbox" data-card="card-sys">
     <div class="row-actions"><button type="button" class="dnd-move" hidden>Move</button></div>
     <details id="sysbox">
-      <summary><h2>System</h2></summary>
+      <summary><h2>System</h2> <span class="pill sys-folded sys-health-pill" hidden></span></summary>
       <div class="body">
-        {# three boxes: CPU..GNSS (row lines kept inside), autostart, reboot / shut down #}
-        <div class="sysgroup">
+        <details class="sysgroup" id="sys-health" open>
+        <summary>Health <span class="pill sys-folded sys-health-pill" hidden></span></summary>
         <table class="systab" aria-label="Live system metrics">
           <tr class="sysrow sysrow-cpu"><th scope="row">CPU</th>
             <td class="sys-gauge"><span class="sys-gaugewrap"><span class="sysbar" aria-hidden="true"><span class="sysbar-fill" id="sys-cpu-bar"></span></span><svg class="sysspark" id="sys-cpu-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span></td>
@@ -583,7 +585,7 @@
           <tr class="sysrow sysrow-swap" id="sys-swap-row" hidden><th scope="row">Swap</th>
             <td class="sys-gauge"><span class="sys-gaugewrap"><span class="sysbar" aria-hidden="true"><span class="sysbar-fill" id="sys-swap-bar"></span></span><svg class="sysspark" id="sys-swap-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span></td>
             <td class="sys-val" id="sys-swap-val">…</td></tr>
-          <tr class="sysrow sysrow-net"><th scope="row">Net</th>
+          <tr class="sysrow sysrow-net"><th scope="row">{% if network_row %}<a href="{{ url_for('stacks_overview', open='network') }}#controller-network">Net</a>{% else %}Net{% endif %}</th>
             <td class="sys-gauge"><span class="sys-gaugewrap"><span class="sysbar sysbar-ghost" aria-hidden="true"></span><svg class="sysspark" id="sys-netrx-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span><span class="sys-gaugewrap"><span class="sysbar sysbar-ghost" aria-hidden="true"></span><svg class="sysspark" id="sys-nettx-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span></td>
             <td class="sys-val" id="sys-net-val">…</td></tr>
           <tr class="sysrow sysrow-disk"><th scope="row">Disk</th>
@@ -598,12 +600,18 @@
           <tr class="sysrow sysrow-power" id="sys-power-row" hidden><th scope="row">Power</th>
             <td class="sys-gauge"><span class="sys-gaugewrap"><span class="pill" id="sys-power-pill">…</span></span></td>
             <td class="sys-val" id="sys-power-val"></td></tr>
+        </table>
+        </details>
+        <details class="sysgroup" id="sys-managed">
+        <summary>Managed <span class="pill sys-folded" id="sys-time-pin">Time</span>
+          {%- if network_row %} <span class="pill sys-folded{{ ' pill-ok' if network_row.kind in ('eth', 'ap') else '' }}" id="sys-net-pin" title="Net: {{ network_row.text }}">{{ network_row.pill }}</span>{% endif %} <span class="pill sys-folded" id="sys-gps-pin">GNSS</span></summary>
+        <table class="systab" aria-label="Time, network and GNSS">
           <tr class="sysrow sysrow-time" id="sys-time-row" hidden><th scope="row"><a href="{{ url_for('stacks_overview', open='time') }}#time-row">Time</a></th>
             <td class="sys-gauge" colspan="2"><span class="sys-gaugewrap"><span class="pill" id="sys-time-pill">…</span><span class="sys-time-val"><span class="sys-time-line" id="sys-time-val"></span><span class="sys-time-line sys-time-utc" id="sys-time-utc"></span><span class="sys-time-hint" id="sys-time-hint" hidden></span><span class="sys-time-cmd" id="sys-time-cmd" hidden></span></span></span></td></tr>
           {# Net: the Time row's layout (label | pill | text); "Net" links to the Network panel.
              One connection: wired > Wi-Fi client > own AP > none. The Wi-Fi pill shows the signal
              in dBm, filled by system.js
-             from /api/system's `wifi` (a /proc/net/wireless read) only while this box is open;
+             from /api/system's `wifi` (a /proc/net/wireless read) only while this section is open;
              Eth and AP are fixed green pills, none a plain one. #}
           {% if network_row %}
           <tr class="sysrow sysrow-time" id="sys-link-row"><th scope="row"><a href="{{ url_for('stacks_overview', open='network') }}#controller-network">Net</a></th>
@@ -612,15 +620,16 @@
           {# GNSS: the same layout; "GNSS" links to the GPS Monitor. The pill is the Monitor's state
              (green 3D fix, yellow 2D/unknown-dimension fix, red no fix, plain otherwise), the text
              the coordinates. system.js fetches the Monitor's OWN /api/gps on its existing poll,
-             only while this box is open. Coordinates are shown on purpose (docs/gps.md: a monitor
+             only while this section is open. Coordinates are shown on purpose (docs/gps.md: a monitor
              surface, never logged). #}
           <tr class="sysrow sysrow-time" id="sys-gps"><th scope="row"><a href="{{ url_for('stacks_overview', open='gps') }}#gps-row">GNSS</a></th>
             <td class="sys-gauge" colspan="2"><span class="sys-gaugewrap"><span class="pill" id="sys-gps-state">…</span><span class="sys-time-val"><span class="sys-time-line" id="sys-gps-val"><span id="sys-gps-lat"></span> <span id="sys-gps-lon"></span></span></span></span></td></tr>
         </table>
-        </div>
+        </details>
         {# Autostart: plain configuration (writes [boot] restore in local.toml) — no privilege
            and no unit change, so unlike the power actions below it always renders. #}
-        <div class="sysgroup">
+        <details class="sysgroup" id="sys-autostart">
+        <summary>Autostart <span class="pill{{ ' pill-ok' if autostart.on else ' pill-off' }}">{{ "on" if autostart.on else "off" }}</span></summary>
         <section class="sysautostart sysblock">
           <p>Autostart stacks on boot:
             <strong>{{ "on" if autostart.on else "off" }}</strong>
@@ -637,7 +646,7 @@
             <button type="submit" class="act">{{ "Turn off" if autostart.on else "Turn on" }}</button>
           </form>
         </section>
-        </div>
+        </details>
         {% if console_restart_ok or power_ok.reboot or power_ok.poweroff %}
           {# Restart console first: it renders only on the managed web unit (the update helper unit
              stops and starts it; nothing else on the box stops) and runs directly, like a routine
@@ -645,7 +654,8 @@
              verdict — a box may allow reboot but not power-off); an unauthorized box shows no power
              button and the System-dependencies panel offers the install copybox. Each power POST
              lands on the dedicated confirm page first. #}
-          <div class="sysgroup">
+          <details class="sysgroup" id="sys-restart">
+          <summary>Restart &amp; shut down</summary>
           <div class="actrow sys-power-actions">
             {% if console_restart_ok %}
               <form method="post" action="{{ url_for('console_restart') }}" class="act">
@@ -666,7 +676,7 @@
               </form>
             {% endif %}
           </div>
-          </div>
+          </details>
         {% endif %}
         {# Host identity line stays the LAST thing in the card (system.js fills it by id). #}
         <p class="muted sys-info" id="sys-info"></p>{# no placeholder; system.js fills it #}

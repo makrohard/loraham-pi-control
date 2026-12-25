@@ -35,7 +35,7 @@ def _autostart(doc):
 
 
 def _metrics_table(doc):
-    """The System box's metrics table: the one holding the Time row."""
+    """The System box's table of the managed rows: the one holding the Time row."""
     return next(t for t in doc.find("table") if doc.within(t).present("sys-time-row"))
 
 
@@ -812,7 +812,7 @@ def test_dashboard_system_box_collapsed_by_default(web):
 def test_dashboard_system_box_gnss_row_is_static_linked_and_after_network(web):
     # The GNSS row: the Time row's layout; "GNSS" links to the GPS Monitor's deep link; the pill
     # and the coordinates hold placeholders — the server renders NO GPS value and calls no GPS
-    # probe (system.js fetches the Monitor's /api/gps only while the box is open).
+    # probe (system.js fetches the Monitor's /api/gps only while its section is open).
     class NoGpsProbe(ReadOnlyGuard):
         def __getattr__(self, name):
             if name.startswith("gps_monitor") or name == "gps_nmea":
