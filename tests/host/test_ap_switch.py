@@ -1903,7 +1903,7 @@ def test_a_join_on_a_pc_is_kept_only_when_it_worked(pc, monkeypatch, fault):
     assert nm.profiles[HOTSPOT]["connection.autoconnect"] == "no"          # it would start before the helper has the password
     out = _helper(svc)
     assert out["ok"] is not bool(fault) and "own AP" not in out.get("error", "")
-    assert fault != "fails" or "goes back to a Wi-Fi it knows and joins by itself, if one is in range" in out["error"]
+    assert fault != "fails" or "goes back to a Wi-Fi it knows" in out["error"]
     assert [p["connection.autoconnect"] for u, p in nm.profiles.items() if u != HOME] == ([] if fault else ["yes"])
     assert nm.profiles[HOME]["connection.autoconnect"] == "yes" and PSK not in json.dumps(nm.calls)
 
@@ -2373,11 +2373,55 @@ def test_a_wifi_that_does_not_come_back_by_itself_is_named_before_its_last_help_
         assert any("[warn]" in line and "does not join HomeWiFi by itself" in line for line in asked.details) is warns
 
     def reboot():
-        return any("[warn]" in line and "HomeWiFi" in line for line in svc.power_action("reboot").details)
+        asked = svc.power_action("reboot")
+        assert asked.ok and "Reboot this box?" in asked.summary
+        return any("[warn]" in line and "HomeWiFi" in line for line in asked.details)
     assert not reboot()                                                     # the access point starts then
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     _fresh(svc)
     assert reboot() is warns
+
+
+def _red(res):
+    return " ".join(line for line in res.details if "[warn]" in line)
+
+
+@pytest.mark.parametrize("off", [False, True], ids=["reboot", "off, then reboot"])
+@pytest.mark.parametrize("there", [True, False], ids=["the stick is in", "the stick is out"])
+def test_the_boxs_own_access_point_is_no_way_back_without_its_card(two, there, off):
+    """`lhpc-ap` is bound to the USB stick; the box is on a Wi-Fi without Auto-join on the other card."""
+    svc, nm, _ = two
+    _home_box(nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"] = STICK
+    nm.where = {CARD: HOME, STICK: ""}
+    if not there:
+        svc._system.fs.dirs["/sys/class/net"].remove(STICK)
+        del nm.where[STICK]
+    assert _fresh(svc)["ap_gone"] is not there
+    if off:
+        asked = svc.network_ap_off()
+        assert bool(asked.data["warns"]) is not there and ("it is on again after a restart" in " ".join(asked.details)) is there
+        assert svc.network_ap_off(apply=True, warned=asked.data["warns"]).ok and _helper(svc)["ok"]
+        _fresh(svc)
+    assert ("does not join HomeWiFi by itself" in _red(svc.power_action("reboot"))) is not there
+
+
+@pytest.mark.parametrize("auto, active, says", [("yes", False, "unless Club is in range"), ("yes", True, ""),
+                                                ("no", False, "cannot be reached without a cable")],
+                         ids=["known, not joined", "joined on the other card", "not by itself"])
+def test_a_known_network_that_is_not_joined_is_a_way_back_only_in_range(two, auto, active, says):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = "no", {"connection.id": "Club", AUTO: auto}
+    nm.where = {CARD: HOME, STICK: CLUB if active else ""}
+    _fresh(svc)
+    asked = svc.network_ap_off()
+    assert (bool(asked.data["warns"]), says in _red(asked)) == (bool(says), True)
+    assert _red(svc.power_action("reboot")) == ""                            # the access point starts then
+    assert svc.network_ap_off(apply=True, warned=asked.data["warns"]).ok and _helper(svc)["ok"]
+    _fresh(svc)
+    warned = _red(svc.power_action("reboot"))
+    assert (bool(warned), says in warned, "unless" in warned) == (bool(says), True, "unless" in says)
 
 
 @pytest.mark.parametrize("cable, warns", [("", True), ("192.168.7.2/24", False)], ids=["Wi-Fi only", "a cable too"])

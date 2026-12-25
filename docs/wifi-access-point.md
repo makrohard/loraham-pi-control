@@ -132,7 +132,7 @@ settings, and what is connected stays connected.
   (`ipv4.method shared`). The question before the first **On** and before **Start it now** says so.
 - **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
   stays off until you switch it on again, and the firewall's AP rules for it go off too. While the AP waits, **Off** asks
-  first when the box has only a Wi-Fi without **Auto-join** and knows no other that it joins by itself.
+  first when the box is only on a Wi-Fi without **Auto-join**.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
   and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
   network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box

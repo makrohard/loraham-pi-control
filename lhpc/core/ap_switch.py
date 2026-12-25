@@ -306,21 +306,27 @@ def _with_login(view: dict, goes: str = "") -> str:
 NOT_TOLD = "NetworkManager does not answer, so LHPC cannot say whether the box connects by itself after a restart"
 
 
+def _back_after_restart(view: dict) -> bool:
+    """Whether the box's own `lhpc-ap` starts after a restart, also after Off: its card is there and can be an access point."""
+    return view["home"] and view["can"] == "ok"
+
+
 def only_until_lost(view: dict) -> str:
-    """The warning that the box is connected only by Wi-Fi networks it does not join by itself, and joins no other: gone
-    after a restart. "" otherwise, and with `lhpc-ap`, which is back then. A cable that NetworkManager does not manage has
-    the network ""."""
+    """The warning that the box is connected only by Wi-Fi networks it does not join by itself: gone after a restart, unless
+    another one is in range then. "" otherwise, and with `lhpc-ap`, which is back then. A cable that NetworkManager does not
+    manage has the network ""."""
     here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != (view["ap"] or None)}
-    if view["home"] or not here or joins(view) or here - {c["name"] for c in view["stored"]}:
+    known = {c["name"] for c in joins(view)}
+    if _back_after_restart(view) or not here or here & known or here - {c["name"] for c in view["stored"]}:
         return ""
     if any(c["password"] == "" for c in view["stored"]):    # it was not described
         return NOT_TOLD
-    names = " or ".join(sorted(here))
+    names, unless = " or ".join(sorted(here)), f", unless {' or '.join(sorted(known))} is in range" if known else ""
     if here <= {c["name"] for c in joins(view, logged_in=True)}:
         return (f"the box joins {names} only while somebody is logged in at it: after a restart it cannot be reached without a "
-                "cable until then")
+                f"cable until then{unless}")
     return (f"the box does not join {names} by itself: once that connection is lost, or after a restart, it cannot be reached "
-            "without a cable")
+            f"without a cable{unless}")
 
 
 def after_restart(svc) -> str:
@@ -495,7 +501,7 @@ def _off_question(svc, view: dict, remove: bool, on: bool) -> ActionResult:
                        "console and of the stack pages (a wider entry stays, and so does its own while another connection of "
                        "the box is in that network; an address range it had before stays too: take that out by hand), and the firewall's AP rules for it are switched off")
     else:
-        details.append("  [note] it is on again after a restart" if view["home"] else
+        details.append("  [note] it is on again after a restart" if _back_after_restart(view) else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details,
                         data={"runs": on, "warns": " ".join(filter(None, (warn, gone)))})
