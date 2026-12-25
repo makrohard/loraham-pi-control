@@ -386,8 +386,9 @@ success only once the listeners match the desired exposure.
 - **Port in use**: when another program listens on the console's port or on a stack page's port
   (on the same address, or on all addresses on either side), `apply` and `start-service` refuse,
   name the port and the next free one within 20 ports; nginx keeps what it runs. The console's
-  **Use <port>** button saves that port and applies it. For a listener that is open to the network
-  it puts the port into the form: type the confirmation there and press **Apply**.
+  **Use 8445** button (with that free port) saves the port and applies it. For a listener
+  that is open to the network it puts the port into the form: type the confirmation there and press
+  **Apply**.
 - **Bind change** (loopback ↔ `0.0.0.0`, console or proxy): a reload cannot rebind a held
   socket, so `apply` restarts `lhpc-nginx` (it may log `bind() … failed` lines first). If the
   console does not come back:

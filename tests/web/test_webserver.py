@@ -631,12 +631,13 @@ def test_the_command_that_saves_the_free_port_is_the_whole_one(moving):
     def refused(**kw):
         config.save_stackweb_config(moving.paths, "meshcom@r1", port=9000, **kw)
         return ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply().next_commands
-    assert refused(mode="public") == ["lhpc webserver proxy meshcom@r1 --port 9001 --confirm-phrase enable-remote-danger"]
+    assert refused(mode="public", allowed_cidrs=("0.0.0.0/0",)) == [
+        "lhpc webserver proxy meshcom@r1 --port 9001 --confirm-phrase enable-remote-danger"]
     assert refused(mode="local") == ["lhpc webserver proxy meshcom@r1 --port 9001"]
     config.save_webserver_config(moving.paths, port=9000)
-    config.save_stackweb_config(moving.paths, "meshcom@r1", port=8444)
+    config.save_stackweb_config(moving.paths, "meshcom@r1", port=9001)                # not offered: LHPC's own
     r = ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply()
-    assert r.next_commands == ["lhpc webserver configure --port 9001"]
+    assert r.next_commands == ["lhpc webserver configure --port 9002"]
 
 
 def test_an_apply_from_another_form_says_whose_port_is_in_use(moving):
