@@ -14,7 +14,7 @@
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
-  console no longer starts on packages that are still being replaced
+  console no longer starts on packages that are still being replaced, and the command says how to finish the update
 - A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
 - `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
