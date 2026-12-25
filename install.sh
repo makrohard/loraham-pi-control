@@ -407,10 +407,10 @@ if [ "$SERVICE_UP" -eq 1 ] && [ "$WEB_ANSWERS" -eq 0 ]; then
 ────────────────────────────────────────────────────────────────────────
 The web console did NOT start.
 
-  Restart this machine: the console then starts by itself. That is needed once
-  when the system packages were installed in this same login.
-  Still no console after that  : systemctl --user status lhpc-web
-                                 tail ${TARGET_DIR}/logs/lhpc-web.log
+  If system packages were installed just now, restart this machine once.
+  The console then starts by itself. If it still does not start, run:
+    systemctl --user status lhpc-web
+    tail ${TARGET_DIR}/logs/lhpc-web.log
 ────────────────────────────────────────────────────────────────────────
 EOF
 elif [ "$HTTPS_UP" -eq 1 ] && [ "$WEB_ANSWERS" -eq 1 ]; then
