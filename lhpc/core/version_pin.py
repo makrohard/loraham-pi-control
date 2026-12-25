@@ -138,12 +138,22 @@ def leave(paths, cid: str) -> None:
         _write(paths, cid, None)
 
 
-def forget_removed(svc) -> None:
+def drop(paths, cids, out: list) -> bool:
+    """`leave` for the parts that a purge or an uninstall removed. A record that cannot be written is a line in `out`."""
+    try:
+        for cid in cids:
+            leave(paths, cid)
+        return True
+    except (OSError, PathContainmentError) as exc:
+        out.append(f"  [fail] {RECORD}: {exc}")
+        return False
+
+
+def forget_removed(svc, out: list) -> bool:
     """After an uninstall: a part that went with it is installed again on its usual lane. The web client and Graywolf stay on
     the box, and on their lane; `clean` removes them."""
     here = {TOOL: tool_version(svc._paths), SIDEBAND: svc._source_present(manifest_part(svc, SIDEBAND))}
-    for cid in (cid for cid, installed in here.items() if not installed):
-        leave(svc._paths, cid)
+    return drop(svc._paths, [cid for cid, installed in here.items() if not installed], out)
 
 
 def _write(paths, cid: str, entry) -> None:
@@ -374,9 +384,12 @@ def _reinstall_tool(svc, cmd: str, on_admit=None) -> ActionResult:
                 svc._binary_provision(stack, None, (), txn)
                 if not bi.commit(svc._paths):
                     raise bi.BinaryInstallError("could not finish the install — check state/binary/install.journal.json")
-            except BaseException:
-                svc.binary_recover(sources_locked=True)
-                raise
+            except BaseException as exc:
+                undone, why = svc.binary_recover(sources_locked=True)
+                if undone or not isinstance(exc, Exception):
+                    raise
+                return ActionResult(False, f"{name} is not installed now: {exc}", next_commands=[cmd],
+                                    details=[f"  the previous one could NOT be put back: {why}; the next run tries it again"])
     except AdmissionRefused as refused_:
         return admission_refusal(refused_)
     except (reslock.ResourceBusy, SourceTxnBlocked) as busy:

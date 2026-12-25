@@ -294,6 +294,11 @@ def test_a_client_leaves_manual_for_stable_only_when_that_is_installed(tmp_path,
     _daemon(svc, binary_receipt, DAEMON_A)
     _binary_client(svc, "0.0.1")
     assert svc.update("meshtastic-web", apply=True, source="manual").ok
+    _serve(monkeypatch, [_web("6" * 64, "stable", DAEMON_A)])
+    with monkeypatch.context() as broken:                                     # a paired entry whose download breaks off
+        broken.setattr(bi, "download_artifact", lambda *a: (_ for _ in ()).throw(bi.BinaryInstallError("broken off")))
+        assert not svc.update("meshtastic-web", apply=True, source="stable").ok
+    assert list(version_pin.in_effect(svc._paths)) == ["meshtastic-web"]
     for entry, lane in ((_web("6" * 64, "stable", DAEMON_B), "manual"), (_web("6" * 64, "stable", DAEMON_A), "stable")):
         _serve(monkeypatch, [entry])
         assert svc.update("meshtastic-web", apply=True, source="stable").ok is (lane == "stable")

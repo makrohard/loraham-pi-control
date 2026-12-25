@@ -128,8 +128,8 @@ this script: [what CI enforces](maintenance.md#what-ci-enforces).
 refreshes only `state/stackupdates.json`). `--json` prints `{"ok", "summary", "data"}`; `data` names
 `stacks_behind`, `stacks_lhpc_first` and `stacks_unchecked` (lists of stack ids; a later release may add keys),
 the stacks a self-update reports. A fetched release (graywolf, `meshtastic-web`) is compared with LHPC's pinned
-version, on the lane `manual` with your pin, without network. In `stacks_behind` the web client has its component name, `meshtastic-web`; `lhpc update`
-takes it as well. A refused target (unknown, exit 1) prints no lists.
+version, on the lane `manual` with your pin, without network; `meshtastic-cli` only on that lane. In `stacks_behind`
+`meshtastic-web` and `meshtastic-cli` have their component names, which `lhpc update` takes as well. A refused target (unknown, exit 1) prints no lists.
 
 ---
 

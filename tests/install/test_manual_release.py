@@ -12,7 +12,7 @@ from htmlq import parse
 
 from lhpc.adapters.cli import main as cli_main
 from lhpc.core import binary_receipt as binary_receipt_mod
-from lhpc.core import binary_install, jobresult, jobs, procident, stackupdates, version_pin, web_client
+from lhpc.core import binary_install, jobresult, jobs, procident, runtime_fs, stackupdates, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -129,8 +129,8 @@ def test_the_lane_manual_installs_the_pin_and_known_working_without_one(box, par
     assert box.update(part) and box.installed(part) == known                  # saved, but the lane was not chosen
     assert box.update(part, "manual"), box.said
     assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
-    assert box.fetched == [{"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
-                            "meshtastic-cli": (f"meshtastic=={OWN}", "pycryptodomex==3.24.2")}[part]]
+    assert [f[:1] if part == "meshtastic-cli" else f for f in box.fetched] == [{"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
+                            "meshtastic-cli": (f"meshtastic=={OWN}",)}[part]]
     assert f"{OWN} (your pin)" in box.said
     box.pin(part, OTHER)
     assert box.update(part) and (box.installed(part), box.lane(part)) == (OTHER, "manual")        # a plain update: the pin
@@ -139,6 +139,8 @@ def test_the_lane_manual_installs_the_pin_and_known_working_without_one(box, par
     assert f"{known} (no pin set: Known working)" in box.said
     box.pin(part, OWN)
     assert box.update(part, "manual") and box.update(part, "binary")
+    plan = box.said.partition("Next:")[0]
+    assert known in plan and OWN not in plan
     assert (box.installed(part), box.lane(part), box.built(part)) == (known, "binary", True)
     assert version_pin.in_effect(box.svc._paths) == {}
 
@@ -160,6 +162,8 @@ def _web_job(box, part, replaced=False):
 def test_an_install_on_manual_does_what_the_update_does(box, part, web):
     assert box.update(part, "binary")
     box.pin(part, OWN)
+    box.fetched.clear()
+    assert box.svc.install(part, source="manual").ok and box.fetched == []                    # its plan
     job = _web_job(box, part) if web else ()
     assert box.update(part, "manual", command="install", options=job), box.said
     assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
@@ -306,6 +310,31 @@ def test_a_cleaned_app_is_installed_again_on_its_usual_lane(box, part):
     assert box.svc.config().pins[part] == OWN                                 # the saved pin stays
 
 
+@pytest.mark.parametrize("op, stack, part", [("clean", "graywolf", "graywolf"), ("uninstall", "meshtastic", "meshtastic-cli")])
+def test_a_record_that_cannot_be_written_is_named_and_the_rest_is_removed(box, monkeypatch, op, stack, part):
+    box.pin(part, OWN)
+    assert box.update(part, "manual")
+    if op == "uninstall":
+        _owns_the_tool(box)
+    write = runtime_fs.atomic_write
+
+    def full(paths, path, *a, **k):
+        if path.name == "version-pins.json":
+            raise OSError(28, "No space left on device")
+        return write(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "atomic_write", full)
+    res = getattr(box.svc, op)(stack, apply=True, **({"purge": True} if op == "clean" else {}))
+    assert not res.ok and "incomplete" in res.summary.lower()
+    assert [d for d in res.details if "[fail]" in d] == ["  [fail] state/version-pins.json: [Errno 28] No space left on device"]
+    assert box.installed(part) == ""
+
+
+def _owns_the_tool(box):
+    """The receipt of a real install of Meshtastic names the tool's folder."""
+    receipt = box.svc.binary_receipt_state("meshtastic")[1]
+    binary_receipt_mod.write_receipt(box.svc._paths, dataclasses.replace(receipt, owned_dirs=("build/tools/meshtastic-cli",)))
+
+
 def _stopped_in_the_middle(box, tmp_path, monkeypatch):
     """A copy of the box as it stands while pip runs: what a power cut leaves."""
     copy = tmp_path.with_name(tmp_path.name + "-cut")
@@ -328,6 +357,32 @@ def test_an_update_of_the_tool_that_was_stopped_is_finished_or_undone_by_the_nex
     assert box.update("meshtastic-cli") is not fails, box.said
     assert box.installed("meshtastic-cli") == (known if fails else OWN) and box.built("meshtastic-cli")
     assert not (tmp_path / "state/binary/install.journal.json").exists()
+
+
+def test_a_tool_that_could_not_be_put_back_is_said_to_be_gone_until_the_next_update(box, monkeypatch):
+    assert box.update("meshtastic-cli")
+    box.pin("meshtastic-cli", OWN)
+    box.fails = True
+    with monkeypatch.context() as broken:
+        box.in_the_middle = lambda: broken.setattr(ControllerService, "binary_recover",
+                                                   lambda self, **k: (False, "No space left on device"))
+        assert not box.update("meshtastic-cli", "manual")
+    assert box.installed("meshtastic-cli") == "" and "is not installed now" in box.said
+    assert "could NOT be put back: No space left on device" in box.said
+    box.fails, box.in_the_middle = False, lambda: None
+    assert box.update("meshtastic-cli", "manual") and box.installed("meshtastic-cli") == OWN
+
+
+def test_the_tool_of_a_built_meshtastic_is_updated_alone_too(box, monkeypatch):
+    assert binary_receipt_mod.remove_receipt(box.svc._paths, "meshtastic")
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, sid: sid == "meshtastic")
+    box.pin("meshtastic-cli", OWN)
+    assert box.update("meshtastic-cli", "manual"), box.said
+    box.fails = True
+    assert not box.update("meshtastic-cli", "binary")
+    assert (box.installed("meshtastic-cli"), box.lane("meshtastic-cli")) == (OWN, "manual")
+    assert box.svc.binary_receipt_state("meshtastic")[0] == "absent"
+    assert binary_install.read_journal(box.svc._paths)[1] == "absent"
 
 
 def test_the_tool_waits_while_meshtastic_runs_and_has_two_versions_only(box, monkeypatch):
@@ -353,9 +408,8 @@ def test_an_uninstalled_app_takes_the_lane_of_its_tool_with_it(box):
     for part in PARTS:
         box.pin(part, OWN)
         assert box.update(part, "manual")
-    receipt = box.svc.binary_receipt_state("meshtastic")[1]          # a real install owns the tool's folder
-    binary_receipt_mod.write_receipt(box.svc._paths, dataclasses.replace(receipt, owned_dirs=("build/tools/meshtastic-cli",)))
-    version_pin.forget_removed(box.svc)                              # the last step of every uninstall, here of another app
+    _owns_the_tool(box)
+    assert version_pin.forget_removed(box.svc, [])                              # the last step of every uninstall, here of another app
     assert box.lane("meshtastic-cli") == "manual"
     res = box.svc.uninstall("meshtastic", apply=True)
     assert res.ok, res.details

@@ -40,7 +40,7 @@
                   </div>
                   {% if comp.source and comp.source.remote %}{{ result_slot('slot-srccheck-' ~ comp.id) }}{% endif %}
                   {% if comp.id == 'meshtastic-web' and g.web_client %}{% set wc = g.web_client %}
-                    {# Switch the web client's line (binary / stable / dev) from here. Switch opens the
+                    {# Switch the web client's line (binary / stable / dev / manual) from here. Switch opens the
                        plan page (the exact version, or why not); nothing is installed before Confirm. #}
                     <form method="post" action="{{ url_for('action') }}" class="act" id="webclient-line">
                       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}

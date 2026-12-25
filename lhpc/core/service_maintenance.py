@@ -2010,7 +2010,7 @@ class MaintenanceOpsMixin:
                 # The kept shared paths: without this stack in the record the last user's uninstall can remove the
                 # source.
                 ok = self._depart_kept_paths(kept, target_ids, out) and ok
-                version_pin.forget_removed(self)
+                ok = version_pin.forget_removed(self, out) and ok
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except SourceTxnBlocked as blocked:
@@ -2224,8 +2224,7 @@ class MaintenanceOpsMixin:
                     except (OSError, PathContainmentError) as exc:
                         out.append(f"  [fail] {rel}: {exc}")
                         ok = False
-                for cid in comp_ids:                      # a reinstall starts on its usual lane
-                    version_pin.leave(self._paths, cid)
+                ok = version_pin.drop(self._paths, comp_ids, out) and ok      # a reinstall starts on its usual lane
                 for path in orphans:
                     if source_registry.remove_record(self._paths, path):
                         out.append(f"  [cleaned] orphaned ownership record for {path}")

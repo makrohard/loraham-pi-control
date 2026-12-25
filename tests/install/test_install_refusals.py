@@ -115,6 +115,9 @@ def test_a_component_id_is_told_which_stack_owns_it(tmp_path):
     assert "lhpc install reticulum" in res.next_commands
     assert "lhpc update rns-lora-interface" in res.next_commands
 
+    # The command line tool has no source, but an update of its own.
+    assert "lhpc update meshtastic-cli" in svc._unknown_stack("meshtastic-cli").next_commands
+
     # A genuine typo still gets the stack list.
     typo = svc._unknown_stack("retikulum")
     assert "Unknown stack" in typo.summary and "lhpc list" in typo.next_commands
