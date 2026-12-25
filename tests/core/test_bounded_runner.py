@@ -445,6 +445,9 @@ def test_ctrl_c_ends_a_streamed_step(tmp_path, monkeypatch, controlled, moment):
     assert _dead_or_zombie(steps[0])
 
 
+_READY_ESCAPEE = "setsid sh -c 'echo $$; exec sleep 8' & sleep 30"   # wallclock: it names itself once it is in its own session
+
+
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 @pytest.mark.wallclock("the call's own bounded waits for a real escapee that holds the output")
 def test_an_interrupted_step_no_longer_writes_into_its_log(tmp_path):
@@ -456,7 +459,7 @@ def test_an_interrupted_step_no_longer_writes_into_its_log(tmp_path):
             raise KeyboardInterrupt
     try:
         with open(log, "wb") as fh, pytest.raises(KeyboardInterrupt):
-            RealCommandRunner().run_streaming(["sh", "-c", "setsid sleep 8 & echo $!; sleep 30"], timeout=30, log_fh=fh,
+            RealCommandRunner().run_streaming(["sh", "-c", _READY_ESCAPEE], timeout=30, log_fh=fh,
                                               should_cancel=ctrl_c)
         assert set(threading.enumerate()) <= before
     finally:
