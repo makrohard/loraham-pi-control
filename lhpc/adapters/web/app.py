@@ -2724,7 +2724,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash("System dependencies missing — install them first: "
                       + "; ".join(d["install"] for d in missing if d["install"]), "warn")
                 return _redirect_for(target, rid)
-            pins = request.form.get("pins", "")
+            pins = request.form.get("pins", "") if source == "manual" else ""      # another lane has none
             if op == "install" and source == "manual" and pins != (service.run_action(
                     op, target, source=source).data or {}).get("pins", ""):
                 flash("Nothing was changed yet: this is the plan for your pins as they are now.", "warn")

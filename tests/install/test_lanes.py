@@ -3156,6 +3156,8 @@ def test_the_web_install_starts_on_manual_only_with_the_pins_its_page_showed(box
     _action(client, csrf, **_sent(again))
     [argv] = started
     assert argv[argv.index("--source") + 1] == "manual" and argv[argv.index("--expect-pins") + 1] == _sent(again)["pins"]
+    _action(client, csrf, **{**_sent(again), "source": "pinned"})        # another lane chosen on the page of Manual
+    assert started[-1][started[-1].index("--source") + 1] == "pinned" and "--expect-pins" not in started[-1]
 
 
 @pytest.mark.parametrize("what", ["pin", "nothing"])
