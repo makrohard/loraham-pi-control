@@ -361,8 +361,8 @@ names the settings of every enabled saved page, its radio on or off: those the o
 
 **Home's Webserver box** has the worst colour of what it lists. A click on its word shows or hides one line for each
 page or port that is not green, the worst first, with a link to the setting that helps; three or more of a kind share a
-line. The box lists the console and the running stacks under *Running*, by radio, and the installed stopped ones under
-*Stopped*, with what they would open. A closed group names in red what is open without a password, also a port that still
+line. The box lists the console and the running stacks under *Running*, by radio, and under *Stopped* the installed
+stopped ones that have a page or a port, with what they would open. A closed group names in red what is open without a password, also a port that still
 listens although its stack is stopped.
 The panels (the console's Monitor, a stack page's Info) and, for the console, `lhpc webserver status` use the same
 words, and never say that remote access is closed while the listeners can't be read. A page that only this box can

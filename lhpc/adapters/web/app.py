@@ -799,7 +799,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         pending_interactive = (any(not s.get("running") and not s.get("blocker") for r in radios for s in r["interactive"])
                                or any(f"web-{op}-{dsid}-{r['rid']}.log" in jobs
                                       for r in radios if not r.get("stray") for op in ("start", "restart")))
-        # Webserver box: LHPC console (always) + each running web-UI stack. Resolve the request-scoped
+        # Webserver box: LHPC console (always), then the stacks, running and stopped. Resolve the request-scoped
         # reached address + log href here (the service returns structural evidence only).
         webservers, ws_groups = [], None
         # ONE firewall read for the whole Dashboard: the webserver rows and the firewall box.
@@ -856,8 +856,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             for w in webservers:
                 if w.get("raw_key"):
                     w["raw"] = merged[w["raw_key"]]
-            ws_groups = _groups.webserver(service, webservers, service.build_snapshot(),
-                                          ((firewall or {}).get("candidate") or {}).get("endpoints", []))
+            ws_groups = _groups.webserver(service, webservers, service.build_snapshot())
         except Exception:
             webservers = []            # fail-safe: never break the dashboard over the box; it reads "unknown"
         try:
