@@ -36,9 +36,11 @@
 {% endmacro %}
 
 {# The action results addressed to one panel (`rs` = panel_results(<its id>)): ONE banner at the control, its
-   first result the title and the others one line each, in the first result's severity. #}
+   first result the title and the others one line each, in the first result's severity. A severity with the word
+   `whole` marks a first result that brings its own title and links (_port_in_use.html). #}
 {% macro panel_banner(rs) %}{% if rs %}
-{% call(part) banner(rs[0][0], title=rs[0][1], extra='panel-result', close=true) %}{% if part == 'body' and rs | length > 1 %}<ul>{% for sev, msg in rs[1:] %}<li>{{ msg }}</li>{% endfor %}</ul>{% endif %}{% endcall %}
+{% set whole = 'whole' in rs[0][0].split() %}
+{% call(part) banner(rs[0][0], title='' if whole else rs[0][1], extra='panel-result', close=true) %}{% if part == 'body' and whole %}{{ rs[0][1] }}{% endif %}{% if part == 'body' and rs | length > 1 %}<ul>{% for sev, msg in rs[1:] %}<li>{{ msg }}</li>{% endfor %}</ul>{% endif %}{% endcall %}
 {% endif %}{% endmacro %}
 
 {# A button row's result, directly under that row (Apps pages; the button carries `name="_slot" value="<id>"`) #}

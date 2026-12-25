@@ -18,6 +18,7 @@ Security posture:
 from __future__ import annotations
 
 import base64 as _base64
+import dataclasses as _dataclasses
 import hashlib as _hashlib
 import ipaddress as _ipaddress
 import json as _json
@@ -3602,12 +3603,24 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return ""
         return f"{now.scheme}://{_url_host(request.host or '')}:{now.port}"
 
-    def _apply_answer(r, back: str, dest: str = "", refused: str = "warn"):
+    def _port_in_use_banner(r, own) -> Markup:
+        """The text and the button of an Apply's refusal for a port that another program holds. `own`: the page id of the
+        refused form ("" for the console's), None for a form without a port."""
+        page = service.web_page(r.data["page"]) if r.data["page"] else None
+        return Markup(render_template("_port_in_use.html", summary=r.summary, hit=r.data, own=r.data["page"] == own,  # noqa: S704
+                                      stack_id=page.stack_id if page else ""))
+
+    def _apply_answer(r, back: str, dest: str = "", refused: str = "warn", own=None):
         """The answer to a Webserver Apply: its result on the page `back`. When nginx still has to restart, or the console
         moved away from this browser's address, a redirect would meet no listener: the "Restarting" page is answered, the
         restart runs after the response was closed (as in `console_restart`), and the page's button leads to
-        `webserver_applied`, which shows the final result."""
+        `webserver_applied`, which shows the final result. `own`: see `_port_in_use_banner`."""
         def show(res) -> None:
+            if res.data.get("reason") == "port-in-use":
+                *notes, _whose, _search, _advice = res.details            # the banner has its own three lines
+                for i, text in enumerate([_port_in_use_banner(res, own), *notes]):
+                    flash(text, ("warn" if i else "err whole") + dest)
+                return
             flash(res.summary, ("ok" if res.ok else "err") + dest)
             for d in res.details:
                 flash(d, ("warn" if res.ok else refused) + dest)
@@ -3703,7 +3716,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return render_template("webserver_replace_confirm.html", version=__version__,
                                    summary=r.summary, details=r.details, echo=echo,
                                    digest=r.data["replacement"]["digest"])
-        return _apply_answer(r, url_for("stacks_overview") + "#webserver-row")
+        return _apply_answer(r, url_for("stacks_overview") + "#webserver-row", own="")
 
     @app.post("/webserver/apply")
     def webserver_apply():
@@ -3746,12 +3759,20 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             cidrs=cidrs if "cidrs" in f else None,
             confirm=phrase in ("enable-remote", "enable-remote-danger"),
             confirm_public=(phrase == "enable-remote-danger"), **_apply_opts())
+        if r.ok and f.get("offered") and not r.data.get("restart"):        # the button of `_port_in_use_banner`
+            name, _, rid = page.label.partition(" @")
+            link = Markup('<a href="{0}">{0}</a>')
+            r = _dataclasses.replace(
+                r, summary=f"The {name} web page{f' of {rid}' if rid else ''} is on port {f['port']} now",
+                details=["Web server settings applied.",
+                         *(link.format(d.strip()) if d.strip().startswith(("http://", "https://")) else d
+                           for d in r.details if not d.startswith("lhpc webserver apply"))])
         # The result belongs to the block that holds this form, the page's proxy Settings
         # (`stack-webserver-<page>--settings`); it shows there, on the Stacks page of that stack and radio (the panel is
         # server-rendered there, so the anchor resolves without JS); NOT ?cfg, which opens the stack's Settings.
         block = "stack-webserver-" + page_id + "--settings"
         return _apply_answer(r, url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2])
-                             + "#stack-webserver-" + page_id, " @" + block, refused="err")
+                             + "#stack-webserver-" + page_id, " @" + block, refused="err", own=page_id)
 
     @app.post("/webserver/stacks")
     def stack_webs_configure():

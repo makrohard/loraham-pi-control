@@ -100,6 +100,11 @@ def save(**form):
 out["ui_local"] = save(mode="local", port="8500")
 out["ui_remote"] = save(mode="lan", port="8500", cidrs="192.168.1.0/24", confirm_phrase="enable-remote")
 out["ui_off"] = save(mode="local", port="0")
+out["taken"] = post("/webserver/configure", port="9090")                 # the simulated box's other program holds it
+offer = htmlq.parse(out["taken"])
+offered, = [f for f in offer.find("form", action="/webserver/configure") if "Use 9091" in f.text]
+post("/webserver/configure", **{i["name"]: i["value"] for i in offer.within(offered).find("input") if i["name"] != "_csrf"})
+out["ws_offered"] = [listening(9000), listening(9091)]
 
 
 def doctor():
@@ -187,6 +192,13 @@ def test_the_web_server_is_set_up_and_a_saved_port_waits_for_its_apply(box):
         assert "hands out no files" in htmlq.parse(body).text
     assert box["ws_saved"] == ["loopback", "absent"]
     assert box["ws_applied"] == ["absent", "loopback"]
+
+
+def test_a_port_of_another_program_is_refused_with_a_free_one_to_click(box):
+    page = htmlq.parse(box["taken"])
+    [banner] = [b for b in page.find("div", class_="depnote-bad") if "Port 9090 is in use by another program" in b.text]
+    assert "9091 is free" in banner.text
+    assert box["ws_offered"] == ["absent", "loopback"]                   # the click saved and applied 9091
 
 
 def test_a_renewed_certificate_hands_out_no_file(box):

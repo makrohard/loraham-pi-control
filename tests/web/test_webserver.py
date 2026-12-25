@@ -124,6 +124,7 @@ def test_apply_refuses_a_port_another_program_listens_on_before_it_changes_anyth
     # reports success. So Apply refuses first and names the port: nothing is promoted, reloaded or restarted.
     r, fake, paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID)
     assert not r.ok and "8444" in r.summary and "in use by another program" in r.summary
+    assert "8445 is free." in r.details and any("meshcom@r1 web page" in d for d in r.details)     # what the CLI prints
     assert not Path(_conf(paths)).exists()
     assert not [c for c in fake.calls if c[:2] in (["nginx", "-s"], ["nginx", "-t"]) or c[0] == "systemctl"]
 
@@ -457,8 +458,9 @@ def test_apply_web_context_timeout_claimed_names_nginx_evidence(tmp_path, monkey
 
 
 class _MovingFake(FakeSystem):
-    """nginx keeps `held` ({port: address}) until `.flipped`; then it listens as the saved settings say."""
-    flipped, held, root = False, {}, None
+    """nginx keeps `held` ({port: address}) until `.flipped`; then it listens as the saved settings say. `others`: the
+    ports that another user's program holds."""
+    flipped, held, root, others = False, {}, None, ()
 
     def tcp_listeners(self):
         ports = self.held
@@ -466,7 +468,8 @@ class _MovingFake(FakeSystem):
             cfg = load_config(self.root)
             ports = {cfg.webserver.port: "0.0.0.0" if cfg.webserver.remote_exposed else "127.0.0.1",
                      **{c.port: "0.0.0.0" if c.remote else "127.0.0.1" for c in cfg.stackweb.values() if c.enabled}}
-        return [Listener(family="ipv4", ip=ip, port=port, inode=port) for port, ip in ports.items()]
+        return [Listener(family="ipv4", ip=ip, port=port, inode=port) for port, ip in ports.items()] + [
+            Listener(family="ipv4", ip="127.0.0.1", port=port, inode=port, uid=os.getuid() + 1) for port in self.others]
 
 
 VIA_NGINX = {"X-LHPC-Peer": "loopback"}
@@ -542,6 +545,106 @@ def test_an_apply_that_restarts_nginx_answers_first_and_shows_its_result_afterwa
     assert "nginx restarted via the restart watcher" in shown
     again = moving.client.get(button, headers=VIA_NGINX)           # shown once; then the button is a plain way back
     assert again.status_code == 302 and again.headers["Location"] == "/stacks#webserver-row"
+
+
+def _in_use_banner(moving, path, fields):
+    """(its element's document, its text) of the banner that a refused port shows on the page the Apply leads to."""
+    sent = moving.post(path, fields)
+    assert sent.status_code == 302, sent.status_code
+    page = parse(moving.client.get(sent.headers["Location"], headers=VIA_NGINX).get_data(as_text=True))
+    [box] = [b for b in page.find("div", class_="depnote-bad") if "is in use by another program" in b.text]
+    return page.within(box), " ".join(box.text.split())
+
+
+MESHCOM = "/stacks/meshcom/webserver"
+MESHCOM_LOCAL = {"page": "meshcom@r1", "mode": "local", "scheme": "http", "access_mode": "no-auth"}
+
+
+@pytest.mark.parametrize("path, fields", [
+    ("/webserver/configure", {"access_mode": "auth-everywhere"}),
+    (MESHCOM, MESHCOM_LOCAL),
+], ids=["console", "stack-page"])
+def test_a_port_in_use_is_followed_by_one_click_to_the_next_free_one(moving, path, fields):
+    # The banner names the next free port; its one button saves that port and applies it, every other value as sent.
+    moving.fake.others = (9000, 9001)
+    banner, text = _in_use_banner(moving, path, {**fields, "port": "9000"})
+    assert "Port 9000 is in use by another program" in text and "nothing was applied" in text and "9002 is free" in text
+    assert "https://" not in text and "http://" not in text             # no address on a port that is not served
+    [form], [button] = banner.find("form", method="post"), banner.find("button", type="submit")
+    assert form["action"] == path and button.text == "Use 9002"
+    assert form.has_attr("data-busy-form") and button.has_attr("data-busy-label")      # it applies: no second click
+    assert not Path(_conf(moving.paths)).exists()                       # the refusal promoted nothing
+    moving.fake.flipped = True                                          # nginx reloads and listens as saved
+    sent = {i["name"]: i["value"] for i in banner.find("input", type="hidden") if i["name"] != "_csrf"}
+    done = moving.post(path, sent)
+    saved = load_config(moving.paths)
+    got = saved.webserver if path != MESHCOM else saved.stackweb["meshcom@r1"]
+    assert (got.port, got.access_mode) == (9002, fields["access_mode"])
+    if path == MESHCOM:
+        shown = parse(moving.client.get(done.headers["Location"], headers=VIA_NGINX).get_data(as_text=True))
+        [result] = [b for b in shown.find("div", class_="depnote-ok") if "is on port 9002 now" in b.text]
+        assert [a["href"] for a in shown.within(result).find("a")] == ["http://127.0.0.1:9002/"]
+        assert "lhpc webserver apply" not in result.text                # it is applied: nothing is left to run
+    else:
+        assert done.status_code == 200 and ":9002" in done.get_data(as_text=True)      # the "Restarting" page's address
+
+
+@pytest.mark.parametrize("path, fields, phrase", [
+    (MESHCOM, {**PUBLIC, "page": "meshcom@r1"}, "enable-remote-danger"),
+    (MESHCOM, {"page": "meshcom@r1", "mode": "lan", "scheme": "https", "access_mode": "auth-everywhere",
+               "cidrs": "192.168.1.0/24", "confirm_phrase": "enable-remote"}, "enable-remote"),
+    ("/webserver/configure", {"bind": "0.0.0.0", "access_mode": "auth-everywhere", "cidrs": "192.168.1.0/24",
+                              "confirm_phrase": "enable-remote"}, "enable-remote"),
+], ids=["public-page", "lan-page", "console"])
+def test_a_port_in_use_on_the_network_is_put_into_the_form_and_its_confirmation_stays_asked(moving, path, fields, phrase):
+    # The button posts nothing: it names the form that banners.js fills, and the phrase is still to be typed there.
+    moving.fake.others = (9000,)
+    sent = moving.post(path, {**fields, "port": "9000"})
+    if path != MESHCOM:                                                      # its certificate gets this box's address first
+        asked = parse(sent.get_data(as_text=True))
+        sent = moving.post(path, {**fields, "port": "9000", "replacement_digest": asked.field_default("replacement_digest")})
+    page = parse(moving.client.get(sent.headers["Location"], headers=VIA_NGINX).get_data(as_text=True))
+    [box] = [b for b in page.find("div", class_="depnote-bad") if "is in use by another program" in b.text]
+    banner, [button] = page.within(box), page.within(box).find("button", **{"data-use-port": "9001"})
+    assert "9001 is free" in box.text and [c.text for c in banner.find("code")] == [phrase]
+    assert button.text == "Use 9001" and button.has_attr("hidden") and not banner.find("form")    # shown by the script
+    [form] = [f for f in page.find("form", action=button["data-form"]) if page.within(f).find("input", name="port")
+              and [i["value"] for i in page.within(f).find("input", name="page")] == [p for p in [button["data-page"]] if p]]
+    inside = page.within(form)
+    assert inside.find("input", name="confirm_phrase")
+    assert inside.field_default("cidrs") == fields["cidrs"]                  # the typed values stay
+    moving.post(path, {k: v for k, v in {"page": fields.get("page"), "port": "9001"}.items() if v})
+    saved = load_config(moving.paths)                                        # a port alone does not get around the phrase
+    assert (saved.stackweb["meshcom@r1"] if path == MESHCOM else saved.webserver).port == 9000
+
+
+def test_a_port_in_use_with_none_free_near_it_offers_no_button(moving):
+    moving.fake.others = tuple(range(9000, 9021))
+    banner, text = _in_use_banner(moving, MESHCOM, {**MESHCOM_LOCAL, "port": "9000"})
+    assert "No port from 9001 to 9020 is free" in text and "Type another port" in text
+    assert not banner.find("form")
+
+
+def test_the_command_that_saves_the_free_port_is_the_whole_one(moving):
+    moving.fake.others = (9000,)
+
+    def refused(**kw):
+        config.save_stackweb_config(moving.paths, "meshcom@r1", port=9000, **kw)
+        return ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply().next_commands
+    assert refused(mode="public") == ["lhpc webserver proxy meshcom@r1 --port 9001 --confirm-phrase enable-remote-danger"]
+    assert refused(mode="local") == ["lhpc webserver proxy meshcom@r1 --port 9001"]
+    config.save_webserver_config(moving.paths, port=9000)
+    config.save_stackweb_config(moving.paths, "meshcom@r1", port=8444)
+    r = ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply()
+    assert r.next_commands == ["lhpc webserver configure --port 9001"]
+
+
+def test_an_apply_from_another_form_says_whose_port_is_in_use(moving):
+    config.save_stackweb_config(moving.paths, "meshcom@r1", mode="local", port=9000)
+    moving.fake.others = (9000,)
+    banner, text = _in_use_banner(moving, "/webserver/apply", {})
+    assert "meshcom@r1 web page" in text
+    assert [f["action"] for f in banner.find("form", method="post")] == [MESHCOM]   # the button goes to that page's form
 
 
 def test_a_restart_that_fails_after_the_answer_is_shown_by_the_button(moving):

@@ -221,7 +221,7 @@
 
   // A new flash on top means "a message appeared" -> stay at the top instead of scrolling to the spot. A result
   // under its node (.panel-result) is an action return too, but keeps the place.
-  var flash = document.querySelector(".wrap > p.flash");
+  var flash = document.querySelector(".wrap > .flash");
   var result = flash || document.querySelector(".panel-result");
 
   // Resolve ONE section to open. An ACTION return (a form POST that redirected back, evidenced by a flash

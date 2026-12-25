@@ -22,6 +22,7 @@ from .probes.endpoints import OWNER_BUDGET_S, parse_endpoint
 from .probes.process import matches
 
 PORT_MIN, PORT_MAX = 1024, 65535
+PORTS_AHEAD = 20                     # how far `free_port_near` looks
 
 
 def _owners(svc, st):
@@ -107,6 +108,15 @@ def free_port(owners: dict, start: int, also=()) -> int | None:
     assigns), or None when none is free up to 65535."""
     taken = set(also)
     return next((p for p in range(max(start, PORT_MIN), PORT_MAX + 1) if p not in owners and p not in taken), None)
+
+
+def free_port_near(owners: dict, port: int, live) -> tuple:
+    """(first, last, free): the next port above `port` that no live listener (`live`, any address) and no `owner_map`
+    entry has, looked for in `first`..`last`, at most `PORTS_AHEAD` ports; free None when each of them is taken."""
+    first = min(max(port + 1, PORT_MIN), PORT_MAX)
+    last = min(first + PORTS_AHEAD - 1, PORT_MAX)
+    free = free_port(owners, first, {ln.port for ln in live})
+    return first, last, free if free is not None and free <= last else None
 
 
 def param_conflicts(svc, changes, inst=None) -> list[str]:

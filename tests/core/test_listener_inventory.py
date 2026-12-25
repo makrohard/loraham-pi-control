@@ -11,7 +11,7 @@ import pytest
 from lhpc.core import commands, listeners
 from lhpc.core.manifest import load_manifest
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
 
 
@@ -159,3 +159,15 @@ def test_a_stack_port_that_is_sshs_is_saved_only_with_the_confirm(tmp_path):
     assert save("2223").ok                                                      # any other port: no question
     r = save("22", confirm_ssh_port=True)
     assert not r.ok and "outside 1024" in r.details[0] and 22 not in listeners.stack_listeners(svc)
+
+
+@pytest.mark.parametrize("port, found", [
+    (9000, (9001, 9020, 9004)),                    # 9001 a stack's, 9002 and 9003 live ones, on any address
+    (9100, (9101, 9120, None)),                    # none within 20 ports, though 9121 is free
+    (80, (1024, 1043, 1024)),                      # rootless nginx binds none below 1024
+    (65535, (65535, 65535, None)),
+])
+def test_the_port_offered_is_the_next_free_one_within_twenty(port, found):
+    live = [Listener("ipv4", "127.0.0.1", 9002, 1), Listener("ipv6", "::1", 9003, 2),
+            *(Listener("ipv4", "0.0.0.0", p, 3) for p in range(9101, 9121)), Listener("ipv4", "0.0.0.0", 65535, 4)]
+    assert listeners.free_port_near({9001: ["kiss/tnc"]}, port, live) == found

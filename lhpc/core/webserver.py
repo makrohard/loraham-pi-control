@@ -621,11 +621,11 @@ def _listen(cfg: WebserverConfig) -> str:
 
 
 def wanted_listeners(cfg: WebserverConfig, stack_webs) -> list:
-    """(address, port, whose) of each listener the rendered config asks nginx for: the console's and one per enabled
-    stack page."""
-    return [(_console_bind(cfg), int(cfg.port), "the console")] + [
-        (page_policy(s.swc)["bind"], int(s.swc.port), f"the {s.swc.stack_id} web page")
-        for s in stack_webs if s.swc.enabled]
+    """(address, port, page id, danger) of each listener the rendered config asks nginx for: the console's (page "") and
+    one per enabled stack page. danger: the confirmation its save needs (`plan_exposure`)."""
+    return [(_console_bind(cfg), int(cfg.port), "", plan_exposure(cfg)["danger"])] + [
+        (page_policy(s.swc)["bind"], int(s.swc.port), s.page_id or s.swc.stack_id,
+         plan_stack_exposure(s.swc, int(cfg.port))["danger"]) for s in stack_webs if s.swc.enabled]
 
 
 def port_taken(bind: str, port: int, listeners, owners: dict, nginx_pid) -> bool:
@@ -645,19 +645,36 @@ def port_taken(bind: str, port: int, listeners, owners: dict, nginx_pid) -> bool
     return False
 
 
-def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple | None:
-    """(port, whose) of the first listener the config asks for (`wanted_listeners`) that another program holds on the
-    live box (`port_taken`), else None; None too when the listeners cannot be read. nginx cannot bind such a port, and
-    a reload then keeps its whole old config and still reports success."""
+def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_map) -> dict | None:
+    """The first listener the config asks for (`wanted_listeners`) that another program holds on the live box
+    (`port_taken`), else None; None too when the listeners cannot be read. nginx cannot bind such a port, and a reload
+    then keeps its whole old config and still reports success.
+
+    port; page: its page id, "" for the console; phrase: what the forms want typed to save another port for it, "" for a
+    listener on this box only; free: the port to offer (`listeners.free_port_near`), else None; whose, search: the
+    sentences that say whose port it is and which one is free; command: the command that saves the free port, or ""."""
     from . import listeners as _listeners
+    from .config import ConfigError
     try:
         live = system.procfs.tcp_listeners()
     except Exception:
         return None
     owners = system.procfs.socket_owners(_listeners.OWNER_BUDGET_S)
     master = _read_pid(paths) if nginx_master_active(paths) else None
-    return next(((port, whose) for bind, port, whose in wanted_listeners(cfg, stack_webs)
-                 if port_taken(bind, port, live, owners, master)), None)
+    hit = next((w for w in wanted_listeners(cfg, stack_webs) if port_taken(*w[:2], live, owners, master)), None)
+    if hit is None:
+        return None
+    _bind, port, page, danger = hit
+    phrase = {"none": "", "normal": "enable-remote", "elevated": "enable-remote-danger"}[danger]
+    try:
+        first, last, free = _listeners.free_port_near(owner_map(), port, live)
+        search = f"{free} is free." if free else f"No port from {first} to {last} is free."
+    except ConfigError as exc:
+        free, search = None, f"Which port is free is not known: {exc}."
+    command = (f"lhpc webserver proxy {page} --port {free}" + (f" --confirm-phrase {phrase}" if phrase else "")
+               if page else f"lhpc webserver configure --port {free}") if free else ""
+    return {"port": port, "page": page, "phrase": phrase, "free": free, "search": search, "command": command,
+            "whose": f"{port} is set for {f'the {page} web page' if page else 'the console'}."}
 
 
 def _need_auth_map(cfg: WebserverConfig) -> str:

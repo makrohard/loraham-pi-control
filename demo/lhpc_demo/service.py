@@ -54,6 +54,9 @@ class _DaemonSocket:
         return self._inner.send(path, payload, timeout)
 
 
+OTHER_PROGRAMS_PORT = 9090          # a program on the box that LHPC does not know holds it
+
+
 class _DemoProcfs:
     """The processes a box would show for the demo's model (DemoService._projection), computed at each read, so they
     follow every start, stop, reset, restore and hardware-list save without a hook: their argv and the TCP listeners
@@ -78,7 +81,9 @@ class _DemoProcfs:
     def tcp_listeners(self):
         from lhpc.core.probes.backends import Listener
         nginx = [Listener("ipv4", ip, port, 1 + i) for i, (ip, port) in enumerate(self._svc._nginx_listens)]
-        return [*nginx, *self._inner.tcp_listeners(), *self._owned()]
+        # Another user's program: an Apply of the console or a stack page on its port shows the refusal and a free port.
+        other = Listener("ipv4", "127.0.0.1", OTHER_PROGRAMS_PORT, 15, uid=os.getuid() + 1)
+        return [*nginx, other, *self._inner.tcp_listeners(), *self._owned()]
 
     def owner_pid(self, inode, budget_s):
         return next(((pid, False) for li, pid in self._owned().items() if li.inode == inode), None) \

@@ -87,6 +87,7 @@ simulated:
 - **Firewall and web server** — shown as set up: the pages, the checks and Apply are the real
   ones, over a simulated firewall and nginx. The certificates are real, made in the browser, but
   the demo hands out no files. No page opens on the ports they name.
+  Another program holds port 9090 there: set it as the console's port to see the refusal and its free port.
 - **Doctor** — the real checks, on a simulated box with SPI, GPIO, systemd, the system packages and
   the sources of the installed stacks.
 - **Update checks and Install Stacks** — answered at once and marked "(simulated)": an installed

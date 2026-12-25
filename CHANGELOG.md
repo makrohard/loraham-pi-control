@@ -13,8 +13,8 @@
   of telling you to repair or remove a configuration file
 - A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
   LHPC stops sending the HSTS rule and clears a kept one at the next console visit; `http://` still leads to `https://`
-- Apply refuses a web port that another program on the box already uses and names the port, instead of saying
-  "applied" while nginx kept its old settings, or taking nginx and the console down
+- Apply refuses a web port that another program on the box uses and offers the next free one with a button, instead of
+  saying "applied" while nginx kept its old settings, or taking nginx and the console down
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised

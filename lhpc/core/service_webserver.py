@@ -1239,7 +1239,9 @@ class WebserverOpsMixin:
         r = self.stack_web_configure(page_id, **kwargs)
         if not r.ok:
             return r
-        return self._apply_saved(lambda ar: ActionResult(ar.ok, ar.summary, details=[*r.details, *ar.details],
+        # A refused port: its lines alone, the page's address on that port would mislead.
+        return self._apply_saved(lambda ar: ActionResult(ar.ok, ar.summary, details=[
+            *(() if ar.data.get("reason") == "port-in-use" else r.details), *ar.details],
                                                          next_commands=ar.next_commands, data=ar.data), restart_later)
 
     def _stack_webs_candidates(self, pages=None) -> list:
@@ -1968,11 +1970,12 @@ class WebserverOpsMixin:
     def _ws_port_refusal(self, cfg, proxies) -> ActionResult | None:
         """The refusal of an Apply or a start when another program listens where nginx is to listen
         (`webserver.port_in_use`), else None. It comes before the config is promoted."""
-        if (hit := _ws.port_in_use(self._system, self._paths, cfg, proxies)) is None:
+        if (hit := _ws.port_in_use(self._system, self._paths, cfg, proxies, self._owner_map)) is None:
             return None
-        return ActionResult(False, f"port {hit[0]} ({hit[1]}) is in use by another program — nothing was applied",
-                            details=["Stop that program or save another port, then try again."],
-                            data={"reason": "port-in-use", "port": hit[0]})
+        return ActionResult(False, f"Port {hit['port']} is in use by another program — nothing was applied",
+                            details=[hit["whose"], hit["search"],
+                                     "Stop that program or save another port, then try again."],
+                            next_commands=[c for c in [hit["command"]] if c], data={"reason": "port-in-use", **hit})
 
     def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False,
                                     wait: bool = True) -> ActionResult:
