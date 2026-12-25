@@ -59,7 +59,9 @@ def test_g1_g4w_b1_no_radio_able_on_a_list_is_refused_before_any_config_operatio
 
 
 @pytest.mark.no_default_hardware
-def test_g1_g4w_b1_without_a_list_the_global_settings_stay(box):
+def test_without_a_hardware_list_a_setting_is_refused_with_the_next_command(box, capsys):
     (box / "config").mkdir(parents=True, exist_ok=True)
-    assert cli.main(["config", "chat", "call", "XX0XXA-7"]) == 0
-    assert cfgmod.load_stack_config(Paths(runtime_root=box), "chat").get("file_call") == "XX0XXA-7"
+    assert cli.main(["config", "chat", "call", "XX0XXA-7"]) == 1
+    out = capsys.readouterr().out
+    assert "choose the radio hardware first" in out and out.rstrip().endswith("lhpc hardware")
+    assert not _stacks(box)

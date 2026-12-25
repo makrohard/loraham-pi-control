@@ -1329,6 +1329,20 @@ def test_a_failing_diagnostic_never_skips_the_unwind(tmp_path, monkeypatch, stub
                                      svc._hmac_component("meshcom").id, "password_file") == before
 
 
+@pytest.mark.no_default_hardware
+def test_a_password_saved_before_the_hardware_list_never_blocks_the_binary_install(tmp_path, monkeypatch, stub_pipeline):
+    # an upgraded box: meshcom.toml of an older version names the password file, and no instance reads it
+    from lhpc.core import binary_install as bi
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "stacks" / "meshcom.toml").write_text('password_file = "{runtime}/config/secrets/xr_pw"\n')
+    stub_pipeline(svc, download=lambda entry, path: None)
+    monkeypatch.setattr(bi, "validate_and_extract", lambda tar, stage_dir, roots: [])
+    monkeypatch.setattr(bi, "move_clones", lambda *a: ([], "the step after the password"))
+    res = svc.binary_install("meshcom", apply=True)
+    assert "the step after the password" in " ".join([res.summary, *res.details]), (res.summary, res.details)
+
+
 def test_failed_password_switch_unwinds_through_the_common_path(tmp_path, monkeypatch,
                                                                 stub_pipeline):
     from lhpc.core import binary_install as bi

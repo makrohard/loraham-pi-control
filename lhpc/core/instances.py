@@ -822,6 +822,17 @@ def removed_radio(svc, target: str, inst) -> str:
             if rid and state.kind == radios.VALID and rid not in {r.id for r in state.radios} else "")
 
 
+def no_radio(svc, sid: str, inst) -> str:
+    """Why a save of stack `sid`'s settings for `inst` (saved_inst) is refused: without a radio they would go into a file
+    that no instance reads; "" = `inst` has its radio."""
+    if commands.own_rid(inst):
+        return ""
+    state = radios.load(svc._paths)
+    return ("choose the radio hardware first" if state.kind == radios.ABSENT else
+            f"the hardware list is not valid: {'; '.join(state.reasons)}" if state.kind == radios.INVALID else
+            f"{sid} can run on no enabled radio of the hardware list: add or enable one on the Hardware page")
+
+
 def key(target: str, inst) -> str:
     """The one instance-key formatter: `<target>@<rid>`; `<target>` only without a radio (the manifest's template)."""
     return f"{target}@{inst.rid}" if inst is not None and inst.rid else target

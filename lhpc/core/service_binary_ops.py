@@ -530,7 +530,7 @@ class BinaryOpsMixin:
     def _mesh_passwords(self, stack_id: str, comp_id: str) -> dict:
         """{instance key: (its instance, its saved password_file)} of the saved instances that have one."""
         return {instances.key(stack_id, i): (i, v) for i in instances.saved_insts(self, stack_id)
-                if (v := self._resolved_param_value(stack_id, "run", comp_id, "password_file", "", i))}
+                if i is not None and (v := self._resolved_param_value(stack_id, "run", comp_id, "password_file", "", i))}
 
     @staticmethod
     def _stale_paths(prev_files, new_files, owned_dirs) -> list:

@@ -144,7 +144,7 @@ def check(svc) -> ActionResult:
 def _seed_node_identities(svc) -> tuple[list[str], ActionResult | None]:
     """Save a lab value into each unlicensed identity field (`node_short` gets a short one),
     keyed by the product's own `_identity_bundle_key`, in EVERY instance's own settings (K6: an identity is the
-    instance's; `instances.saved_insts`, the stack-wide store on a list-less root). Returns ("<stack>.<key>" names,
+    instance's; `instances.saved_insts`). Returns ("<stack>.<key>" names,
     the failed save result or None) — a failed save fails the reset, never a silent skip."""
     from lhpc.core import instances
     seeded: list[str] = []

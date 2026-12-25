@@ -180,8 +180,8 @@ class RflogOpsMixin:
 
     def _rflog_save(self, owner: str, key: str, v: str) -> ActionResult:
         """Save the switch on every instance of `owner` through the one-key bundle path."""
-        results = [(i, self.save_config_bundle(owner, values={key: v}, inst=i)) for i in instances.saved_insts(self, owner)]
-        if not results:                       # not the global file: with a hardware list no instance reads it
+        results = [(i, self.save_config_bundle(owner, values={key: v}, inst=i)) for i in instances.saved_insts(self, owner) if i is not None]
+        if not results:                       # not the global file: no instance reads it
             return ActionResult(False, f"RF log not saved: no radio for '{owner}' in the hardware list",
                                 data={"reason": "no-radio"})
         if all(r.ok for _i, r in results):
@@ -200,7 +200,7 @@ class RflogOpsMixin:
                                 data={"reason": "invalid-choice"})
         owners = dict.fromkeys((e.owner, e.key) for e in self._rflog_entries())
         results = [(owner, self._rflog_save(owner, key, v)) for owner, key in owners]
-        ok = all(r.ok or r.data.get("reason") == "no-radio" for _o, r in results)     # a stack without a radio: skipped
+        ok = any(r.ok for _o, r in results) and all(r.ok or r.data.get("reason") == "no-radio" for _o, r in results)   # without a radio: skipped
         return ActionResult(ok, f"RF logging {v} on every stack." if ok
                             else "RF logging: not every stack was saved.",
                             [f"{owner}: {'saved' if r.ok else r.summary}" for owner, r in results])

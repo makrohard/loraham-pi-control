@@ -198,6 +198,15 @@ def test_the_shown_radio_is_the_arg_else_the_files_radio_else_one_on_the_stacks_
 
 # ---- every stack at once -----------------------------------------------------------------
 
+@pytest.mark.no_default_hardware
+def test_set_rflog_all_without_a_hardware_list_saves_nothing_and_says_so(tmp_path):
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    before = svc.rflog_logging_state()
+    res = svc.set_rflog_all("off")
+    assert not res.ok and res.summary == "RF logging: not every stack was saved." and "kiss: RF log not saved" in "\n".join(res.details)
+    assert svc.rflog_logging_state() == before and not list(tmp_path.glob("config/stacks/*.toml"))
+
+
 def test_set_rflog_all_writes_every_owner_once_and_marks_each_running_one(tmp_path, monkeypatch):
     # K6 (DEC-W384k): every owner once per instance (its own file), one result line per owner
     from lhpc.core import instances

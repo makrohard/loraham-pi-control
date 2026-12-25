@@ -436,7 +436,7 @@ def _cmd_config(svc, args) -> int:
                 return 1
         elif radios.load(svc.paths).kind != radios.ABSENT:
             # a list on which no radio can run it has no instance whose settings these are; never the global file.
-            # Without a list, the global settings stay.
+            # Without a list, the save itself refuses (save_config_bundle); show and --reset use the global file.
             print(f"ERR   {stack} can run on no radio of the hardware list: add or enable one on the Hardware page")
             print("\nNext:\n  lhpc hardware")
             return 1

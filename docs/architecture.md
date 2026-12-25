@@ -117,8 +117,9 @@ when that leaves it long.
   1. tracked defaults (`lhpc/data/defaults.toml`) + the manifest;
   2. operator overrides — `~/loraham-pi-control/config/local.toml` (callsign, remotes);
   3. secrets — `config/secrets.toml`, mode `0600` (never tracked);
-  4. per-stack settings — an instance's `config/stacks/<id>@<rid>.toml`, else the stack's `<id>.toml`, written only from a stack's Settings
-     (web) or `lhpc config`; a self-update never changes it. A start runs exactly this saved configuration; there are no
+  4. per-stack settings — an instance's `config/stacks/<id>@<rid>.toml`, written from a stack's Settings
+     (web) or `lhpc config` (refused while no enabled radio can run the stack, unless the command names a listed one);
+     a self-update never changes it. A start runs exactly this saved configuration; there are no
      per-launch values. The one launch-time overlay is an inherited identity (below),
      materialized for that launch and never persisted.
 - The config file each app reads is generated from its `config_file` params
