@@ -33,8 +33,8 @@ BOOT_RESTORE_ENABLE_FAILED=0
 HTTPS_UP=0
 MANUAL_STEPS=""          # mandatory operator commands, printed as ONE block at the very bottom
 ROLLBACK_ARMED=0
-TARGET_CREATED=0
-PRE_ENTRIES=""
+TARGET_CHECKED=0         # the root was there, and "Target safety" let in what it holds
+TARGET_CREATED=0         # this run made the root
 CREATED_LINK=""
 CREATED_UNITS=""
 
@@ -64,7 +64,8 @@ note() { printf 'OK   %s\n' "$*"; }
 warn() { printf 'WARN %s\n' "$*" >&2; }
 step() { printf '\n==> %s\n' "$*"; }
 no_symlink() { [ ! -L "$1" ] || die "${2:-$1} is a symlink — refusing (controller paths must not be symlinks)."; }
-listable() { { [ -r "$1" ] && [ -x "$1" ]; } || die "$1 cannot be read — refusing."; }
+# The names in folder $1, each with a "/" behind it. It fails when reading stops half-way (a glob just ends there).
+names_in() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f/'; }
 # Is this name in state/ a managed stack's app data, or an instance's (r1 to r99)?
 app_data() { case " $APP_DATA " in *" state/$1 "*) return 0 ;; esac; case "$1" in r[1-9]|r[1-9][0-9]) return 0 ;; esac; return 1; }
 
@@ -133,24 +134,26 @@ APP_DATA="state/graywolf state/meshcom state/meshcore state/meshcore-webui state
 if [ -e "$TARGET_DIR" ]; then
 	no_symlink "$TARGET_DIR" "runtime root $TARGET_DIR"
 	[ -d "$TARGET_DIR" ] || die "$TARGET_DIR exists and is not a directory."
-	listable "$TARGET_DIR"
-	for _e in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]* "$TARGET_DIR"/..?*; do
-		[ -e "$_e" ] || [ -L "$_e" ] || continue
-		case "${_e##*/}" in
+	_names="$(names_in "$TARGET_DIR")" || die "$TARGET_DIR cannot be read — refusing."
+	while [ -n "$_names" ]; do
+		_n="${_names%%/*}"; _names="${_names#*/}"; _e="$TARGET_DIR/$_n"
+		case "$_n" in
 			config|backups|.lhpc-root|profiles|state) no_symlink "$_e" ;;
 			# doc links an older default uninstall left (dangling); bootstrap re-creates them
-			docs|README.md) [ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found ${_e##*/}) — refusing." ;;
-			*) die "$TARGET_DIR is not empty and not an uninstall remainder (found ${_e##*/}) — refusing." ;;
+			docs|README.md) [ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing." ;;
+			*) die "$TARGET_DIR is not empty and not an uninstall remainder (found $_n) — refusing." ;;
 		esac
-		PRE_ENTRIES="$PRE_ENTRIES ${_e##*/}"          # the rollback leaves these alone
 	done
-	[ ! -d "$TARGET_DIR/state" ] || listable "$TARGET_DIR/state"
-	for _e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do
-		[ -e "$_e" ] || [ -L "$_e" ] || continue
-		app_data "${_e##*/}" || die "$_e is not a managed stack's app data — refusing (move it aside)."
-		no_symlink "$_e"
-	done
+	if [ -d "$TARGET_DIR/state" ]; then
+		_names="$(names_in "$TARGET_DIR/state")" || die "$TARGET_DIR/state cannot be read — refusing."
+		while [ -n "$_names" ]; do
+			_n="${_names%%/*}"; _names="${_names#*/}"
+			app_data "$_n" || die "$TARGET_DIR/state/$_n is not a managed stack's app data — refusing (move it aside)."
+			no_symlink "$TARGET_DIR/state/$_n"
+		done
+	fi
 	[ ! -e "${TARGET_DIR}/.git" ] || die "$TARGET_DIR is itself a git checkout — move it aside."
+	TARGET_CHECKED=1
 fi
 # 3) refuse foreign command link / systemd units (never overwrite another deployment's integration).
 if [ -e "$LOCAL_BIN_LINK" ] || [ -L "$LOCAL_BIN_LINK" ]; then
@@ -172,10 +175,9 @@ fi
 note "target safe: $TARGET_DIR"
 
 # --------------------------------------------------------------------------- rollback arming
-# On ANY failure after this point we remove exactly what we created (all bootstrap-made dirs + units + link), leaving
-# what "Target safety" found and let in.
-[ -e "$TARGET_DIR" ] || TARGET_CREATED=1
-
+# On ANY failure after this point we remove what we created: the units, the link and the root, when this run made it.
+# In a root that was there only the folders that are the program's go, by the names uninstall.sh removes: config/,
+# backups/, profiles/, .lhpc-root and app data stay whatever happens, and the next install and uninstall.sh take them.
 rollback() {
 	local ec=$?
 	trap - EXIT
@@ -191,25 +193,28 @@ rollback() {
 	done
 	[ -z "$CREATED_LINK" ] || rm -f "$CREATED_LINK"
 	command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload 2>/dev/null || true
-	if [ -d "$TARGET_DIR" ]; then
-		for _e in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]* "$TARGET_DIR"/..?*; do
-			[ -e "$_e" ] || continue
-			_b="$(basename "$_e")"
-			case " $PRE_ENTRIES " in *" $_b "*) : ;; *) rm -rf "$_e" ;; esac
-		done
-		# A state/ that was there held app data only ("Target safety"): that stays, and the rest is what this run made in
-		# it (the started console's run/ and locks/), which the next install and the uninstall would both refuse.
+	if [ "$TARGET_CREATED" -eq 1 ]; then
+		rm -rf -- "${TARGET_DIR:?}"
+	elif [ "$TARGET_CHECKED" -eq 1 ]; then
+		for sub in src venv logs build bin systemd; do rm -rf -- "${TARGET_DIR:?}/${sub}"; done
+		for sub in docs README.md; do [ ! -L "$TARGET_DIR/$sub" ] || rm -f -- "$TARGET_DIR/$sub"; done
+		# "Target safety" let only app data into state/: the rest is what this run made in it (the started console's run/
+		# and locks/), which the next install and the uninstall would both refuse.
 		for _e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do
 			[ -e "$_e" ] || [ -L "$_e" ] || continue
-			app_data "${_e##*/}" || rm -rf "$_e"
+			app_data "${_e##*/}" || rm -rf -- "$_e"
 		done
-		[ "$TARGET_CREATED" -eq 1 ] && rmdir "$TARGET_DIR" 2>/dev/null || true
 	fi
 	warn "rollback done: created items removed; any pre-existing config left intact."
 	exit "$ec"
 }
 trap rollback EXIT
 ROLLBACK_ARMED=1
+if [ "$TARGET_CHECKED" -eq 0 ]; then
+	mkdir -p "$(dirname "$TARGET_DIR")"
+	mkdir "$TARGET_DIR"          # no -p: it fails where something is after all
+	TARGET_CREATED=1
+fi
 
 # --------------------------------------------------------------------------- preflight
 step "Preflight"
