@@ -21,7 +21,7 @@ def svc(tmp_path, monkeypatch):
     (tmp_path / "config" / "stacks").mkdir(parents=True)
     radios_fixture.write(tmp_path)
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    monkeypatch.setattr(svc, "_nmcli", lambda args, *_a, **_k: (0, "", "") if args[-1] == "--active" else (1, "", ""))
+    monkeypatch.setattr(svc, "_nmcli", lambda args, *_a, **_k: (0, "", "") if args[-1] in ("--active", "show") else (1, "", ""))
     monkeypatch.setattr(ap_switch, "actions", lambda svc: {"connect", "ap", "ap-on"})
     monkeypatch.setattr(net_devices, "join_card", lambda *a: ("wlan0", ""))
     monkeypatch.setattr(net_devices, "wifi_card", lambda svc: "wlan0")

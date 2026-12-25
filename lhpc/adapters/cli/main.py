@@ -425,7 +425,7 @@ def _new_access_point(name: str):
 def _network_ap(svc, act: str, yes: bool) -> int:
     """`lhpc network --ap on|off|start|remove`: the Network panel's buttons. `on` ends no connection; one that
     ends the SSH session it runs in, or the last way to the box, says so and asks first."""
-    from lhpc.core.ap_network import console_open_to, first_host
+    from lhpc.core.ap_network import console_open_to, first_host, unread_refusal
     from lhpc.core.ap_switch import NOT_POSSIBLE, on_warning
     view = svc.network_view()
     on, start, runs = act in ("on", "start"), act == "start", view["mode"] == "ap"
@@ -443,6 +443,8 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     if not asked.ok or asked.data.get("done"):
         return _render(asked)
     view = svc.network_view()                               # what the question went by
+    if start and not view["read"]:
+        return _render(unread_refusal())
     new, runs = None, view["mode"] == "ap"
     if asked.data.get("make") and (new := _new_access_point(asked.data["ssid"])) is None:
         return 1

@@ -2251,6 +2251,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # `without_login`, here and below: the ids of what the question named beside the tick.
             switch = service.network_ap_now if op == "ap" else service.network_ap_on
             plan = None if confirmed else switch(apply=False)
+            if op == "ap" and plan and not service.network_view()["read"]:          # the question would leave its warnings out
+                flash(_ap_switch.ap_network.unread_refusal().summary, "warn")
+                return back
             confirmed = confirmed or (op == "ap-on" and not plan.data.get("make"))
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
                     "without_login": request.form.get("without_login", "").split(), "card": request.form.get("card", "")}

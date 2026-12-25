@@ -939,14 +939,17 @@ def test_the_question_before_reboot_is_quiet_when_the_access_point_starts_by_its
     assert not any("[warn]" in line for line in svc.power_action("reboot").details)
 
 
-@pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect", "password"])
-def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_not_say_what_is_on(pc, web, csrf, op):
+@pytest.mark.parametrize("op, mute", [("ap", "active"), ("ap", "devices"), ("ap-off", "active"), ("ap-off", "devices"),
+                                      ("ap-remove", "active"), ("forget", "active"), ("connect", "active"), ("password", "active")])
+def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_not_say_what_is_on(pc, web, csrf, op, mute):
     svc, nm, _ = pc
-    if op.startswith("ap-"):
+    if op.startswith("ap"):
         _made(svc, nm)
+    if op == "ap":
+        nm.on = HOME
     c = web(service_factory=lambda: svc)
     sent, before = {"_csrf": csrf(c), "uuid": HOME}, dict(nm.where)
-    nm.mute = {"active"}
+    nm.mute = {mute}
     svc._net_view_invalidate()
     said = htmlq.parse(c.post(f"/network/{op}", data=sent, follow_redirects=True).get_data(as_text=True))
     assert "NetworkManager did not say which Wi-Fi is on now. Try again in a minute" in " ".join(said.text.split())
@@ -2614,6 +2617,15 @@ def test_the_command_asks_on_a_box_with_its_own_access_point_too(cli, lets_in, a
     _console(cli.svc, *lets_in)
     rc, out = cli.run("--ap", "start")
     assert (rc, "the only network the console lets in" in out, cli.asked()) == (int(asks), asks, not asks)
+
+
+@pytest.mark.parametrize("mute", ["active", "devices"])
+@pytest.mark.parametrize("yes", [(), ("--yes",)], ids=["asks", "--yes"])
+def test_the_command_starts_nothing_while_networkmanager_does_not_say_what_is_on(cli, mute, yes):
+    _made(cli.svc, cli.nm)
+    cli.nm.on, cli.nm.mute = HOME, {mute}
+    rc, out = cli.run("--ap", "start", *yes)
+    assert rc == 1 and "did not say which Wi-Fi is on now. Try again in a minute" in out and cli.nm.on == HOME
 
 
 def test_the_command_starts_on_the_free_card_without_a_question(two, cli):
