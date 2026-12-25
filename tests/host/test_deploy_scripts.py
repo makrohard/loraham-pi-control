@@ -701,6 +701,23 @@ def test_install_rollback_over_a_remainder_leaves_state_as_it_found_it(tmp_path)
         assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
 
 
+def test_a_failed_install_leaves_a_root_alone_that_it_neither_checked_nor_made(tmp_path):
+    """The root is not there when "Target safety" looks, and there a moment later, with settings and a program (the fake
+    `mkdir` makes it first): the install stops, and its rollback removes none of it."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, clone_fails=True)
+    kept = [root / "config" / "local.toml", root / "src" / "theirs"]
+    (fb / "mkdir").write_text("#!/usr/bin/env bash\n" + "".join(f'install -D /dev/null "{k}"\n' for k in kept)
+                              + f'exec "{shutil.which("mkdir")}" "$@"\n')
+    (fb / "mkdir").chmod(0o755)
+    r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+    assert r.returncode != 0 and "target safe" in r.stdout, r.stdout + r.stderr
+    assert [k for k in kept if not k.is_file()] == [], r.stdout + r.stderr
+
+
 def test_a_failed_install_into_a_folder_that_was_there_leaves_a_remainder(tmp_path):
     """The user made the folder, empty. The run is interrupted after bootstrap (the fake `systemctl` makes what bootstrap
     and a started console make there, the fake `loginctl` sends SIGTERM): the program goes, the new settings stay, and
