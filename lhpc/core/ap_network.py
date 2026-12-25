@@ -445,8 +445,7 @@ def question(svc) -> ActionResult:
     details += _new_subnet_notes(svc)
     if warning := question_warning(svc):
         details.append(f"  [warn] {warning}")
-    cuts = {} if restart else net_devices.only_connection(
-        (view := svc.network_view())["devices"], net_devices.wifi_card(svc), {c["name"] for c in view["stored"] if c["autoconnect"]})
+    cuts = {} if restart else svc.network_view()["cuts"]
     return ActionResult(True, f"Restart the AP on {effective(svc)}?" if restart else "Start the access point now?",
                         details=details, data={"restart": restart, "cuts": cuts})
 

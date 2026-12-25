@@ -363,13 +363,13 @@ class NetworkOpsMixin:
         view["ap_gone"] = bool(net_devices.ap_profile(self, conns).get("autoconnect")) and not view["ap_auto"]
         stored = [c for c in conns if c["type"].startswith("802-11-wireless")
                   and c["name"] not in (self.AP_PROFILE, self.HOTSPOT_PROFILE)]
-        view["cuts"] = ({} if view["mode"] == "ap" else
-                        net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in stored if c["autoconnect"]}))
         in_use = {line.partition(":")[0] for line in listed[1].splitlines()} if listed[0] == 0 else set()
         details = wifi_profiles.wifi_details(self, [c["uuid"] for c in stored])
         view["join_cards"] = net_devices.choice(view, for_ap=False)
         view["stored"] = [{**c, "active": c["uuid"] in in_use, "password": "", "user": "", "card": "",
                            **details.get(c["uuid"], {})} for c in stored]
+        view["cuts"] = ({} if view["mode"] == "ap" else
+                        net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in ap_switch.joins(view)}))
         view["looks"] = ap_fallback.looks_for(self, conns, stored) if view["mode"] == "ap" else []
         view["hostname"] = socket.gethostname()
         view["outcome"] = self._net_outcome()

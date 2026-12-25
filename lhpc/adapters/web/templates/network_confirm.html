@@ -32,7 +32,7 @@
           {{ cut.card }} {% endif %}this cuts {{ cut.network }}, the only connection of this box.</strong> A page opened over
           it stops answering at once{% if plan.cards|length > 1 %}. Pick another card to keep it.{% else %}, and the box has no
           internet while the access point is on.{% endif %}{% if not cut.joins %}
-          {{ cut.network }} is not set to connect automatically: the box stays without it, also after a restart.{% endif %}</div>
+          The box does not join {{ cut.network }} by itself: it stays without it, also after a restart.{% endif %}</div>
       {% endif %}
       {# A detail starts with its tag: a warning is red, the others are said without it. #}
       {% for d in details or [] if '[warn]' in d %}

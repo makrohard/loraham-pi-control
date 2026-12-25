@@ -681,6 +681,8 @@ def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
     view = _fresh(svc)
     assert view["stored"][0]["password"] == "asked" and view["stored"][0]["autoconnect"]
     assert "the only way to this box" in view["off_refused"] and ap_switch.no_way_in(view, view["ap"])
+    nm.on = HOME
+    assert _fresh(svc)["cuts"] == {"network": "HomeWiFi", "joins": False} and not svc.network_ap_now().data["cuts"]["joins"]
 
 
 def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_that_is_there(two):

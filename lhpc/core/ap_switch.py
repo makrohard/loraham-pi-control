@@ -29,7 +29,7 @@ def question(svc) -> ActionResult:
     cards = net_devices.choice(view, for_ap=True)
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
-        view["devices"], c["device"], {n["name"] for n in view["stored"] if n["autoconnect"]}))), {})
+        view["devices"], c["device"], {n["name"] for n in joins(view)}))), {})
     return ActionResult(True, "Start the access point now?", data={
         "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
         **open_network.tick(svc, first=True),
@@ -214,7 +214,7 @@ def join_details(svc, label: str, new: bool, find: str, card: str, its_card: boo
     `its_card`: that access point's card is the one that joins."""
     act, home = svc._nm_active(only=card), svc.network_supported()
     view = svc.network_view()
-    alone = act and not view["ap_auto"] and not any(c["name"] != label for c in _joins(view)) \
+    alone = act and not view["ap_auto"] and not any(c["name"] != label for c in joins(view)) \
         and net_devices.only_connection(view["devices"], act["device"], set())
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
               else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
@@ -235,7 +235,7 @@ def actions(svc) -> set:
         {"ap", "ap-on", "ap-cidr", "ap-off", "ap-remove", "look"} if view["ap"] else {"ap", "ap-on"} if view["can"] == "ok" else set())
 
 
-def _joins(view: dict) -> list[dict]:
+def joins(view: dict) -> list[dict]:
     """The stored Wi-Fi networks the box joins by itself: with Auto-join, and bound to no card or to one that is there. A
     network joined on a USB stick is bound to it, and never comes back without it. One that asks for its password at every
     join needs a person."""
@@ -248,7 +248,7 @@ def only_until_lost(view: dict) -> str:
     """The warning that the box is connected only by Wi-Fi networks it does not join by itself, and joins no other: gone
     after a restart. "" otherwise, and with `lhpc-ap`, which is back then."""
     here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != view["ap"]}
-    if view["home"] or not here or _joins(view) or here - {c["name"] for c in view["stored"]}:
+    if view["home"] or not here or joins(view) or here - {c["name"] for c in view["stored"]}:
         return ""
     return (f"the box does not join {' or '.join(sorted(here))} by itself: once that connection is lost, or after a restart, it "
             "cannot be reached without a cable")
@@ -258,7 +258,7 @@ def no_way_in(view: dict, goes: str) -> str:
     """The red warning before Auto-join off, Forget, access point off and Remove: "" while the box still gets into a
     network without the profile `goes` (its name): a Wi-Fi it joins by itself, its access point, or another connection."""
     ap = view["ap"]
-    if any(c["name"] != goes for c in _joins(view)) \
+    if any(c["name"] != goes for c in joins(view)) \
             or (ap and ap != goes and (view["ap_auto"] or view["mode"] == "ap")) \
             or any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
         return ""
@@ -269,7 +269,7 @@ def no_way_in(view: dict, goes: str) -> str:
 def _comes_back(view: dict) -> list:
     """The stored Wi-Fi networks the box joins by itself once its access point is off; one that is joined already, on the
     other card, is no new way to the box."""
-    return [c["name"] for c in _joins(view) if not c["active"]]
+    return [c["name"] for c in joins(view) if not c["active"]]
 
 
 def forget_question(svc, name: str, card: str) -> ActionResult:
@@ -277,12 +277,12 @@ def forget_question(svc, name: str, card: str) -> ActionResult:
     view = svc.network_view()
     then = ("the box is back as its own AP then" if card == net_devices.wifi_card(svc) and own_ap_waits(svc) else
             "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
-    joins = " or ".join(_comes_back(view))
+    known = " or ".join(_comes_back(view))
     return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[
         "  [warn] the box uses this network now: the connection ends, and its password is deleted",
         *(f"  [warn] {what}" for what in (then, open_network.kept(svc)) if what),
-        *([f"  [then] if {joins} is in range, the box joins it by itself instead; the console answers there only if its settings "
-           "let that network in"] if joins else [])])
+        *([f"  [then] if {known} is in range, the box joins it by itself instead; the console answers there only if its settings "
+           "let that network in"] if known else [])])
 
 
 def on_warning(svc, view: dict) -> str:
