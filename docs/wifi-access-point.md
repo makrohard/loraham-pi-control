@@ -120,6 +120,8 @@ settings, and what is connected stays connected.
   When something has no login, a red box around the tick names it, as for a **Join**; here the tick is on at first. It is
   greyed out while other webserver settings are saved and not applied. On a box without a record of an Apply, the tick
   also opens what is only saved, to the networks saved for it; the question names both.
+- Devices on the access point also reach the networks the box is in, for example over its cable: NetworkManager shares them
+  (`ipv4.method shared`). The question before the first **On** and before **Start it now** says so.
 - **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
   stays off until you switch it on again, and the firewall's AP rules for it go off too. While the AP waits, **Off** asks
   first when the box has only a Wi-Fi without **Auto-join** and knows no other that it joins by itself.

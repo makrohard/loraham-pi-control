@@ -1952,6 +1952,19 @@ def test_the_page_before_start_it_now_names_the_card_that_leaves_its_wifi(two):
 
 @pytest.mark.parametrize("joins, cable", [("yes", ""), ("no", ""), ("yes", "192.168.7.2/24")],
                          ids=["a stored Wi-Fi", "nothing else", "a cable"])
+@pytest.mark.parametrize("own, path", [(True, "/network/ap"), (False, "/network/ap"), (False, "/network/ap-on")],
+                         ids=["start of lhpc-ap", "start of the panel's own", "the first On"])
+def test_the_question_before_the_access_point_says_that_its_devices_reach_the_boxs_networks(pc, web, csrf, own, path):
+    svc, nm, _ = pc
+    if own:
+        _home_box(nm)
+        nm.on = HOME
+    svc._net_view_invalidate()
+    c = web(service_factory=lambda: svc)
+    page, _sent = _question(c, {"_csrf": csrf(c)}, path)
+    assert any("also reach the networks this box is in" in " ".join(p.text.split()) for p in page.find("p", class_="muted"))
+
+
 def test_the_command_switches_off_and_asks_only_when_nothing_else_is_connected(cli, joins, cable):
     _made(cli.svc, cli.nm)
     cli.nm.profiles[HOME]["connection.autoconnect"], cli.nm.cable = joins, cable

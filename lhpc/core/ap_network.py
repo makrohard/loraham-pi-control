@@ -411,6 +411,9 @@ def question_warning(svc) -> str:
                                                     "goes on only if they are live then")
 
 
+SHARES = "  [note] devices on the access point also reach the networks this box is in, for example over its cable"
+
+
 def _new_subnet_notes(svc) -> list[str]:
     """What the question adds when the AP start moves the box's Wi-Fi to another subnet."""
     if not svc.config().network.valid:
@@ -441,8 +444,10 @@ def question(svc) -> ActionResult:
                   "session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
                f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
-               f"{svc._console_url(first_host(svc))}"]
+               f"{svc._console_url(first_host(svc))}", *([] if restart else [SHARES])]
     details += _new_subnet_notes(svc)
+
+
     if warning := question_warning(svc):
         details.append(f"  [warn] {warning}")
     cuts = {} if restart else svc.network_view()["cuts"]
