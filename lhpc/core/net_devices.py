@@ -189,17 +189,6 @@ def join_card(svc, asked: str, uuid: str, confirmed: bool) -> tuple[str, str]:
     return (card, "") if card in names else ("", f"NetworkManager has no Wi-Fi card {card} on this box")
 
 
-def other_card(svc, uuid: str) -> str | None:
-    """The card a stored network joins on beside the access point's, "" when it needs that one, as with one card; None
-    when NetworkManager does not say which card one of the two is bound to."""
-    if len(cards(svc)) < 2:
-        return ""
-    ap, bound = wifi_card(svc), _profile_card(svc, uuid)
-    if not ap or bound is None:
-        return None
-    return next((d for d in other_cards(svc, ap) if bound in ("", d)), "")
-
-
 def other_cards(svc, card: str) -> list[str]:
     """The Wi-Fi cards besides `card` that NetworkManager manages."""
     return [] if len(cards(svc)) < 2 else [r["device"] for r in read(svc, card)["devices"] if r["kind"] == "wifi"

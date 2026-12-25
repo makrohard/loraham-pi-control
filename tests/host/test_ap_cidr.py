@@ -1045,17 +1045,22 @@ def test_the_question_names_the_way_back_and_what_stays_behind_only_for_another_
 def test_the_apply_says_how_the_wifi_gets_the_new_subnet(tmp_path, monkeypatch, on, says, never):
     svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=NEW)
     nm.on, nm.waits = ("", True) if on == "no address" else (on, False)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr=OLD).ok
     res = svc.network_set_ap_cidr(NEW, _phrase(svc))
     assert res.ok and says in res.summary and never not in res.summary
 
 
-@pytest.mark.parametrize("allowed, warned", [([OLD], True), ([OLD, NEW], False)], ids=["old-only", "both"])
-def test_the_apply_names_a_console_the_new_subnet_does_not_reach(tmp_path, monkeypatch, allowed, warned):
+@pytest.mark.parametrize("allowed, applied, changed", [([OLD], "same", False), ([OLD, NEW], [OLD], False), ([OLD, NEW], "same", True)],
+                         ids=["old-only", "not-applied", "both"])
+def test_the_apply_refuses_a_subnet_that_the_console_does_not_reach(tmp_path, monkeypatch, allowed, applied, changed):
     svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=NEW)
     nm.on = "10.42.0.1/24"
-    _console(svc, allowed)
+    _console(svc, allowed, applied)
+    before = cfgmod.load_config(svc._paths)
     res = svc.network_set_ap_cidr(NEW, _phrase(svc))
-    assert res.ok and any("[console]" in d and "Allowed CIDRs" in d for d in res.details) is warned
+    after = cfgmod.load_config(svc._paths)
+    assert res.ok is changed and after.network.ap_cidr == (NEW if changed else OLD)
+    assert changed or (after == before and _modified(nm) == [] and "Webserver page" in res.summary)
 
 
 def test_the_open_hint_follows_the_setting(tmp_path, monkeypatch):

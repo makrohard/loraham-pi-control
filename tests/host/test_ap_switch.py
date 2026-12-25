@@ -71,8 +71,8 @@ class _Pc:
             on = {HOME: "192.168.1.40/24", HOTSPOT: "10.42.0.1/24"}
             here = {**{c: on.get(uuid) for c, uuid in self.where.items()}, "enp3s0": self.cable, "wg0": self.vpn}
             return self._res(0, "".join(f"3: {dev}    inet {a} scope global {dev}\n" for dev, a in here.items() if a))
-        if argv[3:] == ["station", "dump"]:
-            return self._res(*self.iw)
+        if argv[1:2] + argv[3:] == ["dev", "station", "dump"]:
+            return self._res(*(self.iw if self.where.get(argv[2]) == HOTSPOT else (237, "")))
         if argv[0] != "nmcli":
             return self._res(1, "")
         self.calls.append(list(argv[1:]))
@@ -686,6 +686,13 @@ def test_a_damaged_off_record_does_nothing(pc, change):
     assert nm.did("down", "delete") == [] and nm.on == HOTSPOT
 
 
+def _console_runs_for(svc, *cidrs):
+    """The console lets these networks in, saved and applied."""
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(cidrs))
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {"console": {"bind": "0.0.0.0", "allowed_cidrs": list(cidrs)}, "proxies": []}})
+    svc._invalidate_config()
+
+
 def _shared_with(svc, *console, page):
     config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console))
     config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444, allowed_cidrs=page)
@@ -702,13 +709,14 @@ def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypat
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: applied.append(1) or types.SimpleNamespace(ok=True, summary=""))
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
     if due:                                                 # what is open is the network it still runs on
+        _console_runs_for(svc, "192.168.1.0/24", "10.42.0.0/24", "10.43.0.0/24")
         assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok
         nm.calls.clear()
     assert "deleted" in "\n".join(svc.network_ap_off(remove=True).details)
     assert svc.network_ap_off(remove=True, apply=True).ok
     out, cfg = _helper(svc), svc.config()
     assert out["ok"] and "note" not in out and list(nm.profiles) == [HOME] and nm.did("modify") == []
-    assert cfg.webserver.allowed_cidrs == ("192.168.1.0/24",) and cfg.webserver.remote_exposed
+    assert cfg.webserver.allowed_cidrs == ("192.168.1.0/24", *["10.43.0.0/24"] * due) and cfg.webserver.remote_exposed
     assert cfg.stackweb["meshcom"].allowed_cidrs == ("192.168.1.0/24",) and cfg.stackweb["meshcom"].remote
     assert applied == [1] and not cfg.firewall.ap_enabled and svc.network_view()["ap"] == ""
 
@@ -1680,29 +1688,88 @@ def test_off_while_it_waits_cuts_nothing_and_its_firewall_rules_follow_the_switc
     assert _switch(svc).ok and svc.config().firewall.ap_enabled and nm.on == HOME       # before NetworkManager may start it
 
 
-@pytest.mark.parametrize("state, home, rules, address", [
-    ("waits", False, "10.42.0.0/24", "10.43.0.1/24"), ("waits", True, "", "10.43.0.1/24"), ("off", True, "", "10.43.0.1/24"),
-    ("off", False, "", "10.42.0.1/24"), ("waits", False, "192.168.50.0/24", "10.42.0.1/24"),
-    ("runs", False, "10.42.0.0/24", "10.43.0.1/24"), ("runs", True, "", "10.43.0.1/24"),
-    ("runs", False, "192.168.50.0/24", "10.42.0.1/24")], ids=[
-    "waits", "the box's own waits", "the box's own is back after a restart", "off", "the firewall's rules are for another subnet",
-    "runs", "the box's own runs", "runs, the firewall's rules are for another subnet"])
-def test_a_new_subnet_reaches_an_access_point_that_networkmanager_starts_by_itself(pc, state, home, rules, address):
+@pytest.mark.parametrize("state, home, rules, address, later", [
+    ("waits", False, "", "10.43.0.1/24", "10.43.0.1/24"), ("waits", True, "", "10.43.0.1/24", "10.43.0.1/24"),
+    ("off", True, "", "10.43.0.1/24", "10.43.0.1/24"), ("off", False, "", "10.42.0.1/24", "10.42.0.1/24"),
+    ("waits", False, "10.42.0.0/24", "10.42.0.1/24", "10.43.0.1/24"), ("waits", False, "192.168.50.0/24", "10.42.0.1/24", "10.42.0.1/24"),
+    ("runs", False, "", "10.43.0.1/24", "10.43.0.1/24"), ("runs", True, "", "10.43.0.1/24", "10.43.0.1/24"),
+    ("runs", True, "10.42.0.0/24", "10.42.0.1/24", "10.43.0.1/24"), ("runs", False, "192.168.50.0/24", "10.42.0.1/24", "10.42.0.1/24")],
+    ids=["waits", "the box's own waits", "the box's own is back after a restart", "off", "waits, rules not live yet",
+         "waits, rules for another subnet", "runs", "the box's own runs", "the box's own runs, rules not live yet",
+         "runs, rules for another subnet"])
+def test_a_new_subnet_reaches_an_access_point_that_networkmanager_starts_by_itself(pc, monkeypatch, state, home, rules, address, later):
     svc, nm, _ = pc
     _made(svc, nm)
     if home:
         _home_box(nm)
         svc._net_cap_cache = None
     nm.on, nm.profiles[HOTSPOT][AUTO] = HOTSPOT if state == "runs" else HOME, "no" if state == "off" else "yes"
+    live = [rules]
     if rules:
         assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr=rules).ok
+        monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: cidr in live)
     res = svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM)
     assert res.ok and nm.profiles[HOTSPOT]["ipv4.addresses"] == address
     if state == "runs":                                     # it keeps its own until it is started again, however it ends
         assert "stays on 10.42.0.0/24 until you restart" in res.summary and svc.network_view()["ap_restart"] and nm.did("up") == []
         nm.on = HOME
-    assert nm.on == HOME and ("at its next start" in res.summary) is (state != "runs" and address == "10.43.0.1/24")
-    assert ("switch the access point on" in res.summary) is (state != "runs" and address == "10.42.0.1/24")
+    else:
+        assert ("at its next start" if address == "10.43.0.1/24" else "rules for it are live" if rules else
+                "switch the access point on") in res.summary
+    live[:] = [svc.config().firewall.ap_cidr]               # the firewall is applied: the minute watch brings the subnet
+    assert nm.on == HOME and svc._network_watch_tick()[0] and nm.profiles[HOTSPOT]["ipv4.addresses"] == later
+
+
+@pytest.mark.parametrize("state", ["runs", "waits", "off"])
+@pytest.mark.parametrize("home", [False, True], ids=["the panel's", "the box's own"])
+def test_an_access_point_never_starts_by_itself_where_the_console_does_not_answer(pc, home, state):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    if home:
+        _home_box(nm)
+        svc._net_cap_cache = None
+    nm.on, nm.profiles[HOTSPOT][AUTO] = HOTSPOT if state == "runs" else HOME, "no" if state == "off" else "yes"
+    _console_runs_for(svc, "10.42.0.0/24", "192.168.1.0/24")
+    res = svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM)
+    assert not res.ok and "add 10.43.0.0/24 to its Allowed CIDRs and keep 10.42.0.0/24" in res.summary
+    if state == "off":
+        nm.on = HOME
+        assert _switch(svc).ok
+    assert svc._network_watch_tick()[0] and ap_network.console_open_to(svc, nm.profiles[HOTSPOT]["ipv4.addresses"])
+    _console_runs_for(svc, "10.42.0.0/24", "10.43.0.0/24", "192.168.1.0/24")
+    assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok
+
+
+def test_the_minute_watch_leaves_a_subnet_that_the_console_does_not_answer_on(pc, monkeypatch):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on = HOME
+    _console_runs_for(svc, "10.42.0.0/24")
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")                                   # as by hand, past the panel
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.43.0.0/24").ok
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    assert svc._network_watch_tick()[0] and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
+    _console_runs_for(svc, "10.42.0.0/24", "10.43.0.0/24")
+    assert svc._network_watch_tick()[0] and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.43.0.1/24"
+
+
+def test_the_minute_watch_leaves_an_address_set_by_hand_where_no_firewall_waits(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.profiles[HOTSPOT]["ipv4.addresses"] = HOME, "192.168.50.1/24"
+    assert svc._network_watch_tick()[0] and nm.profiles[HOTSPOT]["ipv4.addresses"] == "192.168.50.1/24"
+
+
+def test_a_bad_stored_subnet_does_not_stop_the_look(pc, monkeypatch):
+    svc, nm, _ = pc
+    _away(svc, nm, "ok")
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    (svc._paths.runtime_root / "config" / "local.toml").write_text('[network]\nap_cidr = "8.8.8.0/24"\n', encoding="utf-8")
+    svc._invalidate_config()
+    svc._system.fs.files["/proc/uptime"] = "701 0.0\n"
+    assert "network.ap_cidr" in svc._network_watch_tick()[1] and nm.on == HOME
 
 
 def test_off_takes_the_firewall_rules_of_a_new_subnet_that_waits_for_a_restart(pc):
@@ -1895,12 +1962,17 @@ def test_look_now_says_why_there_is_nothing_to_do(pc, monkeypatch, what, says):
     assert not res.ok and says in res.summary and nm.did("up") == []
 
 
-def test_a_look_whose_network_was_forgotten_meanwhile_does_nothing(pc):
+@pytest.mark.parametrize("what", ["the network is forgotten", "the access point ended"])
+def test_a_look_that_changes_overtook_does_nothing(pc, what):
     svc, nm, _ = pc
     _away(svc, nm)
     assert svc.network_look_now().ok
-    del nm.profiles[HOME]
-    assert "changed meanwhile" in _helper(svc)["error"] and nm.did("up") == [] and nm.on == HOTSPOT
+    if what == "the access point ended":
+        nm.on = HOME
+    else:
+        del nm.profiles[HOME]
+    on = nm.on
+    assert "changed meanwhile" in _helper(svc)["error"] and nm.did("up") == [] and nm.on == on
 
 
 def test_a_join_that_worked_switches_auto_join_on_also_on_a_box_with_its_own_access_point(pc):

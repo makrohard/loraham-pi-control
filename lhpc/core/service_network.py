@@ -990,8 +990,6 @@ class NetworkOpsMixin:
             with stack:
                 if (conns := net_devices.connections(self)) is None:
                     return (True, "NetworkManager does not list the stored networks")
-                if why := ap_fallback.follow(self, conns):              # no look while the way back is not sure
-                    return (True, f"the access point is not on standby: {why}")
-                return (True, ap_fallback.look_when_due(self, conns))
+                return (True, ap_network.watch(self, conns))
         except Exception as exc:
             return (False, f"watchdog tick failed: {exc}")

@@ -4337,8 +4337,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
 
         # Network watchdog — the ONE worker for the Wi-Fi feature (started HERE only, never
         # from service construction: CLI runs and tests must not spawn threads). Each tick
-        # reads the current preference/state fresh, so enabling Prefer later just takes
-        # effect; the first pass primes the cached views for cold-process GETs. Same shape
+        # reads the current state fresh; the first pass primes the cached views for cold-process GETs. Same shape
         # as the self-check loop: ≤30 s sleep slices, every unit in its own try/except. The
         # pass itself is `network_watch_pass` (module level, so it is unit-tested) — it also
         # carries the CRL heal for every box, AP feature or not.

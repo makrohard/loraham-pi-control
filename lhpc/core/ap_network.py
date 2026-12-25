@@ -103,6 +103,8 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         return ActionResult(False, f"Not changed: {exc}", data={"reason": "invalid-value"})
     if wanted == previous:
         return ActionResult(True, f"The AP subnet is already {wanted}: nothing changed")
+    if (refused := console_refusal(svc, wanted)) is not None:       # it would start there with nobody let in
+        return refused
     try:
         stored = cfgmod.set_network(svc._paths, ap_cidr=value)
     except (ap_subnet.ApSubnetError, cfgmod.ConfigError) as exc:
@@ -133,27 +135,42 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     elif fw.ap_cidr:
         details.append(f"  [firewall] the AP subnet {fw.ap_cidr} was chosen apart from the setting and is kept; the "
                        "AP start refuses until they agree")
-    if (refused := console_refusal(svc)) is not None and refused.data["reason"] == REASON_CONSOLE:
-        details.append(f"  [console] {refused.summary}")
     return ActionResult(True, f"AP subnet set to {stored}; {_bring_to_the_ap(svc)}",
                         details=details, next_commands=[] if live else svc._fw_apply_lines())
 
 
+def follow_subnet(svc) -> str:
+    """Put the set subnet into the profile of an access point that NetworkManager starts by itself, from that profile, once
+    the console and the firewall let its devices in there: at the change, else in the minute watch. "" or why not."""
+    if not (svc.network_supported() or net_devices.ap_profile(svc, svc._nm_connections()).get("autoconnect")):
+        return "switch the access point on to apply it"
+    if (profile(svc) or ("", ""))[1] == set_address(svc):
+        return ""
+    if (console_refusal(svc, effective(svc)) or firewall_refusal(svc)) is not None:
+        return "the access point takes it once the firewall's rules for it are live"
+    return _set_address(svc, set_address(svc))
+
+
+def watch(svc, conns: list) -> str:
+    """The minute watch's part for the access point, in words: its rank, the look, and a new subnet that waited for the
+    firewall's rules. The subnet comes last: a bad one in the settings raises, and the look goes on without it."""
+    if why := ap_fallback.follow(svc, conns):               # no look while the way back is not sure
+        return f"the access point is not on standby: {why}"
+    looked = ap_fallback.look_when_due(svc, conns)
+    if svc._fw_integration_state() != "absent":             # without a firewall a change reached the profile at once
+        follow_subnet(svc)
+    return looked
+
+
 def _bring_to_the_ap(svc) -> str:
-    """The stored subnet on its way to the box's Wi-Fi, in words. NetworkManager starts an access point that waits by itself,
-    from its profile, so the address goes there at once; not while the firewall's rules are for another subnet."""
-    starts = svc.network_supported() or net_devices.ap_profile(svc, svc._nm_connections()).get("autoconnect")
-    follows = starts and svc.config().firewall.ap_cidr in ("", effective(svc))
-    act = svc._nm_active()
-    due = restart_due(svc, act)                             # one that runs keeps its own until it is started again
-    if follows and (why := _set_address(svc, set_address(svc))):
-        return why
-    if due:
+    """The stored subnet on its way to the box's Wi-Fi, in words."""
+    waits, act = follow_subnet(svc), svc._nm_active()
+    if due := restart_due(svc, act):                        # one that runs keeps its own until it is started again
         return f"the box's Wi-Fi stays on {due['old']} until you restart the AP: `lhpc network --ap on`, or the Network panel"
     if act.get("name") == _name(svc):
         return ("the box's Wi-Fi already runs on it" if act.get("address") else
                 "the address that the box's Wi-Fi has now is not known: look at the Network panel in a minute")
-    return "the access point takes it at its next start" if follows else "switch the access point on to apply it"
+    return waits or "the access point takes it at its next start"
 
 
 def _recover(svc, value: str, exc: Exception) -> ActionResult:
@@ -201,8 +218,8 @@ def active(svc) -> dict | None:
     return act if listed[0] == 0 and act.get("address_read", True) else None
 
 
-def unread_refusal() -> ActionResult:
-    return ActionResult(False, "Cannot start the AP: NetworkManager did not say which Wi-Fi is on now. Try again in a minute",
+def unread_refusal(what: str = "start the AP") -> ActionResult:
+    return ActionResult(False, f"Cannot {what}: NetworkManager did not say which Wi-Fi is on now. Try again in a minute",
                         data={"reason": REASON_UNREAD})
 
 
@@ -285,16 +302,17 @@ def console_open_to(svc, address: str) -> bool:
     return (bind.is_unspecified or bind == own.ip) and any(n.version == 4 and own.network.subnet_of(n) for n in allowed)
 
 
-def console_refusal(svc) -> ActionResult | None:
+def console_refusal(svc, change: str = "") -> ActionResult | None:
     """None when a start of the AP on the set subnet leaves the console as reachable from the AP as it is, else the
     refusal, also when what runs now cannot be read. Both the saved settings and what nginx was last proven to run count;
     nothing is opened by itself. The panel's own access point is no way to the box before it is on: its question asks
-    whether to open the console to it."""
+    whether to open the console to it. `change`: the subnet that is about to be set, for one that is off or waits too."""
+    what = "change the AP subnet" if change else "start the AP"
     if (act := active(svc)) is None:
-        return unread_refusal()
-    if _name(svc) != svc.AP_PROFILE and act.get("name") != _name(svc):
+        return unread_refusal(what)
+    if not change and _name(svc) != svc.AP_PROFILE and act.get("name") != _name(svc):
         return None
-    ws, net = svc.config().webserver, ap_subnet.validate(effective(svc))
+    ws, net = svc.config().webserver, ap_subnet.validate(change or effective(svc))
     old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1], act))
     if old.network == net:
         return None
@@ -309,8 +327,8 @@ def console_refusal(svc) -> ActionResult | None:
             why = "what it runs with now is not known"
     if not why:
         return None
-    return ActionResult(False, f"Cannot start the AP on {net}: the console would not be reachable from it: {why}, press "
-                               "Apply on the Webserver page, then start the AP again",
+    return ActionResult(False, f"Cannot {what} {'to' if change else 'on'} {net}: the console would not be reachable from it: "
+                               f"{why}, press Apply on the Webserver page, then {what} again",
                         data={"reason": REASON_CONSOLE})
 
 
