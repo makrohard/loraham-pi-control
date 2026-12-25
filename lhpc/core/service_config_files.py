@@ -179,12 +179,14 @@ class ConfigFilesMixin:
                 try:
                     values[p.name] = validators.validate_param(p, raw)
                 except validators.ValidationError:
-                    values[p.name] = default
-            if not secret_error and c.id == _reticulum_interfaces.NODE_ID and owner:
-                # Cross-field rules, checked here, where the passphrase is known: an enabled Internet
-                # interface with an incomplete endpoint or half an IFAC blocks the start with a message instead of
-                # giving RNS a config it cannot construct, or an IFAC that silently passes nothing.
-                secret_error = _reticulum_interfaces.problem(values)
+                    # An airtime limit stays as stored: the check below names it.
+                    values[p.name] = raw if p.name in _reticulum_interfaces.AIRTIME else default
+            if not secret_error and c.id == _reticulum_interfaces.NODE_ID:
+                # Checked here, where the passphrase is known: an unusable airtime limit, an enabled Internet interface
+                # with an incomplete endpoint or half an IFAC block the start with a message instead of giving RNS a
+                # config it cannot construct, or an IFAC that silently passes nothing.
+                secret_error = (_reticulum_interfaces.airtime_problem(values, self._panel_owned(target, inst))
+                                or (_reticulum_interfaces.problem(values) if owner else ""))
             return values, secret_error
 
         for c in self._file_config_components(target):

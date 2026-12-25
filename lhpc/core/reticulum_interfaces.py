@@ -15,8 +15,10 @@ So the rules live here and are checked twice: when the operator SAVES (the endpo
 is all the saved config can express) and when the config is GENERATED on the start path (both
 halves — that is the only place the passphrase from `config/secrets.toml` is resolved). The LoRa
 interface needs none of this: our own driver already refuses a half-configured IFAC there, and
-duplicating that policy is what this module exists to avoid.
+duplicating that policy is what this module exists to avoid. Its airtime limits are the exception
+(`airtime_problem`): the interface names an unusable one in its log alone.
 """
+from . import validators
 
 STACK_ID = "reticulum"
 NODE_ID = "rns"
@@ -26,6 +28,8 @@ HOST = "internet_host"
 PORT = "internet_port"
 NETNAME = "internet_ifac_netname"
 NETKEY = "internet_ifac_netkey"
+
+AIRTIME = ("airtime_limit_short", "airtime_limit_long")      # the LoRa interface's own limits, in percent
 
 _CONFIG_HINT = f"lhpc config {STACK_ID}"
 
@@ -73,6 +77,20 @@ def ifac_problem(values) -> str:
             f"network name — set {NETNAME} ({_CONFIG_HINT}), or remove the passphrase")
 
 
+def airtime_problem(values, empty_ok: bool) -> str:
+    """Why a stored airtime limit cannot start ("" = fine). It is never replaced by the default, which can be the looser
+    limit. `empty_ok`: the daemon backend's interface takes an empty one as its own default, the direct one refuses it."""
+    for name in AIRTIME:
+        text = str(values.get(name, ""))
+        if empty_ok and not text.strip():
+            continue
+        try:
+            validators.percent(text, field=name)
+        except validators.ValidationError as exc:
+            return f"{exc}. Save a number, or empty the field for its default ({_CONFIG_HINT})"
+    return ""
+
+
 def problem(values) -> str:
     """Every rule, for the generation path: the endpoint first (it is what the operator most
     likely just changed), then the IFAC."""
@@ -84,6 +102,7 @@ def problem(values) -> str:
 REASON_ENDPOINT_INCOMPLETE = "internet-endpoint-incomplete"
 REASON_IFAC_KEY_MISSING = "internet-ifac-no-passphrase"
 REASON_IFAC_NETNAME_MISSING = "internet-ifac-no-netname"
+REASON_AIRTIME = "airtime-limit-unusable"
 RNODE_FRAMING = "rnode_framing"                      # the LoRa interface's switch (interfaces/LoRa)
 REASON_FRAMING_DRIVER_OLD = "rnode-framing-driver-too-old"   # the built driver predates the switch
 

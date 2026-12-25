@@ -410,6 +410,19 @@ def sync_word(value, *, field: str = "sync word") -> str:
 
 
 # Named validators selectable from the manifest via a param's `validator` field.
+def percent(value, *, field: str = "value") -> str:
+    """A percentage above 0 up to 100, read with float() as Reticulum's LoRa interface reads its airtime limits, and
+    returned as typed: whatever the interface takes (.5, 5e-1) reaches it unchanged."""
+    s = safe_text(value, field=field)
+    try:
+        number = float(s)
+    except ValueError:
+        number = 0.0
+    if not 0 < number <= 100:                       # nan too
+        raise ValidationError(f"{field}: {s!r} is not a number above 0 and up to 100")
+    return s
+
+
 _NAMED = {
     "callsign": callsign,
     "freq": freq,
@@ -433,6 +446,7 @@ _NAMED = {
     "rflog": path_value,
     "aprs_filter": aprs_filter,
     "sync": sync_word,
+    "percent": percent,
     "text": safe_text,
 }
 

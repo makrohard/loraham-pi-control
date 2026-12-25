@@ -1242,6 +1242,12 @@ def test_rnode_framing_is_on_by_default_and_off_is_saved_as_a_file_value():
     assert svc.file_config_values("reticulum")["rnode_framing"] == "no"
 
 
+def _store(tmp_path, text):
+    store = tmp_path / "config" / "stacks" / "reticulum@r2.toml"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(text)
+
+
 @pytest.fixture
 def reti_svc(tmp_path):
     from lhpc.core.paths import Paths
@@ -1251,25 +1257,46 @@ def reti_svc(tmp_path):
     return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
 
 
+def _airtime(tmp_path):
+    return dict(re.findall(r"^\s*(airtime_limit_\w+) = (.*)$", (tmp_path / "state" / "reticulum" / "config").read_text(), re.M))
+
+
 @pytest.mark.parametrize("name", ["airtime_limit_short", "airtime_limit_long"])
-def test_an_airtime_limit_the_interface_cannot_read_is_refused_when_it_is_saved(reti_svc, name):
-    """The LoRa interface refuses to start on such a value, with the reason in its log alone."""
+def test_an_airtime_limit_saves_and_starts_as_the_interface_reads_it(reti_svc, tmp_path, name):
+    """The interface takes float() above 0 up to its limit: each such text is written as typed, and what it can never
+    take is refused at the save, for the interface names it in its log alone."""
     inst = instances.copy_of(reti_svc, "reticulum", "r2")[0]
-    for typed in ("1,0", "5 %", "0", "250"):
+    for typed in (".5", "5e-1", "0.005", "5"):
+        assert reti_svc.save_config_bundle("reticulum", values={f"file_{name}": typed}, inst=inst).ok, typed
+        assert all(w.status == "written" for w in reti_svc.write_config_files("rns", "868", inst=inst))
+        assert _airtime(tmp_path)[name] == typed
+    for typed in ("1,0", "5 %", "0", "250", "nan"):
         res = reti_svc.save_config_bundle("reticulum", values={f"file_{name}": typed}, inst=inst)
         assert not res.ok and any(name in d for d in res.details), (typed, res)
-    assert reti_svc.save_config_bundle("reticulum", values={f"file_{name}": "0.1"}, inst=inst).ok
 
 
-def test_an_unreadable_airtime_limit_saved_earlier_gives_way_to_the_default(reti_svc, tmp_path):
+@pytest.mark.parametrize(("backend", "text"), [("daemon", "1,0"), ("daemon", "5 %"), ("daemon", "0"), ("spi", "5 %"), ("spi", "")])
+def test_an_unusable_airtime_limit_saved_earlier_is_named_before_the_stop(reti_svc, tmp_path, monkeypatch, backend, text):
+    """Its default can be the looser limit, so it never takes the text's place without a word."""
+    from lhpc.core.services import ControllerService
+    _store(tmp_path, f'backend = "{backend}"\nfile_airtime_limit_long = "{text}"\n')
     inst = instances.copy_of(reti_svc, "reticulum", "r2")[0]
-    store = tmp_path / "config" / "stacks" / "reticulum@r2.toml"
-    store.parent.mkdir(parents=True, exist_ok=True)
-    store.write_text('file_airtime_limit_long = "5 %"\nfile_airtime_limit_short = "20"\n')
     [w] = [w for w in reti_svc.write_config_files("rns", "868", inst=inst) if w.component == "rns"]
-    assert w.status == "written", w
-    limits = re.findall(r"^\s*airtime_limit_(\w+) = (\S+)$", (tmp_path / "state" / "reticulum" / "config").read_text(), re.M)
-    assert limits == [("short", "20"), ("long", "1.0")]
+    assert w.status == "failed" and "airtime_limit_long" in w.detail and not (tmp_path / "state" / "reticulum" / "config").exists()
+
+    def _stop_is_a_failure(self, *a, **k):
+        raise AssertionError("restart reached its stop")
+    monkeypatch.setattr(ControllerService, "stop", _stop_is_a_failure)
+    r = reti_svc.restart("reticulum", apply=True, inst=inst)
+    assert not r.ok and r.data.get("reason") == "airtime-limit-unusable" and "airtime_limit_long" in r.summary and repr(text) in r.summary
+
+
+def test_an_empty_airtime_limit_saved_earlier_stays_the_daemon_interfaces_own_default(reti_svc, tmp_path):
+    """The daemon backend's interface takes an empty limit as its default for the band; the direct one refuses it."""
+    _store(tmp_path, 'file_airtime_limit_long = ""\n')
+    inst = instances.copy_of(reti_svc, "reticulum", "r2")[0]
+    assert all(w.status == "written" for w in reti_svc.write_config_files("rns", "868", inst=inst))
+    assert _airtime(tmp_path)["airtime_limit_long"] == '""'
 
 
 @pytest.mark.parametrize("saved,expect", [

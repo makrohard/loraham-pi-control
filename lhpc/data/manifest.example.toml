@@ -3827,20 +3827,18 @@ note = "On (default): the RNode firmware's air format — one header byte per fr
 name = "airtime_limit_short"
 key = "airtime_limit_short"
 section = "interfaces/LoRa"
-kind = "float"
+kind = "str"
+validator = "percent"
 default = "33.0"
-min = 0.01
-max = 100
 advanced = true
 label = "Short-term airtime limit % (15 s window) — a burst guard, not the legal limit (that is the long one); 33 is Reticulum's own RNode example, 5 starved every multi-frame reply"
 [[stack.component.config_file.param]]
 name = "airtime_limit_long"
 key = "airtime_limit_long"
 section = "interfaces/LoRa"
-kind = "float"
+kind = "str"
+validator = "percent"
 default = "1.0"
-min = 0.01
-max = 100
 advanced = true
 label = "Long-term airtime limit % (1 h window) — 868 SRD is 1%"
 # RF log at the shared LoRa interface: raw Reticulum packets (ciphertext), so MeshChat and every
