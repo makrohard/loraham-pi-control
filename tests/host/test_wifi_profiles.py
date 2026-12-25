@@ -18,11 +18,12 @@ SEC = "802-11-wireless-security"
 
 
 class _Nm:
-    """NetworkManager with stored networks; its editor takes the password from stdin and repeats what it read."""
+    """NetworkManager with stored networks; its editor takes the password from stdin, repeats what it read and
+    keeps for good only what "save persistent" stores; `silent`: the network that it does not describe."""
 
     def __init__(self):
         self.profiles = {HOME: self.wifi("HomeWiFi"), CLUB: self.wifi("Club:5"), OWN: self.wifi("lhpc-hotspot")}
-        self.calls, self.typed, self.editor, self.refuses, self.allowed = [], [], "stores", (), "yes"
+        self.calls, self.typed, self.editor, self.refuses, self.allowed, self.silent = [], [], "stores", (), "yes", ""
 
     @staticmethod
     def wifi(name, key="wpa-psk", flags="0", auto="yes"):
@@ -47,7 +48,7 @@ class _Nm:
             case ["-t", "-f", fields, "connection", "show", *uuids] if fields.startswith("connection.uuid,"):
                 blocks = []
                 for u in uuids:
-                    if u not in self.profiles:           # nmcli stops here
+                    if u not in self.profiles or u == self.silent:           # nmcli stops here
                         return 10, "\n".join(blocks)
                     p = self.profiles[u]
                     blocks.append(f"connection.uuid:{u}\n" + "".join(
@@ -61,7 +62,8 @@ class _Nm:
             case ["connection", "edit", uuid]:
                 if self.editor != "stores":
                     return 0, f"nmcli> {typed}Error: Failed to save\n"
-                for line in typed.splitlines():
+                lines = typed.splitlines()
+                for line in lines[:lines.index("save persistent")] if "save persistent" in lines else ():
                     if line.startswith(f"set {SEC}.psk ") and self.profiles[uuid][f"{SEC}.psk-flags"] == "0":
                         self.profiles[uuid]["psk"] = line.split(" ", 2)[2]
                 return 0, f"nmcli> {typed}Connection 'x' ({uuid}) successfully updated.\n"
@@ -215,3 +217,21 @@ def test_the_warning_that_no_way_into_a_network_is_left(ap, auto, mode, stored, 
     why = ap_switch.no_way_in(view, goes)
     assert (warns in why) if warns else why == ""
     assert ("restart" in why) == (ap == "lhpc-ap")
+
+
+def test_a_network_that_networkmanager_does_not_describe_keeps_its_password(box):
+    svc, nm = box
+    nm.silent = CLUB
+    res = svc.network_password(CLUB, PSK)
+    assert not res.ok and "does not describe it" in res.summary
+    assert nm.changed() == [] and nm.typed == [] and nm.profiles[CLUB]["psk"] == "old"
+
+
+@pytest.mark.parametrize("change", [lambda svc: svc.network_autojoin(CLUB, False), lambda svc: svc.network_password(CLUB, PSK)],
+                         ids=["auto-join", "password"])
+def test_a_network_change_that_runs_already_is_waited_for(box, change):
+    svc, nm = box
+    held, _ = svc._net_op_lock("network-connect", "Hotel")
+    with held:
+        res = change(svc)
+    assert not res.ok and "Cannot change" in res.summary and nm.changed() == []
