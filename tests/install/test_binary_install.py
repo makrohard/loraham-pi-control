@@ -5,6 +5,7 @@ byte-serving fake, and tarballs are built on the fly — including the hostile o
 escape, `..`, member outside the declared publish roots, oversize, sha/size mismatch)."""
 
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -1278,6 +1279,48 @@ def test_update_source_binary_refuses_the_all_target(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
     res = svc.update("", apply=False, source="binary")
     assert not res.ok and "ONE stack at a time" in res.summary
+
+
+def _on_binary(svc, binary_receipt, stack):
+    """`stack` installed from its binary, the receipt tied to the source records of today."""
+    rec = binary_receipt(svc, stack)
+    base, _ = bi.registry_baseline(svc._paths, svc._binary_source_paths(stack))
+    assert brx.write_receipt(svc._paths, dataclasses.replace(rec, registry_baseline=base))
+    svc.invalidate_snapshot()
+    assert svc.on_binary_channel(stack)
+
+
+def _update_everything(svc, monkeypatch):
+    """(result, what it built) of a bare `lhpc update --yes`; the gate's network reads and the builds are stubbed."""
+    from lhpc.core import stable_lane
+    monkeypatch.setattr(stable_lane, "update_gate", lambda run, paths, items, source, remote_of: (
+        {c.source.path: "pinned" for _, c in items}, {}, [], {}, {}))
+    built = []
+    monkeypatch.setattr(ControllerService, "build", lambda self, target, **k: (
+        built.append(target), ActionResult(True, "built"))[1])
+    return svc.update("", apply=True), built
+
+
+def test_an_update_of_everything_leaves_what_a_binary_covers(tmp_path, monkeypatch, binary_receipt, stub_adopt):
+    svc = _svc(tmp_path, monkeypatch)
+    _on_binary(svc, binary_receipt, "daemon")                  # its RadioLib has no checkout on Binary
+    seen = stub_adopt(svc)
+    res, built = _update_everything(svc, monkeypatch)
+    assert res.ok and seen == [] == built, (res, seen)
+    assert svc.on_binary_channel("daemon")
+
+
+def test_an_update_of_everything_moves_and_builds_the_part_beside_a_binary(tmp_path, monkeypatch, binary_receipt,
+                                                                           stub_adopt):
+    svc = _svc(tmp_path, monkeypatch)
+    bridge = svc.stack("meshtastic").component("meshtastic-bridge")
+    svc._paths.resolve_source(bridge.source.path).mkdir(parents=True)
+    _on_binary(svc, binary_receipt, "meshtastic")
+    seen = stub_adopt(svc)
+    res, built = _update_everything(svc, monkeypatch)
+    assert res.ok and [path for path, *_ in seen] == [bridge.source.path], (res, seen)
+    assert built == ["meshtastic-bridge"]                      # a build of the app is refused on Binary
+    assert svc.on_binary_channel("meshtastic")
 
 
 def test_failed_set_aside_removes_what_the_switch_already_adopted(tmp_path, monkeypatch, binary_receipt, stub_adopt):

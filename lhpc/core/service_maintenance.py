@@ -1341,8 +1341,9 @@ class MaintenanceOpsMixin:
                source: str = "", auto_install_ctx=None,
                build: bool = True, expect_heads: dict | None = None) -> ActionResult:
         """Refresh the managed sources from the remote, to the version `source` (dev/stable/pinned) or, for "", to the
-        one each source has recorded. A failed `dev` adoption is retried at the manifest pin if there is one. A stack,
-        or "" for all, updates what `_stack_scope_keeps`; a component asked for by name updates itself alone.
+        one each source has recorded. A failed `dev` adoption is retried at the manifest pin if there is one. A stack
+        updates what `_stack_scope_keeps`, "" that of every installed stack, without what a binary covers; a component
+        asked for by name updates itself alone.
 
         After a complete update the updated stacks that need a build are built, with the locks released. With
         `build=False` the caller builds them (the console, whose request must not last as long as a build):
@@ -1399,7 +1400,8 @@ class MaintenanceOpsMixin:
             items = all_items
         else:
             required = {dep for _, c in all_items if not c.optional for dep in c.build_requires}
-            items = [(s, c) for s, c in all_items if self._stack_scope_keeps(c, required)]
+            items = [(s, c) for s, c in all_items if self._stack_scope_keeps(c, required) and (
+                target or (self.is_installed(s.id) and not self.binary_covers(c.id)))]
         ctx_err = self._auto_install_ctx_error(auto_install_ctx, {c.source.path for _, c in items})
 
         if ctx_err:
@@ -1544,9 +1546,7 @@ class MaintenanceOpsMixin:
         # built only after a complete update. Auto-install builds itself.
         if mutated_paths and auto_install_ctx is None:
             self.invalidate_snapshot()                 # the sources changed under this request
-            needs_build = [sid for sid in sorted({s.id for s, c in items
-                                                  if c.source.path in mutated_paths})
-                           if self.unbuilt_components(sid)]
+            needs_build = build_plan.after_update(self, {c.id: s.id for s, c in items if c.source.path in mutated_paths})
         failed = []
         build_now = build and ok
         for sid in needs_build if build_now else ():

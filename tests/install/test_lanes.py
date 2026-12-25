@@ -2843,6 +2843,14 @@ def test_one_operation_fetches_a_remote_branch_once_for_its_stable_target_and_it
     assert calls == [(GH, "main")]                     # RED before: fetched twice
 
 
+def test_an_update_of_everything_installs_no_app(box, capsys):
+    assert box.cli("update", "--yes") == 0, capsys.readouterr().out
+    assert not box.dest.exists()
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    tip = box.advance()
+    assert box.cli("update", "--yes") == 0 and box.head() == tip         # an installed one still moves
+
+
 # --- the lane Manual: the user's own pins (`[pins]` in local.toml) ---
 
 def _pin(box, sha, cid="app"):

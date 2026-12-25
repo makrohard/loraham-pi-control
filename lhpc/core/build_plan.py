@@ -182,3 +182,10 @@ def consumed_lines(sources, run) -> str:
             sha = (out or "").strip() if rc == 0 else ""
         lines.append(f"consumed {cid} {sha or 'unknown'}\n")
     return "".join(lines)
+
+
+def after_update(svc, moved: dict) -> list[str]:
+    """What an update leaves to build, `moved` = {component id: stack id} of the sources it changed: each stack that is not
+    built. On Binary a moved part beside the artifact goes by its own name: a build of the stack refuses there."""
+    return [t for sid in sorted(set(moved.values())) if (left := svc.unbuilt_components(sid))
+            for t in ([c for c in left if c in moved] if svc.on_binary_channel(sid) else [sid])]
