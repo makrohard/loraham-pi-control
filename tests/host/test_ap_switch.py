@@ -1986,6 +1986,20 @@ def test_a_join_without_the_tick_does_not_call_saved_settings_live(pc, web, ran,
     assert not any(w in text for w in ("Already open", "Open there before", "did not open itself", "without a login"))
 
 
+def test_a_join_without_the_tick_while_an_apply_waits_for_the_firewall(pc):
+    """Saved for the joined network, and that Apply waits: nginx still runs the old settings."""
+    svc, _nm, _ = pc
+    radios_fixture.write(svc._paths.runtime_root)
+    nginx_fixture.console_open(svc, "10.64.0.0/16")
+    config.save_webserver_config(svc._paths, allowed_cidrs=["192.168.1.0/24"])
+    svc._invalidate_config()
+    cfg = svc.config()
+    assert svc._ws_apply_pending_set(svc._ws_policy(svc._stack_web_proxies(cfg), cfg))
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+    out = _helper(svc)
+    assert out["ok"] and out.get("unsure") and not out.get("already")
+
+
 def test_a_box_that_never_opened_anything_says_so_plainly(pc, web):
     svc, _nm, _ = pc
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
@@ -3735,6 +3749,17 @@ def test_a_network_that_networkmanager_joins_after_a_failed_try_is_joined_and_op
     joined = ends_on == HOME
     assert nm.on == ends_on and out["ok"] is joined and ("activation failed" in out.get("error", "")) is not joined, out
     assert ("192.168.1.0/24" in svc.config().webserver.allowed_cidrs) is joined
+
+
+def test_off_names_the_network_of_the_freed_card_in_both_lines(two):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO] = "no"
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes", "connection.interface-name": CARD}
+    nm.where = {CARD: HOTSPOT, STICK: ""}
+    _fresh(svc)
+    lines = [line for line in svc.network_ap_off().details if "Club" in line and "in range" in line]
+    assert [line.split("]")[0].strip() for line in lines] == ["[then", "[warn"]
 
 
 @pytest.mark.parametrize("card, field, named", [(STICK, True, False), (STICK, False, True), ("", True, True), (CARD, True, True)],
