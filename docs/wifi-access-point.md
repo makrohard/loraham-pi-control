@@ -78,10 +78,10 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   that network in stays open. When something more has lost its login since the question, nothing is changed: LHPC says
   what, and you answer again. A stack page that loses it while the box joins stays closed there, and the panel names it.
   Graywolf and openHop's dashboard still ask for their own password.
-- **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
-  or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
-  network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the
-  same (default `https://10.42.0.1:8443`).
+- **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. While its
+  switch is on, a lost WLAN or a failed join (wrong password, network gone) brings the AP back within about a minute; after
+  **Off** nothing does before the next restart. On a joined network, the console uses the configured scheme and port (default
+  `https://<hostname>.local:8443`); on the AP, the same (default `https://10.42.0.1:8443`).
 - **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
   (`connection.autoconnect yes`). A join that worked switches it on. Switching it off asks first when the box would have no
   way into a network then. With several in range, NetworkManager takes the highest `connection.autoconnect-priority`, then

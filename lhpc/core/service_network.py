@@ -452,6 +452,7 @@ class NetworkOpsMixin:
         card, no_card = net_devices.join_card(self, card, uuid, apply)
         label = ssid or next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), uuid)
         home = self.network_supported() and card in ("", net_devices.wifi_card(self))
+        runs = home and self._nm_active(only=card).get("name") == self.AP_PROFILE
         if no_card:
             return ActionResult(False, f"Cannot join '{label}': {no_card}")
         if not apply:
@@ -468,10 +469,10 @@ class NetworkOpsMixin:
                 "  [self-heal] wrong password / network gone -> the box is back as its "
                 "own AP within about a minute",
             ]
-            if not home:
-                details = ap_switch.join_details(self, label, bool(ssid), details[2], card)
+            if not runs:
+                details = ap_switch.join_details(self, label, bool(ssid), details[2], card, home)
             return ActionResult(True, f"Join Wi-Fi network '{label}'{f' on the Wi-Fi card {card}' if card else ''}?",
-                                data={"own_ap": home, "card": card, "label": label, **open_network.tick(self)}, details=details)
+                                data={"own_ap": runs, "card": card, "label": label, **open_network.tick(self)}, details=details)
         if "connect" not in ap_switch.actions(self):
             return ActionResult(False, "network controls are not available on this box")
         if not self._network_authorized():
@@ -531,7 +532,7 @@ class NetworkOpsMixin:
                 return ActionResult(False, f"Cannot join: {why} — nothing was changed{self._net_drop_made(uuid) if created else ''}")
             self._net_view_invalidate()
             return ActionResult(True,
-                                f"Joining '{label}' — " + ("this box's AP goes down NOW; " if home else "") + "find "
+                                f"Joining '{label}' — " + ("this box's AP goes down NOW; " if runs else "") + "find "
                                 f"the console at {self._console_url(host + '.local')} on that "
                                 "network (outcome appears on the Network panel).",
                                 details=[f"  [log] {self._paths.under('logs', 'network-connect.log')}"])
@@ -673,8 +674,9 @@ class NetworkOpsMixin:
             made = rec.get("made") is True and not home
             own_card = net_devices.wifi_card(self) if home or not card else ""
             card = card or own_card
-            back = ("the box returns as its own AP" if home and card == own_card else
-                    "the box's own access point was not touched" if home else "the box goes back to a Wi-Fi it knows, if one is in range")
+            back = ("the box's own access point was not touched" if home and card != own_card else
+                    "the box returns as its own AP" if ap_switch.own_ap_waits(self) else
+                    "the box goes back to a Wi-Fi it knows, if one is in range")
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
             args = ["connection", "up", uuid, "ifname", card]
@@ -900,8 +902,8 @@ class NetworkOpsMixin:
             return ActionResult(False, "no forgettable Wi-Fi network with that id "
                                        "(the AP profile is never removable)")
         if ask and (act := self._nm_active(only=uuid)):
-            then = ("the box is back as its own AP then" if self.network_supported()
-                    and act["device"] == net_devices.wifi_card(self) else "it is the box's only connection"
+            then = ("the box is back as its own AP then" if act["device"] == net_devices.wifi_card(self)
+                    and ap_switch.own_ap_waits(self) else "it is the box's only connection"
                     if net_devices.only_connection(self.network_view()["devices"], act["device"], set()) else "")
             return ActionResult(True, f"Forget '{target['name']}'?", data={"ask": True}, details=[
                 "  [warn] the box uses this network now: the connection ends, and its password is deleted",

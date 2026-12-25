@@ -201,14 +201,21 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, runs
         f". The console was not opened to it: {left}" if left else ""))
 
 
-def join_details(svc, label: str, new: bool, find: str, card: str) -> list:
-    """What the question before a join says on a box without home rules, or for a card beside its access point's."""
+def own_ap_waits(svc) -> bool:
+    """Whether the box's own access point starts by itself when no network has its card: there is one, and its switch is on."""
+    return svc.network_supported() and bool(net_devices.ap_profile(svc, svc._nm_connections()).get("autoconnect"))
+
+
+def join_details(svc, label: str, new: bool, find: str, card: str, its_card: bool) -> list:
+    """What the question before a join says while the box's own access point does not run on that card, or the box has none.
+    `its_card`: that access point's card is the one that joins."""
     act, home = svc._nm_active(only=card), svc.network_supported()
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
               else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
-            "  [fails] the box's own access point is not touched" if home else
+            "  [fails] the box's own access point is not touched" if home and not its_card else
+            "  [fails] the box is back as its own AP within about a minute" if own_ap_waits(svc) else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
 

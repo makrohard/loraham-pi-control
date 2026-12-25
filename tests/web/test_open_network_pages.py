@@ -44,6 +44,8 @@ def asked(svc, web, csrf):
 @pytest.mark.parametrize("own_ap", [True, False], ids=["on the access point's card", "beside it"])
 def test_the_join_page_names_what_its_tick_opens_and_the_tick_is_off(svc, asked, monkeypatch, own_ap):
     monkeypatch.setattr(svc, "network_supported", lambda: own_ap)
+    if own_ap:
+        monkeypatch.setattr(svc, "_nm_active", lambda *a, **k: {"uuid": "A", "name": svc.AP_PROFILE, "device": "wlan0", "address": ""})
     _page_open(svc, "auth-everywhere")
     nginx_fixture.console_open(svc, HOME)
     doc, tick, text = asked(ssid="Camp")

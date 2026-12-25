@@ -1357,6 +1357,27 @@ def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):
     assert "own AP" in "\n".join(svc.network_forget(HOME, ask=True).details)
 
 
+@pytest.mark.parametrize("switch", ["on", "off"])
+def test_the_boxs_own_access_point_is_promised_as_the_way_back_only_while_its_switch_is_on(pc, switch):
+    """After Off nothing starts it before the next restart: Forget, the question before a join and a failed join say so."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    if switch == "off":
+        assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+    nm.profiles[HOME]["connection.autoconnect"], nm.where = "yes", {CARD: HOME}
+    svc._net_view_invalidate()
+    forget = "\n".join(svc.network_forget(HOME, ask=True).details)
+    assert ("own AP" in forget, "only connection" in forget) == (switch == "on", switch == "off")
+    plan = svc.network_connect(ssid="Club")
+    asked = "\n".join(plan.details)
+    assert "leaves the Wi-Fi 'HomeWiFi'" in asked and "AP goes DOWN" not in asked and plan.data["own_ap"] is False
+    assert ("own AP" in asked, "goes back to a Wi-Fi it knows" in asked) == (switch == "on", switch == "off")
+    nm.ups = ["fails"]
+    assert "AP goes down" not in svc.network_connect(uuid=HOME, apply=True).summary
+    error = _helper(svc)["error"]
+    assert ("own AP" in error, "goes back to a Wi-Fi it knows" in error) == (switch == "on", switch == "off")
+
+
 def test_a_switched_off_access_point_can_be_removed_with_only_a_cable(pc):
     svc, nm, _ = pc
     _made(svc, nm)
