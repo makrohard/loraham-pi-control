@@ -710,7 +710,7 @@ def test_off_warns_that_the_box_is_out_of_reach_when_its_usual_wifi_is_not_in_ra
     assert _fresh(svc)["mode"] == "ap"
     told = svc.network_ap_off(remove=remove, at_box=True).details
     assert any("joins its usual Wi-Fi" in line and "HomeWiFi" in line for line in told)
-    warned = [line for line in told if "[warn] if none of these is in range, this box cannot be reached" in line]
+    warned = [line for line in told if "[warn] unless HomeWiFi is in range, this box cannot be reached" in line]
     assert len(warned) == (not cable) and all(("until you restart it" in line) is home for line in warned)
 
 

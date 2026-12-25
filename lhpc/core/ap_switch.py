@@ -355,7 +355,7 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
                            "console answers there only if its settings let that network in")
         if not others or (not back and all(d["kind"] == "cable" for d in others)):
             details.append("  [warn] " + ("leave the cable plugged in: without it" if others else
-                                          "if none of these is in range," if back else "from then on")
+                                          f"unless {' or '.join(back)} is in range," if back else "from then on")
                            + " this box cannot be reached over a network"
                            + (" until you restart it" if view["home"] else ""))
     if gone := only_until_lost(view):
