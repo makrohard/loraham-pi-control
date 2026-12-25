@@ -288,10 +288,13 @@ def forget_question(svc, name: str, card: str) -> ActionResult:
     view = svc.network_view()
     then = ("the box is back as its own AP then" if card == net_devices.wifi_card(svc) and own_ap_waits(svc) else
             "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
+    here = [d for d in view["devices"] if net_devices.connects(d)]
+    closed = _console_closed(svc, next((d["address"] for d in here if d["device"] == card), ""),
+                             [d for d in here if d["device"] != card])
     known = " or ".join(_comes_back(view))
     return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[
         "  [warn] the box uses this network now: the connection ends, and its password is deleted",
-        *(f"  [warn] {what}" for what in (then, open_network.kept(svc)) if what),
+        *(f"  [warn] {what}" for what in (then, closed, open_network.kept(svc)) if what),
         *([f"  [then] if {known} is in range, the box joins it by itself instead; the console answers there only if its settings "
            "let that network in"] if known else [])])
 
@@ -305,28 +308,32 @@ def on_warning(view: dict) -> str:
 
 
 def _last_let_in(svc, view: dict, card: str) -> str:
-    """The warning that the console lets in none of the networks that stay when the one on `card` ends, "" otherwise and
-    when none stays."""
+    """The start's own words for `_console_closed`, when the network on `card` ends."""
     here = [d for d in view["devices"] if net_devices.connects(d)]
     ends = next((d for d in here if d["device"] == card), None)
-    if not ends or len(here) == 1 or not ap_network.console_open_to(svc, ends["address"]) or any(
-            ap_network.console_open_to(svc, d["address"]) for d in here if d is not ends):
+    if not ends or not _console_closed(svc, ends["address"], [d for d in here if d is not ends]):
         return ""
     return f"this cuts {ends['network'] or ends['device']}, the only network the console lets in"
+
+
+def _console_closed(svc, own: str, others: list) -> str:
+    """What to know before the connection with the address `own` ends while `others` stay: the console lets none of them in.
+    "" when it lets one in, when there is none, or when it does not answer on `own` either."""
+    if not others or any(ap_network.console_open_to(svc, d["address"]) for d in others) or (
+            own and not ap_network.console_open_to(svc, own)):
+        return ""
+    nets = " or ".join(str(ipaddress.ip_interface(d["address"]).network) for d in others)
+    return (f"the console does not let {nets} in, so you cannot open it from there. To change that first, add that network "
+            "to its Allowed CIDRs on the Webserver page and press Apply")
 
 
 def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
     """The red warning before the running access point ends, "" while one of the box's other connections (`others`) is on a
     network the console lets in, or when it does not let the access point in either. A stored Wi-Fi does not count: it can
     be out of range."""
-    own = view["active"].get("address")
-    if any(ap_network.console_open_to(svc, d["address"]) for d in others) or (
-            others and own and not ap_network.console_open_to(svc, own)):
-        return ""
     if others:
-        nets = " or ".join(str(ipaddress.ip_interface(d["address"]).network) for d in others)
-        why = (f"the console does not let {nets} in, so you cannot open it from there. To change that first, add that network "
-               "to its Allowed CIDRs on the Webserver page and press Apply")
+        if not (why := _console_closed(svc, view["active"].get("address"), others)):
+            return ""
     else:
         back = " or ".join(_comes_back(view))
         why = ("it is the only way to this box right now: " + (f"unless {back} is in range," if back else "from then on")

@@ -1271,6 +1271,20 @@ def test_forget_asks_only_for_the_network_in_use(pc):
     assert svc.network_forget(HOME, ask=True).ok and list(nm.profiles) == [HOTSPOT]
 
 
+@pytest.mark.parametrize("cable, lets_in, says", [
+    ("192.168.7.2/24", ("192.168.1.0/24",), True), ("192.168.7.2/24", ("192.168.1.0/24", "192.168.7.0/24"), False),
+    ("192.168.7.2/24", ("10.64.0.0/16",), False), ("", ("192.168.1.0/24",), False)],
+    ids=["the cable is not let in", "the cable is let in", "the console was closed there too", "no other connection"])
+def test_forget_says_when_the_console_is_out_of_reach_afterwards(pc, cable, lets_in, says):
+    svc, nm, _ = pc
+    nm.cable = cable
+    _console_runs_for(svc, *lets_in)
+    svc._net_view_invalidate()
+    red = [line for line in svc.network_forget(HOME, ask=True).details if "[warn]" in line]
+    assert any("the console does not let 192.168.7.0/24 in" in line and "Allowed CIDRs" in line for line in red) is says
+    assert any("only connection" in line for line in red) is (not cable)
+
+
 @pytest.mark.parametrize("console, page, says", [
     (["192.168.1.0/24"], ["192.168.1.7/32"], True), (["192.168.1.7/32"], ["192.168.1.0/24"], True),
     (["192.168.1.7/32"], ["192.168.1.7/32"], False)], ids=["the console", "a stack page", "only a device"])
