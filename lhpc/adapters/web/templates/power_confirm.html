@@ -8,8 +8,11 @@
     <header><h2>{{ 'Reboot this box?' if kind == 'reboot' else 'Shut down this box?' }}</h2></header>
     <div class="body">
       <p>{{ question }}</p>
+      {% for d in details or [] if '[warn]' in d %}
+        <div class="depnote depnote-bad"><strong>Warning:</strong> {{ d.replace('[warn]', '').strip() }}</div>
+      {% endfor %}
       {% if details %}
-        <pre class="next">{% for d in details %}{{ d }}
+        <pre class="next">{% for d in details if '[warn]' not in d %}{{ d }}
 {% endfor %}</pre>
       {% endif %}
       {% if kind == 'poweroff' %}

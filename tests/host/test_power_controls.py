@@ -7,13 +7,14 @@ from __future__ import annotations
 import json
 import re
 
+import htmlq
 import pytest
 
 from lhpc.core import deps as deps_mod
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.service_base import AdmissionRefused
+from lhpc.core.service_base import ActionResult, AdmissionRefused
 from lhpc.core.services import ControllerService
 
 UPTIME = "/proc/uptime"
@@ -431,6 +432,16 @@ def test_web_buttons_and_routes_gate_per_action(web, csrf, tmp_path, monkeypatch
     tok = csrf(c)
     assert c.post("/power/poweroff", data={"_csrf": tok}).status_code == 404
     assert c.post("/power/reboot", data={"_csrf": tok}).status_code == 200
+
+
+def test_the_page_shows_a_warning_in_red_and_the_other_lines_below_it(web, csrf, tmp_path, monkeypatch):
+    _, c = _web(web, tmp_path, monkeypatch, supported=True)
+    monkeypatch.setattr(ControllerService, "power_action", lambda self, kind, apply=False, client="": ActionResult(
+        True, "Reboot this box?", details=["  [running] kiss", "  [warn] the box does not join Home by itself"]))
+    doc = htmlq.parse(c.post("/power/reboot", data={"_csrf": csrf(c)}).get_data(as_text=True))
+    [red] = [e for e in doc.find("div") if "depnote-bad" in (e["class"] or "").split()]
+    [rest] = doc.find("pre")
+    assert "does not join Home" in red.text and "[warn]" not in doc.text and rest.text.split() == ["[running]", "kiss"]
 
 
 def test_web_csrf_required(web, tmp_path, monkeypatch):
