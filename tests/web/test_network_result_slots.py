@@ -26,7 +26,7 @@ def _row(body, name):
 
 
 def _slot(body, label):
-    return parse(body).find("button", **{"aria-label": label})[0]["value"]
+    return parse(body).find("button", name="_slot", **{"aria-label": label})[0]["value"]
 
 
 def _client(web, tmp_path, state):
@@ -52,7 +52,8 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
         body = r.get_data(as_text=True)
     doc = parse(body)
     stored = next(doc.within(s) for s in doc.find("section") if doc.within(s).find("h3")[0].text == "Known networks")
-    assert "Forgot NetA" in stored.text and "Forgot NetA" not in stored.find("ul")[0].text       # right under the list
+    before, said, _after = stored.text.partition("Forgot NetA")
+    assert said and stored.find("ul")[0].text in before            # under the list, not in it or above it
     assert "Forgot NetA" not in _row(body, "NetB")                 # never under the network that took its place
 
 

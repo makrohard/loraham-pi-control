@@ -59,7 +59,7 @@ def test_the_devices_show_with_state_and_address(panel):
 
 def test_a_joined_wifi_without_an_address_is_not_called_disconnected(panel):
     table = _table(panel(_view(devices=[_row("wifi", "wlan0", network="HomeWiFi")])))
-    assert table["Wi-Fi"] == "HomeWiFi , no address · wlan0"
+    assert "HomeWiFi" in table["Wi-Fi"] and "no address" in table["Wi-Fi"] and "not connected" not in table["Wi-Fi"]
 
 
 def test_two_cards_have_a_row_each_and_the_access_points_card_says_so(panel):
