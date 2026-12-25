@@ -70,9 +70,10 @@ def holds(rec, lane: str, commit: str, remote: str) -> bool:
 
 
 def start_lane(svc, stack_id: str) -> str:
-    """The lane an install of an app starts on: Manual with a part recorded so, else its usual one."""
+    """The lane an install of an app starts on: Manual with a part recorded so, else its usual one. The checkout that a
+    binary keeps does not count: its record is from before that binary."""
     st = svc.stack(stack_id)
-    parts = [c for c in st.components if c.source] if st is not None else []
+    parts = [c for c in st.components if c.source and not svc.binary_covers(c.id)] if st is not None else []
     return "manual" if any((rec := record(svc, c)) and rec.selector == "manual" for c in parts) else svc.default_channel(stack_id)
 
 

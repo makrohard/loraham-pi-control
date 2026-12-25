@@ -3583,6 +3583,19 @@ def test_only_binary_by_name_takes_the_part_beside_it_from_its_pin(bin_box, caps
     assert (box.rt / BR / "built").exists()
 
 
+@pytest.mark.parametrize("command", [("install", "s", "--yes"), ("auto-install", "--yes"), ("update", "s", "--yes"), ("update", "--yes")],
+                         ids=" ".join)
+def test_binary_by_name_after_manual_stays_although_the_pin_is_still_saved(bin_box, capsys, command):
+    box = bin_box
+    box.pins(app=1)
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    kept = source_registry.read_record(Paths(runtime_root=box.rt), REL)          # the checkout stays, its record says manual
+    box.receipt(registry_baseline={REL: kept.txn_id})
+    assert box.cli("install", "s", "--source", "binary", "--yes") == 0 and box.now()[0]
+    rc, out = _run(box, capsys, *command)
+    assert rc == 0 and box.now()[0], out
+
+
 @pytest.mark.parametrize("command", ["update", "auto-install"])
 def test_the_lane_of_the_part_beside_the_binary_is_recorded_also_at_the_same_commit(bin_box, capsys, command):
     box = bin_box
