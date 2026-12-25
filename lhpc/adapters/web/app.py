@@ -2204,10 +2204,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                            allow_console=allow_console, apply=False)
             return render_template("network_confirm.html", op_target="connect",
                                    ssid=ssid, uuid=uuid,
-                                   allow_console=allow_console,
+                                   allow_console=allow_console, without_login=plan.data.get("without_login"),
                                    question=plan.summary, details=plan.details)
-        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk,
-                                      allow_console=allow_console, apply=True)
+        # `without_login` comes only from a page that named what has no login beside the tick.
+        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
+                                      without_login=request.form.get("without_login") == "1", apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 

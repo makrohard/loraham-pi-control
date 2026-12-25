@@ -3,6 +3,11 @@
    is present (AP-managed box: the lhpc-ap NM profile exists). The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
+{# With something open without a login, the tick stands on the next page, beside the names. #}
+{% macro console_tick(later) -%}
+{% if later %}<input type="hidden" name="allow_console" value="1">{% else %}<label><input type="checkbox" name="allow_console" value="1" checked
+  aria-label="Allow console from the joined network"> allow console from that network</label>{% endif %}
+{%- endmacro %}
 {% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
 <details class="advcfg" id="controller-network"{% if request.args.get('open') == 'network' %} open data-force-open="1"{% endif %}>
   <summary>Network
@@ -85,6 +90,9 @@
             {% if nv.outcome.console in ('refused', 'error') %}
               Console NOT extended: {{ nv.outcome.console_detail }}
             {% endif %}
+            {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
+              {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
+            {% endif %}
             {% if nv.outcome.console == 'off' %}Console stays AP-only (checkbox was off).{% endif %}
           {% else %}
             failed — {{ nv.outcome.error }}
@@ -146,9 +154,7 @@
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <input type="text" name="ssid" autocomplete="off" required
                  aria-label="Network name (SSID)" placeholder="network name (SSID)">
-          <label><input type="checkbox" name="allow_console" value="1" checked
-                        aria-label="Allow console from the joined network">
-            allow console from that network</label>
+          {{ console_tick(nv.without_login) }}
           <button type="submit" class="act" name="_slot" value="slot-net-join">Join…</button>
         </form>
         {{ result_slot('slot-net-join') }}
@@ -168,9 +174,7 @@
                   <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="ssid" value="{{ s.ssid }}">
-                    <label><input type="checkbox" name="allow_console" value="1" checked
-                                  aria-label="Allow console from the joined network">
-                      allow console from that network</label>
+                    {{ console_tick(nv.without_login) }}
                     <button type="submit" class="act" name="_slot" value="slot-net-scan-{{ slot_key(s.ssid) }}">Join…</button>
                   </form>
                 </td>

@@ -26,7 +26,18 @@
                      placeholder="leave empty for an open network">
             </label>
           {% endif %}
+          {% if without_login %}
+            {# The one tick, off at first, right under what it would open. `without_login` tells the join that this was shown. #}
+            <div class="depnote depnote-bad" id="join-without-login">
+              <p><strong>No login: everybody in this Wi-Fi could open {{ without_login|join(', ') }}.</strong></p>
+              <input type="hidden" name="without_login" value="1">
+              <label><input type="checkbox" name="allow_console" value="1"> allow console from that network</label>
+              <p>Ticked: they are opened there without a login, and the console and stack pages with a login too. Not ticked:
+                nothing is opened there; this box is then reached over SSH only, unless its pages already allow that network.</p>
+            </div>
+          {% else %}
           <input type="hidden" name="allow_console" value="{{ '1' if allow_console else '0' }}">
+          {% endif %}
           <button type="submit" class="warnbtn">Yes, join now — the AP goes down</button>
         {% else %}
           <button type="submit" class="warnbtn">Yes, back to AP mode now</button>

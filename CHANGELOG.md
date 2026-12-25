@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Joining a Wi-Fi with "allow console from that network" no longer opens stack pages without a certificate login (access
-  mode `no-auth`) to that network; the question before the join names them
+- Joining a Wi-Fi: when the console or a stack page has no certificate login (access mode `no-auth`), a red box names it
+  before the join, and it opens to that network only when you tick "allow console from that network" there
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
 - "No enabled radio in the hardware list": its "configure" link opens the Hardware page
 - "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
@@ -53,10 +53,10 @@
 
 How to fix
 
-Only if you joined a Wi-Fi with "allow console from that network" and have a stack page with access mode `no-auth`: the
-join put that network into the page's list, where an update leaves it. To look, and to take it out: Apps, the stack,
-**Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type `enable-remote-danger` into
-**Confirm** and press **Apply**.
+Only if you joined a Wi-Fi in 0.17.3 or older with "allow console from that network" and have a stack page with access
+mode `no-auth`: the join put that network into the page's list, where an update leaves it. To look, and to take it out:
+Apps, the stack, **Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type
+`enable-remote-danger` into **Confirm** and press **Apply**.
 
 ## 0.17.3
 
