@@ -261,13 +261,13 @@ def test_stack_update_includes_an_installed_optional_component(tmp_path):
     is part of its stack, so a stack update refreshes it too; one never installed is not."""
     svc = _svc(tmp_path)
     assert "meshcore-cli" not in _planned(svc, "meshcore")             # never installed
-    (tmp_path / "src" / "meshcore-cli").mkdir(parents=True)
-    pin = next(c for st in svc.stacks() for c in st.components if c.id == "meshcore-cli").source.pin_commit
-    svc._system.runner.commands[("git", "-C", str(tmp_path / "src" / "meshcore-cli"), "rev-parse", "HEAD")] = \
-        CommandResult(0, pin + "\n", "")
+    for source in (svc.stack("meshcore").component("meshcore-cli").source, svc.stack("meshcore").main_component.source):
+        src = svc._paths.resolve_source(source.path)
+        src.mkdir(parents=True)
+        svc._system.runner.commands[("git", "-C", str(src), "rev-parse", "HEAD")] = CommandResult(0, source.pin_commit + "\n", "")
     # at its pin: the update gate (STABLE-LANE) has nothing to place; a moved head needs readable history
     assert "meshcore-cli" in _planned(svc, "meshcore")                 # installed
-    assert "meshcore-cli" in _planned(svc, "")                         # "all" draws the same line
+    assert "meshcore-cli" in _planned(svc, "")                         # "all" draws the same line in an installed stack
 
 
 def test_a_named_optional_component_is_updated_installed_or_not(tmp_path):
