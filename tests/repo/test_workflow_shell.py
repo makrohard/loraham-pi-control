@@ -365,3 +365,39 @@ def test_pip_audit_is_run_again_only_when_it_gave_no_verdict(tmp_path, answers, 
     assert len((tmp_path / "calls").read_text().splitlines()) == calls, r.stderr
     assert (r.returncode == 0) is green, r.stderr
     assert ("PYSEC-0" in r.stdout) is ("finding" in answers)
+
+
+_FAKE_LIST_AUDIT = """#!/bin/bash
+# the answer is the list's own text; an empty list gets none. Exit 1 every time: a hit and an outage both end so.
+[ "$1 ${*:3}" = "-r --no-deps --disable-pip --strict --progress-spinner=off -f json -o $RUNNER_TEMP/pip-audit-list.json" ] || exit 1
+echo "$2" >> "$RUNNER_TEMP/calls"
+[ ! -s "$2" ] || cat "$2" > "${10}"
+exit 1
+"""
+
+
+def test_a_hit_in_a_stacks_version_list_warns_and_is_never_red(tmp_path):
+    data = tmp_path / "lhpc" / "data"
+    data.mkdir(parents=True)
+    clean, hit = '{"name": "attrs", "version": "26.1.0", "vulns": []}', '{"name": "pillow", "version": "12.3.0", "vulns": [{}, {}]}'
+    for name, text in {"a-clean-constraints.txt": f'{{"dependencies": [{clean}]}}', "b-hit-constraints.txt": f'{{"dependencies": [{clean}, {hit}]}}',
+                       "c-silent-constraints.txt": "", "d-broken-constraints.txt": "no json", "other.txt": "no list"}.items():
+        (data / name).write_text(text)
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "pip-audit"
+    fake.write_text(_FAKE_LIST_AUDIT)
+    fake.chmod(0o755)
+    r = subprocess.run(["bash", "-e", "-c", _ci_step("Known vulnerabilities in the stacks' version lists (warnings only)")],
+                       cwd=tmp_path, capture_output=True, text=True, check=False, env={
+        "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(repo_paths.REPO), "RETRY_DELAY": "0"})
+    assert r.returncode == 0, r.stderr
+    lines = [line.rsplit("::", 1) for line in r.stdout.splitlines()]
+    assert {command for command, _ in lines} == {"::warning"}
+    said = dict(text.split(": ", 1) for _, text in lines)
+    assert list(said) == [f"lhpc/data/{n}-constraints.txt" for n in ("b-hit", "c-silent", "d-broken")]
+    hit, silent, broken = said.values()
+    assert "pillow 12.3.0" in hit and hit.split()[-1] == "2"
+    assert "not checked" in silent and "not checked" in broken
+    calls = (tmp_path / "calls").read_text().split()    # only a missing answer is asked for again
+    assert calls == [f"lhpc/data/{n}-constraints.txt" for n in ("a-clean", "b-hit", "c-silent", "c-silent", "c-silent", "d-broken")]
