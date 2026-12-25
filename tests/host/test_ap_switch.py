@@ -48,13 +48,14 @@ class _Pc:
 
     @on.setter
     def on(self, uuid):
-        self.where[CARD] = uuid
+        self.where[CARD], self.held = uuid, {}
 
     def __init__(self):
         self.profiles = {HOME: {"connection.id": "HomeWiFi", "connection.autoconnect": "yes"}}
         self.where, self.calls, self.ups, self.address = {CARD: HOME}, [], [], True
         self.secrets, self.mute, self.adds = {}, set(), "says its uuid"
         self.kept, self.typed = {}, ""
+        self.held = {}                                   # the address that one which runs keeps after a change of its profile
         self.stuck = False
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
@@ -120,7 +121,7 @@ class _Pc:
                 p = self.profiles.get(self._name(key))
                 return (0, "".join(p.get(f, "").replace(":", "\\:") + "\n" for f in fields.split(","))) if p else (10, "")
             case ["-g", "IP4.ADDRESS", "device", "show", card]:
-                own = self.profiles.get(self.where[card], {}).get("ipv4.addresses", "192.168.1.40/24")
+                own = self.held.get(self.where[card]) or self.profiles.get(self.where[card], {}).get("ipv4.addresses", "192.168.1.40/24")
                 return 0, f"{own}\n" if self.address else "\n"
             case ["-t", "-f", "PERMISSION,VALUE", *_]:
                 return 0, "".join(f"{a}:{self.allowed}\n" for a in ACTIONS)
@@ -156,6 +157,7 @@ class _Pc:
                     return 4, ""
                 self.where = {c: "" if u == uuid else u for c, u in self.where.items()} | {card: uuid}
                 self.address = how != "no address"
+                self.held.pop(uuid, None)
                 return 0, ""
             case ["connection", "down" | "delete" as verb, key]:
                 if self.stuck:
@@ -182,6 +184,8 @@ class _Pc:
                 return 0, ""
             case ["connection", "modify", key, *pairs]:
                 p = self.profiles[uuid := self._name(key)]
+                if "ipv4.addresses" in pairs and uuid in self.where.values():
+                    self.held.setdefault(uuid, p["ipv4.addresses"])
                 p.update(zip(pairs[::2], pairs[1::2], strict=True))
                 self.kept.pop(uuid, None)
                 card = p.get("connection.interface-name")
@@ -688,8 +692,8 @@ def _shared_with(svc, *console, page):
     svc._invalidate_config()
 
 
-@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
-def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypatch, on):
+@pytest.mark.parametrize("on, due", [(True, False), (False, False), (True, True)], ids=["on", "off", "on, a new subnet waits"])
+def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypatch, on, due):
     svc, nm, _ = pc
     _made(svc, nm)
     nm.on = HOTSPOT if on else HOME
@@ -697,6 +701,9 @@ def test_remove_deletes_the_profile_and_closes_what_was_open_to_it(pc, monkeypat
     applied = []
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: applied.append(1) or types.SimpleNamespace(ok=True, summary=""))
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    if due:                                                 # what is open is the network it still runs on
+        assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok
+        nm.calls.clear()
     assert "deleted" in "\n".join(svc.network_ap_off(remove=True).details)
     assert svc.network_ap_off(remove=True, apply=True).ok
     out, cfg = _helper(svc), svc.config()
@@ -1675,21 +1682,27 @@ def test_off_while_it_waits_cuts_nothing_and_its_firewall_rules_follow_the_switc
 
 @pytest.mark.parametrize("state, home, rules, address", [
     ("waits", False, "10.42.0.0/24", "10.43.0.1/24"), ("waits", True, "", "10.43.0.1/24"), ("off", True, "", "10.43.0.1/24"),
-    ("off", False, "", "10.42.0.1/24"), ("waits", False, "192.168.50.0/24", "10.42.0.1/24")], ids=[
-    "waits", "the box's own waits", "the box's own is back after a restart", "off", "the firewall's rules are for another subnet"])
+    ("off", False, "", "10.42.0.1/24"), ("waits", False, "192.168.50.0/24", "10.42.0.1/24"),
+    ("runs", False, "10.42.0.0/24", "10.43.0.1/24"), ("runs", True, "", "10.43.0.1/24"),
+    ("runs", False, "192.168.50.0/24", "10.42.0.1/24")], ids=[
+    "waits", "the box's own waits", "the box's own is back after a restart", "off", "the firewall's rules are for another subnet",
+    "runs", "the box's own runs", "runs, the firewall's rules are for another subnet"])
 def test_a_new_subnet_reaches_an_access_point_that_networkmanager_starts_by_itself(pc, state, home, rules, address):
     svc, nm, _ = pc
     _made(svc, nm)
     if home:
         _home_box(nm)
         svc._net_cap_cache = None
-    nm.on, nm.profiles[HOTSPOT][AUTO] = HOME, "yes" if state == "waits" else "no"
+    nm.on, nm.profiles[HOTSPOT][AUTO] = HOTSPOT if state == "runs" else HOME, "no" if state == "off" else "yes"
     if rules:
         assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr=rules).ok
     res = svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM)
-    assert res.ok and nm.profiles[HOTSPOT]["ipv4.addresses"] == address and nm.on == HOME
-    assert ("at its next start" in res.summary) is (address == "10.43.0.1/24")
-    assert ("switch the access point on" in res.summary) is (address == "10.42.0.1/24")
+    assert res.ok and nm.profiles[HOTSPOT]["ipv4.addresses"] == address
+    if state == "runs":                                     # it keeps its own until it is started again, however it ends
+        assert "stays on 10.42.0.0/24 until you restart" in res.summary and svc.network_view()["ap_restart"] and nm.did("up") == []
+        nm.on = HOME
+    assert nm.on == HOME and ("at its next start" in res.summary) is (state != "runs" and address == "10.43.0.1/24")
+    assert ("switch the access point on" in res.summary) is (state != "runs" and address == "10.42.0.1/24")
 
 
 def test_off_takes_the_firewall_rules_of_a_new_subnet_that_waits_for_a_restart(pc):
@@ -1697,7 +1710,7 @@ def test_off_takes_the_firewall_rules_of_a_new_subnet_that_waits_for_a_restart(p
     _made(svc, nm)
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
     assert "until you restart" in svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).summary
-    assert svc.config().firewall.ap_cidr == "10.43.0.0/24" and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
+    assert svc.config().firewall.ap_cidr == "10.43.0.0/24" and svc.network_view()["ap_restart"]
     assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"] and not svc.config().firewall.ap_enabled
 
 

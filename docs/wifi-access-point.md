@@ -73,9 +73,9 @@ too. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (
   button looks at once, also while a device is on the AP.
 - **Reconnect** and **Forget** for stored networks; **Forget** asks first for the network in use.
 - **Change address range** stores the new AP subnet. An AP that waits takes it at its next start. While the AP is on,
-  **Restart the AP** then moves the box's Wi-Fi to it. If the console lets the old subnet in but not the new one,
-  first add the new one to its Allowed CIDRs, keep the old one and press **Apply**: the AP start is refused until
-  then. If the start fails, LHPC tries to go back to the old subnet.
+  **Restart the AP** moves the box's Wi-Fi to it; without that it takes it at its next start. If the console lets the
+  old subnet in but not the new one, first add the new one to its Allowed CIDRs, keep the old one and press **Apply**:
+  the AP start is refused until then. If the start fails, LHPC tries to go back to the old subnet.
 
 ## An access point on a PC or a Desktop box
 

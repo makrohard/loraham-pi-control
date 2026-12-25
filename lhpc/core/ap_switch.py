@@ -330,6 +330,8 @@ def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
     read, act = ap_network.profile(svc), ap_network.active(svc)
     try:                                                    # what the clean-up needs is gone with the profile
         iface, own = (read or ("", ""))[0], ipaddress.ip_interface((read or ("", ""))[1].split(",")[0])
+        if (act or {}).get("uuid") == uuid and act.get("address"):      # it runs: a new subnet may wait in the profile
+            own = ipaddress.ip_interface(act["address"])
     except ValueError:
         if not home:
             outcome["error"] = f"the access point was not {done}: NetworkManager does not say its network; try again"
