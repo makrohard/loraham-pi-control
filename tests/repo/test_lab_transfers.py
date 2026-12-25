@@ -181,7 +181,19 @@ def test_the_pc_check_runs_the_release_steps_on_x86_in_a_run_of_its_own():
     assert "continue-on-error" not in pc and "continue-on-error" not in pi
     pc_input = doc[True]["workflow_dispatch"]["inputs"]["pc_verify"]       # PyYAML reads the key `on` as True
     assert (pc_input["type"], pc_input["default"]) == ("boolean", False)
-    assert doc["concurrency"] == {"group": "testlab-${{ github.ref }}${{ inputs.pc_verify && '-pc' || '' }}",
+    assert "${{ inputs.pc_verify && '-pc' || '' }}" in doc["concurrency"]["group"]
+
+
+@pytest.mark.parametrize("name, group", [
+    ("ci.yml", "ci-${{ github.workflow }}-${{ github.ref }}"),
+    ("testlab.yml", "testlab-${{ github.ref }}${{ inputs.pc_verify && '-pc' || '' }}")])
+def test_only_a_topic_branchs_runs_share_a_group(name, group):
+    """GitHub keeps one waiting run per group and drops it when the next comes: with one group per branch, a third push
+    to dev dropped the second one's run. The run id outside cons/* gives each run its own group; on cons/* a newer run
+    cancels the older one."""
+    doc = yaml.safe_load((REPO / ".github" / "workflows" / name).read_text())
+    own = "${{ !startsWith(github.ref, 'refs/heads/cons/') && format('-{0}', github.run_id) || '' }}"
+    assert doc["concurrency"] == {"group": group + own,
                                   "cancel-in-progress": "${{ startsWith(github.ref, 'refs/heads/cons/') }}"}
 
 
