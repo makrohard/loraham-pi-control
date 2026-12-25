@@ -366,8 +366,19 @@
   document.querySelectorAll("details.radiobox[id^='radiobox-']").forEach(function (box) { remember(box, "lhpc:" + box.id); });
   document.querySelectorAll("#sysbox details.sysgroup").forEach(function (box) { remember(box, "lhpc:" + box.id); });
   // A radio card's stack blocks and component boxes keep the viewer's open/closed choice the same way (their
-  // server-rendered defaults apply until one is toggled), and so do the groups of the Firewall lists (Apps).
-  document.querySelectorAll("details.runstack[id^='stk-'], details.cbox[id^='cbox-'], details.runon, details.fwgrp").forEach(function (box) {
+  // server-rendered defaults apply until one is toggled), and so do the groups of the Webserver box and of
+  // the Firewall lists (Apps).
+  document.querySelectorAll("details.runstack[id^='stk-'], details.cbox[id^='cbox-'], details.runon, details.fwgrp, details.wsgrp").forEach(function (box) {
     remember(box, "lhpc:" + box.id);
+  });
+  // The Webserver box's word is a button in its headline: a click shows or hides why it is not green (both copies of the
+  // lines, style.css shows one) and does not fold the box.
+  document.querySelectorAll("button.hintpill").forEach(function (pill) {
+    pill.addEventListener("click", function (e) {
+      e.preventDefault();
+      var show = pill.getAttribute("aria-expanded") !== "true";
+      pill.setAttribute("aria-expanded", show ? "true" : "false");
+      pill.getAttribute("aria-controls").split(" ").forEach(function (id) { document.getElementById(id).hidden = !show; });
+    });
   });
 })();

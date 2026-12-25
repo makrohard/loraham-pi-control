@@ -828,7 +828,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                       for r in radios if not r.get("stray") for op in ("start", "restart")))
         # Webserver box: LHPC console (always) + each running web-UI stack. Resolve the request-scoped
         # reached address + log href here (the service returns structural evidence only).
-        webservers = []
+        webservers, ws_groups = [], None
         # ONE firewall read for the whole Dashboard: the webserver rows and the firewall box.
         try:
             firewall = service.firewall_status()
@@ -883,6 +883,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             for w in webservers:
                 if w.get("raw_key"):
                     w["raw"] = merged[w["raw_key"]]
+            ws_groups = _groups.webserver(service, webservers, service.build_snapshot(),
+                                          ((firewall or {}).get("candidate") or {}).get("endpoints", []))
         except Exception:
             webservers = []            # fail-safe: never break the dashboard over the box; it reads "unknown"
         try:
@@ -911,7 +913,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             maintenance_failing = [("record", "", f"{type(exc).__name__}: {exc}")]
         return render_template(
             "dashboard.html", version=__version__, runtime_root=_runtime_root(),
-            radios=radios, pending_interactive=pending_interactive, webservers=webservers,
+            radios=radios, pending_interactive=pending_interactive, ws_groups=ws_groups,
             firewall=firewall, security_pill=security_pill, fw_reapply=fw_reapply,
             maintenance_failing=maintenance_failing,
             # The host the browser used to reach the console — a proxied web-UI link points here on

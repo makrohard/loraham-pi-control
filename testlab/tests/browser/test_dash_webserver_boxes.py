@@ -1,6 +1,7 @@
 """In a real browser: the Webserver entries' boxes have the component box look, .45rem apart, the
 lines inside have no separator border; phone inset below 480 px; no sideways scroll at 360. The line about a port opens
-the Firewall's Configure panel."""
+the Firewall's Configure panel. The box's word shows and hides those lines and leaves the box as it is; what the viewer
+opens or closes of the groups Running and Stopped is remembered."""
 from lhpc.core.probes.backends import Listener
 from lhpc.core.services import ControllerService
 
@@ -30,7 +31,8 @@ def test_the_webserver_boxes(flask_page):
 
 
 def test_the_line_about_an_open_port_opens_the_firewalls_configure(flask_page, monkeypatch):
-    endpoint = {"proto": "tcp", "family": "dual", "addr": "*", "port": 4403, "selected": True, "allow_cidrs": []}
+    endpoint = {"id": "meshtastic.tcp-4403", "proto": "tcp", "family": "dual", "addr": "*", "port": 4403, "selected": True,
+                "allow_cidrs": []}
     status = {"installed": True, "config_ok": True, "live_ok": True, "transitional": False, "level": "ok",
               "line": "Firewall: on", "foreign": False,
               "candidate": {"mode": "secure-default", "endpoints": [endpoint], "proxy_ingress": [], "extra_allow": []}}
@@ -38,6 +40,32 @@ def test_the_line_about_an_open_port_opens_the_firewalls_configure(flask_page, m
         verified.setattr(ControllerService, "firewall_status", lambda self: status)
         page, _posts = flask_page(path="/", cmdlines={70: ["/opt/meshtasticd", "-c", "meshtasticd.yaml"]},
                                   listeners=[Listener("ipv4", "0.0.0.0", 4403, 1)])
+    page.locator("#wsbox button.hintpill").click()
     page.locator("[data-hint=port-open] a:visible").click()
     page.locator("#firewall-row--configure[open] form").first.wait_for(state="visible")
+    page.context.close()
+
+
+def test_the_word_shows_and_hides_its_reasons_and_the_groups_are_remembered(flask_page):
+    page, _posts = flask_page(path="/", listeners=[Listener("ipv4", "0.0.0.0", 8001, 1)])      # KISS, not started
+    pill, lines, fold = page.locator("#wsbox button.hintpill"), page.locator(".wsbox .wshint-link:visible"), "wsbox.open"
+    for box_open in (False, True):
+        assert page.evaluate(fold) is box_open and lines.count() == 0
+        pill.hover()
+        assert page.locator(".hintpop").is_visible()
+        for shown in (True, False):                                      # by mouse, then by keyboard
+            pill.click() if shown else pill.press("Enter")
+            assert (lines.count() > 0, pill.get_attribute("aria-expanded")) == (shown, str(shown).lower())
+            assert page.evaluate(fold) is box_open
+        if not box_open:
+            page.locator("#wsbox h2").click()
+    state = "() => [...document.querySelectorAll('details.wsgrp')].map(g => [g.id, g.open])"
+    assert page.evaluate(state) == [["wsgrp-running", True], ["wsgrp-stopped", False]]
+    assert page.locator("#wsgrp-stopped .folded").is_visible()
+    for group in ("running", "stopped"):
+        page.locator(f"#wsgrp-{group} > summary").click(position={"x": 5, "y": 5})
+    page.wait_for_function("() => localStorage.getItem('lhpc:wsgrp-running') === '0'"
+                           " && localStorage.getItem('lhpc:wsgrp-stopped') === '1'")
+    page.reload(wait_until="load")
+    assert page.evaluate(state) == [["wsgrp-running", False], ["wsgrp-stopped", True]]
     page.context.close()
