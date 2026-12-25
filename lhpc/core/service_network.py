@@ -384,7 +384,8 @@ class NetworkOpsMixin:
         """What the detached helper wrote last, {} without a record."""
         try:
             rec = json.loads(runtime_fs.read_text_regular(self._paths, self._net_outcome_path(), max_bytes=8192) or "")
-            return rec if isinstance(rec, dict) else {}
+            # LHPC 0.17.4 and older wrote no "op": an access point start is told by the name
+            return ({"op": "ap"} if rec.get("ssid") == self.AP_PROFILE else {}) | rec if isinstance(rec, dict) else {}
         except Exception:
             return {}
 

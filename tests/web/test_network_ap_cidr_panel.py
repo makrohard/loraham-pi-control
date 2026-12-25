@@ -3,6 +3,7 @@
 shows the effective subnet. Network support is forced (as the CO-16 panel tests do); nmcli is never run."""
 from __future__ import annotations
 
+import json
 from unittest.mock import patch
 
 import htmlq
@@ -106,6 +107,20 @@ def test_the_last_ap_start_is_not_shown_as_a_join(box, op, says, never):
         assert says in text and never not in text
         assert "device busy" in text if not outcome["ok"] else "10.43.0.1/24" in text
         assert not (op == "ap" and "router" in text)
+
+
+@pytest.mark.parametrize("name, op, says", [("lhpc-ap", None, "Last AP start"), ("Home", None, "Last join"), (None, None, "Last join"),
+                                            ("lhpc-ap", "look", "Last look")], ids=["its AP", "its join", "a failed join", "now"])
+def test_what_an_older_lhpc_did_last_keeps_its_name_after_the_update(box, name, op, says):
+    svc, c = box                                                  # 0.17.4 and older wrote no "op"
+    out = {"ok": bool(name), "uuid": "U", "address": "10.42.0.1/24", "cidr": "10.42.0.0/24", "console": "off", "ssid": name, "op": op}
+    path = svc._net_outcome_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({k: v for k, v in out.items() if v is not None}), encoding="utf-8")
+    path.chmod(0o600)
+    view = svc.network_view()
+    notes = [d.text for d in _panel(c, view, outcome=view["outcome"]).find("div", class_="depnote") if says + ":" in d.text]
+    assert len(notes) == 1 and ("did not open itself" in notes[0]) is (name == "Home")
 
 
 def test_the_panel_post_of_default_recovers_from_a_bad_stored_value(box, csrf):
