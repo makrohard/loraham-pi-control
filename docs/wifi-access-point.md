@@ -111,7 +111,9 @@ settings, and what is connected stays connected.
 - It needs a Wi-Fi card that NetworkManager manages and that can be an access point, the package `dnsmasq-base` and the
   polkit rule. The panel says what is missing.
 - When the card carries the box's only connection, **Start it now** cuts it; a red warning says so first. The box goes back
-  to that network only if it has **Auto-join** on: at a [look](#the-network-panel) or after a restart.
+  to that network only if it has **Auto-join** on: at a [look](#the-network-panel) or after a restart. With a cable or
+  another connection the box still leaves the Wi-Fi of that card: a red warning says so, and also when the console lets no
+  other network in.
 - **allow console from the access point** adds its network to the Allowed CIDRs of the console and of the stack pages that
   you opened to a network before, as after a **Join**. A console that you had set back to this box only opens to the
   access point alone: its older Allowed CIDRs go. Without the tick, the console may be reachable only at the box itself.

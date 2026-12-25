@@ -872,7 +872,7 @@ class NetworkOpsMixin:
                        without_login=(), card: str = "") -> ActionResult:
         """Start the access point now, or restart the running one on the set subnet. The box looks for its networks again
         once nobody has used it for a while. The arguments are for the panel's own access point. Respond-first, as a join."""
-        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self)
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self, card)
 
     @invalidates_snapshot
     def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,

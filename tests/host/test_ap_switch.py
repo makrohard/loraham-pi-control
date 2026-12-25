@@ -1905,6 +1905,37 @@ def test_the_command_asks_before_the_only_network_the_console_lets_in_ends(cli, 
     assert (rc, "this cuts HomeWiFi, the only network the console lets in" in out, cli.asked()) == (int(asks), asks, not asks)
 
 
+@pytest.mark.parametrize("own", [True, False], ids=["lhpc-ap", "the panel's own"])
+@pytest.mark.parametrize("cable, lets_in, leaves, last", [
+    ("192.168.7.2/24", ("192.168.1.0/24", "192.168.7.0/24"), True, False), ("192.168.7.2/24", ("192.168.1.0/24",), True, True),
+    ("", ("192.168.1.0/24",), False, False)], ids=["the cable is let in", "the cable is not let in", "no cable"])
+def test_the_page_before_start_it_now_says_that_the_box_leaves_its_wifi(pc, web, csrf, own, cable, lets_in, leaves, last):
+    """With a cable the box stays reachable, but not over the Wi-Fi this page may have come in on."""
+    svc, nm, _ = pc
+    _home_box(nm) if own else _made(svc, nm)
+    nm.on, nm.cable = HOME, cable
+    _console_runs_for(svc, *lets_in)
+    svc._net_view_invalidate()
+    c = web(service_factory=lambda: svc)
+    page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
+    red = [" ".join(d.text.split()) for d in page.find("div", class_="depnote-bad")]
+    assert any("this box leaves the Wi-Fi" in d for d in red) is (leaves or own)
+    assert any("this cuts HomeWiFi, the only network the console lets in" in d for d in red) is last
+    assert any("this cuts HomeWiFi, the only connection" in d for d in red) is (not cable)
+
+
+def test_the_page_before_start_it_now_names_the_card_that_leaves_its_wifi(two):
+    svc, nm, _ = two
+    nm.cable = "192.168.7.2/24"
+    _console(svc, "192.168.1.0/24")
+    svc._net_view_invalidate()
+    says = "\n".join(svc.network_ap_now().details)
+    assert f"on the Wi-Fi card {CARD} this box leaves the Wi-Fi 'HomeWiFi'" in says and f"on the Wi-Fi card {CARD} this cuts HomeWiFi" in says
+    free = svc.network_ap_now(card=STICK)                 # what the command uses: it offers no choice
+    assert "HomeWiFi" not in "\n".join(free.details) and not free.data["warns"]
+    assert "leaves" not in "\n".join(svc.network_ap_on().details) and not svc.network_ap_on().data["warns"]
+
+
 @pytest.mark.parametrize("joins, cable", [("yes", ""), ("no", ""), ("yes", "192.168.7.2/24")],
                          ids=["a stored Wi-Fi", "nothing else", "a cable"])
 def test_the_command_switches_off_and_asks_only_when_nothing_else_is_connected(cli, joins, cable):

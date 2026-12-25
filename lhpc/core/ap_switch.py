@@ -19,27 +19,38 @@ NOT_POSSIBLE = {"none": "no Wi-Fi card was found", "unmanaged": "NetworkManager 
 _DNSMASQ = ("/usr/sbin/dnsmasq", "/usr/local/sbin/dnsmasq", "/sbin/dnsmasq")       # where NetworkManager looks for it
 
 
-def question(svc) -> ActionResult:
-    """What switching on would do, asked before it. For the panel's access point `data` carries what its page shows:
-    `make` (it asks for name and password), the name, its address and the only connection it cuts."""
-    name = svc._ap_profile()
+def question(svc, card: str = "") -> ActionResult:
+    """What switching on would do, asked before it, on `card` or on each one its page offers (""). `data`: `cuts`, the only
+    connection it cuts; `warns`: it ends the only network the console lets in. For the panel's access point also what its page
+    shows: `make` (it asks for name and password), the name and its address."""
+    name, view = svc._ap_profile(), svc.network_view()
     if name == svc.AP_PROFILE or (name and svc._nm_active().get("name") == name):
-        return ap_network.question(svc)
-    view = svc.network_view()
-    cards = net_devices.choice(view, for_ap=True)
+        asked = ap_network.question(svc)
+        last = "" if asked.data["restart"] else _last_let_in(svc, view, view["card"])
+        return ActionResult(True, asked.summary, data={**asked.data, "warns": bool(last)},
+                            details=[*asked.details, *([f"  [warn] {last}"] if last else [])])
+    cards = [c for c in net_devices.choice(view, for_ap=True) if card in ("", c["device"])]
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], {n["name"] for n in joins(view)}))), {})
-    return ActionResult(True, "Start the access point now?", data={
+    details, warns = [], False
+    for d in view["devices"]:
+        if d["device"] in [c["device"] for c in cards] and net_devices.connects(d) and d["device"] != cuts.get("card"):
+            on = f"on the Wi-Fi card {d['device']} " if len(cards) > 1 else ""
+            details.append(f"  [warn] {on}this box leaves the Wi-Fi '{d['network']}' NOW — your session on this network ends")
+            if last := _last_let_in(svc, view, d["device"]):
+                details, warns = [*details, f"  [warn] {on}{last}"], True
+    return ActionResult(True, "Start the access point now?", details=details, data={
         "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
         **open_network.tick(svc, first=True),
-        "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
+        "cards": cards, "cuts": cuts, "warns": warns, "url": svc._console_url(ap_network.first_host(svc))})
 
 
 def on_question(svc) -> ActionResult:
     """What switching on without a start would do: `question` without what a start cuts."""
     asked = question(svc)
-    return ActionResult(True, "Switch the access point on?", data={"make": False, **asked.data, "cuts": {}}, details=[
+    data = {"make": False, **asked.data, "cuts": {}, "warns": False}
+    return ActionResult(True, "Switch the access point on?", data=data, details=[
         "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined"])
 
 
@@ -285,18 +296,23 @@ def forget_question(svc, name: str, card: str) -> ActionResult:
            "let that network in"] if known else [])])
 
 
-def on_warning(svc, view: dict) -> str:
-    """What switching on ends that nothing else replaces, "" when another way to the box stays: its only connection, or
-    the only one the console lets in."""
-    if cut := view["cuts"]:
-        return f"this cuts {cut['network']}, the only connection of this box" + (
-            "" if cut["joins"] else ", which does not connect again by itself")
-    here = [] if view["mode"] == "ap" else [d for d in view["devices"] if net_devices.connects(d)]
-    ends = next((d for d in here if d["device"] == view["card"]), None)
-    if ends and ap_network.console_open_to(svc, ends["address"]) and not any(
+def on_warning(view: dict) -> str:
+    """The command's line for `cuts`, which the page words itself; "" while another connection of the box stays."""
+    if not (cut := view["cuts"]):
+        return ""
+    return f"this cuts {cut['network']}, the only connection of this box" + (
+        "" if cut["joins"] else ", which does not connect again by itself")
+
+
+def _last_let_in(svc, view: dict, card: str) -> str:
+    """The warning that the console lets in none of the networks that stay when the one on `card` ends, "" otherwise and
+    when none stays."""
+    here = [d for d in view["devices"] if net_devices.connects(d)]
+    ends = next((d for d in here if d["device"] == card), None)
+    if not ends or len(here) == 1 or not ap_network.console_open_to(svc, ends["address"]) or any(
             ap_network.console_open_to(svc, d["address"]) for d in here if d is not ends):
-        return f"this cuts {ends['network'] or ends['device']}, the only network the console lets in"
-    return ""
+        return ""
+    return f"this cuts {ends['network'] or ends['device']}, the only network the console lets in"
 
 
 def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
