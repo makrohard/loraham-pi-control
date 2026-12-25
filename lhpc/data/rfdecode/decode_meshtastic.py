@@ -20,6 +20,7 @@ try:
     from Cryptodome.Hash import SHA256
     from Cryptodome.Protocol.DH import key_agreement
     from Cryptodome.PublicKey import ECC
+    from google.protobuf.message import DecodeError
     from meshtastic.protobuf import (
         channel_pb2,
         deviceonly_pb2,
@@ -62,7 +63,7 @@ def _config(prefs: str):
     try:
         with open(os.path.join(prefs, "config.proto"), "rb") as f:
             cfg.ParseFromString(f.read())
-    except (OSError, ValueError):
+    except (OSError, DecodeError):
         return localonly_pb2.LocalConfig()
     return cfg
 
@@ -91,7 +92,7 @@ def _load_channels(prefs: str, unnamed: str) -> list:
         with open(path, "rb") as f:
             cf = deviceonly_pb2.ChannelFile()
             cf.ParseFromString(f.read())
-    except (OSError, ValueError) as exc:
+    except (OSError, DecodeError) as exc:
         _proto.fail(f"meshtastic channel store unreadable: {path}: {exc}")
     out = []
     for ch in cf.channels:
@@ -125,7 +126,7 @@ def _node_db(prefs: str) -> tuple:
         with open(os.path.join(prefs, "nodes.proto"), "rb") as f:
             db = deviceonly_pb2.NodeDatabase()
             db.ParseFromString(f.read())
-    except (OSError, ValueError):
+    except (OSError, DecodeError):
         return keys, names
     for n in db.nodes:
         if len(n.user.public_key) == 32:
@@ -158,7 +159,7 @@ def _own_node(prefs: str) -> int:
             ds = deviceonly_pb2.DeviceState()
             ds.ParseFromString(f.read())
         return int(ds.my_node.my_node_num)
-    except (OSError, ValueError):
+    except (OSError, DecodeError):
         return 0
 
 

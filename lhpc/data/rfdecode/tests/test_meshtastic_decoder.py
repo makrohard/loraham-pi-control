@@ -97,6 +97,21 @@ def test_an_unnamed_channel_is_hashed_as_the_nodes_modem_preset(tmp_path, preset
         assert r["status"] == "ok" and r["decoded"] == f"[{label}] hello"
 
 
+def test_a_damaged_settings_file_never_ends_the_decoder_with_a_traceback(tmp_path, capsys):
+    prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY)])
+    for name in ("config.proto", "nodes.proto", "device.proto"):
+        (tmp_path / "prefs" / name).write_bytes(b"\xff\xff\xff")
+    ct = _encrypt(LONGFAST_KEY, 42, 0x11223344, mesh_pb2.Data(portnum=portnums_pb2.TEXT_MESSAGE_APP,
+                                                              payload=b"hello").SerializeToString())
+    r = dec.make_decoder(prefs)("k", _line(bytes=ct.hex(), channel=8, **{"from": 0x11223344}, id=42, size=len(ct),
+                                           to=0xFFFFFFFF))
+    assert r["status"] == "ok" and r["decoded"] == "[LongFast] hello"       # what the damaged file held is left out
+    (tmp_path / "prefs" / "channels.proto").write_bytes(b"\xff\xff\xff")
+    with pytest.raises(SystemExit):                                         # no keys at all: the decoder says so
+        dec.make_decoder(prefs)
+    assert "channels.proto" in capsys.readouterr().err
+
+
 def test_a_generated_channel_key_decodes_text_position_and_nodeinfo(tmp_path):
     prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY),
                               ("Lab", TEST_KEY, channel_pb2.Channel.Role.SECONDARY)])
