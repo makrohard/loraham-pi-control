@@ -15,8 +15,6 @@
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused
-- Resetting the web server while an install runs (console or `lhpc webserver`) says that the settings are busy, instead
-  of telling you to repair or remove a configuration file
 - A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
   LHPC stops sending the HSTS rule and clears a kept one on the next `https://` visit; `http://` still leads there
 - Apply refuses a web port that another program on the box uses and offers the next free one with a button, instead of
@@ -33,75 +31,30 @@
   names it and the limit, instead of a bridge that ends at once
 - A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
   earlier no longer makes Home and the stack page fail with an error 500
-- An emptied number, port or frequency in a stack's Settings means its default again; it was saved empty, and the next
-  start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
-- A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
-  traceback from `lhpc config`
-- The same for the forms of the web server, its certificates, the web proxies, the firewall, the hardware list and the
-  daemon's values, and for a backup's download
-- The same for Start, Restart, Install, Build, Update and the other jobs: they say that the disk refuses the task lock,
-  instead of an internal error on the page
-- A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it; before,
-  only after a restart of the stack
-- A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too
-- Reticulum's airtime limits take only a number above 0 up to 100: `1,0` or `5 %` was saved, and the node then did not
-  start; the start now names one that was saved earlier
-- A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
-- Graywolf's Settings show the TNC port it really uses, not always 8001
-- A stack's Settings saved while no radio could run it were gone once the radio was there; the save is now refused, with
-  the link to Add Hardware
+- A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
+  list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
+- The same for Start, Restart, Install, Build, Update and the other jobs: they say that the disk refuses the task lock
 - A start without a radio for the stack asks for the radio first, no longer for a node name or callsign that cannot be
   saved yet
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
   it was built
-- A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
-  console does not know the address
-- Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
-- Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
-  or says that nothing was changed
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
   answered "Bad Request" before
-- "No enabled radio in the hardware list": its "configure" link opens the Hardware page
-- The copy button of a stack's password, on a console opened over plain `http`, copies the password, not the dots that hide it
-- Saving the +20 dBm permission stays on the radio it was saved for; on a box with two radios it went to the first one's
-  switch, where the save looked undone
-- The Webserver Monitor names the box's saved address with `http://` when the console is set to plain `http`
-- The online demo: a button beside another one in a form (Apply live, Daemon defaults beside Save) does what it says
-- A power cut in the seconds after a settings save no longer undoes that save at the next start
-- On a full disk `lhpc stack stop` and `lhpc kill` stop the stack instead of ending with a Python error
-- On a read-only disk `lhpc stack stop` and `lhpc kill` say in one line why they cannot run, instead of a Python error
 - The firewall command run from a shell with a strict umask (027, 077) no longer leaves LHPC unable to read what it
   installed ("partially installed"); on a box where that happened, run the command once more
 - A USB or SPI group that was just granted: the USB setup, `lhpc doctor`, the Hardware page and the bootstrap now say
   "reboot the box"; logging out and in does not bring it to the running console
-- A power cut right after a prebuilt binary was installed or updated, or right after a build from source, no longer
-  leaves empty program files, with a stack that does not start
-- An install cut off by Ctrl-C or a dropped SSH connection is rolled back, also over what an uninstall kept, and the web
-  console it started is stopped, so the next install is no longer refused
-- An uninstall cut off the same way while it removes the files finishes, instead of leaving a folder that neither
-  `uninstall.sh` nor `install.sh` takes
 - Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
   console no longer starts on packages that are still being replaced
-- `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
 - A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
 - `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
-- Ctrl-C during `lhpc build`, `install`, `update` or `test` also ends the build, test or download step that runs; before,
-  it went on in the background
 - A dropped SSH session ends the running `lhpc` command as Ctrl-C does, its build step included (in tmux or under nohup it
   goes on)
-- Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
-  then joined the node at its next start
 - A Reticulum Connect that is declined or fails no longer removes a radio that was a member already; Remove takes it off
-- The RF log of Meshtastic decodes the default channel also with another modem preset than LongFast; before, it said that
-  there is no key
-- The RF log of Meshtastic still decodes when a settings file of the node is damaged; before, it decoded nothing
 - The RF log of Meshtastic also decodes a second channel that has no key of its own: the node uses the first channel's
-- The RF log of MeshCore shows return paths with 2- or 3-byte hashes right
-- The MeshCore chat node writes its contacts, channels and settings to the SD card only when they changed; before, all of
-  them every 30 s
 - The MeshCore chat node keeps 512 messages for an app that is away, as openHop does: the oldest channel messages go
   first; before, it kept all of them
 - An allowed-networks list that names everyone (`0.0.0.0/0`) and one more network: the firewall no longer lets only
@@ -113,15 +66,7 @@
   instead of refusing for every stack until you delete two things by hand
 - `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
   instead of stopping with "Could not get lock"
-- Home's System box folds in four sections; a folded line still shows a health problem and the time, network and GNSS
-  pills
 - Home, the Hardware pages and an opened stack need about a quarter less computing time to show
-- The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
-  Stopped; what is open without a password shows in red also on a closed group
-- Home's **Webserver** box groups the stacks into Running and Stopped, by radio, and remembers what you fold; why it is not
-  green shows with a click on its word
-- Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
-  **Discard changes**. Passwords, keys, the fixed position and **Allow direct access** ticks are never put back
 - A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
 - A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
 - The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
@@ -132,7 +77,7 @@
 
 How to fix
 
-Upgrading from 0.17.3:
+Upgrading from 0.17.4 or older:
 
 Only when the Network panel says "Not authorized", as on a box written from a Desktop or PC image made before this
 release: allow it once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its name in):
@@ -155,11 +100,6 @@ NETWORKRULE
 
 Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
 networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
-
-Only if you joined a Wi-Fi in 0.17.3 or older with "allow console from that network" and have a stack page with access
-mode `no-auth`: the join put that network into the page's list, where an update leaves it. To look, and to take it out:
-Apps, the stack, **Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type
-`enable-remote-danger` into **Confirm** and press **Apply**.
 
 Updating from 0.13.x, with the steps under 0.14.0: before their first start, and with them stopped, move the data of
 Meshtastic, MeshCore and Graywolf into the folder of the radio each one runs on; without that they start with empty
