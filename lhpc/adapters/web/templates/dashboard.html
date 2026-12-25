@@ -459,9 +459,12 @@
     <details id="wsbox">
       <summary>
         <h2>Webserver</h2>
-        {% if security_pill %}<span class="pill pill-{{ security_pill.level }}" title="{{ security_pill.title }}">{{ security_pill.label }}</span>{% endif %}
+        {% if security_pill and security_pill.hints %}{# a click shows the texts (dash.js), the mouse or the focus a look #}
+        <span class="hintwrap"><button type="button" class="pill pill-{{ security_pill.level }} hintpill" aria-expanded="false" aria-controls="wshints wshints-folded">{{ security_pill.label }}</button>
+          <span class="hintpop" role="tooltip">{% for h in security_pill.hints %}<span class="wshint wshint-{{ h.level }}">{{ h['items'] | map(attribute='name') | join(', ') }}{{ h.joint }}{{ h.text }}</span>{% endfor %}</span></span>
+        {% elif security_pill %}<span class="pill pill-{{ security_pill.level }}" title="{{ security_pill.title }}">{{ security_pill.label }}</span>{% endif %}
       </summary>
-    {{ ws_hints(security_pill.hints) }}
+    {{ ws_hints(security_pill.hints, 'wshints') }}
     <div class="body">
       {# each entry its own box (div.wsgroup), the Firewall's follow-up lines inside its box #}
       {% if firewall %}
@@ -511,7 +514,7 @@
             {% if w.restart_required %}<span class="pill pill-warn" title="The saved allow-list is not applied yet — the running service keeps its launch-time value until restarted">restart pending</span>{% endif %}
             {% if w.logs_component %}<a class="logslink" href="{{ url_for('logs_view', target=w.logs_component) }}">logs</a>{% endif %}
       {% endmacro %}
-      {% for w in webservers if not w.merged %}
+      {% macro entry(w) %}
         {# Every link names the row's radio, so the Stacks page renders that radio's panels #}
         {% set wl = url_for('stacks_overview', open=w.sid, cfg=w.cfg or None, radio=w.rid or None) ~ w.anchor %}
         <div class="wsgroup">
@@ -521,7 +524,8 @@
           {% else %}
             <a class="wsname" href="{{ wl }}">{{ w.name }}</a>
           {% endif %}
-          {% if w.kind == 'port' %}{{ raw_pills(w) }}
+          {% if w.quiet %}<span class="pill pill-off" data-state="instance-stopped"{% if w.kind == 'stack' %} title="Its page still listens — start the stack, or disable its proxy and Apply."{% endif %}>stopped</span>{% for text in w.quiet %} <span class="pill">{{ text }}</span>{% endfor %}
+          {% elif w.kind == 'port' %}{{ raw_pills(w) }}
           {% elif w.posture %}
             {# Enabled proxy: the scheme pill is a LIVE link only where the proxy actually listens
                (w.addr set by the adapter from listen_scope + viewer). Loopback-remote / absent → no
@@ -550,16 +554,32 @@
               <a class="pill wsurl" href="{{ wl }}" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it">{{ w.direct_scheme }} · local only · not proxied</a>
             {% endif %}
           {% else %}<a class="pill wsurl" href="{{ wl }}">not proxied</a>{% endif %}
-          {% if w.stopped %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">instance stopped</span>{% endif %}
+          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">instance stopped</span>{% endif %}
           {% if w.radio_off %}<span class="pill pill-off" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page still listens until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}</span>{% endif %}
           {% if w.raw %}{{ raw_pills(w.raw) }}{% endif %}
         </div>
         </div>
+      {% endmacro %}
+      {% if ws_groups %}
+      {% for name, group in (('Running', ws_groups.running), ('Stopped', ws_groups.stopped)) if name == 'Running' or group.count %}
+      {# Open or closed as the viewer left it: dash.js remembers it by the id. The headline names a real risk while closed. #}
+      <details class="wsgrp" id="wsgrp-{{ name | lower }}"{% if name == 'Running' %} open{% endif %}>
+        <summary>{{ name }} ({{ group.count }}){% for risk in group.risks %} <span class="pill pill-bad folded">{{ risk }}</span>{% else %}
+          <span class="names folded">{{ group.names | join(' · ') }}</span>{% endfor %}</summary>
+        <div class="rows">
+        {% if name == 'Running' %}{{ entry(ws_groups.console) }}{% endif %}
+        {% for heading, rows in group.radios %}
+        {% if heading %}<div class="radio">{{ heading }}</div>{% endif %}
+        {% for w in rows %}{{ entry(w) }}{% endfor %}
+        {% endfor %}
+        </div>
+      </details>
       {% endfor %}
+      {% endif %}
     </div>
     </details>
     {# The same lines for the folded box: a link inside a <summary> is not reliably reachable (style.css shows one). #}
-    {{ ws_hints(security_pill.hints) }}
+    {{ ws_hints(security_pill.hints, 'wshints-folded') }}
   </div>
 
   {# System box: live host metrics. COLLAPSED BY DEFAULT and fully static markup — the server

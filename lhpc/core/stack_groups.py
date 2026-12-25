@@ -1,8 +1,9 @@
-"""The console's lists of stacks in two groups, Running and Stopped, by radio (`split`), and the firewall's rows in
-them (`firewall`)."""
+"""The console's lists of stacks in two groups, Running and Stopped, by radio (`split`), the firewall's rows in
+them (`firewall`) and the rows of Home's Webserver box (`webserver`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import groupby
 
 from . import commands, instances, radio_start, radios
 from . import firewall as _fw
@@ -77,3 +78,73 @@ def _page(svc, page, port, ingress) -> dict:
     state = "closed" if port not in ingress else "open" if saved and saved.enabled and saved.remote else "ahead"
     return {"name": page.name, "component": page.component_id,
             "port": port, "state": state, "login": not saved or saved.access_mode != "no-auth"}
+
+
+def webserver(svc, rows, snap, endpoints) -> dict:
+    """The groups of Home's Webserver box from its final `rows` (`dashboard_webservers`), which all stay: {"console": its
+    row, "running" | "stopped": {"count": stacks, each radio's counted, "radios": [(heading, rows)], "names", "risks"}}.
+
+    A page or port that still listens although its stack is stopped, or its radio is off, stands under Stopped. An
+    installed stopped stack without a row gets a quiet one that says what it would open: its enabled pages, and its ports
+    in `endpoints` (the firewall's candidate). `quiet` is the text of a row in grey. `risks` names what is open without a
+    password, for the group's headline."""
+    groups, ports = split(svc, snap), {e["id"]: e for e in endpoints}
+    place = {(r.stack.id, r.inst.rid): n for n, r in enumerate([*groups["running"], *groups["stopped"]])}
+    runs = {(r.stack.id, r.inst.rid) for r in groups["running"]}
+    runs |= {(sid, "") for sid, _rid in runs}                          # a row without a radio: any radio's process counts
+    console = next(w for w in rows if w["kind"] == "console")
+    found: dict = {"running": [], "stopped": []}
+    for w in rows:
+        if w is not console:
+            up = (w["sid"], w["rid"]) in runs and not w.get("stopped") and not w.get("radio_off")
+            found["running" if up else "stopped"].append(w if up else {**w, "quiet": _stopped_page(w)})
+    seen = {(w["sid"], w["rid"]) for w in rows if w is not console}
+    for r in groups["stopped"]:
+        if r.installed and seen.isdisjoint({(r.stack.id, r.inst.rid), (r.stack.id, "")}) \
+                and (says := _would_open(svc, r, ports, console.get("unread"))):
+            found["stopped"].append({"kind": "quiet", "name": r.label, "sid": r.stack.id, "rid": r.inst.rid, "quiet": says,
+                                     "anchor": f"#stackrow-{r.stack.id}"})
+    out: dict = {"console": console}
+    for name, ws in found.items():
+        ws.sort(key=lambda w: (bool(w.get("radio_off")), place.get((w["sid"], w["rid"]), len(place))))
+        shown = [w for w in ws if not w.get("merged")]
+        several = len({w["rid"] for w in shown} - {""}) > 1
+        out[name] = {"count": len({(w["sid"], w["rid"]) for w in shown}),
+                     "radios": [(heading, list(of)) for heading, of in groupby(shown, key=lambda w: (
+                         f"Radio {w['rid']}" if w["rid"] else "No radio") if several else "")],
+                     "names": list(dict.fromkeys(w["name"] for w in shown)),
+                     "risks": [f"{w['name']}: port {w['port']} {'is' if name == 'running' else 'still listens,'} open without"
+                               " a password" for w in ws if _open_without_a_password(w)]}
+    return out
+
+
+def _open_without_a_password(row) -> bool:
+    if row["kind"] == "quiet" or not row.get("in_summary", True):
+        return False
+    if row["kind"] == "port":
+        return row["exposure"]["level"] == "bad" and not row.get("foreign")
+    return bool(row["posture"]) and (row["posture"]["auth"], row["posture"]["auth_level"]) == ("no-auth", "bad")
+
+
+def _stopped_page(row) -> list:
+    """What a stopped stack's page that nginx still answers for says in grey: with a login nobody gets further than
+    that. [] for each other row, which keeps its own pills."""
+    asks = (row.get("posture") or {}).get("auth") in ("remote-auth", "auth-everywhere")
+    if row["kind"] != "stack" or not asks or row.get("radio_off") or row.get("pending_disable"):
+        return []
+    return [f"page {row['port']} · login · stack stopped"]
+
+
+def _would_open(svc, row, ports, unread) -> list:
+    """The page and port texts of a stopped stack without a listener. `unread`: the listeners were not read, so none is
+    called absent."""
+    out = [f"page {saved.port} · {'login' if saved.access_mode != 'no-auth' else 'no password'} · stack stopped"
+           for p in svc.stack_web_pages(row.stack.id) if p.page_id.partition("@")[2] == row.inst.rid
+           and (saved := svc._page_settings(p)) and saved.enabled]
+    for c in row.stack.components:
+        for ep in c.endpoints:
+            e = ports.get(_fw.instance_eid(c.id, str(ep.address).rpartition(":")[2], row.inst)) if ep.firewall else None
+            if e:
+                out.append(f":{e['port']} · {'no password' if e.get('auth', 'none') == 'none' else 'login'} · "
+                           + ("stack stopped" if unread else "not listening"))
+    return out

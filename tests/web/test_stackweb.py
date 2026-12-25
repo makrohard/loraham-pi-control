@@ -996,7 +996,7 @@ def test_dashboard_not_proxied_web_ui_shows_direct_address_and_name_link(tmp_pat
                          "auth_level": "ok", "iface_level": "ok", "scheme_level": "ok",
                          "run": "lhpc-web", "run_level": "ok"}},
             {"kind": "stack", "name": "MeshCom (QEMU)", "sid": "meshcom", "pid": "meshcom@r1",
-             "anchor": "#stack-webserver-meshcom@r1", "enabled": False,
+             "rid": "", "anchor": "#stack-webserver-meshcom@r1", "enabled": False,
              "posture": None, "port": None, "direct_port": "18083", "direct_scheme": "http", "direct_level": "warn",
              "logs_component": None}]
     monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: rows)
@@ -2744,8 +2744,9 @@ def _r2_public_proxy(svc):
 
 
 def _box_pill(box):
-    """The text of the Home Webserver box's security pill (the first pill, in the box's summary)."""
-    return box.find("span", class_="pill")[0].text.strip()
+    """The text of the Home Webserver box's security pill, in the box's summary: a button when it isn't green."""
+    summary = box.within(box.find("summary")[0])
+    return (summary.find("button", class_="hintpill") or summary.find("span", class_="pill"))[0].text.strip()
 
 
 _R2_PROXY = {"family": "ipv4", "ip": "0.0.0.0", "port": 8578, "inode": 3}

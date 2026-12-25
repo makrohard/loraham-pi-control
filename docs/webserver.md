@@ -359,8 +359,11 @@ successfully. The security pills colour a live listener from that snapshot, neve
 policy; a live exposed listener with no snapshot reads red (auth `unknown`) until one `apply`. It also
 names the settings of every enabled saved page, its radio on or off: those the operator has applied.
 
-**Home's Webserver box** has the worst colour of what it lists. Under its word is one line for each page or port
-that is not green, the worst first, with a link to the setting that helps; three or more of a kind share a line.
+**Home's Webserver box** has the worst colour of what it lists. A click on its word shows or hides one line for each
+page or port that is not green, the worst first, with a link to the setting that helps; three or more of a kind share a
+line. The box lists the console and the running stacks under *Running*, by radio, and the installed stopped ones under
+*Stopped*, with what they would open. A closed group names in red what is open without a password, also a port that still
+listens although its stack is stopped.
 The panels (the console's Monitor, a stack page's Info) and, for the console, `lhpc webserver status` use the same
 words, and never say that remote access is closed while the listeners can't be read. A page that only this box can
 reach is green, also with plain http. A page that nothing serves does not count, and its row says *proxy not active*. A

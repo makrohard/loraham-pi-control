@@ -52,6 +52,8 @@
   start; the start now names one that was saved earlier
 - The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
   Stopped; what is open without a password shows in red also on a closed group
+- Home's **Webserver** box groups the stacks into Running and Stopped, by radio, and remembers what you fold; why it is not
+  green shows with a click on its word
 
 How to fix
 

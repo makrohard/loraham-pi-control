@@ -32,7 +32,7 @@ def _open(*ports):
 def _fw(*endpoints, ingress=()):
     """A verified secure-default firewall: {port: allowed sources} as endpoints and as nginx's own ports."""
     def scope(port, cidrs):
-        return {"proto": "tcp", "family": "dual", "addr": "*", "port": port, "selected": True, "allow_cidrs": cidrs}
+        return {"id": f"app.tcp-{port}", "proto": "tcp", "family": "dual", "addr": "*", "port": port, "selected": True, "allow_cidrs": cidrs}
     return {"installed": True, "config_ok": True, "live_ok": True, "transitional": False, "level": "ok",
             "line": "Firewall: on", "foreign": False,
             "candidate": {"mode": "secure-default", "endpoints": [scope(*e) for e in endpoints],
@@ -68,7 +68,8 @@ def _home(web, svc, **request):
     assert r.status_code == 200
     doc = parse(r.get_data(as_text=True))
     box = doc.by_id("wsbox")
-    pill = [e for e in doc.within(box).find("span", class_="pill") if e.has_attr("title")][0]
+    pill = [*doc.within(box).find("button", class_="hintpill"),
+            *(e for e in doc.within(box).find("span", class_="pill") if e.has_attr("title"))][0]
     folded = [e for e in doc.find("li", class_="wshint") if not box.index < e.index <= box.end]
     opened = [e for e in doc.find("li", class_="wshint") if box.index < e.index <= box.end]
     assert [e.text for e in folded] == [e.text for e in opened]
@@ -192,7 +193,8 @@ def test_the_worst_line_comes_first_and_many_of_a_kind_share_one(tmp_path, monke
     assert [t.split(":")[0] for _l, t, _h in lines] == [
         "MeshCom (QEMU) @r1", "Meshtastic @r1 port 4403", "Meshtastic @r1 port 9443", "LHPC console",
         "LoRaHAM KISS TNC @r1 port 8001"]
-    rows = [{"kind": "stack", "name": f"App {n}", "sid": f"app{n}", "pid": f"app{n}@r1", "rid": "r1", "in_summary": True,
+    rows = [{**svc.dashboard_webservers()[0], "in_summary": False}]
+    rows += [{"kind": "stack", "name": f"App {n}", "sid": f"app{n}", "pid": f"app{n}@r1", "rid": "r1", "in_summary": True,
              "port": 8444 + n, "posture": webserver.posture(local=False, public=False, access_mode="no-auth"),
              "listen_scope": "exposed", "live": True, "enabled": True, "anchor": ""} for n in range(3)]
     monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: rows)
@@ -283,7 +285,7 @@ def test_what_cannot_be_read_has_one_line_in_its_worst_colour(tmp_path, monkeypa
     svc._invalidate_config()
     unsafe = [r for r in svc.dashboard_webservers() if r.get("posture") and r["posture"]["sec_level"] == "bad"]
     assert len(unsafe) >= 2
-    monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: [*unsafe, *unsafe])
+    monkeypatch.setattr(ControllerService, "dashboard_webservers", lambda self, **k: [*unsafe, *unsafe[1:]])
     pill, lines = _home(web, svc)
     assert "pill-bad" in pill.classes
     assert [(lvl, hrefs) for lvl, _t, hrefs in lines] == [("bad", ["/"])]

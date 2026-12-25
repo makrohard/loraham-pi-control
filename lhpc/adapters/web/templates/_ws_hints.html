@@ -1,5 +1,6 @@
 {# Home's Webserver box: why it is not green, one line per page or port, each with a link to the setting that helps
-   (exposure_hints.lines). A line for many names every one of them, linked to its own setting when they differ. #}
+   (exposure_hints.lines). Hidden until a click on the box's word (dash.js). A line for many names every one of them,
+   linked to its own setting when they differ. #}
 {% macro hint_url(target, i) -%}
   {%- set radio = i.rid or none -%}
   {%- if target == 'console' or target == 'page' and i.kind == 'console' -%}{{ url_for('stacks_overview') ~ '#webserver-row--lhpc-webgui' }}
@@ -11,8 +12,8 @@
   {%- else -%}{# every port, with its direct access tick; open=firewall would open the Firewall row only #}{{ url_for('stacks_overview') ~ '#firewall-row--configure' }}
   {%- endif -%}
 {%- endmacro %}
-{% macro ws_hints(hints) %}
-{% if hints %}<ul class="wshints">
+{% macro ws_hints(hints, id) %}
+{% if hints %}<ul class="wshints" id="{{ id }}" hidden>
   {% for h in hints %}
   {% set urls = [] %}{% for i in h['items'] %}{% set _ = urls.append(hint_url(h.target, i)|string) %}{% endfor %}
   {% set one = urls|unique|list|length == 1 %}

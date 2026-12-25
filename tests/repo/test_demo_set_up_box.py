@@ -100,6 +100,9 @@ def save(**form):
 out["ui_local"] = save(mode="local", port="8500")
 out["ui_remote"] = save(mode="lan", port="8500", cidrs="192.168.1.0/24", confirm_phrase="enable-remote")
 out["ui_off"] = save(mode="local", port="0")
+svc.start(stack, apply=True)
+out["home_runs"] = page("/")
+svc.stop(stack, apply=True)
 
 
 def doctor():
@@ -197,15 +200,20 @@ def test_a_renewed_certificate_hands_out_no_file(box):
 
 
 def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
-    def seen(step):                                  # the port's listener, its proxy rows, the links of Home's web server card
+    def seen(step):                                  # the port's listener, its proxy rows, the page in Home's web server card
         scope, rows, home = box[step]
         home = htmlq.parse(home)
-        card, = home.find("div", **{"data-card": "card-ws"})
-        return [scope, rows, [a["href"] for a in home.within(card).find("a", class_="wsurl")]]
-    own = "https://localhost"                        # the console's, in every state
-    assert seen("ui_local") == ["loopback", 1, [own, "https://127.0.0.1:8500"]]
-    assert seen("ui_remote") == ["exposed", 1, [own, "https://localhost:8500"]]
-    assert seen("ui_off") == ["absent", 0, [own]]
+        group, = home.find("details", id="wsgrp-stopped")                # Graywolf isn't started
+        return [scope, rows, "page 8500 · login" in home.within(group).text]
+    assert seen("ui_local") == ["loopback", 1, True]
+    assert seen("ui_remote") == ["exposed", 1, True]
+    assert seen("ui_off") == ["absent", 0, False]
+
+
+def test_homes_web_server_card_shows_a_running_and_a_stopped_stack(box):
+    home = htmlq.parse(box["home_runs"])
+    names = {g["id"]: [n.text for n in home.within(g).find("a", class_="wsname")] for g in home.find("details", class_="wsgrp")}
+    assert "Graywolf APRS @r1" in names["wsgrp-running"] and "Meshtastic @r1" in names["wsgrp-stopped"]
 
 
 def test_doctor_finds_a_set_up_box_and_counts_a_missing_source(box):
