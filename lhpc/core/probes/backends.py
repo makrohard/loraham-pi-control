@@ -297,6 +297,31 @@ def _ends_with_the_wait(pid):
         raise
 
 
+@contextlib.contextmanager
+def _ends_its_drain(proc, dt, stop):
+    """Reaps the child and ends its drain thread `dt`, within seconds and after an exception too: the log is the
+    caller's again then."""
+    try:
+        yield
+    finally:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=2)
+        if dt.ident is not None:                                 # an exception may come before its start
+            # Normal exit closes the child's write end -> the drain reads EOF, flushes the redactor carry, and
+            # returns. Join FIRST (do NOT close the pipe under it — that would abort the drain mid-flush).
+            dt.join(timeout=3)
+            if dt.is_alive():
+                # An escaped descendant still holds the write end open (no EOF): stop the drain (it returns
+                # within one poll) so it can't wedge us. The redactor carry is deliberately NOT flushed (it
+                # may hold an unmasked partial) — this is the `output_unverified` case, surfaced as an
+                # unsafe scope; never a raw leak.
+                stop.set()
+                dt.join(timeout=2)
+                if not dt.is_alive():
+                    with contextlib.suppress(OSError):
+                        proc.stdout.close()
+
+
 class RealCommandRunner:
     def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
             stdin_text: str | None = None) -> CommandResult:
@@ -521,7 +546,7 @@ class RealCommandRunner:
         dt = threading.Thread(target=_drain, daemon=True)
         timed_out = cancelled = False
         termination = reason = ""
-        with _ends_with_the_wait(proc.pid) as token:
+        with _ends_its_drain(proc, dt, stop), _ends_with_the_wait(proc.pid) as token:
             if low_priority:
                 self._ionice_idle(proc.pid)
             dt.start()
@@ -540,25 +565,6 @@ class RealCommandRunner:
                         timed_out = True
                         termination = proctree.terminate_session(token, os.getpid()).value
                         break
-        try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            pass
-        # Normal exit closes the child's write end -> the drain reads EOF, flushes the redactor carry, and
-        # returns. Join FIRST (do NOT close the pipe under it — that would abort the drain mid-flush).
-        dt.join(timeout=3)
-        if dt.is_alive():
-            # An escaped descendant still holds the write end open (no EOF): stop the drain (it returns
-            # within one poll) so it can't wedge us. The redactor carry is deliberately NOT flushed (it
-            # may hold an unmasked partial) — this is the `output_unverified` case, surfaced as an
-            # unsafe scope; never a raw leak.
-            stop.set()
-            dt.join(timeout=2)
-            if not dt.is_alive():
-                try:
-                    proc.stdout.close()
-                except OSError:
-                    pass
         output_unverified = dt.is_alive() or not drained.is_set()
         rc = (124 if timed_out else
               (proc.returncode if proc.returncode is not None else -1))
