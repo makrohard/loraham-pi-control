@@ -878,8 +878,9 @@ class DemoService(ControllerService):
 
     def power_action(self, kind: str, apply: bool = False, client: str = ""):
         word = {"reboot": "reboot", "poweroff": "shut down"}.get(kind, kind)
-        return ActionResult(True, (f"{word.capitalize()} requested (simulated) — the demo box keeps running."
-                                   if apply else f"{word.capitalize()} the box? (simulated in the demo)"))
+        if not apply:                                                  # the product's own notes and warnings
+            return ActionResult(True, f"{word.capitalize()} the box? (simulated in the demo)", details=super().power_action(kind).details)
+        return ActionResult(True, f"{word.capitalize()} requested (simulated) — the demo box keeps running.")
 
     # --- the Time page: offered as on a box with the polkit rule; the questions are the product's, a click on yes and the
     #     switch are answered as simulated. --------------------------------------------------------------------------------

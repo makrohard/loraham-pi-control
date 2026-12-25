@@ -344,6 +344,7 @@ def wifi_profiles():
            "password": svc.network_password(home, "a-demo-wifi-key"), "ask": svc.network_autojoin(home, False, ask=True)}
     svc.network_autojoin(home, False)
     did["joins"] = [c["autoconnect"] for c in svc.network_view()["stored"]]
+    did["reboot"] = svc.power_action("reboot")
     did = {k: [v.ok, v.summary, v.data, v.details] if hasattr(v, "ok") else v for k, v in did.items()}
     reset()
     return did
@@ -559,6 +560,7 @@ def test_the_demos_stored_networks_take_a_new_password_and_auto_join(views):
     assert got["kept"] == ["system", "system"] and got["password"][0] is True
     assert got["ask"][0] and got["ask"][2] == {"ask": True} and "Without a cable" in got["ask"][3][0]
     assert got["joins"] == [False, False]
+    assert any("does not join demo-wifi by itself" in line for line in got["reboot"][3])         # the product's own warning
 
 
 def test_the_demos_access_point_goes_on_without_a_start_and_off(views):
