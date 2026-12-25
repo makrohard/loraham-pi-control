@@ -91,6 +91,15 @@ def test_a_hidden_tab_asks_nothing(box):
     assert asked() == {"/api/health": 1}                                          # shown again: once, at once
 
 
+def test_a_hidden_tab_asks_nothing_for_an_open_box_with_folded_sections(box):
+    page, _api, asked = box(("sysbox",))
+    asked()
+    page.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+                             document.dispatchEvent(new Event('visibilitychange')); }""")
+    page.clock.run_for(180000)
+    assert asked() == {}
+
+
 def _pill(page, sel):
     """(text, colour) of a pill, or None while it is not shown."""
     el = page.locator(sel)

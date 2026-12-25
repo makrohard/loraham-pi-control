@@ -387,6 +387,18 @@ def test_a_field_or_a_closed_panel_while_the_request_is_out_stops_the_reload(wai
     assert box["loads"] == 1
 
 
+def test_the_panel_never_asks_for_a_source_again_while_its_request_is_out(waiting):
+    page, box = waiting()
+    held = []
+
+    def hold(route):
+        held.append(route)
+    page.route("**/api/system", hold)                                                   # from now on: never answered
+    page.clock.run_for(60000)
+    assert page.evaluate("() => fetch('/__acted__').then(r => r.status)") == 200        # every earlier request is counted
+    assert box["asks"] == len(held) == 1
+
+
 def test_a_buttons_answer_is_not_lost_to_a_reload(waiting):
     page, box = waiting(run_posts=True)
     aborted = []
