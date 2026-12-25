@@ -271,7 +271,6 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "uninstall_guard_blocks": "read-only",
     "units_stale": "read-only",
     "stack_lane": "read-only",
-    "update_status": "read-only",
     "updater_integration": "read-only",
     "web_page": "read-only",
     "web_pages": "read-only",
