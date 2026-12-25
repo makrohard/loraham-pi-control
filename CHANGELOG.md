@@ -34,6 +34,7 @@
 - A network gpsd whose box lost its power is noticed within a minute, and the position comes back with it; before, only
   after a restart of the stack
 - A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too
+- A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
