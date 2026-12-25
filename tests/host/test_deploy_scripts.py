@@ -372,7 +372,7 @@ def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: st
     (fakebin / "git").write_text(
         "#!/usr/bin/env bash\n"
         'if [ "${1:-}" = "clone" ]; then '
-        + ("exit 1" if clone_fails else 'for a in "$@"; do d="$a"; done; mkdir -p "$d"; exit 0')
+        + ('for a in "$@"; do d="$a"; done; [ ! -d "${d%/*}" ] || echo "clone fails with its folder there"; exit 1' if clone_fails else 'for a in "$@"; do d="$a"; done; mkdir -p "$d"; exit 0')
         + "; fi\nexit 0\n")
     venv_py = (
         "#!/usr/bin/env bash\n"
@@ -521,17 +521,25 @@ def test_install_refuses_unsafe_target(tmp_path, leaf):
     assert not target.exists() and not log.exists()
 
 
-def test_install_rollback_keeps_an_uninstall_remainder(tmp_path):
+@pytest.mark.parametrize("ls", ["works", "fails", "quotes"])
+def test_install_rollback_keeps_an_uninstall_remainder(tmp_path, monkeypatch, ls):
     """A failure after the snapshot over a several-entry remainder: rollback removes only what
-    this run created — config, profiles, the marker and the stacks' app data stay."""
+    this run created — config, profiles, the marker and the stacks' app data stay, also where `ls`
+    fails or the user's QUOTING_STYLE makes it write names in quotes."""
     home = tmp_path / "home"
     home.mkdir()
     root = home / "loraham-pi-control"
     _remainder(root)
     fb = _fake_bin(tmp_path)
     _fake_toolchain(fb, clone_fails=True)
+    if ls == "fails":
+        (fb / "ls").write_text("#!/usr/bin/env bash\nexit 2\n")
+        (fb / "ls").chmod(0o755)
+    elif ls == "quotes":
+        monkeypatch.setenv("QUOTING_STYLE", "shell-always")
     r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
     assert r.returncode != 0 and "rollback done" in r.stderr, r.stdout + r.stderr
+    assert "clone fails with its folder there" in r.stdout
     assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
     assert (root / "config" / "local.toml").is_file()
     assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
@@ -555,8 +563,28 @@ def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path, gon
         messages = os.fdopen(writer, "w")
     with messages:
         r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb, stderr=messages)
-    assert r.returncode != 0, r.stdout
+    assert r.returncode != 0 and "clone fails with its folder there" in r.stdout, r.stdout
     assert not root.exists()
+
+
+@pytest.mark.needs_nonroot
+@pytest.mark.parametrize("folder", ["", "state"])
+def test_install_refuses_a_remainder_it_cannot_list(tmp_path, folder):
+    """What is in the folder cannot be told, so nothing is changed there."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    _remainder(root)
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, clone_fails=True)
+    (root / folder).chmod(0o300)
+    try:
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+    finally:
+        (root / folder).chmod(0o700)
+    assert r.returncode != 0 and "cannot be read" in r.stderr and "1/4" not in r.stdout, r.stdout + r.stderr
+    assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
+    assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
 
 
 def test_install_rollback_stops_the_units_it_started(tmp_path):

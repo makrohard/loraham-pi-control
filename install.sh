@@ -36,7 +36,6 @@ MANUAL_STEPS=""          # mandatory operator commands, printed as ONE block at 
 ROLLBACK_ARMED=0
 TARGET_CREATED=0
 PRE_ENTRIES=""
-PRE_STATE=""
 CREATED_LINK=""
 CREATED_UNITS=""
 
@@ -66,6 +65,9 @@ note() { printf 'OK   %s\n' "$*"; }
 warn() { printf 'WARN %s\n' "$*" >&2; }
 step() { printf '\n==> %s\n' "$*"; }
 no_symlink() { [ ! -L "$1" ] || die "${2:-$1} is a symlink — refusing (controller paths must not be symlinks)."; }
+listable() { { [ -r "$1" ] && [ -x "$1" ]; } || die "$1 cannot be read — refusing."; }
+# Is this name in state/ a managed stack's app data, or an instance's (r1 to r99)?
+app_data() { case " $APP_DATA " in *" state/$1 "*) return 0 ;; esac; case "$1" in r[1-9]|r[1-9][0-9]) return 0 ;; esac; return 1; }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -132,6 +134,7 @@ APP_DATA="state/graywolf state/meshcom state/meshcore state/meshcore-webui state
 if [ -e "$TARGET_DIR" ]; then
 	no_symlink "$TARGET_DIR" "runtime root $TARGET_DIR"
 	[ -d "$TARGET_DIR" ] || die "$TARGET_DIR exists and is not a directory."
+	listable "$TARGET_DIR"
 	for _e in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]* "$TARGET_DIR"/..?*; do
 		[ -e "$_e" ] || [ -L "$_e" ] || continue
 		case "${_e##*/}" in
@@ -140,11 +143,13 @@ if [ -e "$TARGET_DIR" ]; then
 			docs|README.md) [ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found ${_e##*/}) — refusing." ;;
 			*) die "$TARGET_DIR is not empty and not an uninstall remainder (found ${_e##*/}) — refusing." ;;
 		esac
+		PRE_ENTRIES="$PRE_ENTRIES ${_e##*/}"          # the rollback leaves these alone
 	done
+	[ ! -d "$TARGET_DIR/state" ] || listable "$TARGET_DIR/state"
 	for _e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do
 		[ -e "$_e" ] || [ -L "$_e" ] || continue
-		case " $APP_DATA " in *" state/${_e##*/} "*) no_symlink "$_e"; continue ;; esac
-		case "${_e##*/}" in r[1-9]|r[1-9][0-9]) no_symlink "$_e" ;; *) die "$_e is not a managed stack's app data — refusing (move it aside)." ;; esac   # an instance's state/<rid>
+		app_data "${_e##*/}" || die "$_e is not a managed stack's app data — refusing (move it aside)."
+		no_symlink "$_e"
 	done
 	[ ! -e "${TARGET_DIR}/.git" ] || die "$TARGET_DIR is itself a git checkout — move it aside."
 fi
@@ -168,13 +173,9 @@ fi
 note "target safe: $TARGET_DIR"
 
 # --------------------------------------------------------------------------- rollback arming
-# Snapshot the pre-existing top-level entries; on ANY failure after this point we remove exactly
-# what we created (all bootstrap-made dirs + units + link), leaving a config-only remainder intact.
-# Space-separated: the rollback matches " $PRE_ENTRIES " on spaces, not on ls -A's newlines.
+# On ANY failure after this point we remove exactly what we created (all bootstrap-made dirs + units + link), leaving
+# what "Target safety" found and let in.
 [ -e "$TARGET_DIR" ] || TARGET_CREATED=1
-[ ! -d "$TARGET_DIR" ] || PRE_ENTRIES="$(cd "$TARGET_DIR" && ls -A 2>/dev/null | tr '\n' ' ' || true)"
-# state/ of a remainder holds the stacks' app data: the names in it, so the rollback can tell what this run adds there.
-[ ! -d "$TARGET_DIR/state" ] || PRE_STATE="$(cd "$TARGET_DIR/state" && ls -A 2>/dev/null | tr '\n' ' ' || true)"
 
 rollback() {
 	local ec=$?
@@ -197,11 +198,11 @@ rollback() {
 			_b="$(basename "$_e")"
 			case " $PRE_ENTRIES " in *" $_b "*) : ;; *) rm -rf "$_e" ;; esac
 		done
-		# A state/ that was there stays, without what this run made in it (the started console's run/ and locks/):
-		# the next install and the uninstall both refuse a state/ entry that is not app data.
+		# A state/ that was there held app data only ("Target safety"): that stays, and the rest is what this run made in
+		# it (the started console's run/ and locks/), which the next install and the uninstall would both refuse.
 		for _e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do
 			[ -e "$_e" ] || [ -L "$_e" ] || continue
-			case " $PRE_STATE " in *" ${_e##*/} "*) : ;; *) rm -rf "$_e" ;; esac
+			app_data "${_e##*/}" || rm -rf "$_e"
 		done
 		[ "$TARGET_CREATED" -eq 1 ] && rmdir "$TARGET_DIR" 2>/dev/null || true
 	fi
