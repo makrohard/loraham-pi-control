@@ -2464,10 +2464,29 @@ def test_the_boxs_own_access_point_is_no_way_back_without_its_card(two, there, o
     assert _fresh(svc)["ap_gone"] is not there
     if off:
         asked = svc.network_ap_off()
-        assert bool(asked.data["warns"]) is not there and ("it is on again after a restart" in " ".join(asked.details)) is there
+        assert bool(asked.data["warns"]) is not there and "it is on again after a restart" in " ".join(asked.details)
         assert svc.network_ap_off(apply=True, warned=asked.data["warns"]).ok and _helper(svc)["ok"]
         _fresh(svc)
     assert ("does not join HomeWiFi by itself" in _red(svc.power_action("reboot"))) is not there
+
+
+@pytest.mark.parametrize("there", [True, False], ids=["the stick is in", "the stick is out"])
+def test_off_and_the_page_say_when_the_boxs_own_access_point_is_on_again(two, web, there):
+    svc, nm, _ = two
+    _home_box(nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"] = STICK
+    nm.where = {CARD: HOME, STICK: ""}
+    if not there:
+        svc._system.fs.dirs["/sys/class/net"].remove(STICK)
+        del nm.where[STICK]
+    _fresh(svc)
+    said = " ".join(svc.network_ap_off().details)
+    assert "it is on again after a restart" in said and "firewall's AP rules" not in said
+    assert ("if its Wi-Fi card can be used then" in said) is not there
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    _fresh(svc)
+    page = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).text.split())
+    assert "On again after the next restart" in page and ("next restart if its Wi-Fi card can be used then." in page) is not there
 
 
 @pytest.mark.parametrize("auto, active, says", [("yes", False, "unless Club is in range"), ("yes", True, ""),
