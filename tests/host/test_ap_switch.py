@@ -912,6 +912,7 @@ def test_a_network_that_joins_only_with_somebody_logged_in_is_named_so_and_is_no
     assert "joins HomeWiFi only while somebody is logged in at it" in ap_switch.no_way_in(view, view["ap"])
     nm.on = HOME
     assert _fresh(svc)["cuts"]["joins"] is True                            # somebody may be logged in, so it may come back
+    assert svc.network_ap_now().data["cuts"]["joins"] is True              # the page before it too
     says = "the box joins HomeWiFi only while somebody is logged in at it: after a restart"
     asked = svc.network_ap_off()
     assert asked.data["warns"] and any(says in line for line in asked.details)
@@ -919,6 +920,8 @@ def test_a_network_that_joins_only_with_somebody_logged_in_is_named_so_and_is_no
     _fresh(svc)
     assert any(says in line for line in svc.power_action("reboot").details)
     assert any("it joins HomeWiFi only while somebody is logged in" in line for line in svc.network_connect(ssid="Club").details)
+    leaves = " ".join(svc.network_autojoin(HOME, False, ask=True).details)
+    assert "No other network" in leaves and "HomeWiFi" not in leaves        # it is the one that goes
 
 
 def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_that_is_there(two):
@@ -1807,9 +1810,11 @@ def test_with_one_card_a_failed_answer_leaves_no_doubt_which_it_is(pc):
     assert _fresh(svc)["card"] == net_devices.wifi_card(svc) == CARD
 
 
-def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "the panel's own"])
+def test_forget_names_the_access_point_only_for_a_network_on_its_card(two, home):
     svc, nm, _ = two
     _home_box(nm)
+    nm.profiles[HOTSPOT]["connection.id"] = "lhpc-ap" if home else "lhpc-hotspot"
     nm.where[STICK] = HOME
     assert svc.network_forget(HOME, ask=True).data["ask"]
     asked = "\n".join(svc.network_forget(HOME, ask=True).details)
