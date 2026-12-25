@@ -69,9 +69,10 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   does not ask about it again.
 - **Something open without a login.** When the console or a stack page has access `no-auth` (`http` always has), the
   tick stands in a red box that names what everybody in that Wi-Fi could open; Home names it in red above **Open**.
-  Ticked or answered with **Open**, all of it is opened there, without the Webserver page's confirm phrase; else
-  nothing is. When something more has lost its login since the question, nothing is changed: LHPC says what, and you
-  answer again. Graywolf and openHop's dashboard still ask for their own password.
+  Ticked or answered with **Open**, that network is added to all of it and applied as above, without the Webserver
+  page's confirm phrase; an allow-list that would become public is refused. Else nothing is added, and what already lets
+  that network in stays open. When something more has lost its login since the question, nothing is changed: LHPC says
+  what, and you answer again. Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
   or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
   network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the
