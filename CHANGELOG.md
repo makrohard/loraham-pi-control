@@ -115,6 +115,7 @@
   green shows with a click on its word
 - Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
   **Discard changes** beside them. Passwords, keys and the fixed position are never put back
+- A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
 
 How to fix
 

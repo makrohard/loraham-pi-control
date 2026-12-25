@@ -116,6 +116,16 @@ def test_a_stopped_stack_has_one_row_and_a_page_that_is_off_is_not_named(tmp_pat
     assert _names(_groups(tmp_path, listens)["stopped"]) == [("", ["Meshtastic @r2"])]
 
 
+def test_a_stack_that_runs_stands_under_running_while_the_hardware_list_cant_be_read(tmp_path, web):
+    svc = meshtastic_svc(tmp_path, running=["r1"])
+    svc._system.procfs.listeners[:] = [Listener("ipv4", "0.0.0.0", 4403, 5), Listener("ipv4", "0.0.0.0", 8001, 6)]
+    svc._paths.under("config", "radios.toml").write_text("[[radio]\n")
+    doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    names = {g["id"]: {n.text for n in doc.within(g).find("a", class_="wsname")} for g in doc.find("details", class_="wsgrp")}
+    assert any("Meshtastic" in n for n in names["wsgrp-running"]) and not any("Meshtastic" in n for n in names["wsgrp-stopped"])
+    assert any("KISS" in n for n in names["wsgrp-stopped"])                           # its port listens, it isn't started
+
+
 def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_reasons_until_a_click(tmp_path, web, monkeypatch):
     monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "meshtastic")
     svc = meshtastic_svc(tmp_path, running=["r1"])

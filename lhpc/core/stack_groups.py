@@ -92,11 +92,12 @@ def webserver(svc, rows, snap) -> dict:
     place = {(r.stack.id, r.inst.rid): n for n, r in enumerate([*groups["running"], *groups["stopped"]])}
     runs = {(r.stack.id, r.inst.rid) for r in groups["running"]}
     runs |= {(sid, "") for sid, _rid in runs}                          # a row without a radio: any radio's process counts
+    listed = {sid for sid, _rid in place}        # a stack that isn't, as while the hardware list can't be read: `stopped` tells
     console = next(w for w in rows if w["kind"] == "console")
     found: dict = {"running": [], "stopped": []}
     for w in rows:
         if w is not console:
-            up = (w["sid"], w["rid"]) in runs and not w.get("stopped") and not w.get("radio_off")
+            up = ((w["sid"], w["rid"]) in runs or w["sid"] not in listed) and not w.get("stopped") and not w.get("radio_off")
             found["running" if up else "stopped"].append(w if up else {**w, "quiet": _stopped_page(w)})
     seen = {(w["sid"], w["rid"]) for w in rows if w is not console}
     for r in groups["stopped"]:
