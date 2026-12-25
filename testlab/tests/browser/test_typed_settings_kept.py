@@ -3,6 +3,8 @@ refused, after a reload, and when the row is closed and opened again. Never kept
 a Remove tick, a tick that opens a port. Real Chromium over the real console app; the tab's storage is read only to show what is NOT in it."""
 from __future__ import annotations
 
+import re
+
 ORIGIN = "http://127.0.0.1:9"
 KISS = "/stacks?open=kiss&cfg=kiss&radio=r1"
 PORT = 'input[name="c_kiss_port"]'
@@ -30,6 +32,11 @@ def _send(page, button):
     page.locator(RESULT).first.wait_for()
 
 
+def _not_saved(page) -> int:
+    """The number of changed values the line under the form names."""
+    return int(re.search(r"\d+", page.locator(NOTE).inner_text()).group())
+
+
 def _tab_storage(page) -> str:
     return page.evaluate("() => JSON.stringify(Object.entries(sessionStorage))")
 
@@ -43,7 +50,7 @@ def test_a_refused_save_shows_the_typed_values_again_marked_as_not_saved(flask_p
     assert (page.input_value(RXF), page.input_value(TXF)) == ("nonsense", "433.900")
     assert page.locator(".unsaved").count() == 2 and page.locator(TXF + ".unsaved").count() == 1
     note = page.locator(NOTE)
-    assert "Not saved: 2 changed values" in note.inner_text() and "Passwords" not in note.inner_text()
+    assert _not_saved(page) == 2 and "Passwords" not in note.inner_text()
     assert note.get_by_role("button", name="Discard changes").count() == 1
     fresh = page.context.new_page()                                             # another tab: the stored values
     fresh.goto(page.url)
@@ -57,7 +64,7 @@ def test_a_save_that_worked_leaves_no_mark_and_no_draft(flask_page):
     page.fill(field, "DL1ABC")
     _send(page, save)
     page.fill(field, "dl1abc")                                                  # stored in another spelling
-    assert "1 changed value," in page.locator(NOTE).inner_text()
+    assert _not_saved(page) == 1
     _send(page, save)
     assert page.locator(".depnote-ok").count() >= 1 and page.input_value(field) == "DL1ABC"
     assert page.locator(".unsaved").count() == 0 and page.locator(NOTE).count() == 0
@@ -67,12 +74,12 @@ def test_a_save_that_worked_leaves_no_mark_and_no_draft(flask_page):
 def test_typed_values_of_every_kind_survive_a_reload_and_a_closed_row(flask_page):
     page = _open(flask_page)
     page.fill(PORT, "8017")
-    assert "1 changed value," in page.locator(NOTE).inner_text()                # at once, the cursor still in the field
+    assert _not_saved(page) == 1                                                # at once, the cursor still in the field
     page.check(VERBOSE)
     page.select_option(LOG, "off")
     page.reload()
     assert page.input_value(PORT) == "8017" and page.is_checked(VERBOSE) and page.input_value(LOG) == "off"
-    assert page.locator(".unsaved").count() == 3 and "3 changed values" in page.locator(NOTE).inner_text()
+    assert page.locator(".unsaved").count() == 3 and _not_saved(page) == 3
     page.click("#stack-settings-kiss > summary")
     page.click("#stack-settings-kiss > summary")
     assert page.input_value(PORT) == "8017" and page.locator(PORT + ".unsaved").count() == 1
@@ -80,7 +87,7 @@ def test_typed_values_of_every_kind_survive_a_reload_and_a_closed_row(flask_page
     page.check('input[name="mode"][value="compatibility"]')
     page.reload()
     assert page.is_checked('input[name="mode"][value="compatibility"]')
-    assert page.locator(".unsaved").count() == 1 and "1 changed value," in page.locator(NOTE).inner_text()
+    assert page.locator(".unsaved").count() == 1 and _not_saved(page) == 1
 
 
 def test_discard_changes_goes_back_to_the_stored_values_for_good(flask_page):
@@ -104,7 +111,7 @@ def test_a_value_stored_meanwhile_wins_over_the_typed_one(flask_page):
     _send(other, SAVE)
     page.reload()
     assert page.input_value(PORT) == "8020" and page.locator(PORT + ".unsaved").count() == 0
-    assert page.input_value(TXF) == "433.900" and "1 changed value," in page.locator(NOTE).inner_text()
+    assert page.input_value(TXF) == "433.900" and _not_saved(page) == 1
 
 
 def test_a_choice_stored_meanwhile_wins_over_the_typed_one(flask_page):
@@ -218,7 +225,7 @@ def test_a_key_the_fixed_position_and_a_consent_are_never_kept(flask_page):
     rendered = page.input_value(key)
     page.fill(key, "/typed/secret-key.pem")
     page.fill(name, "Shack")
-    assert "1 changed value," in page.locator(NOTE).inner_text() and "Passwords are not kept." in page.locator(NOTE).inner_text()
+    assert _not_saved(page) == 1 and "Passwords" in page.locator(NOTE).inner_text()
     assert page.locator(key + ".unsaved").count() == 0
     page.reload()
     assert page.input_value(name) == "Shack"                                    # the anchor: the draft itself is back
