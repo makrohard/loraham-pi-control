@@ -606,6 +606,29 @@ def test_an_access_point_that_is_on_is_not_made_anew_whatever_the_mark_says(pc):
     assert svc.network_ap_now(apply=True, allow_console=False).ok and nm.did("delete", "add") == []      # a restart
 
 
+@pytest.mark.parametrize("unread", range(6))
+@pytest.mark.parametrize("now", [False, True], ids=["on", "start now"])
+def test_a_half_made_access_point_is_never_switched_on_without_its_password(pc, unread, now):
+    svc, nm, _ = pc
+    assert _on(svc).ok and ap_network.unfinished(svc).exists()                  # the box stops before the helper runs
+    svc._net_pending_path().unlink()
+    svc._net_cap_cache = None
+    svc._net_view_invalidate()
+    answer, asked = nm._answer, []
+
+    def once(args):
+        if args[-3:] == ["connection", "show", "--active"]:
+            asked.append(1)
+            if len(asked) == unread + 1:
+                return 8, ""
+        return answer(args)
+    nm._answer = once
+    turn = svc.network_ap_now if now else svc.network_ap_on
+    res = turn(apply=True, allow_console=False)
+    assert not res.ok and ap_network.unfinished(svc).exists(), res.summary
+    assert nm.profiles[HOTSPOT][AUTO] == "no" and HOTSPOT not in nm.secrets
+
+
 @pytest.mark.parametrize("adds", ["says nothing", "fails"])
 def test_an_add_that_does_not_say_what_it_made_leaves_nothing(pc, adds):
     svc, nm, spawned = pc

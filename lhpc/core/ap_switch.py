@@ -41,7 +41,7 @@ def question(svc, card: str = "") -> ActionResult:
             if last := _last_let_in(svc, view, d["device"]):
                 details, warns = [*details, f"  [warn] {on}{last}"], True
     return ActionResult(True, "Start the access point now?", details=details, data={
-        "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
+        "restart": False, "own": True, "make": not name or bool(_half_made(svc, name)), "ssid": view["ap_ssid"] or socket.gethostname(),
         **open_network.tick(svc, first=True),
         "cards": cards, "cuts": cuts, "warns": warns, "url": svc._console_url(ap_network.first_host(svc))})
 
@@ -75,7 +75,8 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
         off = ap_network.switched_on(svc) is None                       # before a start or `bind` changes it
         name = ap.get("name") or svc.HOTSPOT_PROFILE
         home = name == svc.AP_PROFILE
-        half_made = _half_made(svc, name)
+        if (half_made := _half_made(svc, name)) is None:
+            return ap_network.unread_refusal("switch the access point on")
         if ap and not half_made and (ssid or psk):                            # two pages asked for a new one, and the other was first
             return ActionResult(False, f"This box has an access point by now ('{ap_network.ssid(svc)}'), so no new one was made")
         if not home:
@@ -120,11 +121,12 @@ def _without_rules(svc, res: ActionResult, card: str, off: bool) -> ActionResult
     return res
 
 
-def _half_made(svc, name: str) -> bool:
+def _half_made(svc, name: str) -> bool | None:
     """Whether the panel's profile was left behind before it was switched on for the first time: it is made
-    anew then, unless it runs or NetworkManager does not say."""
-    return (name == svc.HOTSPOT_PROFILE and ap_network.unfinished(svc).exists()
-            and (act := ap_network.active(svc)) is not None and act.get("name") != name)
+    anew then, unless it runs. None when NetworkManager does not say whether it does."""
+    if name != svc.HOTSPOT_PROFILE or not ap_network.unfinished(svc).exists():
+        return False
+    return None if (act := ap_network.active(svc)) is None else act.get("name") != name
 
 
 def form_problem(ssid: str, psk: str) -> str:
