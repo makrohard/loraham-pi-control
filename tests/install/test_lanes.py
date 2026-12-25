@@ -2928,6 +2928,7 @@ def test_a_source_at_the_users_pin_reads_as_pinned(box, capsys, web):
 def test_another_pin_reads_pin_changed_also_back_to_an_older_commit(box, pull, capsys, web, to):
     _pin(box, box.c[1])
     assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert _check_detail(box, capsys)[0] == "as pinned"
     _pin(box, {"newer": box.c[2], "older": box.c[0], "pull request": pull}[to])
     assert _status_src(box, capsys) == "unchecked"   # never the verdict on the pin before
     _reads(box, capsys, web, "pin changed", "update available", "candidate-available")
