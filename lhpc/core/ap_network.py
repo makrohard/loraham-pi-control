@@ -254,7 +254,7 @@ def _switch(svc) -> tuple[str, str] | str | None:
         return None
     if (stored := profile(svc)) is None:
         return ""
-    iface = stored[0] or (act["device"] if runs else (*net_devices.cards(svc), "wlan0")[0])
+    iface = stored[0] or (act["device"] if runs else net_devices.first_card(svc))
     return iface, str(ipaddress.ip_interface(old_address(svc, stored[1], act)).network)
 
 
@@ -673,7 +673,7 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
         return 1
     name = _name(svc)
     home, was_on = name == svc.AP_PROFILE, act.get("name") == name
-    card, stored, old = read[0] or (act["device"] if was_on else "wlan0"), read[1], old_address(svc, read[1], act)
+    card, stored, old = read[0] or (act["device"] if was_on else net_devices.first_card(svc)), read[1], old_address(svc, read[1], act)
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
     if stored != wanted and (why := _set_address(svc, wanted)):
         outcome["error"] = f"{why} — the AP was not started"

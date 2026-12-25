@@ -102,15 +102,15 @@ def _profile_card(svc, key: str) -> str | None:
 
 
 def _ap_card(svc, rows: list) -> str:
-    """The card of the box's access point: `lhpc-ap` names its own (when it names none, the one it runs on, else "wlan0"; ""
+    """The card of the box's access point: `lhpc-ap` names its own (when it names none, the one it runs on, else the first; ""
     when NetworkManager does not say and the box has more than one). The panel's takes the best one there is: a card that
     can be one and carries no network, then the one its profile names."""
     name = svc._ap_profile()
     own = _profile_card(svc, name) if name else ""
     if name == svc.AP_PROFILE:
         if own is None:
-            return "" if len(found := cards(svc)) > 1 else (*found, "wlan0")[0]
-        return own or ((act := svc._nm_active()).get("name") == name and act["device"]) or "wlan0"
+            return "" if len(cards(svc)) > 1 else first_card(svc)
+        return own or ((act := svc._nm_active()).get("name") == name and act["device"]) or first_card(svc)
     best = min(rows, default=None, key=lambda r: (r["state"] in _UNMANAGED, not r["can_ap"],
                                                    r["network"] not in ("", name), r["device"] != own))
     return best["device"] if best else ""
@@ -170,6 +170,11 @@ def wifi_card(svc) -> str:
 def cards(svc) -> list[str]:
     """The names of the box's Wi-Fi cards, without asking NetworkManager."""
     return sorted(dev for dev in svc._system.fs.listdir(_SYS, 256) if _kind(svc._system.fs, dev) == "wifi")
+
+
+def first_card(svc) -> str:
+    """The card for an `lhpc-ap` that names none and does not run; "wlan0" on a box without one."""
+    return (*cards(svc), "wlan0")[0]
 
 
 def choice(view: dict, *, for_ap: bool) -> list[dict]:

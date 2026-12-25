@@ -3699,3 +3699,12 @@ def test_a_network_that_is_not_described_counts_before_one_that_needs_a_login(pc
         _fresh(svc)
         said = " ".join(ap_switch.join_details(svc, "New", True, "", svc._nm_active(), CARD))
     assert ("somebody is logged in" in said, "does not tell" in said) == (other, not other), said
+
+
+def test_the_boxs_own_access_point_that_names_no_card_starts_on_the_one_there_is(pc):
+    """On a box whose Wi-Fi card is not wlan0."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.on = "", HOME
+    assert _fresh(svc)["card"] == CARD and svc.network_ap_now(apply=True, allow_console=False).ok
+    assert _helper(svc)["ok"] and nm.did("up") == [["connection", "up", HOTSPOT, "ifname", CARD]]
