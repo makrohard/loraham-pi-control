@@ -27,6 +27,8 @@
   names it and the limit, instead of a bridge that ends at once
 - A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
   earlier no longer makes Home and the stack page fail with an error 500
+- An emptied number, port or frequency in a stack's Settings means its default again; it was saved empty, and the next
+  start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
