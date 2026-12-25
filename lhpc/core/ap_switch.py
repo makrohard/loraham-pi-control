@@ -21,19 +21,20 @@ _DNSMASQ = ("/usr/sbin/dnsmasq", "/usr/local/sbin/dnsmasq", "/sbin/dnsmasq")    
 
 def question(svc, card: str = "") -> ActionResult:
     """What switching on would do, asked before it, on `card` or on each one its page offers (""). `data`: `cuts`, the only
-    connection it cuts; `warns`: it ends the only network the console lets in. For the panel's access point also what its page
+    connection it cuts; `warns`: it ends the only network the console lets in, or the box may be reachable from neither
+    side after it (`same_range`). For the panel's access point also what its page
     shows: `make` (it asks for name and password), the name and its address."""
     name, view = svc._ap_profile(), svc.network_view()
     if name == svc.AP_PROFILE or (name and svc._nm_active().get("name") == name):
         asked = ap_network.question(svc)
         last = "" if asked.data["restart"] else _last_let_in(svc, view, view["card"])
-        return ActionResult(True, asked.summary, data={**asked.data, "warns": bool(last)},
+        return ActionResult(True, asked.summary, data={**asked.data, "warns": bool(last or view["same_range"])},
                             details=[*asked.details, *([f"  [warn] {last}"] if last else [])])
     cards = [c for c in net_devices.choice(view, for_ap=True) if card in ("", c["device"])]
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], {n["name"] for n in joins(view, logged_in=True)}))), {})
-    details, warns = ap_network.device_notes(view), False
+    details, warns = ap_network.device_notes(view), bool(view["same_range"])
     for d in view["devices"]:
         if d["device"] in [c["device"] for c in cards] and net_devices.connects(d) and d["device"] != cuts.get("card"):
             on = f"on the Wi-Fi card {d['device']} " if len(cards) > 1 else ""

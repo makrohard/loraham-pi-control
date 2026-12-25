@@ -2233,6 +2233,36 @@ def test_the_command_asks_before_the_only_network_the_console_lets_in_ends(cli, 
 
 
 @pytest.mark.parametrize("own", [True, False], ids=["lhpc-ap", "the panel's own"])
+def test_the_command_asks_when_the_cable_has_the_access_points_range(cli, own):
+    """A laptop that shares its internet over a cable gives 10.42.0.0/24 too: the box may answer on neither side then."""
+    _home_box(cli.nm) if own else _made(cli.svc, cli.nm)
+    cli.nm.on, cli.nm.cable = HOME, "10.42.0.7/24"
+    _console(cli.svc, "192.168.1.0/24", "10.42.0.0/24")
+    rc, out = cli.run("--ap", "start")
+    assert "address range 10.42.0.0/24 too" in out and (rc, cli.asked()) == (1, False)
+    rc, _out = cli.run("--ap", "start", "--yes")
+    assert (rc, cli.asked()) == (0, True)
+
+
+@pytest.mark.parametrize("lets_in, asks", [(("192.168.1.0/24",), True), (("192.168.1.0/24", "192.168.7.0/24"), False)],
+                         ids=["only the Wi-Fi", "the cable too"])
+def test_the_command_asks_on_a_box_with_its_own_access_point_too(cli, lets_in, asks):
+    _home_box(cli.nm)
+    cli.nm.on, cli.nm.cable = HOME, "192.168.7.2/24"
+    _console(cli.svc, *lets_in)
+    rc, out = cli.run("--ap", "start")
+    assert (rc, "the only network the console lets in" in out, cli.asked()) == (int(asks), asks, not asks)
+
+
+def test_the_command_starts_on_the_free_card_without_a_question(two, cli):
+    _made(cli.svc, cli.nm)
+    cli.nm.on, cli.nm.cable, cli.nm.where[STICK] = HOME, "192.168.7.2/24", ""
+    _console(cli.svc, "192.168.1.0/24")
+    rc, out = cli.run("--ap", "start")
+    assert (rc, "HomeWiFi" in out, cli.asked()) == (0, False, True)
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["lhpc-ap", "the panel's own"])
 @pytest.mark.parametrize("cable, lets_in, leaves, last", [
     ("192.168.7.2/24", ("192.168.1.0/24", "192.168.7.0/24"), True, False), ("192.168.7.2/24", ("192.168.1.0/24",), True, True),
     ("", ("192.168.1.0/24",), False, False)], ids=["the cable is let in", "the cable is not let in", "no cable"])
@@ -2316,7 +2346,16 @@ def test_the_command_restarts_a_running_access_point_only_for_a_new_subnet(cli):
     assert "runs already" in cli.run("--ap", "start")[1] and not cli.asked()
     config.set_network(cli.svc._paths, ap_cidr="10.43.0.0/24")
     rc, out = cli.run("--ap", "start")
-    assert rc == 0 and "10.43.0.1" in out and "only way" not in out and cli.asked()
+    assert rc == 0 and "10.43.0.1" in out and "only way" not in out and "also reach the networks" not in out and cli.asked()
+
+
+def test_the_command_asks_before_a_restart_onto_the_range_of_the_cable(cli):
+    _home_box(cli.nm)
+    config.set_network(cli.svc._paths, ap_cidr="10.43.0.0/24")
+    cli.nm.cable = "10.43.0.7/24"
+    _console(cli.svc, "10.42.0.0/24", "10.43.0.0/24")
+    rc, out = cli.run("--ap", "start")
+    assert "address range 10.43.0.0/24 too" in out and (rc, cli.asked()) == (1, False)
 
 
 # --- the switch: on lets NetworkManager start the access point by itself ---
