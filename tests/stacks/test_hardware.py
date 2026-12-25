@@ -22,6 +22,11 @@ pytestmark = pytest.mark.no_default_hardware
 _RDY = b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500 CADIDLE=250\n"
 
 
+def _older_node_name(tmp_path):
+    """MeshCore's node name in the stack's own file, where an older version saved it: a save without a radio is refused."""
+    config.save_stack_config(Paths(runtime_root=tmp_path), "meshcore", {"file_node_name": "TestNode"})
+
+
 def _svc(tmp_path):
     return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
 
@@ -135,7 +140,7 @@ def test_hardware_block_refuses_daemon_and_radio_stacks_when_unset(tmp_path):
     # identity now gates first at the public entry (callsign-identities): satisfy it so
     # this test keeps exercising the hardware refusal it is about
     assert svc.set_operator_identity(callsign="XX0XXA").ok
-    assert svc.save_config_bundle("meshcore", values={"file_node_name": "TestNode"}).ok
+    _older_node_name(tmp_path)
     for target in ("daemon", "meshcore", "chat"):
         assert "no enabled radio in the hardware list" in svc.hardware_block(target)
         for apply in (False, True):
@@ -156,8 +161,7 @@ def test_start_refuses_absent_band_stack_after_configured(tmp_path):
     # band is not served — with the radio-mode message, not the hardware one.
     svc = _svc(tmp_path)
     _setup(svc, "waveshare-433")                                   # serves 433 only
-    # a usable identity, which plan and apply both judge first
-    assert svc.save_config_bundle("meshcore", values={"file_node_name": "TestNode"}).ok
+    _older_node_name(tmp_path)                                     # plan and apply both judge the identity first
     r = svc.start("meshcore", apply=False)                         # meshcore is fixed 868
     assert not r.ok and "the hardware list has radios on 433 only" in r.summary
 
