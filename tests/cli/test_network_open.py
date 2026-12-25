@@ -1,6 +1,8 @@
 """`lhpc network --open`: opens to a network the box is in, by the rule and with the refusals of the page's question."""
 from __future__ import annotations
 
+from unittest.mock import create_autospec
+
 import nginx_fixture
 import pytest
 import radios_fixture
@@ -106,6 +108,13 @@ def test_with_several_networks_the_closed_one_is_not_picked_by_itself(box, args)
 def test_an_argument_that_names_no_network_of_the_box_changes_nothing(box, args, says):
     rc, out = box.run(*args, "--yes")
     assert rc != 0 and says in out and box.camp() == 0
+
+
+def test_without_login_beside_another_change_is_refused_before_that_change(box, monkeypatch):
+    setter = create_autospec(ControllerService.network_set_ap_cidr)
+    monkeypatch.setattr(ControllerService, "network_set_ap_cidr", setter)
+    rc, out = box.run("--ap-cidr", "10.43.0.0/24", "--without-login")
+    assert rc == 2 and "--without-login goes with --open" in out and not setter.called
 
 
 @pytest.mark.parametrize("args", [("--open",), ("--open", CAMP)])

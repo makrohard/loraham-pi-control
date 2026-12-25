@@ -2029,11 +2029,11 @@ def _run(argv: list[str] | None = None) -> int:
         from lhpc.core import gps_bridge as _gpsb
         return _gpsb.run(args.consumer, svc.paths, state=args.state)
     if args.command == "network":
-        if args.ap_cidr is not None:
-            return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
         if args.without_login and args.open is None:
             print("--without-login goes with --open.")
             return 2
+        if args.ap_cidr is not None:
+            return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
         if args.open is not None:
             return _network_open(svc, args.open, args.yes, args.without_login)
         if args.look:
