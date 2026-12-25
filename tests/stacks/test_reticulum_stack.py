@@ -21,9 +21,10 @@ import subprocess
 import sys
 
 import pytest
+import radios_fixture
 import repo_paths
 
-from lhpc.core import commands
+from lhpc.core import commands, instances, radios
 from lhpc.core import reticulum_interfaces as ri
 from lhpc.core.config import Config, update_ini
 from lhpc.core.manifest import ManifestError, load_manifest
@@ -1239,6 +1240,36 @@ def test_rnode_framing_is_on_by_default_and_off_is_saved_as_a_file_value():
     assert svc.file_config_values("reticulum")["rnode_framing"] == "yes"
     assert svc.save_config("reticulum", {"file_rnode_framing": "no"}).ok
     assert svc.file_config_values("reticulum")["rnode_framing"] == "no"
+
+
+@pytest.fixture
+def reti_svc(tmp_path):
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+    radios_fixture.write(tmp_path, (radios.Radio("r2", "b", "uputronics", "868", ce="ce1"),))
+    return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+
+
+@pytest.mark.parametrize("name", ["airtime_limit_short", "airtime_limit_long"])
+def test_an_airtime_limit_the_interface_cannot_read_is_refused_when_it_is_saved(reti_svc, name):
+    """The LoRa interface refuses to start on such a value, with the reason in its log alone."""
+    inst = instances.copy_of(reti_svc, "reticulum", "r2")[0]
+    for typed in ("1,0", "5 %", "0", "250"):
+        res = reti_svc.save_config_bundle("reticulum", values={f"file_{name}": typed}, inst=inst)
+        assert not res.ok and any(name in d for d in res.details), (typed, res)
+    assert reti_svc.save_config_bundle("reticulum", values={f"file_{name}": "0.1"}, inst=inst).ok
+
+
+def test_an_unreadable_airtime_limit_saved_earlier_gives_way_to_the_default(reti_svc, tmp_path):
+    inst = instances.copy_of(reti_svc, "reticulum", "r2")[0]
+    store = tmp_path / "config" / "stacks" / "reticulum@r2.toml"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text('file_airtime_limit_long = "5 %"\nfile_airtime_limit_short = "20"\n')
+    [w] = [w for w in reti_svc.write_config_files("rns", "868", inst=inst) if w.component == "rns"]
+    assert w.status == "written", w
+    limits = re.findall(r"^\s*airtime_limit_(\w+) = (\S+)$", (tmp_path / "state" / "reticulum" / "config").read_text(), re.M)
+    assert limits == [("short", "20"), ("long", "1.0")]
 
 
 @pytest.mark.parametrize("saved,expect", [

@@ -39,6 +39,7 @@
 - A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
 - Graywolf's Settings show the TNC port it really uses, not always 8001
 - A stack's port can be changed before the radio hardware is chosen; it was refused as taken by the stack itself
+- Reticulum's airtime limits take only a number above 0: `1,0` or `5 %` was saved, and the node then did not start
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
