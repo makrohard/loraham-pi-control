@@ -1034,6 +1034,7 @@ def test_a_join_says_when_the_network_was_allowed_before(web, tmp_path, monkeypa
     svc, _order, _pw = _finalize_svc(tmp_path)
     if console:
         config.save_stackweb_config(svc._paths, _open_box(svc, monkeypatch, LOGIN, LOGIN, networks=(console,)), allowed_cidrs=[page])
+        nginx_fixture.runs_saved(svc)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
     _pend(svc, allow_console=tick)

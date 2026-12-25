@@ -1314,7 +1314,7 @@ def _console_runs_for(svc, *cidrs):
 def _shared_with(svc, *console, page):
     config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console))
     config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444, allowed_cidrs=page)
-    svc._invalidate_config()
+    nginx_fixture.runs_saved(svc)
 
 
 @pytest.mark.parametrize("on, due", [(True, False), (False, False), (True, True)], ids=["on", "off", "on, a new subnet waits"])
@@ -1653,6 +1653,22 @@ def test_remove_keeps_the_network_open_while_the_cable_is_in_it_too(pc, monkeypa
     assert out["ok"] and "enp3s0" in out["note"] and HOTSPOT not in nm.profiles
     assert (cfg.webserver.allowed_cidrs, cfg.webserver.remote_exposed) == (("10.42.0.0/24",), True)
     assert cfg.stackweb["meshcom"].remote and not cfg.firewall.ap_enabled
+
+
+@pytest.mark.parametrize("access, nets", [("no-auth", ["0.0.0.0/0"]), ("local-open-remote-auth", ["192.168.1.5/32"])],
+                         ids=["a page for all", "a page for one device"])
+def test_remove_applies_nothing_on_a_box_without_a_record_of_an_apply(pc, monkeypatch, access, nets):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24", "10.42.0.0/24"])
+    config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444, access_mode=access, allowed_cidrs=nets)
+    svc._invalidate_config()
+    assert not webserver.read_applied(svc._paths)
+    monkeypatch.setattr(svc, "webserver_apply", lambda **kw: pytest.fail("the page that was only saved opens with it"))
+    assert svc.network_ap_off(remove=True, apply=True).ok
+    out = _helper(svc)
+    assert out["ok"] and "10.42.0.0/24" in out["note"] and "Press Apply on the Webserver page" in out["note"]
+    assert svc.config().webserver.allowed_cidrs == ("192.168.1.0/24",)
 
 
 @pytest.mark.parametrize("address", ["not an address", None], ids=["odd", "no answer"])

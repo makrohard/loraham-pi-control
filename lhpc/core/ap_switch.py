@@ -555,7 +555,8 @@ def _close_pages(svc, net: str) -> list[str]:
     from . import config
     problems, changed, waits = [], False, ""
     try:
-        waits = open_network.why_not(svc, first=True)           # an Apply would open what is only saved, too
+        # An Apply would open what is only saved, too; without a record of one, nobody knows whether that is the case.
+        waits = open_network.no_record(svc) or open_network.why_not(svc, first=True)
         with config.config_lock(svc._paths):
             cfg = config.load_config(svc._paths)
             if net in cfg.webserver.allowed_cidrs:
@@ -571,7 +572,7 @@ def _close_pages(svc, net: str) -> list[str]:
         problems.append(f"{net} could not be taken out of every page's Allowed CIDRs ({exc}): check them on the Webserver page")
     svc._invalidate_config()
     if changed and waits:
-        problems.append(f"the web pages still let {net} in: other web server settings are saved and not applied. Press Apply on "
+        problems.append(f"the web pages may still let {net} in: web server settings are saved and not applied. Press Apply on "
                         "the Webserver page")
     elif changed and not (res := svc.webserver_apply()).ok:
         problems.append(f"the web pages still let {net} in ({res.summary}): press Apply on the Webserver page")
