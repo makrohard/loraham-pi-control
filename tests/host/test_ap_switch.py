@@ -810,6 +810,35 @@ def test_off_and_remove_warn_before_the_last_way_to_the_box_and_are_never_refuse
     assert nm.did("down", "delete") == []                                  # only the helper switches
 
 
+@pytest.mark.parametrize("remove", [False, True], ids=["off", "remove"])
+@pytest.mark.parametrize("pulled", [True, False], ids=["the cable is pulled", "the cable stays"])
+def test_a_yes_to_off_counts_for_the_warning_that_was_shown(pc, pulled, remove):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.cable = "no", "192.168.7.2/24"
+    _console(svc, "192.168.7.0/24")
+    _fresh(svc)
+    asked = svc.network_ap_off(remove=remove)
+    assert asked.ok and asked.data["warns"] == ""
+    nm.cable = "" if pulled else nm.cable
+    res = svc.network_ap_off(remove=remove, apply=True, warned="")
+    assert res.ok and svc._net_pending_path().exists() is not pulled
+    if pulled:
+        assert "the only way to this box" in " ".join(res.details) and res.data["warns"]
+        assert svc.network_ap_off(remove=remove, apply=True, warned=res.data["warns"]).ok and svc._net_pending_path().exists()
+
+
+def test_off_goes_on_when_nothing_is_left_to_warn_of(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO] = "no"
+    _console(svc, "192.168.7.0/24")
+    _fresh(svc)
+    warned = svc.network_ap_off().data["warns"]
+    nm.cable = "192.168.7.2/24"
+    assert warned and svc.network_ap_off(apply=True, warned=warned).ok and svc._net_pending_path().exists()
+
+
 def test_off_still_warns_while_the_access_points_address_is_not_known(pc):
     svc, nm, _ = pc
     _made(svc, nm)
@@ -2544,6 +2573,29 @@ def cli(pc, monkeypatch, capsys):
         monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
         monkeypatch.setattr("getpass.getpass", lambda _prompt: next(typed))
     return types.SimpleNamespace(run=run, svc=svc, nm=nm, terminal=terminal, asked=lambda: svc._net_pending_path().exists())
+
+
+def test_off_in_the_terminal_asks_again_when_the_cable_goes_while_its_question_stands(cli, monkeypatch):
+    _made(cli.svc, cli.nm)
+    cli.nm.profiles[HOME][AUTO], cli.nm.cable = "no", "192.168.7.2/24"
+    _console(cli.svc, "192.168.7.0/24")
+    monkeypatch.setenv("SSH_CONNECTION", "10.42.0.9 50000 10.42.0.1 22")               # over the access point: it asks
+    said = []
+
+    def answer(question):
+        said.append(question)
+        cli.nm.cable = ""
+        return len(said) == 1
+    monkeypatch.setattr("lhpc.adapters.cli.main._confirm", answer)
+    rc, out = cli.run("--ap", "off")
+    assert (rc, len(said), cli.asked()) == (1, 2, False) and "the only way to this box" in out
+
+
+def test_off_in_the_terminal_goes_on_with_yes_whatever_it_warns_of(cli):
+    _made(cli.svc, cli.nm)
+    cli.nm.profiles[HOME][AUTO] = "no"
+    rc, out = cli.run("--ap", "off", "--yes")
+    assert rc == 0 and "the only way to this box" in out and cli.asked()
 
 
 def test_the_command_shows_devices_access_point_and_the_last_failure(cli):

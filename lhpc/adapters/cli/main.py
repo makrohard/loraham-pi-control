@@ -462,7 +462,13 @@ def _network_ap(svc, act: str, yes: bool) -> int:
         return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
     # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
     if not on:
-        return _render(svc.network_ap_off(remove=act == "remove", apply=True))
+        # With another warning than the one answered, as a cable was pulled meanwhile, the question comes again.
+        while (res := svc.network_ap_off(remove=act == "remove", apply=True, warned=None if yes else asked.data["warns"])).data.get("warns"):
+            asked = res
+            print("\n".join(asked.details))
+            if not _confirm(f"\n{asked.summary} [y/N] "):
+                return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
+        return _render(res)
     res = turn_on(apply=True, allow_console=False, card=view["card"], **({"ssid": new[0], "psk": new[1]} if new else {}))
     if new and res.ok and not console_open_to(svc, f"{first_host(svc)}/{ipaddress.ip_network(view['ap_cidr']).prefixlen}"):
         res.details.append(f"  [note] the console stays closed to its devices. To open it, add {view['ap_cidr']} to the Allowed "

@@ -343,7 +343,7 @@ def test_without_the_authorization_a_box_with_its_own_access_point_shows_the_com
 def test_off_and_remove_ask_first(panel, csrf, monkeypatch, op, button):
     calls = []
 
-    def off(self, *, remove=False, apply=False):
+    def off(self, *, remove=False, apply=False, warned=None):
         calls.append((remove, apply))
         return ActionResult(True, "Sure?", details=["  [warn] devices are cut off"])
     monkeypatch.setattr(ControllerService, "network_ap_off", off)
@@ -382,7 +382,7 @@ def test_on_and_off_while_it_waits_need_no_question(switched):
         assert switched(f"ap-{op}").status_code in (302, 303)
         assert [(name, apply) for name, apply, _ in switched.calls] == [(op, False), (op, True)]
         switched.calls.clear()
-    assert "Yes, remove it now" in switched("ap-remove").get_data(as_text=True)                         # it deletes, so it asks
+    assert "Yes, remove it now" in [b.text for b in parse(switched("ap-remove").get_data(as_text=True)).find("button")]   # it deletes, so it asks
     assert [(name, apply) for name, apply, _ in switched.calls] == [("off", False)]
 
 
@@ -406,8 +406,28 @@ def test_the_boxs_own_access_point_is_not_said_to_move_to_another_card(panel):
 
 def test_off_while_it_waits_asks_when_the_box_could_be_gone_later(switched):
     switched.answers = {"off": {"runs": False, "warns": True}}
-    assert "Yes, switch it off now" in switched("ap-off").get_data(as_text=True)
+    assert "Yes, switch it off now" in [b.text for b in parse(switched("ap-off").get_data(as_text=True)).find("button")]
     assert [(name, apply) for name, apply, _ in switched.calls] == [("off", False)]
+
+
+@pytest.mark.parametrize("op", ["ap-off", "ap-remove"])
+def test_the_yes_to_off_carries_the_warning_it_was_given_for_and_another_one_asks_again(switched, op):
+    says = "it's the <only> way & more"
+    switched.answers = {"off": {"runs": False, "warns": says}}
+    doc = parse(switched(op).get_data(as_text=True))
+    assert doc.find("input", name="shown_warning")[0]["value"] == says and switched.calls[0][2]["warned"] == ""
+    again = switched(op, confirmed="yes", shown_warning="another one")
+    assert again.status_code == 200 and parse(again.get_data(as_text=True)).find("input", name="shown_warning")[0]["value"] == says
+    assert switched.calls[-1][1] is True and switched.calls[-1][2]["warned"] == "another one"
+    switched.answers = {"off": {}}
+    assert switched(op, confirmed="yes", shown_warning=says).status_code in (302, 303)
+
+
+def test_off_asks_when_a_waiting_access_point_starts_before_it_is_switched_off(switched, monkeypatch):
+    answers = iter([{"runs": False, "warns": ""}, {"runs": True, "warns": "the only way"}])
+    monkeypatch.setattr(ControllerService, "network_ap_off", lambda self, **kw: ActionResult(True, "Off?", data=next(answers)))
+    page = parse(switched("ap-off").get_data(as_text=True))
+    assert "Yes, switch it off now" in [b.text for b in page.find("button")]
 
 
 def test_the_first_on_asks_for_name_and_password_and_says_a_refusal_there(panel, switched):

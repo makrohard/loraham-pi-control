@@ -127,6 +127,7 @@
           <button type="submit" class="warnbtn" data-busy-label="Changing…">Yes, change it</button>
         {% elif op_target not in ('ap', 'ap-on') %}
           {% if uuid %}<input type="hidden" name="uuid" value="{{ uuid }}">{% endif %}
+          {% if warning %}<input type="hidden" name="shown_warning" value="{{ warning }}">{% endif %}
           <button type="submit" class="warnbtn" data-busy-label="Working…">{{ {'ap-off': 'Yes, switch it off now', 'ap-remove': 'Yes, remove it now', 'forget': 'Yes, forget it', 'autojoin': 'Yes, switch it off', 'look': 'Yes, look now'}[op_target] }}</button>
         {% else %}
           <button type="submit" class="warnbtn" data-busy-label="Starting…">{{ 'Yes, restart the AP now' if restart else 'Yes, start it now' if op_target == 'ap' else 'Yes, switch it on' }}</button>

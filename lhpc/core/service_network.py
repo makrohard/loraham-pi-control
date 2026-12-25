@@ -860,9 +860,9 @@ class NetworkOpsMixin:
         return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self)
 
     @invalidates_snapshot
-    def network_ap_off(self, *, remove: bool = False, apply: bool = False) -> ActionResult:
+    def network_ap_off(self, *, remove: bool = False, apply: bool = False, warned: str | None = None) -> ActionResult:
         """Switch the access point off, or remove the one the panel made."""
-        return ap_switch.switch_off(self, remove=remove, apply=apply)
+        return ap_switch.switch_off(self, remove=remove, apply=apply, warned=warned)
 
     # ---- the stored networks ----------------------------------------------------------
 

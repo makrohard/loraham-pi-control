@@ -2274,11 +2274,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op in ("ap-off", "ap-remove"):
-            res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed)
+            # The yes counts for the warning that the page showed: with a new one the question comes again.
+            res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed, warned=request.form.get("shown_warning", ""))
             if res.ok and not confirmed and op == "ap-off" and res.data.get("runs") is False and not res.data.get("warns"):
-                res = service.network_ap_off(apply=True)
-            elif res.ok and not confirmed and not res.data.get("done"):
-                return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
+                res, confirmed = service.network_ap_off(apply=True, warned=""), True
+            if res.ok and not res.data.get("done") and (not confirmed or res.data.get("warns")):
+                return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details,
+                                       warning=res.data.get("warns"))
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         # connect: the PASSWORD and the tick that opens LHPC to the network are on the confirm page (stage 1 never sees the

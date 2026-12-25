@@ -442,9 +442,10 @@ def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
             "on a network cable, or with a screen and keyboard")
 
 
-def switch_off(svc, *, remove: bool, apply: bool) -> ActionResult:
+def switch_off(svc, *, remove: bool, apply: bool, warned: str | None = None) -> ActionResult:
     """Switch the access point off through the detached helper; `remove` also deletes the panel's own. Never refused for
-    being the only way to the box: the question warns."""
+    being the only way to the box: the question warns. `warned`: the warning that was answered with yes; with another one
+    now, as a cable was pulled since, the question comes again. None: a yes to any."""
     name = svc._ap_profile()
     if not (name and svc._network_authorized()):
         return ActionResult(False, "network controls are not available on this box")
@@ -457,8 +458,10 @@ def switch_off(svc, *, remove: bool, apply: bool) -> ActionResult:
     on = view["mode"] == "ap"
     if view["read"] and not (on or view["ap_auto"] or view["ap_gone"] or remove):
         return ActionResult(True, "The access point is off already", data={"done": True})
-    if not apply:
-        return _off_question(svc, view, remove, on)
+    if not apply or (view["read"] and warned is not None):
+        asked = _off_question(svc, view, remove, on)
+        if not apply or asked.data["warns"] not in ("", warned):
+            return asked
     stack, err = svc._net_op_lock("network-ap-off", name)
     if err:
         return ActionResult(False, f"Cannot switch the access point off: {err}")
@@ -495,7 +498,7 @@ def _off_question(svc, view: dict, remove: bool, on: bool) -> ActionResult:
         details.append("  [note] it is on again after a restart" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details,
-                        data={"runs": on, "warns": bool(gone or warn)})
+                        data={"runs": on, "warns": " ".join(filter(None, (warn, gone)))})
 
 
 def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
