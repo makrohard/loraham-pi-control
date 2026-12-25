@@ -528,7 +528,7 @@ def test_install_rollback_keeps_an_uninstall_remainder(tmp_path):
 
 
 def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path):
-    """The SSH session dropped: the terminal is gone and every message fails. The rollback still removes what
+    """The SSH connection dropped: the terminal is gone and every message fails. The rollback still removes what
     the run created, so the next install is not refused."""
     home = tmp_path / "home"
     home.mkdir()
@@ -545,7 +545,7 @@ def test_install_rollback_stops_the_units_it_started(tmp_path):
     """An install interrupted after it started the console (here: SIGTERM from the fake `loginctl`, the command after
     the start): the rollback stops and disables every unit while its file is still there, then removes the file.
     Nothing keeps running from the removed folder. A second signal while it works (SIGHUP from the fake `systemctl`
-    at its first `disable`; a dropped session sends two) does not end the rollback."""
+    at its first `disable`; a dropped connection sends two) does not end the rollback."""
     home = tmp_path / "home"
     home.mkdir()
     root, log = home / "loraham-pi-control", tmp_path / "systemctl.log"
@@ -757,9 +757,10 @@ def test_uninstall_default_preserves_config_removes_rest(tmp_path):
     assert log.index("disable lhpc-selfupdate.path") < log.index("stop lhpc-web.service")
 
 
+@pytest.mark.wallclock("the fake rm waits for the test to close the terminal: polled, 10 s at most")
 @pytest.mark.parametrize("cut", ["signal", "terminal-gone"])
 def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
-    """Ctrl-C or a dropped session while the files go: the uninstall still ends with a remainder that install.sh
+    """Ctrl-C or a dropped connection while the files go: the uninstall still ends with a remainder that install.sh
     and a second uninstall take, never with a half-removed root no command finishes. The fake `rm` that removes
     src/ sends SIGTERM (`signal`), or waits until the test has closed the other end of the script's terminal, so
     that every later progress line fails (`terminal-gone`)."""
