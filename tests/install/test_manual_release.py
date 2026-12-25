@@ -4,13 +4,14 @@ The fetch scripts and pip are replaced by what they leave on the box, the answer
 build around them is the real one."""
 import dataclasses
 import json
+import os
 import shutil
 
 import pytest
 
 from lhpc.adapters.cli import main as cli_main
 from lhpc.core import binary_receipt as binary_receipt_mod
-from lhpc.core import binary_install, stackupdates, version_pin, web_client
+from lhpc.core import binary_install, jobresult, jobs, procident, stackupdates, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -29,17 +30,18 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
 
     class Box:
         def __init__(self):
-            self.fetched, self.fails, self.asked, self.in_the_middle = [], False, [], lambda: None
+            self.fetched, self.fails, self.asked = [], False, []
+            self.asking = self.in_the_middle = lambda: None             # called while a number is looked up, while pip runs
             self.svc = ControllerService(system=RealSystem(), paths=Paths(runtime_root=tmp_path))
 
         def pin(self, part, number):
             res = self.svc.save_config_bundle(self.svc.stack_of(part), pins={part: number})
             assert res.ok, res.details
 
-        def update(self, part, *lane):
+        def update(self, part, *lane, command="update", options=()):
             self.fetched.clear()
             capsys.readouterr()
-            rc = cli_main.main(["update", part, *(("--source", *lane) if lane else ()), "--yes"])
+            rc = cli_main.main([command, part, *(("--source", *lane) if lane else ()), "--yes", *options])
             self.said = capsys.readouterr().out
             return rc == 0
 
@@ -76,6 +78,7 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
         if argv[0] != "curl":
             return CommandResult(1, "", "")
         b.asked.append(argv[-1])
+        b.asking()
         number = next((n for n in (OWN, OTHER) if f"/v{n}" in argv[-1] or argv[-1].endswith(f"/meshtastic/{n}/json")), "")
         body = ('{"urls": [{}]}' if "pypi.org" in argv[-1] else json.dumps({"assets": [{"name": "build.tar", "digest": f"sha256:{SHA}"}]}) if "/meshtastic/web/" in argv[-1]
                 else f"{SHA}  graywolf_{number}_arm64.deb\n")
@@ -135,6 +138,42 @@ def test_the_lane_manual_installs_the_pin_and_known_working_without_one(box, par
     assert f"{known} (no pin set: Known working)" in box.said
     box.pin(part, OWN)
     assert box.update(part, "manual") and box.update(part, "binary")
+    assert (box.installed(part), box.lane(part), box.built(part)) == (known, "binary", True)
+    assert version_pin.in_effect(box.svc._paths) == {}
+
+
+def _web_job(box, part, replaced=False):
+    """The options of the console's install job of `part`, as its child process gets them."""
+    aid, log, paths = "c" * 32, f"install-{part}.log", box.svc._paths
+    assert jobs.write_job_marker(paths, log, os.getpid(), part, "install", ident=procident.proc_identity(os.getpid()), attempt_id=aid)
+    assert jobresult.reserve(paths, log, aid, "install", part, part, [])
+
+    def another_job():
+        assert jobresult.terminalize(paths, log, aid, "failed") and jobresult.reserve(paths, log, "d" * 32, "install", part, part, [])
+    box.asking = another_job if replaced else box.asking                      # after the child passed its first gate
+    return ("--web-result", log, "--attempt-id", aid)
+
+
+@pytest.mark.parametrize("web", [False, True])
+@pytest.mark.parametrize("part", PARTS)
+def test_an_install_on_manual_does_what_the_update_does(box, part, web):
+    assert box.update(part, "binary")
+    box.pin(part, OWN)
+    job = _web_job(box, part) if web else ()
+    assert box.update(part, "manual", command="install", options=job), box.said
+    assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
+    if web:
+        result = jobresult.read_one(box.svc._paths, f"install-{part}.log")
+        assert (result["state"], result["admitted"]) == ("done", True)
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_an_install_job_that_was_replaced_before_it_started_changes_nothing(box, part):
+    assert box.update(part, "binary")
+    known = box.installed(part)
+    box.pin(part, OWN)
+    assert not box.update(part, "manual", command="install", options=_web_job(box, part, replaced=True))
+    assert "superseded" in box.said and box.fetched == []
     assert (box.installed(part), box.lane(part), box.built(part)) == (known, "binary", True)
     assert version_pin.in_effect(box.svc._paths) == {}
 

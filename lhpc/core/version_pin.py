@@ -14,7 +14,7 @@ import json
 import os
 import secrets
 
-from . import instances, reslock, runtime_fs, stable_lane, validators
+from . import instances, jobresult, reslock, runtime_fs, stable_lane, validators
 from .paths import PathContainmentError
 from .service_base import (
     TXN_BLOCKED_REMEDY,
@@ -36,6 +36,11 @@ _CARRIER = {TOOL: "meshtastic"}                # the component whose build insta
 def is_numbered(cid: str) -> bool:
     """Whether the pin of the component `cid` is a version number."""
     return cid in NUMBERED
+
+
+def is_downloaded(cid: str | None) -> bool:
+    """Whether the component `cid` is a download as a whole. Sideband's program goes into a checkout."""
+    return cid in (GRAYWOLF, WEB, TOOL)
 
 
 def normalize(components, pins: dict) -> tuple[dict, list]:
@@ -262,12 +267,22 @@ def install(svc, cid: str, apply: bool, build) -> ActionResult:
     return build_at(svc, cid, {"version": own, "sha256": sha}, build)
 
 
-def update_release(svc, target: str, source: str, apply: bool, build: bool) -> ActionResult:
+def install_manual(svc, cid: str, apply: bool, on_admit) -> ActionResult:
+    """`lhpc install <cid> --source manual`: the same as its update. `on_admit` as in `ControllerService.build`."""
+    if cid == WEB:
+        from . import web_client
+        return web_client.install(svc, LANE, apply, on_admit)
+    if cid == TOOL:
+        return update_tool(svc, LANE, apply, on_admit)
+    return update_release(svc, cid, LANE, apply, True, on_admit)
+
+
+def update_release(svc, target: str, source: str, apply: bool, build: bool, on_admit=None) -> ActionResult:
     """`lhpc update` of an app that is a fetched release and has no checkout (Graywolf): `binary` is the pinned release
     its build fetches, `stable` the one that the upstream check found, `manual` the user's. With `build=False` the caller
     builds: a build that fails there leaves the number in effect, and the app reads "not built"."""
     def fetch() -> ActionResult:
-        return (svc.build(target, apply=apply) if build or not apply else
+        return (svc.build(target, apply=apply, on_admit=on_admit) if build or not apply else
                 ActionResult(True, f"'{target}' needs its build.", data={"needs_build": [target]}))
     if source == "stable":
         return svc.graywolf_upstream_update(target, apply=apply)
@@ -298,7 +313,7 @@ def tool_version(paths) -> str:
                  for d in sorted(site.glob("python3*/site-packages/meshtastic-*.dist-info"))), "")
 
 
-def update_tool(svc, source: str, apply: bool) -> ActionResult:
+def update_tool(svc, source: str, apply: bool, on_admit=None) -> ActionResult:
     """`lhpc update meshtastic-cli`: the tool goes to the user's pin on `manual`, else to Known working. Meshtastic itself,
     installed from Binary or built, stays as it is."""
     from .binary_install import read_journal
@@ -311,7 +326,7 @@ def update_tool(svc, source: str, apply: bool) -> ActionResult:
     if not svc.is_installed(_CARRIER[TOOL]) and read_journal(svc._paths)[1] == "absent":     # else: undone first, below
         return _no_meshtastic(comp)
     if source == LANE:
-        return install(svc, TOOL, apply, lambda: _reinstall_tool(svc, cmd))
+        return install(svc, TOOL, apply, lambda: _reinstall_tool(svc, cmd, on_admit))
     if not apply:
         carrier = manifest_part(svc, _CARRIER[TOOL])
         return ActionResult(True, f"Plan: install {comp.name} {known_working(carrier, TOOL)} (Known working).",
@@ -324,7 +339,7 @@ def _no_meshtastic(comp) -> ActionResult:
                         next_commands=[f"lhpc install {_CARRIER[TOOL]} --yes"])
 
 
-def _reinstall_tool(svc, cmd: str) -> ActionResult:
+def _reinstall_tool(svc, cmd: str, on_admit=None) -> ActionResult:
     """The tool's own build steps, inside the transaction of a binary install (binary_install.py): the previous folder is
     put back when a step fails, and by the next run after a stop in the middle."""
     from . import binary_install as bi
@@ -333,6 +348,8 @@ def _reinstall_tool(svc, cmd: str) -> ActionResult:
     try:
         with (svc._admission_guard("update", TOOL), svc._config_stable(exclusive=True),
               svc._source_operation_guard(sources, op="update")):
+            if on_admit is not None and not on_admit():
+                return jobresult.superseded(f"{name} was not changed: this job was superseded before it started.")
             if running := svc._binary_running_components(stack):
                 return ActionResult(False, f"{name} was not changed: Meshtastic is running and uses it.",
                                     details=[f"  running: {', '.join(running)} — stop them first"],

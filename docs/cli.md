@@ -144,6 +144,8 @@ operation: [operations](operations.md#install-channels).
 
 - Without `--source`, a named stack takes its default channel; `lhpc install` without a stack uses
   `pinned`; `dev` is always explicit.
+- `--source manual` also takes the parts `meshtastic-web` and `meshtastic-cli`; for them and for `graywolf` it does the
+  same as `lhpc update --source manual`.
 - A failed binary install asks whether to build from source; it never falls back silently.
 - `--check` — dry run: the plan plus missing mandatory system dependencies (the apply refuses
   until they are installed). Never prompts or applies.

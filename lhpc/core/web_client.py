@@ -193,7 +193,7 @@ def view(svc) -> dict:
                         for s in SELECTORS]}
 
 
-def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
+def install(svc, selector_: str = "", apply: bool = False, on_admit=None) -> ActionResult:
     """Install the web client for `selector_` (empty = the recorded one, `binary` when none):
     `binary` runs the component's build (the manifest pin), `manual` the same build at the user's pin, `stable`/`dev`
     take the newest index-v3 entry of that channel smoked against the installed meshtasticd. Called only from
@@ -209,7 +209,7 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
         return ActionResult(False, f"invalid source '{sel}' for '{COMPONENT}' (choose "
                                    f"{', '.join(SELECTORS)})", next_commands=[binary_cmd])
     if sel == version_pin.LANE:
-        return version_pin.install(svc, COMPONENT, apply, lambda: _fetch(svc))
+        return version_pin.install(svc, COMPONENT, apply, lambda: _fetch(svc, on_admit))
     daemon = daemon_commit(svc)
     if sel == "binary":
         version = pin(comp)[0]
@@ -248,11 +248,11 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
                         data={"changes": 1})
 
 
-def _fetch(svc) -> ActionResult:
+def _fetch(svc, on_admit=None) -> ActionResult:
     """The component's own build, whatever line is recorded."""
     token = _FORCE_FETCH.set(True)
     try:
-        return svc.build(COMPONENT, apply=True)
+        return svc.build(COMPONENT, apply=True, on_admit=on_admit)
     finally:
         _FORCE_FETCH.reset(token)
 
