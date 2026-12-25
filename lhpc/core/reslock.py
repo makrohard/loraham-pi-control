@@ -156,8 +156,8 @@ def _publish_lock(key: str) -> threading.Lock:
 
 
 # A stop and a kill end processes and start none, so they must also work on a full disk: they hold their locks
-# without an owner record when it cannot be written. Any other operation fails there as before; a restart that went
-# on would stop the stack and then fail to start it.
+# without an owner record when it cannot be written, and end without an error when it cannot be removed. Any other
+# operation fails there as before; a restart that went on would stop the stack and then fail to start it.
 _RUNS_WITHOUT_RECORD = frozenset({"stop", "kill"})
 
 
@@ -217,6 +217,9 @@ def operation_lock(paths: Paths, resource_key: str, operation: str,
             with pub:
                 try:
                     runtime_fs.unlink(paths, _owner_path(paths, key))
+                except OSError:                 # a stop or a kill is done by now: its result stands
+                    if operation not in _RUNS_WITHOUT_RECORD:
+                        raise
                 finally:
                     fcntl.flock(fh, fcntl.LOCK_UN)
     finally:
