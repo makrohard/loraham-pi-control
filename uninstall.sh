@@ -89,6 +89,7 @@ readonly RESTART_UNIT="${UNIT_DIR}/lhpc-nginx-restart.service"
 readonly RESTART_PATH_UNIT="${UNIT_DIR}/lhpc-nginx-restart.path"
 readonly BOOT_RESTORE_UNIT="${UNIT_DIR}/lhpc-boot-restore.service"
 readonly UNIT_REPAIR_UNIT="${UNIT_DIR}/lhpc-unit-repair.service"
+readonly UNDO_DOC="https://github.com/makrohard/loraham-pi-control/blob/main/docs/install-pi.md#undo-the-system-changes"
 GUARD="${TARGET_DIR}/.lhpc-uninstalling"
 
 # --------------------------------------------------------------------------- identity proof
@@ -429,7 +430,8 @@ fi
 # --------------------------------------------------------------------------- done
 step "Done"
 if [ "$PURGE" -eq 1 ]; then
-	printf '\nLoRaHAM Pi Control completely removed. (Lingering, if enabled, left untouched —\ndisable with: loginctl disable-linger "%s")\n' "$USER"
+	printf '\nLoRaHAM Pi Control: the runtime root is removed. (Lingering, if enabled, left untouched —\ndisable with: loginctl disable-linger "%s")\n' "$USER"
 else
-	printf '\nLoRaHAM Pi Control uninstalled; config, profiles and app data preserved under %s/.\nReinstall with install.sh (it reuses them); add --purge to remove everything.\n' "$TARGET_DIR"
+	printf '\nLoRaHAM Pi Control uninstalled; config, profiles and app data preserved under %s/.\nReinstall with install.sh (it reuses them); add --purge to remove the whole runtime root.\n' "$TARGET_DIR"
 fi
+printf 'What bootstrap-deps.sh changed in the system stays, for example the packages, the rights to reboot, to change\nnetworks and to set the clock without a password, the swap file and the USB rule. To undo it:\n  %s\n' "$UNDO_DOC"

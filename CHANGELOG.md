@@ -51,6 +51,8 @@
   console no longer starts on packages that are still being replaced
 - `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
 - A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
+- `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
+  stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
 
 How to fix
 

@@ -760,6 +760,14 @@ def test_service_template_is_least_privilege_with_runtime_owned_caches():
 
 # =============================================================================== uninstall.sh
 
+def _says_what_stays(out: str) -> None:
+    """The closing text says that the bootstrap's system changes stay, with a link to a docs heading that exists."""
+    assert "bootstrap-deps.sh changed in the system stays" in " ".join(out.split())
+    ((page, anchor),) = re.findall(r"https://github\.com/makrohard/loraham-pi-control/blob/main/(docs/[\w-]+\.md)#([\w-]+)",
+                                   out)
+    assert "## " + anchor.replace("-", " ").capitalize() in (REPO / page).read_text(encoding="utf-8").splitlines()
+
+
 def test_uninstall_default_preserves_config_removes_rest(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
@@ -775,6 +783,7 @@ def test_uninstall_default_preserves_config_removes_rest(tmp_path):
     assert (root / "config" / "secrets.toml").exists()
     assert (root / ".lhpc-root").exists()                                    # marker preserved
     assert not (root / ".lhpc-uninstalling").exists()                        # guard cleared
+    _says_what_stays(r.stdout)
     ud = home / ".config" / "systemd" / "user"
     for u in ("lhpc-web.service", "lhpc-selfupdate.service", "lhpc-selfupdate.path"):
         assert not (ud / u).exists(), u                                      # all 3 canonical units gone
@@ -909,6 +918,8 @@ def test_uninstall_purge_removes_config_and_root(tmp_path):
     r = _run(UNINSTALL, ["--target", str(root), "--purge", "--yes"], home, fb)
     assert r.returncode == 0, r.stdout + r.stderr
     assert not root.exists()
+    assert "the runtime root is removed" in r.stdout          # no more than the purge removes
+    _says_what_stays(r.stdout)
 
 
 def test_uninstall_never_invokes_lhpc_lifecycle(tmp_path):

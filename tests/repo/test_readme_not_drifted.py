@@ -34,6 +34,7 @@ _READMES = [_REPO / "docs" / "install-pi.md"]
 
 _DEPS_START, _DEPS_END = "<!-- test:deps-manual:start -->", "<!-- test:deps-manual:end -->"
 _HW_START, _HW_END = "<!-- test:hw-table:start -->", "<!-- test:hw-table:end -->"
+_UNDO_START, _UNDO_END = "<!-- test:undo-bootstrap:start -->", "<!-- test:undo-bootstrap:end -->"
 
 # Hardware cell: "433 → loraham, 868 → loraham" (accepts → or ->).
 _BAND_PRESET_RE = re.compile(r"(\d+)\s*(?:→|->)\s*([A-Za-z0-9-]+)")
@@ -133,3 +134,18 @@ def test_hardware_table_matches_HW_SETUPS(path):
     assert rows == expected, (
         f"{path.name}: hardware table drifted from lhpc/core/config.py HW_SETUPS. "
         f"Table={rows}; expected={expected}. Regenerate the rows from HW_SETUPS.")
+
+
+
+@pytest.mark.parametrize("path", _READMES, ids=lambda p: p.name)
+def test_the_undo_list_names_every_system_file_the_bootstrap_writes(path):
+    """uninstall.sh leaves what bootstrap-deps.sh wrote as root: each file of LHPC's own the script names under /etc
+    and /var (rules, units, the swapfile; a dot name is a temporary file) has its line in the undo block."""
+    with tempfile.TemporaryDirectory() as d:       # removed again on exit
+        script = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=pathlib.Path(d))).deps_script()
+    own = {f for f in re.findall(r"/(?:etc|var)/[\w./-]*lhpc(?:[\w.-]*[\w-])?", script) if "/." not in f}
+    elsewhere = {"/etc/chrony/conf.d/10-lhpc-gps.conf",       # undone under operations.md#clock
+                 "/var/swap.lhpc.old"}                         # a comment's example
+    block = _between(path.read_text(), _UNDO_START, _UNDO_END, path)
+    missing = {f for f in own - elsewhere if not re.search(re.escape(f) + r"(?![\w.-])", block)}
+    assert len(own - elsewhere) >= 6 and not missing, f"{path.name}: the undo block does not name {sorted(missing)}"
