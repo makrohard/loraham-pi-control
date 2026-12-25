@@ -21,7 +21,10 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
+import sys
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -868,7 +871,36 @@ def venv_sync_command(python: str, root) -> str:
 
 
 def venv_sync(runner, python: str, root, timeout: float):
-    """Run the venv sync's steps in order; the first failing result, else the last one."""
+    """Run the venv sync's steps in order; the first failing result, else the last one.
+
+    Ctrl-C (and a hang-up that has a handler) is held back while the steps run and takes its way out after them:
+    a step runs in a process group of its own, so it would go on alone in the venv that the console is started on
+    again, and ending pip half-way can leave LHPC itself without a package."""
+    held, old = [], {}
+
+    def hold(signum, _frame):
+        held.append(signum)
+        try:
+            print("Stop asked: finishing the Python packages first, then the update stops.",
+                  file=sys.stderr, flush=True)
+        except OSError:                                   # the terminal is gone
+            pass
+
+    if threading.current_thread() is threading.main_thread():   # signal.signal raises in any other thread
+        for sig in (signal.SIGINT, signal.SIGHUP):
+            if callable(signal.getsignal(sig)):                 # ignored, or ending the process at once: as it is
+                old[sig] = signal.signal(sig, hold)
+    try:
+        result = _venv_sync_steps(runner, python, root, timeout)
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+    if held:
+        old[held[0]](held[0], None)                       # the way out it would have taken
+    return result
+
+
+def _venv_sync_steps(runner, python: str, root, timeout: float):
     for argv in venv_sync_argvs(python, root):
         if (t := clip(timeout)) <= 0:
             return CommandResult(124, "", "", timed_out=True)   # the helper's budget is spent

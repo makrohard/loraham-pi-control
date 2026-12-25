@@ -47,6 +47,8 @@
   console it started is stopped, so the next install is no longer refused
 - An uninstall cut off the same way while it removes the files finishes, instead of leaving a folder that neither
   `uninstall.sh` nor `install.sh` takes
+- Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
+  console no longer starts on packages that are still being replaced
 
 How to fix
 
