@@ -142,6 +142,14 @@ polkit.addRule(function(action, subject) {
 NETWORKRULE
 ```
 
+Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
+networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
+
+Only if you joined a Wi-Fi in 0.17.3 or older with "allow console from that network" and have a stack page with access
+mode `no-auth`: the join put that network into the page's list, where an update leaves it. To look, and to take it out:
+Apps, the stack, **Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type
+`enable-remote-danger` into **Confirm** and press **Apply**.
+
 Updating from 0.13.x, with the steps under 0.14.0: before their first start, and with them stopped, move the data of
 Meshtastic, MeshCore and Graywolf into the folder of the radio each one runs on; without that they start with empty
 data. The example has Meshtastic and MeshCore on radio r2 and Graywolf on r1: put in your own radios and leave out the
@@ -159,14 +167,6 @@ mv -T state/graywolf state/r1/graywolf                  # Graywolf
 
 If a line says "Directory not empty", the stack was started already: stop it, look into both folders and keep a copy
 of each before you decide. Never copy one over the other.
-
-Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
-networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
-
-Only if you joined a Wi-Fi in 0.17.3 or older with "allow console from that network" and have a stack page with access
-mode `no-auth`: the join put that network into the page's list, where an update leaves it. To look, and to take it out:
-Apps, the stack, **Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type
-`enable-remote-danger` into **Confirm** and press **Apply**.
 
 ## 0.17.3
 
