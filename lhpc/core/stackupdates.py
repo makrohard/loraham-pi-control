@@ -263,8 +263,7 @@ def fetched_releases(svc, target: str = "") -> dict:
     out = {}
     for sid in [target] if target else [s.id for s in svc.stacks()]:
         if (release := svc.fetched_version_state(sid)).get("installed"):
-            own = version_pin.behind(svc, sid, release["installed"])            # on the lane Manual: the user's pin
-            out[sid] = BEHIND if (release["has_update"] if own is None else own) else UP_TO_DATE
+            out[sid] = BEHIND if release["has_update"] else UP_TO_DATE
     tool = version_pin.TOOL                                                    # with its app but on the lane Manual
     have = version_pin.tool_version(svc._paths) if target in ("", wc.DAEMON, tool) else ""
     if have and (own := version_pin.behind(svc, tool, have)) is not None:

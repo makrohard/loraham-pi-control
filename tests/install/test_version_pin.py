@@ -178,13 +178,11 @@ def test_a_running_console_sees_the_number_that_a_terminal_put_in_effect(box, mo
 
 
 def test_known_working_stays_the_manifests_number_for_its_readers(box):
-    page, graywolf = web_client.view(box.svc), box.svc.fetched_version_state("graywolf")
+    page = web_client.view(box.svc)
     plan = box.svc.update("meshtastic-web", source="binary").summary
-    assert box.save("meshtastic", meshtastic_web="2.8.2").ok and box.save("graywolf", graywolf="0.14.12").ok
-    assert _on_manual(box.svc, "meshtastic-web").ok and _on_manual(box.svc, "graywolf").ok
+    assert box.save("meshtastic", meshtastic_web="2.8.2").ok and _on_manual(box.svc, "meshtastic-web").ok
     now = web_client.view(box.svc)
     assert now["options"][:3] == page["options"][:3] and now["pin"] == page["pin"] != "2.8.2"
-    assert box.svc.fetched_version_state("graywolf") == graywolf
     assert box.svc.update("meshtastic-web", source="binary").summary == plan
 
 

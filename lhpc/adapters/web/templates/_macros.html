@@ -107,15 +107,16 @@
 {% endmacro %}
 
 {# Grouped lifecycle actions for a stack — one group per line. #}
-{% macro stack_actions(stack_id, installed, has_source, buildable=False, removable=False, fetched_update=False, upstream=None, run_on=(), pick="", start_on=()) %}
+{% macro stack_actions(stack_id, installed, has_source, buildable=False, removable=False, fetched={}, upstream=None, run_on=(), pick="", start_on=()) %}
 {# A fetched-binary stack (no clone) still has an artifact on disk, and the CLI removes it —
    so it gets its own removal line instead of silently having none. Not labelled "Source":
    there is no source here, and Update/source-check have nothing to act on. #}
 {% if removable and not has_source %}
   <div class="actline">
     <span class="grouplabel">Package</span>
-    {# Update = the build op: the marker mismatch makes it re-fetch the newly pinned version. #}
-    {% if fetched_update %}{{ action_btn('build', stack_id, 'Update') }}{% endif %}
+    {# Update = the build op: the marker mismatch makes it re-fetch the newly pinned version. On the lane manual the
+       update op: a build fetches the number in effect, and only an update takes over a pin saved later. #}
+    {% if fetched.has_update %}{{ action_btn('update' if fetched.manual else 'build', stack_id, 'Update') }}{% endif %}
     {# Upstream (fetched package with a release_repo): a network Check, and a one-click Update
        to the latest release — verified against that release's own checksums.txt — shown only
        when upstream is genuinely ahead of the installed version. #}
@@ -179,7 +180,7 @@
   <span class="col-status"><span class="badge badge-{{ g.state }}">{{ g.state }}</span></span>
 {% endif %}
 <span class="col-extra">
-  {% if g.fetched_ver and g.fetched_ver.installed %}{% if g.fetched_ver.has_update %}<span class="ver ver-yellow" title="the manifest now pins a different version — Update re-fetches">update → {{ g.fetched_ver.pinned }}</span>{% endif %}{% if g.upstream and g.upstream.ahead %}<span class="ver ver-yellow" title="a newer upstream release exists — Update fetches it, verified against upstream's checksums.txt">upstream {{ g.upstream.latest }}</span>{% endif %}{% endif %}
+  {% if g.fetched_ver and g.fetched_ver.installed %}{% if g.fetched_ver.has_update %}<span class="ver ver-yellow" title="{{ 'your pin is a different version — Update fetches it' if g.fetched_ver.manual else 'the manifest now pins a different version — Update re-fetches' }}">update → {{ g.fetched_ver.pinned }}</span>{% endif %}{% if g.upstream and g.upstream.ahead and not g.fetched_ver.manual %}<span class="ver ver-yellow" title="a newer upstream release exists — Update fetches it, verified against upstream's checksums.txt">upstream {{ g.upstream.latest }}</span>{% endif %}{% endif %}
   {% if g.meshcore_mode %}<span class="pill" title="MeshCore mode (saved){% if g.running and g.meshcore_running_mode != g.meshcore_mode %}; the running launch uses {{ g.meshcore_running_mode }} — restart to apply{% endif %}">mode: {{ g.meshcore_mode }}{% if g.running and g.meshcore_running_mode != g.meshcore_mode %} · running {{ g.meshcore_running_mode }}{% endif %}</span>{% endif %}
   {# the live task marks (taskbanner.js) fill .col-status #}
 </span>

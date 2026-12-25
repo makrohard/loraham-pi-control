@@ -622,7 +622,8 @@ class MaintenanceOpsMixin:
 
     def fetched_version_state(self, target: str) -> dict:
         """`{installed, pinned, has_update}` of a main component that is fetched and has no source, else {}. Pinned is
-        the version in the manifest's build marker name (`.lhpc-built-<version>`), installed the one in the tree."""
+        the version in the manifest's build marker name (`.lhpc-built-<version>`), on the lane Manual the user's;
+        installed the one in the tree."""
         main = next((st.main_component for st in version_pin.manifest_stacks(self) if st.id == target), None)
         if main is None or main.source or not main.build_marker:
             return {}
@@ -652,9 +653,9 @@ class MaintenanceOpsMixin:
                 pass
         # `has_update`, not `update`: in Jinja `dict.update` is the built-in method, always true. Only a pin ahead of
         # the installed version counts: after an upstream update the operator must not be offered a downgrade.
-        return {"installed": installed, "pinned": pinned,
-                "has_update": bool(installed and _version_key(pinned)
-                                   > _version_key(installed))}
+        return version_pin.state_on_lane(self, target, {
+            "installed": installed, "pinned": pinned,
+            "has_update": bool(installed and _version_key(pinned) > _version_key(installed))})
 
     def graywolf_upstream_state(self, target: str, _installed: str | None = None) -> dict:
         """The cached upstream release state of a fetched package that declares `release_repo`: {latest, installed,

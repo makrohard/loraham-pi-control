@@ -8,6 +8,7 @@ import os
 import shutil
 
 import pytest
+from htmlq import parse
 
 from lhpc.adapters.cli import main as cli_main
 from lhpc.core import binary_receipt as binary_receipt_mod
@@ -242,6 +243,35 @@ def test_a_check_for_updates_on_manual_compares_with_the_pin(box, part):
     assert stackupdates.fetched_releases(box.svc)[part] == stackupdates.BEHIND
     box.pin(part, "")                              # Known working is older here: an update moves back to it
     assert stackupdates.fetched_releases(box.svc)[part] == stackupdates.BEHIND
+
+
+def _package_line(web, box):
+    """Graywolf's row in the console: (its words, the fields of each form that offers an Update)."""
+    doc = parse(web(service_factory=lambda: box.svc).get("/stacks?open=graywolf").get_data(as_text=True))
+    row = doc.by_id("stackrow-graywolf")
+    fields = [{i["name"]: i["value"] or "" for i in doc.within(f).find("input") if i["name"]}
+              for f in doc.within(row).find("form") if any(b.text == "Update" for b in doc.within(f).find("button"))]
+    return " ".join(doc.within(row).text.split()), fields
+
+
+def test_graywolfs_row_offers_the_update_to_the_pin_and_no_newer_release_on_manual(box, web, csrf):
+    known = box.known("graywolf")
+    box.pin("graywolf", OWN)
+    assert box.update("graywolf", "manual")
+    _newest(box, "9.9.0")
+    words, updates = _package_line(web, box)
+    assert f"deb {OWN}" in words and "update →" not in words and "upstream 9.9.0" not in words and updates == []
+    box.pin("graywolf", OTHER)
+    assert f"update → {OTHER}" in _package_line(web, box)[0]
+    box.pin("graywolf", "")
+    words, updates = _package_line(web, box)
+    assert f"update → {known}" in words
+    assert [(f["op"], f["target"]) for f in updates] == [("update", "graywolf")]
+    page = web(service_factory=lambda: box.svc)
+    plan = page.post("/action", data={**updates[0], "_csrf": csrf(page)}).get_data(as_text=True)
+    assert f"{known} (no pin set: Known working)" in plan
+    assert box.update("graywolf", "binary")
+    assert "upstream 9.9.0" in _package_line(web, box)[0]
 
 
 def test_the_web_client_row_shows_the_pin_of_its_line(box):

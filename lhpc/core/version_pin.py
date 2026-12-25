@@ -238,6 +238,14 @@ def behind(svc, cid: str, installed: str) -> bool | None:
     return installed != wanted(svc, cid)[0] if cid in in_effect(svc._paths) else None
 
 
+def state_on_lane(svc, cid: str, state: dict) -> dict:
+    """`state`, {installed, pinned, has_update} by LHPC's pin, as it reads for a part on the lane Manual: by the user's pin,
+    with `manual` set. On another lane it is returned unchanged."""
+    if (moved := behind(svc, cid, state["installed"])) is None:
+        return state
+    return {**state, "pinned": wanted(svc, cid)[0], "has_update": bool(state["installed"]) and moved, "manual": True}
+
+
 def build_at(svc, cid: str, entry, build) -> ActionResult:
     """Run `build` with `entry` as the record of `cid` (None: the manifest's number). A build that does not succeed puts
     the previous record back, as what it names is what is still installed."""
