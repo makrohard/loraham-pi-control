@@ -59,7 +59,7 @@
 #     --no-time-source   do NOT install chrony/gpsd or configure the clock (default is ON;
 #                        chrony REPLACES systemd-timesyncd, and a direct-NMEA box needs this)
 #     --with-gui         ALSO install the GUI-only dependencies (GTK/Tk) that the desktop components need. OMITTED BY DEFAULT: this script must never pull a graphical stack onto a headless image. It installs GUI application LIBRARIES only — never a desktop environment, display manager or X/Wayland server — and assumes you already run a graphical session.
-#     --keep-wifi-powersave  Do NOT touch Wi-Fi settings. BY DEFAULT — but ONLY when the install actually runs over Wi-Fi (the default route's device is a NetworkManager TYPE=wifi device, or no route/type is determinable); a LAN-carried install leaves Wi-Fi untouched automatically — this script DISABLES Wi-Fi power-save on a NetworkManager-managed wlan interface, because on a Pi Zero 2W the brcmfmac Wi-Fi firmware drops (the interface can vanish until reboot) under a long build's sustained CPU load — which breaks a headless install over Wi-Fi. It writes ONE NetworkManager drop-in (revert: rm /etc/NetworkManager/conf.d/wifi-nopowersave.conf && systemctl restart NetworkManager). Pass this flag to leave Wi-Fi untouched (e.g. Ethernet, or you manage it yourself); a warning then explains the risk.
+#     --keep-wifi-powersave  Do NOT touch Wi-Fi settings. BY DEFAULT — but ONLY when the install actually runs over Wi-Fi (the default route's device is a NetworkManager TYPE=wifi device, or no route/type is determinable); a LAN-carried install leaves Wi-Fi untouched automatically — this script DISABLES Wi-Fi power-save on a NetworkManager-managed wlan interface, because on a Pi Zero 2W the brcmfmac Wi-Fi firmware drops (the interface can vanish until reboot) under a long build's sustained CPU load — which breaks a headless install over Wi-Fi. It writes a NetworkManager drop-in (/etc/NetworkManager/conf.d/wifi-nopowersave.conf) and sets the same value in the active Wi-Fi connection; the REVERT line it prints undoes both. Pass this flag to leave Wi-Fi untouched (e.g. Ethernet, or you manage it yourself); a warning then explains the risk.
 #
 # The apt package set is IDENTICAL on a Pi Zero 2W and a Pi 5; only the SPI mode is hardware-
 # specific. QEMU + PlatformIO are provisioned later by the MANAGED build (`lhpc build`), not here.
@@ -1247,6 +1247,7 @@ else
 	# and clean the temp up on ANY failure after creation. _persisted tracks success so the live-apply
 	# report below never promises "after reboot" when nothing was actually written.
 	_persisted=0
+	_revert=""
 	if [ -L "$WIFI_PSAVE_CONF" ] || { [ -e "$WIFI_PSAVE_CONF" ] && [ ! -f "$WIFI_PSAVE_CONF" ]; }; then
 		echo "[bootstrap-deps]   WARNING: $WIFI_PSAVE_CONF is a symlink or non-regular file - NOT touching it; power-save config left as-is." >&2
 	else
@@ -1257,7 +1258,7 @@ else
 				&& mv -- "$_wtmp" "$WIFI_PSAVE_CONF"; then
 			_persisted=1
 			echo "[bootstrap-deps]   persistent config written: $WIFI_PSAVE_CONF (wifi.powersave=2)"
-			echo "[bootstrap-deps]   REVERT: sudo rm $WIFI_PSAVE_CONF && sudo systemctl restart NetworkManager"
+			_revert="sudo rm $WIFI_PSAVE_CONF"
 		else
 			[ -n "${_wtmp:-}" ] && rm -f -- "$_wtmp"
 			echo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF - power-save NOT persisted." >&2
@@ -1270,9 +1271,9 @@ else
 	_live_ok=0
 	_wcon="$(nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null | grep ":${WIFI_DEV}$" | cut -d: -f1 | head -1 || true)"
 	if [ -n "$_wcon" ]; then
-		if nmcli connection modify "$_wcon" wifi.powersave 2 >/dev/null 2>&1 \
-				&& nmcli device reapply "$WIFI_DEV" >/dev/null 2>&1; then
-			_live_ok=1
+		if nmcli connection modify "$_wcon" wifi.powersave 2 >/dev/null 2>&1; then
+			_revert="${_revert:+$_revert && }sudo nmcli connection modify ${_wcon@Q} wifi.powersave default"
+			nmcli device reapply "$WIFI_DEV" >/dev/null 2>&1 && _live_ok=1
 		fi
 	fi
 	if command -v iw >/dev/null 2>&1; then
@@ -1285,6 +1286,7 @@ else
 	else
 		echo "[bootstrap-deps]   Wi-Fi power-save NOT applied live and NOT persisted - power-save is UNCHANGED (fix $WIFI_PSAVE_CONF, then re-run)." >&2
 	fi
+	[ -z "$_revert" ] || echo "[bootstrap-deps]   REVERT (then reboot): $_revert"
 fi
 
 # --- hardware group membership (granted to the resolved operator, never root) ------------

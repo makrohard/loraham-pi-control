@@ -307,7 +307,7 @@ A stack with a login of its own creates it on its **first start** (**Apps → *s
 
 `uninstall.sh` runs without root and leaves what `bootstrap-deps.sh` ([step 4](#4-install-dependencies)) changed in
 the system, the installed packages too. LHPC keeps no record of what was there before it, so each step below stands on
-its own: take it only if its condition fits this machine. Reboot after the last one; the steps count from then on.
+its own: take it only if its condition fits this machine. Reboot after the last one; after it all of them count.
 
 <!-- test:undo-bootstrap:start -->
 - **Reboot, networks and clock without a password**, and the Time page's clock save unit. Only if no other LHPC on this
@@ -327,8 +327,9 @@ its own: take it only if its condition fits this machine. Reboot after the last 
     sudo sed -i '\|^/var/swap\.lhpc[[:space:]]|d' /etc/fstab && sudo rm -f /var/swap.lhpc
   fi
   ```
-- **Wi-Fi power-save.** Only if the file is there (an install over Wi-Fi wrote it) and you want the system's default
-  back. The install also set it in the Wi-Fi connection it ran over (names: `nmcli connection show`):
+- **Wi-Fi power-save.** Only if an install over Wi-Fi turned it off and you want the system's default back. The install
+  wrote the file and set `wifi.powersave` in the Wi-Fi connection it ran over (names: `nmcli connection show`), which
+  counts on its own when the file is gone already:
   ```bash
   sudo rm -f /etc/NetworkManager/conf.d/wifi-nopowersave.conf
   sudo nmcli connection modify "<connection name>" wifi.powersave default

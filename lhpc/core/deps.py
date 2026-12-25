@@ -1126,9 +1126,9 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         " this script DISABLES Wi-Fi"
         " power-save on a NetworkManager-managed wlan interface, because on a Pi Zero 2W the brcmfmac"
         " Wi-Fi firmware drops (the interface can vanish until reboot) under a long build's sustained"
-        " CPU load — which breaks a headless install over Wi-Fi. It writes ONE NetworkManager drop-in"
-        " (revert: rm /etc/NetworkManager/conf.d/wifi-nopowersave.conf && systemctl restart"
-        " NetworkManager). Pass this flag to leave Wi-Fi untouched (e.g. Ethernet, or you manage it"
+        " CPU load — which breaks a headless install over Wi-Fi. It writes a NetworkManager drop-in"
+        " (/etc/NetworkManager/conf.d/wifi-nopowersave.conf) and sets the same value in the active Wi-Fi"
+        " connection; the REVERT line it prints undoes both. Pass this flag to leave Wi-Fi untouched (e.g. Ethernet, or you manage it"
         " yourself); a warning then explains the risk.",
         "#",
         "# The apt package set is IDENTICAL on a Pi Zero 2W and a Pi 5; only the SPI mode is hardware-",
@@ -1883,7 +1883,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     # --- Wi-Fi power-save: default-DISABLE only when the install runs over Wi-Fi -------------------
     # On a Pi Zero 2W the brcmfmac Wi-Fi firmware drops (the wlan interface can vanish
     # until reboot) under a long build's sustained -j1 CPU load with power-save ON — which stalls a
-    # headless install over Wi-Fi. Default: disable power-save via ONE NetworkManager drop-in — but
+    # headless install over Wi-Fi. Default: disable power-save via a NetworkManager drop-in and in
+    # the active Wi-Fi connection itself (a value there wins over the drop-in, so a revert names both) — but
     # ONLY when Wi-Fi actually carries the install: a default route classified TYPE!=wifi means LAN is
     # used and Wi-Fi is LEFT UNTOUCHED (a note gives the manual command). Classification is TYPE-based
     # via nmcli, never a wlan* name glob (wlp2s0/wlx... must classify as Wi-Fi); an absent route or
@@ -1926,6 +1927,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t# and clean the temp up on ANY failure after creation. _persisted tracks success so the live-apply',
         '\t# report below never promises "after reboot" when nothing was actually written.',
         '\t_persisted=0',
+        '\t_revert=""',
         '\tif [ -L "$WIFI_PSAVE_CONF" ] || { [ -e "$WIFI_PSAVE_CONF" ] && [ ! -f "$WIFI_PSAVE_CONF" ]; }; then',
         '\t\techo "[bootstrap-deps]   WARNING: $WIFI_PSAVE_CONF is a symlink or non-regular file - NOT touching it; power-save config left as-is." >&2',
         "\telse",
@@ -1936,7 +1938,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t\t\t\t&& mv -- "$_wtmp" "$WIFI_PSAVE_CONF"; then',
         '\t\t\t_persisted=1',
         '\t\t\techo "[bootstrap-deps]   persistent config written: $WIFI_PSAVE_CONF (wifi.powersave=2)"',
-        '\t\t\techo "[bootstrap-deps]   REVERT: sudo rm $WIFI_PSAVE_CONF && sudo systemctl restart NetworkManager"',
+        '\t\t\t_revert="sudo rm $WIFI_PSAVE_CONF"',
         "\t\telse",
         '\t\t\t[ -n "${_wtmp:-}" ] && rm -f -- "$_wtmp"',
         '\t\t\techo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF - power-save NOT persisted." >&2',
@@ -1949,9 +1951,9 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t_live_ok=0',
         '\t_wcon="$(nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null | grep ":${WIFI_DEV}$" | cut -d: -f1 | head -1 || true)"',
         '\tif [ -n "$_wcon" ]; then',
-        '\t\tif nmcli connection modify "$_wcon" wifi.powersave 2 >/dev/null 2>&1 \\',
-        '\t\t\t\t&& nmcli device reapply "$WIFI_DEV" >/dev/null 2>&1; then',
-        "\t\t\t_live_ok=1",
+        '\t\tif nmcli connection modify "$_wcon" wifi.powersave 2 >/dev/null 2>&1; then',
+        '\t\t\t_revert="${_revert:+$_revert && }sudo nmcli connection modify ${_wcon@Q} wifi.powersave default"',
+        '\t\t\tnmcli device reapply "$WIFI_DEV" >/dev/null 2>&1 && _live_ok=1',
         "\t\tfi",
         "\tfi",
         '\tif command -v iw >/dev/null 2>&1; then',
@@ -1964,6 +1966,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "\telse",
         '\t\techo "[bootstrap-deps]   Wi-Fi power-save NOT applied live and NOT persisted - power-save is UNCHANGED (fix $WIFI_PSAVE_CONF, then re-run)." >&2',
         "\tfi",
+        '\t[ -z "$_revert" ] || echo "[bootstrap-deps]   REVERT (then reboot): $_revert"',
         "fi",
         "")
 

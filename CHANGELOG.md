@@ -21,6 +21,8 @@
   first; before, it kept all of them
 - After this update the pages of MeshCore, Graywolf and Meshtastic can say *Rebuild available*; they still start as built.
   MeshCore's limit of 512 messages needs `lhpc build meshcore --yes`, then a restart of MeshCore if it runs
+- The REVERT line that `bootstrap-deps.sh` prints for Wi-Fi power-save brings it back: it also names the connection, and
+  works when its file is gone already.
 
 ## 0.17.4
 
