@@ -86,14 +86,8 @@ def set_password(svc, uuid: str, psk: str) -> ActionResult:
             return ActionResult(False, f"Cannot change the password of '{name}': NetworkManager does not describe it; try again")
         if why := {"none": "it is an open network", "other": "set its login up in the system's own settings"}.get(got["password"]):
             return ActionResult(False, f"'{name}' has no Wi-Fi password to change here: {why}")
-        # The editor keeps a password that belongs to a keyring out of the system, so the flags change first.
-        moved = got["flags"] != "0"
-        if moved and svc._nmcli(["connection", "modify", uuid, FLAGS, "0"])[0] != 0:
-            return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager refused it")
         stored = ap_network.store_password(svc, uuid, psk)
         svc._net_view_invalidate()
-        if stored:
-            return ActionResult(True, f"The password of '{name}' is changed. The box uses it at the next join")
-        back = not moved or svc._nmcli(["connection", "modify", uuid, FLAGS, got["flags"]])[0] == 0
-    return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager did not store it" + (
-        "" if back else ". The network has no password now: enter it again"))
+    if not stored:
+        return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager did not store it")
+    return ActionResult(True, f"The password of '{name}' is changed. The box uses it at the next join")

@@ -64,9 +64,13 @@ class _Nm:
                 if self.editor != "stores":
                     return 0, f"nmcli> {typed}Error: Failed to save\n"
                 lines = typed.splitlines()
+                new = dict(self.profiles[uuid])
                 for line in lines[:lines.index("save persistent")] if "save persistent" in lines else ():
-                    if line.startswith(f"set {SEC}.psk ") and self.profiles[uuid][f"{SEC}.psk-flags"] == "0":
-                        self.profiles[uuid]["psk"] = line.split(" ", 2)[2]
+                    if line == f"remove {SEC}.psk-flags":                    # `set ...psk-flags 0` is not kept
+                        new[f"{SEC}.psk-flags"] = "0"
+                    if line.startswith(f"set {SEC}.psk ") and new[f"{SEC}.psk-flags"] == "0":
+                        new["psk"] = line.split(" ", 2)[2]
+                self.profiles[uuid] = new
                 return 0, f"nmcli> {typed}Connection 'x' ({uuid}) successfully updated.\n"
             case ["-t", "-f", _, "device", "show"]:
                 return 0, "GENERAL.DEVICE:wlan0\nGENERAL.STATE:30 (disconnected)\nGENERAL.CONNECTION:\nWIFI-PROPERTIES.AP:yes\n"
@@ -218,22 +222,15 @@ def test_a_network_without_a_wifi_password_has_none_to_change(box, key, says):
     assert not res.ok and says in res.summary and not nm.changed()
 
 
-@pytest.mark.parametrize("flags, stays, says", [("0", "0", ""), ("1", "1", ""), ("1", "0", "enter it again")],
-                         ids=["system", "keyring", "keyring, not put back"])
-def test_a_password_that_is_not_stored_leaves_the_network_as_it_was(box, flags, stays, says):
+@pytest.mark.parametrize("flags", ["0", "1"], ids=["system", "keyring"])
+def test_a_password_that_is_not_stored_leaves_the_network_as_it_was(box, flags):
+    """One save is all there is to it, so nothing half done is left, also when LHPC ends there."""
     svc, nm = box
     nm.editor, nm.profiles[HOME][f"{SEC}.psk-flags"] = "fails", flags
-    nm.refuses = [(f"{SEC}.psk-flags", "1")] if says else []
+    was = dict(nm.profiles[HOME])
     res = svc.network_password(HOME, PSK)
-    assert not res.ok and "was not changed" in res.summary and says in res.summary and PSK not in repr(res)
-    assert bool(says) == ("enter it again" in res.summary) and nm.profiles[HOME][f"{SEC}.psk-flags"] == stays
-    assert nm.profiles[HOME]["psk"] == "old"
-
-
-def test_a_keyring_networkmanager_does_not_release_stops_the_change(box):
-    svc, nm = box
-    nm.profiles[HOME][f"{SEC}.psk-flags"], nm.refuses = "1", [(f"{SEC}.psk-flags", "0")]
-    assert not svc.network_password(HOME, PSK).ok and not nm.typed
+    assert not res.ok and "was not changed" in res.summary and PSK not in repr(res)
+    assert nm.profiles[HOME] == was and nm.changed() == [["connection", "edit", HOME]]
 
 
 def _wifi(name, auto=True, card=""):
