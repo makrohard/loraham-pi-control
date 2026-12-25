@@ -179,6 +179,47 @@ mv -T state/graywolf state/r1/graywolf                  # Graywolf
 If a line says "Directory not empty", the stack was started already: stop it, look into both folders and keep a copy
 of each before you decide. Never copy one over the other.
 
+## 0.17.4
+
+How to fix
+
+Upgrading from 0.17.3 or older:
+
+- Only if you joined a Wi-Fi with "allow console from that network" and have a stack page with access mode `no-auth`:
+  the join put that network into the page's **Allowed CIDRs**, and an update leaves it there.
+- To take it out: Apps, the stack, **Web Proxies**, the page's **Settings**: remove it from **Allowed CIDRs**, type
+  `enable-remote-danger` into **Confirm** and press **Apply**.
+- Only if a stack's **Settings** have an empty number, port or frequency (`rx_freq: invalid frequency ''`, or Meshtastic
+  with the other radio's pins): press **Save configuration** there once; the default is back.
+
+Main features
+
+- Joining a Wi-Fi: when the console or a stack page has no certificate login (access mode `no-auth`), a red box names it
+  before the join, and the join opens it to that network only when you tick "allow console from that network" there
+- Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
+  **Discard changes** beside them. Passwords, keys, the fixed position and **Allow direct access** are never put back
+- The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
+  Stopped; what is open without a password shows in red also on a closed group
+- Home's **Webserver** box groups the stacks into Running and Stopped, by radio; its **System** box folds in four
+  sections, and a closed **Health** still shows a problem
+- Ctrl-C or a dropped SSH connection: an install is rolled back, and an uninstall that removes files finishes. Ctrl-C
+  during a build, update or test also ends the step that runs
+- A power cut right after a build or the install of a binary no longer leaves empty program files, and one right after a
+  settings save no longer undoes it
+- On a full or read-only disk a stop still works or says why it cannot, and **Save configuration** says that it failed
+- A stack's Settings saved while no radio could run it were gone once the radio was there; the save is now refused, with
+  the link to Add Hardware
+- An emptied number, port or frequency in a stack's Settings means its default again; before, it was saved empty, and
+  the next start could fail on it
+- After saving the +20 dBm permission the page stays on the radio you saved it for, also on a box with two radios
+- Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
+- Reticulum's airtime limits take only a number above 0 up to 100; the node did not start with `1,0` or `5 %`
+- A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it
+- The RF logs of Meshtastic and MeshCore decode more: the default channel with any modem preset, a node with a damaged
+  settings file, and return paths with 2- or 3-byte hashes
+- The MeshCore chat node writes to the SD card only what changed, no longer everything every 30 s
+- All stacks stay at the versions of 0.17.3
+
 ## 0.17.3
 
 - The online demo shows a box that is set up: Network, Firewall, Webserver, Doctor, update checks and Install Stacks
