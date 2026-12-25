@@ -62,6 +62,16 @@ def _applied_as_opened(client, applies, url, action):
     return opened
 
 
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_the_monitor_names_the_address_with_the_saved_scheme(box, scheme):
+    client, svc, _applies = box
+    cfgmod.save_webserver_config(svc._paths, scheme=scheme, access_mode="no-auth")
+    svc._invalidate_config()
+    doc = parse(client.get("/stacks/controller/menu/webserver-row--monitor").get_data(as_text=True))
+    line = next(li.text for li in doc.within(doc.by_id("webserver-row--monitor")).find("li") if "Local IP" in li.text)
+    assert f" {scheme}://192.168.7.5:8443/" in line
+
+
 def test_every_page_of_every_stack_opens_on_its_saved_proxy_and_apply_keeps_it(box):
     """Red before for a page switched off: it opened with the default port, and Apply switched it on."""
     client, svc, applies = box

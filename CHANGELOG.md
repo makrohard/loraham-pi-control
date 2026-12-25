@@ -18,6 +18,7 @@
   them every 30 s
 - A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
   console does not know the address
+- The Webserver Monitor names the box's address with `http://` when the console is served over plain `http`
 
 ## 0.17.3
 
