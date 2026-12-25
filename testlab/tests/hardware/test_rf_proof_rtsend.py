@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -147,16 +148,17 @@ def _rendered_frequency(root):
 
 def test_the_zeros_channel_is_set_and_its_rendered_frequency_restored(tmp_path):
     root = _runtime(tmp_path, spi=["r2"])
-    before = _rendered_frequency(root)
+    toml = root / "config" / "stacks" / "reticulum@r2.toml"
+    before, own = _rendered_frequency(root), tomllib.loads(toml.read_text())
     o = _box_run(tmp_path, root, _form(tmp_path, "rt_own", rid="r2", k="file_frequency")).stdout
     assert o == "OWN \n"
     assert _box_run(tmp_path, root, _form(tmp_path, "rt_zfreq", rid="r2", hz="868300000")).returncode == 0
     assert _rendered_frequency(root) == "frequency = 868300000"
     # the undo the row pushes: the own value, here none -> a blank (unquoted it was a show and the Zero stayed on 868.3)
     assert _box_run(tmp_path, root, _form(tmp_path, "rt_zfreq", rid="r2", hz="")).returncode == 0
-    # the rendered value is back; the toml keeps `file_frequency = ""` and lhpc's header line (measured, plan v8 a25 N1)
+    # the rendered value is back, and the Zero's own settings are what they were: no frequency of its own, its backend kept
     assert before == "frequency = 868500000" and _rendered_frequency(root) == before
-    assert 'file_frequency = ""' in (root / "config" / "stacks" / "reticulum@r2.toml").read_text()
+    assert tomllib.loads(toml.read_text()) == own
 
 
 # ---- the bounded send ---------------------------------------------------------------------------------------------------
