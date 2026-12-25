@@ -1134,6 +1134,7 @@ def test_a_join_on_a_pc_is_kept_only_when_it_worked(pc, monkeypatch, fault):
     assert nm.profiles[HOTSPOT]["connection.autoconnect"] == "no"          # it would start before the helper has the password
     out = _helper(svc)
     assert out["ok"] is not bool(fault) and "own AP" not in out.get("error", "")
+    assert fault != "fails" or "goes back to a Wi-Fi it knows and joins by itself, if one is in range" in out["error"]
     assert [p["connection.autoconnect"] for u, p in nm.profiles.items() if u != HOME] == ([] if fault else ["yes"])
     assert nm.profiles[HOME]["connection.autoconnect"] == "yes" and PSK not in json.dumps(nm.calls)
 

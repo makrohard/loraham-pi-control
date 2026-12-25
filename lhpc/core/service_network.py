@@ -676,7 +676,7 @@ class NetworkOpsMixin:
             card = card or own_card
             back = ("the box's own access point was not touched" if home and card != own_card else
                     ap_switch.BACK if ap_switch.own_ap_waits(self) else
-                    "the box goes back to a Wi-Fi it knows, if one is in range")
+                    "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range")
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
             args = ["connection", "up", uuid, "ifname", card]
