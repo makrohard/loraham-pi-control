@@ -677,6 +677,7 @@ def test_web_404_when_unsupported(web, csrf, tmp_path):
 def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
     from unittest.mock import patch
     svc, c = _web(web, tmp_path)
+    _fake_nmcli(svc, _std_replies())
     config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24"])
     tok = csrf(c)
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \

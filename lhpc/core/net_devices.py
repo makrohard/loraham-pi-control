@@ -132,10 +132,10 @@ def only_connection(devices: list, card: str, joins: set) -> dict:
 
 
 def read(svc, card: str = "") -> dict:
-    """{devices: rows for the panel, card: the access point's Wi-Fi card or the asked one, can: `_able` of that card,
-    uplink: the first row with an address besides Wi-Fi, or None; a VPN runs over one of the others}. A row = {kind,
-    label, device, address, link, network, can_ap, state}; `link` is "1" with a cable plugged in, "0" without, "" while
-    the device is off; `state` is NetworkManager's number, "" without it."""
+    """{read: whether NetworkManager answered, devices: rows for the panel, card: the access point's Wi-Fi card or the
+    asked one, can: `_able` of that card, uplink: the first row with an address besides Wi-Fi, or None; a VPN runs over
+    one of the others}. A row = {kind, label, device, address, link, network, can_ap, state}; `link` is "1" with a cable
+    plugged in, "0" without, "" while the device is off; `state` is NetworkManager's number, "" without it."""
     fs, addresses, nm = svc._system.fs, _addresses(svc), _nm_devices(svc)
     rows = []
     for dev in fs.listdir(_SYS, 256):
@@ -159,7 +159,7 @@ def read(svc, card: str = "") -> dict:
     name = card or _ap_card(svc, cards)
     uplink = next((r for r in rows if r["address"] and r["kind"] not in ("wifi", "vpn")), None)
     row = next((r for r in cards if r["device"] == name), None)
-    return {"devices": rows, "card": name, "can": _able(svc, row), "uplink": uplink}
+    return {"read": nm is not None, "devices": rows, "card": name, "can": _able(svc, row), "uplink": uplink}
 
 
 def wifi_card(svc) -> str:

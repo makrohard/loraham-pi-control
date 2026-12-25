@@ -332,7 +332,7 @@ class NetworkOpsMixin:
     def network_view(self) -> dict:
         """Cached panel/dashboard state (GET-safe beyond the bounded cache refresh). `home`: the box has its own
         `lhpc-ap` profile; `ap`: the name of the one it has; `cuts`: the only connection an access point on `card`
-        would cut; `devices`, `card`, `can`: see `net_devices.read`."""
+        would cut; `devices`, `card`, `can`: see `net_devices.read`. Without `read`, "off" can mean "not told"."""
         now = time.monotonic()
         cached = getattr(self, "_net_view_cache", None)
         if cached is not None and now - cached[1] < self._NET_VIEW_TTL_S:
@@ -346,8 +346,7 @@ class NetworkOpsMixin:
             from . import deps as deps_mod
             view["install"] = deps_mod.network_rule_install_cmd(getpass.getuser())
         act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2])   # one answer, both rows
-        view["mode"] = ("ap" if name and act.get("name") == name
-                        else ("client" if act else "off"))
+        view["mode"] = "ap" if name and act.get("name") == name else "client" if act else "off"
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view |= {"ap_cidr": ap_network.effective(self), "ap_cidr_confirm": ap_network.AP_CIDR_CONFIRM,     # the panel's fields
                  "same_range": ap_network.same_range(self, view)}
@@ -359,6 +358,7 @@ class NetworkOpsMixin:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", name])
             view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
         conns = self._nm_connections()
+        view["read"] = view["read"] and listed[0] == 0 and bool(not name or net_devices.ap_profile(self, conns))
         view["ap_auto"] = net_devices.ap_starts(self, conns)
         view["ap_gone"] = bool(net_devices.ap_profile(self, conns).get("autoconnect")) and not view["ap_auto"]
         stored = [c for c in conns if c["type"].startswith("802-11-wireless")
@@ -453,24 +453,24 @@ class NetworkOpsMixin:
         card, no_card = net_devices.join_card(self, card, uuid, apply)
         label = ssid or next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), uuid)
         home = self.network_supported() and card in ("", net_devices.wifi_card(self))
-        runs = home and self._nm_active(only=card).get("name") == self.AP_PROFILE
+        act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2], only=card)
+        runs = home and act.get("name") == self.AP_PROFILE
         if no_card:
             return ActionResult(False, f"Cannot join '{label}': {no_card}")
+        if not apply and listed[0] != 0:            # the question would leave out what the join ends
+            return ap_network.unread_refusal(f"join '{label}'")
         if not apply:
             details = [
-                f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
-                "session ends",
-                f"  [your device] your phone/PC STAYS on the dead AP until YOU switch its "
-                f"Wi-Fi back to '{label}' (or your normal network) — do that first, THEN "
-                "look for the box",
-                f"  [find] PC/iPhone: {self._console_url(host + '.local')}. Android phones: the box "
-                "asks your router for its local DNS name during the join (works on most "
-                "home routers, whatever their domain) — the exact phone address appears "
-                "in the join outcome on this panel, with the plain IP as the fallback",
+                f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your session ends",
+                "  [your device] your phone/PC STAYS on the dead AP until YOU switch its Wi-Fi back to "
+                f"'{label}' (or your normal network) — do that first, THEN look for the box",
+                f"  [find] PC/iPhone: {self._console_url(host + '.local')}. Android phones: the box asks your router "
+                "for its local DNS name during the join (works on most home routers, whatever their domain) — the "
+                "exact phone address appears in the join outcome on this panel, with the plain IP as the fallback",
                 f"  [self-heal] wrong password / network gone -> {ap_switch.BACK}",
             ]
             if not runs:
-                details = ap_switch.join_details(self, label, bool(ssid), details[2], card, home)
+                details = ap_switch.join_details(self, label, bool(ssid), details[2], act, home)
             return ActionResult(True, f"Join Wi-Fi network '{label}'{f' on the Wi-Fi card {card}' if card else ''}?",
                                 data={"own_ap": runs, "card": card, "label": label, **open_network.tick(self)}, details=details)
         if "connect" not in ap_switch.actions(self):
@@ -898,8 +898,8 @@ class NetworkOpsMixin:
                 or not target["type"].startswith("802-11-wireless"):
             return ActionResult(False, "no forgettable Wi-Fi network with that id "
                                        "(the AP profile is never removable)")
-        if ask and (act := self._nm_active(only=uuid)):
-            return ap_switch.forget_question(self, target["name"], act["device"])
+        if ask and (asked := ap_switch.forget_question(self, target["name"], uuid)):
+            return asked
         stack, err = self._net_op_lock("network-forget", target["name"])
         if err:
             return ActionResult(False, f"Cannot forget: {err}")

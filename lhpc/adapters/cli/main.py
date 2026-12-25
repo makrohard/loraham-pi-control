@@ -433,7 +433,8 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     asked = turn_on(card=view["card"]) if on else svc.network_ap_off(remove=act == "remove")
     if not asked.ok or asked.data.get("done"):
         return _render(asked)
-    new = None
+    view = svc.network_view()                               # what the question went by
+    new, runs = None, view["mode"] == "ap"
     if asked.data.get("make") and (new := _new_access_point(asked.data["ssid"])) is None:
         return 1
     warn = on_warning(view) if start else ""
@@ -456,9 +457,12 @@ def _network_ap(svc, act: str, yes: bool) -> int:
 def _network_look(svc, yes: bool) -> int:
     """`lhpc network --look`: the Network panel's look for the box's networks. It switches the access point off for a while,
     so it asks first in an SSH session that came in over it."""
+    from lhpc.core.ap_network import unread_refusal
     view = svc.network_view()
     if not view["authorized"]:
         return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
+    if not view["read"]:
+        return _render(unread_refusal("look for your networks"))
     if view["mode"] == "ap" and _ssh_device(view) == view["active"].get("device"):
         print("  [warn] this ends the SSH session you are in")
         if not yes and not _confirm("\nLook for your networks now? [y/N] "):

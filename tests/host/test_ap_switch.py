@@ -56,7 +56,8 @@ def _as_nmcli_reads(line):
 class _Pc:
     """The NetworkManager of a PC on HomeWiFi, one Wi-Fi card; `where` = the profile on each card, `on` the first card's.
     `ups`: what the next starts of the access point do ("ok" when it is empty); `secrets`: the passwords it stores, without
-    which a protected network does not start; `kept`: what the disk has while a change is only temporary; `mute`: whether it answers for its lists, "profiles" and "active", and for one "profile"."""
+    which a protected network does not start; `kept`: what the disk has while a change is only temporary; `mute`: what it does not answer:
+    its lists, "profiles", "active" and "devices", and one "profile"."""
 
     @property
     def on(self):
@@ -146,6 +147,8 @@ class _Pc:
                 return 0, "".join(f"{a}:{self.allowed}\n" for a in ACTIONS)
             case ["-t", "-f", "WIFI-HW,WIFI", "radio"]:
                 return 0, "enabled:disabled\n"
+            case ["-t", "-f", _, "device", "show"] if "devices" in self.mute:
+                return 8, ""
             case ["-t", "-f", _, "device", "show"]:
                 return 0, "\n".join(
                     f"GENERAL.DEVICE:{c}\nGENERAL.STATE:{self._of(c, 'state')}\nGENERAL.CONNECTION:"
@@ -717,6 +720,50 @@ def test_a_browser_on_the_access_point_ends_it_after_the_red_warning(pc, web, cs
     assert any("the only way to this box" in d.text and "To get back in" in d.text for d in asked.find("div", class_="depnote-bad"))
     assert c.post(f"/network/{op}", data=sent).status_code in (302, 303)
     assert _helper(svc)["ok"] and nm.on != HOTSPOT and (HOTSPOT in nm.profiles) is (op == "ap-off")
+
+
+@pytest.mark.parametrize("mute", ["active", "devices", "profiles"])
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+def test_off_and_remove_wait_while_networkmanager_does_not_say_what_is_on(pc, home, mute):
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    for remove in (False,) if home else (False, True):
+        nm.mute, svc._net_cap_cache = set(), None
+        assert svc._ap_profile()                                           # the page that has the button was read before
+        nm.mute = {mute}
+        res = svc.network_ap_off(remove=remove)
+        assert not res.ok and res.data == {"reason": "wifi-state-unread"}
+    nm.mute, svc._net_cap_cache = set(), None
+    assert svc.network_ap_off().data["runs"] is True
+
+
+@pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect"])
+def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_not_say_what_is_on(pc, web, csrf, op):
+    svc, nm, _ = pc
+    if op.startswith("ap-"):
+        _made(svc, nm)
+    c = web(service_factory=lambda: svc)
+    sent, before = {"_csrf": csrf(c), "uuid": HOME}, dict(nm.where)
+    nm.mute = {"active"}
+    svc._net_view_invalidate()
+    said = htmlq.parse(c.post(f"/network/{op}", data=sent, follow_redirects=True).get_data(as_text=True))
+    assert "NetworkManager did not say which Wi-Fi is on now. Try again in a minute" in " ".join(said.text.split())
+    assert not svc._net_pending_path().exists() and nm.did("down", "delete") == [] and nm.where == before
+    nm.mute = set()
+    asked, _form = _question(c, sent, f"/network/{op}")
+    assert "[warn]" in asked.text or asked.find("div", class_="depnote-bad")
+
+
+@pytest.mark.parametrize("answers_again", [True, False], ids=["the helper reads it", "the helper does not either"])
+def test_off_after_the_question_ends_the_access_point_also_without_an_answer(pc, answers_again):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT][AUTO] = "no"                                      # started once by hand
+    nm.mute = {"active"}
+    assert svc.network_ap_off(apply=True).summary == "Switching the access point off NOW"
+    if answers_again:
+        nm.mute = set()
+    assert _helper(svc)["ok"] and nm.did("down") and nm.on == HOME
 
 
 @pytest.mark.parametrize("carrier, warns", [("0", True), ("1", False)], ids=["cable out", "cable in"])
@@ -1877,6 +1924,24 @@ def test_switching_off_the_access_point_the_ssh_session_came_in_on_asks_first(cl
     assert rc == 1 and "ends the SSH session you are in" in out and "only way" not in out and not cli.asked()
     monkeypatch.setenv("SSH_CONNECTION", "192.168.7.9 50000 192.168.7.2 22")
     assert cli.run("--ap", action)[0] == 0 and cli.asked()
+
+
+@pytest.mark.parametrize("args", [("--ap", "off"), ("--ap", "remove"), ("--look",)], ids=" ".join)
+@pytest.mark.parametrize("silent", ["once", "always"])
+def test_the_command_ends_no_ssh_session_unasked_when_networkmanager_does_not_say_what_is_on(cli, monkeypatch, args, silent):
+    _put(cli)
+    monkeypatch.setenv("SSH_CONNECTION", "10.42.0.20 50000 10.42.0.1 22")
+    run = cli.nm.run
+
+    def answers(argv, *a, **kw):
+        res = run(argv, *a, **kw)
+        if silent == "once" and argv[-1] == "--active":
+            cli.nm.mute = set()
+        return res
+    monkeypatch.setattr(cli.svc._system.runner, "run", answers)
+    cli.nm.mute = {"active"}
+    rc, out = cli.run(*args, answer="n")
+    assert rc == 1 and not cli.asked() and ("ends the SSH session you are in" in out or "did not say which Wi-Fi is on" in out)
 
 
 def test_switching_on_the_access_point_that_runs_ends_no_ssh_session(cli, monkeypatch):

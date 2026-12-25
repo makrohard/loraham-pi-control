@@ -221,11 +221,10 @@ def own_ap_waits(svc) -> bool:
 BACK = "the box is back within about a minute: on a network it joins by itself, or as its own AP when none is in range"
 
 
-def join_details(svc, label: str, new: bool, find: str, card: str, its_card: bool) -> list:
+def join_details(svc, label: str, new: bool, find: str, act: dict, its_card: bool) -> list:
     """What the question before a join says while the box's own access point does not run on that card, or the box has none.
-    `its_card`: that access point's card is the one that joins."""
-    act, home = svc._nm_active(only=card), svc.network_supported()
-    view = svc.network_view()
+    `act`: what is on there now. `its_card`: that access point's card is the one that joins."""
+    home, view = svc.network_supported(), svc.network_view()
     alone = act and not view["ap_auto"] and not any(c["name"] != label for c in joins(view)) \
         and net_devices.only_connection(view["devices"], act["device"], set())
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
@@ -284,9 +283,15 @@ def _comes_back(view: dict) -> list:
     return [c["name"] for c in joins(view) if not c["active"]]
 
 
-def forget_question(svc, name: str, card: str) -> ActionResult:
-    """Asked before the network `name`, in use on `card`, is forgotten: what the box does then."""
-    view = svc.network_view()
+def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
+    """Asked before the network `name` is forgotten while the box uses it: what the box does then. None when it does not;
+    a refusal when NetworkManager does not say."""
+    listed = svc._nmcli(svc._NM_ACTIVE)[:2]
+    if listed[0] != 0:
+        return ap_network.unread_refusal(f"forget '{name}'")
+    if not (act := svc._nm_active(listed, only=uuid)):
+        return None
+    card, view = act["device"], svc.network_view()
     then = ("the box is back as its own AP then" if card == net_devices.wifi_card(svc) and own_ap_waits(svc) else
             "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
     here = [d for d in view["devices"] if net_devices.connects(d)]
@@ -354,8 +359,10 @@ def switch_off(svc, *, remove: bool, apply: bool) -> ActionResult:
         return ActionResult(False, "the box's own access point cannot be removed")
     svc._net_view_invalidate()
     view = svc.network_view()
+    if not ((view["read"] and view["ap"]) or apply):          # the question would warn of nothing
+        return ap_network.unread_refusal("remove the access point" if remove else "switch the access point off")
     on = view["mode"] == "ap"
-    if not (on or view["ap_auto"] or view["ap_gone"] or remove):
+    if view["read"] and not (on or view["ap_auto"] or view["ap_gone"] or remove):
         return ActionResult(True, "The access point is off already", data={"done": True})
     if not apply:
         return _off_question(svc, view, remove, on)
