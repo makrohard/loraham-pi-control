@@ -393,6 +393,14 @@ def test_an_answer_that_cannot_be_saved_is_told(box, monkeypatch):
     assert open_network.not_now(svc, CAMP).ok and open_network.questions(svc) == []
 
 
+def test_the_same_answer_again_does_not_write_the_file_again(box, monkeypatch):
+    svc = _camped(_opened(box), monkeypatch)
+    assert open_network.not_now(svc, CAMP).ok
+    write = create_autospec(open_network.runtime_fs.atomic_write)
+    monkeypatch.setattr(open_network.runtime_fs, "atomic_write", write)
+    assert open_network.not_now(svc, CAMP).ok and not write.called
+
+
 def test_not_now_after_the_box_has_left_the_network_says_that_home_asks_again(box, monkeypatch):
     svc = _camped(_opened(box), monkeypatch)
     assert [q["cidr"] for q in open_network.questions(svc)] == [CAMP]

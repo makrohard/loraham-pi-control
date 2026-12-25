@@ -293,8 +293,10 @@ def remember(svc, cidr: str) -> bool:
         svc._net_view_invalidate()
         now = [_entry(n) for n in networks(svc, svc.network_view()) if n["cidr"] == cidr]
         if now:
-            rec = [x for x in asked(svc) if x not in now] + now
-            runtime_fs.atomic_write(svc._paths, _asked_path(svc), json.dumps(rec[-_ASKED_KEPT:]), 0o600)
+            old = asked(svc)
+            rec = ([x for x in old if x not in now] + now)[-_ASKED_KEPT:]
+            if rec != old:
+                runtime_fs.atomic_write(svc._paths, _asked_path(svc), json.dumps(rec), 0o600)
         return bool(now)
     except Exception as exc:
         print(f"network-asked: not recorded ({exc})", flush=True)
