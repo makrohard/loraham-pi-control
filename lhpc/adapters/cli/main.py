@@ -479,8 +479,10 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
         return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
     hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"])]
     if not hit:
-        where = ", ".join(n["cidr"] for n in nets) or "none by cable or Wi-Fi"
-        return _render(ActionResult(False, f"This box is not in the network {cidr} now, but in: {where}") if cidr or not nets else
+        if not nets:
+            return _render(ActionResult(False, "This box is in no network by cable or Wi-Fi now"))
+        where = ", ".join(n["cidr"] for n in nets)
+        return _render(ActionResult(False, f"This box is not in the network {cidr} now, but in: {where}") if cidr else
                        ActionResult(True, f"Already open to every network this box is in: {where}"))
     if len(hit) > 1:
         return _render(ActionResult(False, "This box is in more than one network that something is closed to. Nothing was changed",

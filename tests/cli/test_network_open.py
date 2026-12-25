@@ -99,6 +99,13 @@ def test_an_argument_that_names_no_network_of_the_box_changes_nothing(box, args,
     assert rc != 0 and says in out and box.camp() == 0
 
 
+@pytest.mark.parametrize("args", [("--open",), ("--open", CAMP)])
+def test_a_box_without_a_network_says_so(box, args):
+    box.at(("cable", "eth0", "", ""))
+    rc, out = box.run(*args, "--yes")
+    assert rc == 1 and "in no network" in out and box.camp() == 0
+
+
 @pytest.mark.parametrize("lists, says", [({"apply": False}, "Press Apply"), ({"page": ("192.168.1.9/32",)}, "not open to any network yet")])
 def test_what_cannot_open_says_why(box, lists, says):
     box.lists(*(("10.0.0.0/8",) if "apply" in lists else ("192.168.1.9/32",)), **lists)
