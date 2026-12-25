@@ -97,12 +97,12 @@ def test_the_settings_rows_show_a_radios_own_tick(box):
 
 
 @pytest.mark.no_default_hardware                     # the list is really absent (conftest's baseline list off)
-def test_a_box_without_a_hardware_list_keeps_its_one_stack_wide_file(tmp_path):
-    (tmp_path / "config" / "stacks").mkdir(parents=True)
+def test_a_box_without_a_hardware_list_still_shows_an_older_versions_tick(tmp_path):
+    cfgmod.save_stack_config(Paths(runtime_root=tmp_path), "kiss", {f"autostart_{SERIAL}": "on"})
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    assert svc.save_config_bundle("kiss", values={f"autostart_{SERIAL}": "on"}).ok
-    assert _stored(tmp_path, "kiss.toml").get(f"autostart_{SERIAL}") == "on"
     assert next(o for o in svc.config_view("kiss")["optional"] if o["id"] == SERIAL)["autostart"] is True
+    assert not svc.save_config_bundle("kiss", values={f"autostart_{SERIAL}": "off"}).ok      # no radio would read it
+    assert _stored(tmp_path, "kiss.toml").get(f"autostart_{SERIAL}") == "on"
 
 
 def _gps_on(svc, monkeypatch, device):
