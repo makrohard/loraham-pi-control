@@ -377,6 +377,13 @@ def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None
                         next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
 
 
+def rules_off_again(svc, iface: str) -> str:
+    """After a start that failed: the firewall's AP rules, saved before it, go off again unless the access point's switch is
+    on. "" or what is left."""
+    left = ap_rules_follow(svc, False, iface, effective(svc)) if switched_on(svc) is None else None
+    return f"; {left.summary}" if left else ""
+
+
 def _saves_rules_first(svc, iface: str, cand: str) -> bool:
     """The gate saves the AP rules before it decides, unless they are saved, or are on for another access point. They follow
     the access point's switch, which took them off with itself; and while the firewall is off its clients get in without
@@ -617,8 +624,8 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
         outcome["error"] += drop_profile(svc, uuid)
     elif was or armed:
         outcome["error"] += put_back(svc, uuid, was, armed)
-    if rc and switched_on(svc) is None and (left := ap_rules_follow(svc, False, iface, approved)) is not None:
-        outcome["error"] += f"; {left.summary}"
+    if rc:
+        outcome["error"] += rules_off_again(svc, iface)
     return rc
 
 

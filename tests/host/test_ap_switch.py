@@ -940,9 +940,10 @@ def _rules(svc):
     return fw.ap_enabled, fw.ap_interface, fw.ap_cidr
 
 
+@pytest.mark.parametrize("way", ["the start", "the hand-over", "the profile", "the console's gate"])
 @pytest.mark.parametrize("before, kept", [("none", False), ("off", False), ("on", True)],
                          ids=["the first start", "a start after Off", "its switch is on"])
-def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypatch, before, kept):
+def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypatch, before, kept, way):
     """With them on, the firewall would let every address reach the console's port and the pages'."""
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
@@ -957,9 +958,31 @@ def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypa
         _made(svc, nm)
     if before == "off":
         assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
-    nm.ups = ["fails"]
-    assert (_on(svc) if before == "none" else _again(svc)).ok and not _helper(svc)["ok"]
+    first = {"ssid": "shack-pc", "psk": PSK} if before == "none" else {}
+    if way == "the start":
+        nm.ups = ["fails"]
+        assert svc.network_ap_now(apply=True, allow_console=False, **first).ok and not _helper(svc)["ok"]
+    else:
+        if way == "the hand-over":
+            monkeypatch.setattr(svc, "_net_hand_over", lambda *_a, **_k: "the disk is full")
+        elif way == "the console's gate":
+            monkeypatch.setattr(svc, "_net_console_gate", lambda: (False, "not verified", []))
+        else:                                                              # nothing can be stored in a profile
+            answer = nm._answer
+            monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if args[1] in ("modify", "edit") else answer(args))
+        switch = svc.network_ap_on if way == "the profile" else svc.network_ap_now
+        assert not switch(apply=True, allow_console=way == "the console's gate", **first).ok or (kept and way == "the profile")
     assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
+
+
+def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: False)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    res = _on(svc)
+    assert res.data["reason"] == "ap-rules-not-live" and _rules(svc) == (True, CARD, "10.42.0.0/24") and list(nm.profiles) == [HOME]
 
 
 @pytest.mark.parametrize("name", ["lhpc-ap", "lhpc-hotspot"])
