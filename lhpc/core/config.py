@@ -1596,7 +1596,7 @@ def _cert_days(value, field: str) -> int:
 def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=None,
                           remote_exposed=None, allowed_cidrs=None, dns_sans=None,
                           ip_sans=None, server_cert_days=None, client_cert_days=None,
-                          scheme=None, hold_lock=True) -> Path:
+                          scheme=None, hold_lock=True, pages=None) -> Path:
     """Persist DESIRED webserver settings into the runtime-local layer (git-ignored).
     Every supplied value is validated BEFORE any write (fail closed); a ``None`` argument
     means 'leave that key unchanged'. List fields are stored as comma-separated scalar
@@ -1604,7 +1604,7 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
     is never the source of truth for effective/exposed state. `hold_lock=False` skips the
     internal config_lock — the CALLER already holds it (same contract as
     `save_firewall_config`), which is what lets a read-union-save stay atomic without
-    self-contending."""
+    self-contending. `pages`: as `save_stackweb_configs`' `updates`, saved in the same write."""
     from . import validators
     patch: dict = {}
     if bind is not None:
@@ -1647,7 +1647,10 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
         # lock: saving scheme=http alone must still be refused when the stored access_mode — even
         # one another writer committed a moment ago — requires a client cert.
         _reject_http_with_cert_auth(paths, patch, "webserver")
-        return _write_local_tables(paths, path, {"webserver": patch})
+        tables = {"webserver": patch}
+        if pages:
+            tables["stackweb"] = _stackweb_tables_patch(paths, pages)
+        return _write_local_tables(paths, path, tables)
     if not hold_lock:
         return _write()
     with config_lock(paths):
@@ -1751,6 +1754,15 @@ def _stackweb_table_patch(paths: Paths, stack_id: str, *, mode=None, port=None, 
     return {f"{sid}_{k}": v for k, v in patch.items()}
 
 
+def _stackweb_tables_patch(paths: Paths, updates: dict) -> dict:
+    """`_stackweb_table_patch` of several stacks: `updates` maps stack_id -> its fields."""
+    cfg = load_config(paths)
+    table: dict = {}
+    for sid, fields in updates.items():
+        table.update(_stackweb_table_patch(paths, sid, cfg=cfg, **fields))
+    return table
+
+
 def _stackweb_cleared(page_ids) -> dict:
     """The patch that deletes the `[stackweb]` entries of `page_ids`."""
     return {sid + field: None for sid in page_ids for field in _STACKWEB_FIELDS}
@@ -1788,11 +1800,8 @@ def save_stackweb_configs(paths: Paths, updates: dict, hold_lock=True, drop=()) 
     path = paths.runtime_root / "config" / "local.toml"
 
     def _write():
-        cfg = load_config(paths)
-        table: dict = {}
-        for sid, fields in updates.items():
-            table.update(_stackweb_table_patch(paths, sid, cfg=cfg, **fields))
-        return _write_local_tables(paths, path, {"stackweb": {**_stackweb_cleared(drop), **table}})
+        return _write_local_tables(paths, path, {"stackweb": {**_stackweb_cleared(drop),
+                                                              **_stackweb_tables_patch(paths, updates)}})
     if not hold_lock:
         return _write()
     with config_lock(paths):

@@ -273,6 +273,20 @@ def test_a_busy_config_lock_opens_nothing(box, monkeypatch):
     assert _let_in(svc) == "error" and _lets_in(box) == {"console": [HOME]}
 
 
+def test_a_disk_that_fills_up_meanwhile_leaves_no_half_of_the_opening_saved(box, monkeypatch):
+    svc, write, written = _opened(box, pages={PAGE: (LOGIN, HOME)}), config._atomic_write, []
+
+    def full_after_one(paths, path, text, mode=0o644):
+        if written:
+            raise OSError(28, "No space left on device")
+        write(paths, path, text, mode)
+        written.append(path)
+    monkeypatch.setattr(config, "_atomic_write", full_after_one)
+    state = _let_in(svc)
+    saved = config.load_config(box.paths)
+    assert [CAMP in s.allowed_cidrs for s in (saved.webserver, saved.stackweb[PAGE])] == [state == "applied"] * 2
+
+
 def test_an_opened_network_counts_as_asked(box, monkeypatch):
     svc = _opened(box)
     monkeypatch.setattr(svc, "network_view", lambda: _view(("cable", "eth0", "192.168.1.5/24", ""), ("wifi", "wlan0", "192.168.7.50/24", "Camp")))

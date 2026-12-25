@@ -137,9 +137,8 @@ def let_in(svc, cidr: str, ip: str, names, approved, first: bool) -> tuple[str, 
             opens = {} if console is None else {"bind": "0.0.0.0", "remote_exposed": True, "allowed_cidrs": console}
             _config.save_webserver_config(
                 svc._paths, ip_sans=list(dict.fromkeys([*cfg.ip_sans, *([ip] if ip else [])])),
-                dns_sans=list(dict.fromkeys([*cfg.dns_sans, *(d for d in names if d)])), hold_lock=False, **opens)
-            for key, allowed in pages.items():
-                _config.save_stackweb_config(svc._paths, key, allowed_cidrs=allowed, hold_lock=False)
+                dns_sans=list(dict.fromkeys([*cfg.dns_sans, *(d for d in names if d)])), hold_lock=False,
+                pages={key: {"allowed_cidrs": allowed} for key, allowed in pages.items()}, **opens)
     except Exception as exc:
         return "error", f"console extension failed: {exc}"
     finally:
