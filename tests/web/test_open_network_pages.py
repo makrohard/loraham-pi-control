@@ -222,7 +222,9 @@ def home(tmp_path, monkeypatch, web, csrf):
 
         def see(self):
             """(the page, the question or None)"""
-            doc = parse(self.c.get("/").get_data(as_text=True))
+            got = self.c.get("/")
+            doc = parse(got.get_data(as_text=True))
+            assert got.status_code == 200 and doc.find("div", **{"data-card": "card-ws"})      # Home itself, with or without a question
             return doc, doc.by_id("new-network-1")
 
         def ask(self, answer, **form):
