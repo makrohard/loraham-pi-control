@@ -38,7 +38,8 @@ a `kill` hint instead ([safety model](architecture.md#safety-model)).
 - A start cut short (a power loss, say) before LHPC recorded the launch is not restored: nothing
   records it as LHPC-owned. Start it again after the reboot.
 - An explicit `lhpc stack stop` is the last word: the stack stays down across reboots even when
-  the stop could not verify the process gone; the next `stack start` makes it restorable again.
+  the stop could not verify the process gone (except a radio's daemon, `daemon@rN`: it may then be
+  started again); the next `stack start` makes it restorable again.
 - An optional service that was started on its own (e.g. the MeshCore web UI without its
   "auto-start with the stack" tick) is started again after its stack; one that was stopped stays
   stopped.
