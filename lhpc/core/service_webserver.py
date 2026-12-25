@@ -1180,7 +1180,7 @@ class WebserverOpsMixin:
 
     def _stack_web_saved_details(self, page_id: str, saved) -> list:
         """The lines shown after a page's proxy was saved: the warning when its upstream is reachable around the proxy,
-        and the proxy's URLs. The single and the bulk save share them."""
+        the proxy's URLs and whom it lets in. The single and the bulk save share them."""
         details: list = []
         view = self.stack_web_view(page_id)
         if view.get("bypassable"):
@@ -1191,6 +1191,8 @@ class WebserverOpsMixin:
                            "-> Firewall), or accept the exposure.")
         if saved.enabled:
             details += [f"  {u}" for u in _ws.stack_ui_urls(saved)]
+            if saved.remote:
+                details.append(f"  lets in: {', '.join(saved.allowed_cidrs)}{', without a login' * (saved.access_mode == 'no-auth')}")
         return details
 
     @invalidates_snapshot
@@ -1365,9 +1367,7 @@ class WebserverOpsMixin:
         except _SAVE_ERRORS as exc:
             return _not_saved("web-UI config", exc)
         self._invalidate_config()
-        details = [f"  {sid}: port {c.port}" + ("" if keeps_port[sid]
-                                                else " (assigned default)")
-                   for sid, c in candidates.items()]
+        details = [f"  {sid}: port {c.port}{'' if keeps_port[sid] else ' (assigned default)'}" for sid, c in candidates.items()]
         # Same post-save presentation as the single-stack path (shared helper).
         for sid, c in candidates.items():
             details += self._stack_web_saved_details(sid, c)

@@ -413,6 +413,16 @@ def test_a_console_back_on_loopback_names_the_pages_that_stay_open(box, mode, st
     assert "remote access to the console off" in res.summary and (PAGE in " ".join(res.details)) is stays
 
 
+@pytest.mark.parametrize("access", [LOGIN, NO_LOGIN])
+def test_a_page_that_is_opened_again_names_its_kept_networks(box, access):
+    svc = _opened(box, pages={PAGE: (access, HOME, "10.0.0.0/8")})
+    assert svc.stack_web_configure(PAGE, mode="local").ok
+    res = svc.stack_web_configure(PAGE, mode="lan", confirm=True, confirm_public=access == NO_LOGIN)
+    said = [line for line in res.details if "lets in" in line]
+    assert res.ok and len(said) == 1 and HOME in said[0] and "10.0.0.0/8" in said[0]
+    assert ("without a login" in said[0]) is (access == NO_LOGIN)
+
+
 # ---- before the switch
 
 def _switches(svc, monkeypatch):
