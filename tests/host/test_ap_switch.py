@@ -591,6 +591,7 @@ def test_an_access_point_whose_making_broke_off_is_made_anew(pc, point, path, fa
     assert svc.network_ap_now().data["make"]                                   # its password was never stored
     assert not svc.network_ap_now(apply=True, allow_console=False).ok and nm.did("up") == []
     assert _on(svc).ok and _helper(svc)["ok"] and nm.on == HOTSPOT
+    assert not left or ["connection", "delete", HOTSPOT] in nm.did("delete")    # by its uuid: a name can be another one's, too
     assert nm.profiles[HOTSPOT]["802-11-wireless.ssid"] == "shack-pc" and svc.network_ap_now().data.get("make") is None
 
 
@@ -637,6 +638,35 @@ def test_an_add_that_does_not_say_what_it_made_leaves_nothing(pc, adds):
     assert not res.ok and "Cannot create" in res.summary and list(nm.profiles) == [HOME] and spawned == []
     assert "could not be removed" not in res.summary
     assert not ap_network.unfinished(svc).exists()
+
+
+@pytest.mark.parametrize("fault", ["", "marker", "add"])
+def test_a_cable_connection_with_the_access_points_name_is_never_touched(pc, monkeypatch, fault):
+    svc, nm, spawned = pc
+    nm.profiles[CLUB] = before = {"connection.id": "lhpc-hotspot", AUTO: "yes"}
+    kept, answer = dict(before), nm._answer
+
+    def wired(args):
+        rc, out = answer(args)
+        return rc, re.sub(rf"^({CLUB}:lhpc-hotspot:)802-11-wireless", r"\g<1>802-3-ethernet", out, flags=re.M) if args[-2:] == ["connection", "show"] else out
+    nm._answer = wired
+    if fault == "marker":
+        write = runtime_fs.atomic_write
+        monkeypatch.setattr(runtime_fs, "atomic_write", lambda paths, target, *a, **kw: (_ for _ in ()).throw(OSError("no space left"))
+                            if target == ap_network.unfinished(svc) else write(paths, target, *a, **kw))
+    nm.adds = "fails" if fault == "add" else nm.adds
+    res = _on(svc)
+    assert nm.profiles.get(CLUB) == kept and nm.did("delete", "add", "modify") == []
+    assert not res.ok and spawned == [] and "lhpc-hotspot" in res.summary
+
+
+def test_a_start_that_cannot_be_recorded_deletes_nothing(pc, monkeypatch):
+    svc, nm, _ = pc
+    write = runtime_fs.atomic_write
+    monkeypatch.setattr(runtime_fs, "atomic_write", lambda paths, target, *a, **kw: (_ for _ in ()).throw(OSError("no space left"))
+                        if target == ap_network.unfinished(svc) else write(paths, target, *a, **kw))
+    res = _on(svc)
+    assert not res.ok and "no space left" in res.summary and nm.did("delete", "add") == []
 
 
 def test_a_restart_waits_while_networkmanager_does_not_say_whether_it_is_on(pc):

@@ -102,11 +102,14 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             return res if res.ok else _without_rules(svc, res, card, off)
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
-        if half_made and ap_network.drop_profile(svc, name):
+        if not ap and any(c["name"] == name for c in conns):    # `nmcli` finds it by that name, too
+            return ActionResult(False, f"Cannot switch the access point on: this box has another connection named '{name}'. "
+                                       "Give that one a different name first")
+        if ap and ap_network.drop_profile(svc, ap["uuid"]):
             return ActionResult(False, "Cannot switch the access point on: the profile of an earlier try could not be removed")
         uuid, why = _create(svc, ssid, card)
         if not uuid:
-            return ActionResult(False, f"Cannot create the access point: {why}{ap_network.drop_profile(svc, name)}")
+            return ActionResult(False, f"Cannot create the access point: {why}")
         res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True, now=now)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
@@ -174,7 +177,9 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
         "802-11-wireless-security.pmf", "disable"])
     svc._net_cap_cache = None
     m = re.search(r"\(([0-9a-f-]{36})\)", out or "")
-    return (m.group(1), "") if rc == 0 and m else ("", (err or out).strip()[:200])
+    if rc == 0 and m:
+        return m.group(1), ""
+    return "", (err or out).strip()[:200] + ap_network.drop_profile(svc, svc.HOTSPOT_PROFILE)
 
 
 def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login=(),
