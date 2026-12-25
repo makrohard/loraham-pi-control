@@ -396,6 +396,17 @@ def test_on_and_off_while_it_waits_need_no_question(switched):
     assert [(name, apply) for name, apply, _ in switched.calls] == [("off", False)]
 
 
+@pytest.mark.parametrize("over, warns", [({}, True), ({"devices": [_row("cable", "eth0", "192.168.1.5/24")]}, False),
+                                         ({"ap_auto": True}, False)], ids=["the only way", "a cable", "the access point waits"])
+def test_a_new_password_warns_when_a_wrong_one_would_leave_no_way_to_the_box(panel, csrf, over, warns):
+    """Nothing tries it before the next join, and then no page says so any more."""
+    home = {**NET, "uuid": "U1", "name": "HomeNet", "autoconnect": True, "password": "system", "card": ""}
+    panel(_view(**{**HOTSPOT, "ap_auto": False, "stored": [home], "devices": [_row("wifi", "wlan0", "192.168.1.4/24", network="HomeNet")], **over}))
+    doc = parse(panel.client.post("/network/password", data={"_csrf": csrf(panel.client), "uuid": "U1"}).get_data(as_text=True))
+    red = " ".join(e.text for e in doc.find("div") if "depnote-bad" in (e["class"] or "").split())
+    assert ("A wrong password shows only when the box joins 'HomeNet' again" in red and "has no connection" in red) is warns
+
+
 def test_off_while_it_waits_asks_when_the_box_could_be_gone_later(switched):
     switched.answers = {"off": {"runs": False, "warns": True}}
     assert "Yes, switch it off now" in switched("ap-off").get_data(as_text=True)

@@ -14,6 +14,8 @@
   Only what you had opened before opens; what has no certificate login (`no-auth`) is named in red first
 - LHPC names what stays open or opens again: after **Forget**, **Remove access point** and `lhpc webserver
   disable-remote`, at Enable of a radio whose page has no login, and when you save a stack page
+- **Off**, **Remove access point**, **Forget**, **Join**, **Change password** and Reboot warn when the box could be left
+  without a connection, now or after a restart
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused

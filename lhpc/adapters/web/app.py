@@ -2216,11 +2216,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return back
         if op == "password":
             uuid = request.form.get("uuid", "")
-            name = next((c["name"] for c in service.network_view()["stored"] if c["uuid"] == uuid), "")
+            view = service.network_view()
+            name = next((c["name"] for c in view["stored"] if c["uuid"] == uuid), "")
             res = service.network_password(uuid, request.form.get("psk", "")) if confirmed or not name else None
             if res is None or (name and not res.ok):
+                gone = _ap_switch.no_way_in(view, name)
                 return render_template("network_confirm.html", op_target=op, uuid=uuid, refused=res, question=f"Change the password of '{name}'?",
-                                       details=["It replaces the stored one in the system's own settings. The stored password is never shown.",
+                                       details=[*([f"[warn] A wrong password shows only when the box joins '{name}' again. {gone}."] if gone else []),
+                                                "It replaces the stored one in the system's own settings. The stored password is never shown.",
                                                 "What is connected stays connected. The box uses the new password at the next join."])
             flash(res.summary, "ok" if res.ok else "warn")
             return back
