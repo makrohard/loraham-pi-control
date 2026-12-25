@@ -219,9 +219,10 @@ def _device(kind, network="", address="192.168.1.4/24"):
     ("lhpc-hotspot", False, "client", [_wifi("Home")], [_device("cable")], "Home", ""),
     ("", False, "client", [_wifi("Home"), _wifi("Club", False)], [_device("wifi", "Club")], "Home", "The box does not join Club by itself: once"),
     ("", False, "client", [_wifi("Home"), _wifi("Club", False)], [_device("wifi", "Home"), _device("wifi", "Club")], "Home", "does not join Club by itself"),
+    ("", False, "client", [_wifi("Home"), _wifi("Club", False)], [_device("wifi", "Club"), _device("cable")], "Home", ""),
     ("lhpc-ap", False, "client", [_wifi("Home"), _wifi("Club", False)], [_device("wifi", "Club")], "Home", ""),
 ], ids=["last network", "last network, no access point", "VPN and a dead cable", "another network", "another network on a card that is gone",
-        "access point waits", "access point runs", "cable", "on one that it does not join by itself", "that one on a second card", "its own access point is back after a restart"])
+        "access point waits", "access point runs", "cable", "on one that it does not join by itself", "that one on a second card", "and a cable that NetworkManager does not name", "its own access point is back after a restart"])
 def test_the_warning_that_no_way_into_a_network_is_left(ap, auto, mode, stored, devices, goes, warns):
     view = {"ap": ap, "ap_auto": auto, "mode": mode, "home": ap == "lhpc-ap", "stored": stored, "devices": devices}
     why = ap_switch.no_way_in(view, goes)
