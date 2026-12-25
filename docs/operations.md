@@ -181,8 +181,9 @@ a [backup](#backup--restore) holds all of it.
 
 - No command prints a stored password, and none reaches a log, flash message or the JSON API (`/api/…`);
   from a shell on the Pi, read the file itself.
-- The console shows a stored password only in the stack page's Password section, masked behind
-  *Show* and a copy button (a file that is not `0600` shows a reason instead).
+- The console shows a stored password only in the stack page's Password section, masked, with an
+  eye to show it and a copy button (a file that is not `0600` shows a reason instead).
+- A password you type (a backup's, a Wi-Fi's) is hidden; the eye in its field shows it, and sending the form hides it.
 - A generic Settings save never changes a stack password: MeshCom's is renewed through the HMAC
   actions ([stacks/meshcom.md](stacks/meshcom.md)); an app's own password is edited in its file,
   with the command that section prints. Which file each stack uses is in its stack page.

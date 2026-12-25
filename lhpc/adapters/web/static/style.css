@@ -333,7 +333,7 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
                    border-radius: 6px; }
 .cmdbox .copybtn:hover { background: var(--line); color: var(--ink); }   /* neutral, not the blue of button:hover */
 .cmdbox pre { padding-right: 5rem; }
-/* A stored password shows as discs until `Show` removes the class. A browser without text-security shows the text. */
+/* A stored password shows as discs until the eye removes the class. A browser without text-security shows the text. */
 .secretbox pre.masked { -webkit-text-security: disc; text-security: disc; }
 /* One flex row, so the gap stays when the copy button changes its text to "copied". */
 .secretbox .secretbtns { position: absolute; top: .3rem; right: .3rem; display: flex; gap: .75rem; }
@@ -343,10 +343,34 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
                         border-radius: 6px; }
 .secretbox .copybtn:hover, .secretbox .revealbtn:hover { background: var(--line); color: var(--ink); }
 .secretbox pre { padding-right: 12rem; }
+/* The eye of a show button (_macros.html `eye`), open or crossed. */
+.revealbtn svg { display: block; width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.6;
+                 stroke-linecap: round; stroke-linejoin: round; }
+.revealbtn circle { fill: currentColor; }
+.revealbtn .crossed, .revealbtn.on .open { display: none; }
+.revealbtn.on .crossed { display: block; }
+.revealbtn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.secretbox .revealbtn svg { width: 1.2rem; height: 1.2rem; }
+/* A password field with the eye inside its right end; the typed text ends before it. Edge's own eye is off. */
+.pwfield { display: inline-flex; position: relative; max-width: 100%; vertical-align: middle; }
+.pwfield input[type] { flex: 1 1 auto; min-width: 0; padding-right: 2.6rem; }
+.pwfield input::-ms-reveal { display: none; }
+.pwfield .revealbtn { position: absolute; top: 0; right: 0; bottom: 0; width: 2.4rem; padding: 0 .45rem; border: 0;
+                      background: none; color: var(--muted); }
+.pwfield .revealbtn:hover { background: none; color: var(--ink); }
+.pwfield .revealbtn:focus-visible { outline-offset: -3px; }
+.net .fields .pwfield { width: 100%; }
+form.act > .pwfield { margin-right: .7rem; }
 /* Phone: the buttons stand below the value instead of over it, and are larger. */
 @media (max-width: 480px) {
   .secretbox .secretbtns { position: static; margin-top: .5rem; gap: 1rem; flex-wrap: wrap; }
   .secretbox pre { padding-right: .6rem; }
+  .secretbox .revealbtn svg { width: 1.5rem; height: 1.5rem; }
+  .pwfield { min-height: 2.75rem; }
+  .pwfield input[type] { padding-right: 3rem; }
+  .pwfield .revealbtn { width: 2.75rem; padding: 0 .6rem; }
+  .dptab .pwfield { width: 100%; max-width: 24rem; }
+  form.act > .pwfield { margin-bottom: .5rem; }
   .secretbox .copybtn, .secretbox .revealbtn { font-size: .85rem; padding: .55rem .9rem;
                                                min-height: 2.75rem; }
 }

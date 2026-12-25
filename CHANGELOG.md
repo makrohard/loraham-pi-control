@@ -58,7 +58,7 @@
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
   answered "Bad Request" before
 - "No enabled radio in the hardware list": its "configure" link opens the Hardware page
-- "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
+- The copy button of a stack's password, on a console opened over plain `http`, copies the password, not the dots that hide it
 - Saving the +20 dBm permission stays on the radio it was saved for; on a box with two radios it went to the first one's
   switch, where the save looked undone
 - The Webserver Monitor names the box's saved address with `http://` when the console is set to plain `http`
@@ -121,6 +121,8 @@
 - A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
 - The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
   most they looked like any other button
+- Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
+  stored stack passwords have the same eye, and their copy button is always called "copy"
 
 How to fix
 

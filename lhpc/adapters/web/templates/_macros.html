@@ -274,11 +274,24 @@
 {% endif %}
 {% endmacro %}
 
+{# The eye of a show button: open = a press shows the password, crossed (class `on`) = a press hides it. #}
+{% macro eye() %}
+{% set lids = '<path d="M1.8 12Q12 -1.4 22.2 12Q12 25.4 1.8 12Z"/><circle cx="12" cy="12" r="4"/>'|safe -%}
+<svg class="open" viewBox="0 0 24 24" aria-hidden="true">{{ lids }}</svg><svg class="crossed" viewBox="0 0 24 24" aria-hidden="true">{{ lids }}<path d="M4 20.8L20 3.2"/></svg>
+{%- endmacro %}
+
+{# A field where a password is typed, with the eye at its right end: every such field uses it. Empty and hidden when the page
+   opens, hidden again when its form is sent (copy.js). Without scripts it is a plain password field: copy.js unhides the button. #}
+{% macro pwfield(id, name, attrs={}) %}
+<span class="pwfield"><input type="password" id="{{ id }}" name="{{ name }}" value="" autocapitalize="none" spellcheck="false"{{ attrs|xmlattr }}>
+  <button type="button" class="revealbtn" data-reveal="{{ id }}" title="Show the password" aria-label="Show the password" hidden>{{ eye() }}</button></span>
+{%- endmacro %}
+
 {# A stored password, shown on the authenticated page with a copy button (same copy.js wiring as
    cmdbox: `.copybtn` + `data-copy`). The value appears here and NOWHERE else — never in a flash,
    a marker, a log or a JSON API. #}
 {% macro secretbox(id, text) %}
-{# The element holds the real value and CSS renders it as discs. `Show` unmasks it, which also
+{# The element holds the real value and CSS renders it as discs. The eye unmasks it, which also
    makes an ordinary select + Ctrl+C yield the value (a selection copies what is RENDERED, so it
    yields the mask while masked); the copy button works either way. Not a secrecy boundary — the
    page is already authenticated and `no-store`, and the value must be in the DOM to be copyable
@@ -286,8 +299,8 @@
 <div class="cmdbox secretbox">
   <pre class="next masked" id="{{ id }}">{{ text }}</pre>
   <div class="secretbtns">
-    <button type="button" class="revealbtn" data-reveal="{{ id }}" title="Show the password">◉ show</button>
-    <button type="button" class="copybtn" data-copy="{{ id }}" title="Copy password">⧉ copy password</button>
+    <button type="button" class="revealbtn" data-reveal="{{ id }}" title="Show the password" aria-label="Show the password">{{ eye() }}</button>
+    <button type="button" class="copybtn" data-copy="{{ id }}" title="Copy password">⧉ copy</button>
   </div>
 </div>
 {% endmacro %}

@@ -2497,12 +2497,14 @@ def test_password_section_shows_the_stored_value_and_an_edit_command(tmp_path, w
     doc = parse(body)
     section = doc.by_id("stack-password-graywolf")
     assert section is not None and any(s.text == "Password" for s in doc.within(section).find("summary"))
-    # MASKED on screen by CSS; `Show` (the reveal script's `data-reveal` hook) unmasks it so the
+    # MASKED on screen by CSS; the eye (the reveal script's `data-reveal` hook) unmasks it so the
     # value becomes selectable text, and the copy button reads the element's real text either way.
     box = doc.by_id("uipw-graywolf")
     assert box.tag == "pre" and box.has_class("masked") and box.text == "s3cret-shown-here"
-    assert doc.find("button", **{"data-reveal": "uipw-graywolf"})
-    assert "copy password" in body and f"nano {f}" in body
+    [eye] = doc.find("button", **{"data-reveal": "uipw-graywolf"})
+    assert eye["aria-label"] == "Show the password" and not eye.has_attr("hidden")
+    [copy] = doc.find("button", **{"data-copy": "uipw-graywolf"})
+    assert copy.text.split()[-1] == "copy" and "password" in copy["title"].lower() and f"nano {f}" in body
     assert "cat " + str(f) not in body and "not shown" not in body and "on purpose" not in body
     assert body.count("s3cret-shown-here") == 1          # the value appears ONLY in the secretbox
 

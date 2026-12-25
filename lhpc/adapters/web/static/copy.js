@@ -32,16 +32,24 @@
     });
   }
 
-  // Reveal/hide a masked secret: drops the class CSS masks with, so the value becomes ordinary
-  // selectable text (a hand selection copies what is rendered, so it needs the mask gone).
+  // The eye: shows or hides a password. In a field that is typed in it changes the field's type, and the form's submit
+  // hides it again. A stored one loses the class CSS masks with, so the value becomes ordinary selectable text (a hand
+  // selection copies what is rendered, so it needs the mask gone).
   function wireReveal(btn) {
-    btn.addEventListener("click", function () {
-      var pre = document.getElementById(btn.getAttribute("data-reveal"));
-      if (!pre) return;
-      var shown = pre.classList.toggle("masked") === false;
-      btn.textContent = shown ? "◉ hide" : "◉ show";
-      btn.title = shown ? "Hide the password" : "Show the password";
-    });
+    var el = document.getElementById(btn.getAttribute("data-reveal"));
+    if (!el) return;
+    var field = el.tagName === "INPUT";
+    function show(on) {
+      if (field) el.type = on ? "text" : "password"; else el.classList.toggle("masked", !on);
+      btn.classList.toggle("on", on);
+      btn.title = on ? "Hide the password" : "Show the password";
+      btn.setAttribute("aria-label", btn.title);
+    }
+    btn.addEventListener("click", function () { show(!btn.classList.contains("on")); });
+    if (field) {
+      btn.hidden = false;
+      el.form.addEventListener("submit", function () { show(false); });
+    }
   }
 
   function init(root) {

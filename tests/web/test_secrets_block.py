@@ -32,9 +32,14 @@ def test_the_block_shows_the_text_the_create_form_and_the_upload_form(web, monke
     assert [(i.attrs.get("type"), i.attrs["name"]) for i in seg.find("input")] == [
         ("hidden", "_csrf"), ("hidden", "progress"), ("password", "password"), ("password", "password_again"),
         ("hidden", "_csrf"), ("file", "file"), ("password", "password")]
-    assert [b.text.strip() for b in seg.within(down).find("button")] == ["Create Backup"] and not seg.find("a")
-    assert [b.text.strip() for b in seg.within(up).find("button")] == ["Show restore plan"]
+    assert [b.text.strip() for b in seg.within(down).find("button", type="submit")] == ["Create Backup"] and not seg.find("a")
+    assert [b.text.strip() for b in seg.within(up).find("button", type="submit")] == ["Show restore plan"]
     assert "(up to 1 GB; bigger: lhpc restore on the box)" in seg.text
+    # each password field has its own eye, which waits hidden for the script
+    typed = seg.find("input", type="password")
+    eyes = [b for b in seg.find("button") if b["data-reveal"]]
+    assert len({i["id"] for i in typed}) == 3 and [b["data-reveal"] for b in eyes] == [i["id"] for i in typed]
+    assert all(b["type"] == "button" and b.has_attr("hidden") and b["aria-label"] == "Show the password" for b in eyes)
 
 
 @pytest.mark.parametrize("url", ["/stacks", "/stacks/controller/menu/controller-backup"])

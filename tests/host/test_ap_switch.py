@@ -938,6 +938,21 @@ def test_a_refused_access_point_asks_again_with_the_tick_as_it_was_set(pc, web, 
     assert fields["allow_console"] is typed
 
 
+@pytest.mark.parametrize("to, sent, limits", [
+    ("/network/ap-on", {}, ("8", "63", True)), ("/network/connect", {"ssid": "Club"}, (None, None, False)),
+    ("/network/password", {"uuid": HOME}, ("8", "64", True))])
+def test_a_wifi_password_is_typed_hidden_with_an_eye_to_show_it(pc, web, csrf, to, sent, limits):
+    svc, *_ = pc
+    c = web(service_factory=lambda: svc)
+    asked, _fields = _question(c, {"_csrf": csrf(c), **sent}, to)
+    form = asked.within(asked.find("form", action=to)[0])
+    [psk] = form.find("input", name="psk")
+    assert psk["type"] == "password" and (psk["minlength"], psk["maxlength"], psk.has_attr("required")) == limits
+    assert [f for f in asked.find("label") if f["for"] == psk["id"]]
+    [eye] = form.find("button", **{"data-reveal": psk["id"]})
+    assert eye["type"] == "button" and eye.has_attr("hidden") and eye["aria-label"] == "Show the password"
+
+
 def test_the_question_before_a_join_on_a_pc_says_what_is_open_without_a_login_once(pc, web, csrf):
     svc, *_ = pc
     _, label = _without_login(svc, "local-open-remote-auth", "no-auth")

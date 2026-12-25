@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import cmdbox %}
+{% from "_macros.html" import pwfield, cmdbox %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi', 'autojoin': 'Auto-join', 'password': 'Change Wi-Fi password', 'look': 'Look for networks'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
 {# The one tick, right under what it would open. `without_login` tells the last step that this was shown. #}
@@ -56,8 +56,8 @@
               <input type="text" name="ssid" id="network-ap-ssid" value="{{ plan.ssid }}" maxlength="32" autocomplete="off"
                      spellcheck="false" required>
               <label for="network-ap-psk">Password</label>
-              <input type="text" name="psk" id="network-ap-psk" value="" minlength="8" maxlength="63" autocomplete="off"
-                     autocapitalize="none" spellcheck="false" placeholder="8 characters or more" required>
+              {{ pwfield("network-ap-psk", "psk", {"minlength": 8, "maxlength": 63, "autocomplete": "off",
+                         "placeholder": "8 characters or more", "required": ""}) }}
             {% endif %}
             {% if not plan.without_login %}
               <label class="wide"><input type="checkbox" name="allow_console" value="1"{% if plan.allow_console %} checked{% endif %}>
@@ -89,11 +89,8 @@
           <input type="hidden" name="uuid" value="{{ uuid }}">
           <input type="hidden" name="card" value="{{ card }}">
           {% if not uuid %}
-            <label>Wi-Fi password
-              <input type="password" name="psk" autocomplete="off"
-                     aria-label="Wi-Fi password"
-                     placeholder="leave empty for an open network">
-            </label>
+            <label for="network-join-psk">Wi-Fi password</label>
+            {{ pwfield("network-join-psk", "psk", {"autocomplete": "off", "placeholder": "leave empty for an open network"}) }}
           {% endif %}
           {% if without_login %}
             {{ no_login(without_login, 'in this Wi-Fi', 'allow console from that network', false,
@@ -107,8 +104,8 @@
           <input type="hidden" name="uuid" value="{{ uuid }}">
           <div class="fields">
             <label for="network-new-psk">New password</label>
-            <input type="password" name="psk" id="network-new-psk" minlength="8" maxlength="64" autocomplete="off"
-                   placeholder="8 characters or more" required>
+            {{ pwfield("network-new-psk", "psk", {"minlength": 8, "maxlength": 64, "autocomplete": "off",
+                       "placeholder": "8 characters or more", "required": ""}) }}
           </div>
           <button type="submit" class="warnbtn" data-busy-label="Changing…">Yes, change it</button>
         {% elif op_target not in ('ap', 'ap-on') %}
