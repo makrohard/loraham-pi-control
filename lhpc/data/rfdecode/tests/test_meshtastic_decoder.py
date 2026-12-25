@@ -10,6 +10,7 @@ from Cryptodome.Cipher import AES
 from meshtastic.protobuf import (
     channel_pb2,
     deviceonly_pb2,
+    localonly_pb2,
     mesh_pb2,
     portnums_pb2,
 )
@@ -70,6 +71,30 @@ def test_longfast_default_key_hashes_to_eight_and_opens_the_recorded_frame(tmp_p
     r = decode("k", G2_ROUTING_ACK)
     assert r["status"] == "ok" and r["kind"] == "routing" and "ack" in r["decoded"]
     assert r["peer"] == "!a2e9aed8 → !9ee3dad0" and r["decoded"].startswith("[LongFast]")  # rule-10: the decoded line is for people; the typed peer is asserted beside it
+
+
+# By number, from the pinned firmware's DisplayFormatters.cpp; number 2 (VERY_LONG_SLOW) has no name there.
+FIRMWARE_PRESETS = ["LongFast", "LongSlow", "Invalid", "MediumSlow", "MediumFast", "ShortSlow", "ShortFast", "LongMod",
+                    "ShortTurbo", "LongTurbo", "LiteFast", "LiteSlow", "NarrowFast", "NarrowSlow", "TinyFast",
+                    "TinySlow", "MediumTurbo"]
+
+
+@pytest.mark.parametrize("preset, name", [*enumerate(FIRMWARE_PRESETS), (17, "Invalid"), (None, "Custom")])
+def test_an_unnamed_channel_is_hashed_as_the_nodes_modem_preset(tmp_path, preset, name):
+    prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY),
+                              ("", TEST_KEY, channel_pb2.Channel.Role.SECONDARY)])
+    cfg = localonly_pb2.LocalConfig()
+    cfg.lora.use_preset = preset is not None
+    if preset:
+        cfg.lora.modem_preset = preset
+    (tmp_path / "prefs" / "config.proto").write_bytes(cfg.SerializeToString())
+    d = mesh_pb2.Data(portnum=portnums_pb2.TEXT_MESSAGE_APP, payload=b"hello")
+    decode = dec.make_decoder(prefs)
+    for key, label in ((LONGFAST_KEY, name), (TEST_KEY, "ch1")):
+        ct = _encrypt(key, 42, 0x11223344, d.SerializeToString())
+        r = decode("k", _line(bytes=ct.hex(), channel=_channel_hash(name, key), **{"from": 0x11223344}, id=42,
+                              size=len(ct), to=0xFFFFFFFF))
+        assert r["status"] == "ok" and r["decoded"] == f"[{label}] hello"
 
 
 def test_a_generated_channel_key_decodes_text_position_and_nodeinfo(tmp_path):

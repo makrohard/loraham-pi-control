@@ -27,6 +27,8 @@
   of telling you to repair or remove a configuration file
 - Ctrl-C during `lhpc build`, `install`, `update` or `test` also ends the build, test or download step that runs; before,
   it went on in the background
+- The RF log of Meshtastic decodes the default channel also with another modem preset than LongFast; before, it said that
+  there is no key
 
 ## 0.17.3
 
