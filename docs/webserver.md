@@ -410,8 +410,9 @@ success only once the listeners match the desired exposure.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
   setting was in an earlier Apply and the console did not restart nginx three times in the last minute; else nginx stays
-  as it is and the message says to press Apply. On the command line `lhpc hardware remove` names `lhpc webserver apply`
-  as the next step while nginx may still have a page of the radio.
+  as it is and the message says to press Apply. Enable names each page that is open again without a login, and its
+  networks. On the command line `lhpc hardware remove` names `lhpc webserver apply` as the next step while nginx may
+  still have a page of the radio.
 - **Renew server certificate in the console**: it also requests an immediate reload of a running nginx, for the new
   certificate. Saved settings that wait for an Apply keep waiting. If the reload command fails, the message says so;
   press Apply then.

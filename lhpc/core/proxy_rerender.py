@@ -200,6 +200,13 @@ PRESS_APPLY_LATER = ("Wait a minute, then press Apply on the Webserver page: ngi
                      "minute.")
 
 
+def _without_login(svc) -> dict:
+    """{page id: its networks} of the stack pages that nginx was last proven to serve to a network without a login."""
+    from .webserver import read_applied
+    return {p.get("stack_id"): p.get("allowed_cidrs") or [] for p in read_applied(svc._paths).get("proxies", [])
+            if isinstance(p, dict) and p.get("remote") and p.get("access_mode") == "no-auth"}
+
+
 def follow(svc) -> str:
     """After a radio was switched or removed: nginx follows, by an automatic Apply. A note for the operator, "" when
     there is nothing to say. It never raises: the radio change itself is done. It runs in a web request, so it does not
@@ -215,11 +222,14 @@ def follow(svc) -> str:
             return ""
         if webserver_restart.pause_s(svc._paths):
             return PRESS_APPLY_LATER
+        before = _without_login(svc)
         res = svc.webserver_apply(automatic=True, wait=False)
     except Exception as exc:
         return f"Its web pages were not changed: {type(exc).__name__}: {exc}"
     if res.ok:                                         # an allowed gate can carry a warning and its command
-        return " ".join([*res.details, *(f"Run: {c}" for c in res.next_commands)])
+        opened = [f"{getattr(svc.web_page(k), 'label', k)} is open again without a login to {', '.join(nets)}."
+                  for k, nets in _without_login(svc).items() if k not in before]
+        return " ".join([*opened, *res.details, *(f"Run: {c}" for c in res.next_commands)])
     if res.data.get("reason") == "waits":
         return PRESS_APPLY
     if res.data.get("reason") == "restart-pause":

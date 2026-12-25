@@ -11,7 +11,7 @@ import pytest
 
 import nginx_fixture
 import radios_fixture
-from lhpc.core import proxy_rerender, radio_start, radios, webserver
+from lhpc.core import config, proxy_rerender, radio_start, radios, webserver
 from lhpc.core.probes.backends import CommandResult
 from lhpc.core.services import ControllerService
 from nginx_fixture import PUBLIC
@@ -91,6 +91,17 @@ def test_a_disabled_radios_page_goes_and_comes_back_with_the_radio(two):
     assert two.nginx.nginx_calls().count("nginx -s reload") == 1
     assert two.switch("r3", True) == "r3 enabled"
     assert two.served() == {8445: False, 8446: False}
+
+
+def test_a_radio_that_is_enabled_again_names_its_page_without_a_login(two):
+    """The page opens to its networks at once; the other radio's page, also without a login, was open all the time."""
+    for page in (R1, R3):
+        config.save_stackweb_config(two.paths, page, access_mode="no-auth")
+    two.apply()
+    assert two.switch("r3", False) == "r3 disabled"
+    said = two.switch("r3", True)
+    assert two.served() == {8445: False, 8446: False}
+    assert "r3 enabled" in said and "without a login to 192.168.1.0/24" in said and "@r3" in said and "@r1" not in said
 
 
 @pytest.mark.parametrize("change", ["switch", "remove"])
