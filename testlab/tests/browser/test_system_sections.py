@@ -35,6 +35,14 @@ def box(flask_page):
     return make
 
 
+def _fold(page, section):
+    """A user's click on a section's line, until the page has handled it: `open` changes at once, the event comes later."""
+    page.evaluate("""s => { window.__toggled = new Promise(done => document.querySelector(s)
+                         .addEventListener('toggle', () => done(true), {once: true})); }""", section)
+    page.locator(section + " > summary").click()
+    page.evaluate("() => window.__toggled")
+
+
 @pytest.mark.parametrize("open_ids, at_load, per_minute", [
     ((), {"/api/health"}, {"/api/health": 1}),
     (("sys-health", "sys-managed"), {"/api/health"}, {"/api/health": 1}),                         # the box itself is folded
@@ -62,14 +70,12 @@ def test_a_section_opened_or_folded_changes_the_requests_at_once(box):
     page.locator("#sys-managed > summary").click()                                # the poll runs on, GPS joins it
     page.wait_for_function("() => document.getElementById('sys-gps-state').textContent === '3D fix'")
     assert set(asked()) == {"/api/gps"}
-    page.locator("#sys-managed > summary").click()
-    page.wait_for_function("() => document.getElementById('sys-gps-pin').textContent === 'GNSS'")
+    _fold(page, "#sys-managed")
     assert set(asked()) == {"/api/gps/state"}
-    page.locator("#sys-health > summary").click()
-    page.wait_for_function("() => !document.getElementById('sys-health').open")
+    assert _pill(page, "#sys-gps-pin") == ("GNSS", "plain")                       # the answer names no state
+    _fold(page, "#sys-health")
     assert set(asked()) == {"/api/health?pins=1"}
-    page.locator("#sysbox > summary").click()
-    page.wait_for_function("() => !document.getElementById('sysbox').open")
+    _fold(page, "#sysbox")
     assert set(asked()) == {"/api/health"}
 
 
