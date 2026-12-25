@@ -1556,6 +1556,19 @@ def test_gate_pending_marker_cleared_once_the_gate_lets_an_apply_run(tmp_path, m
     assert svc.webserver_apply_complete_pending() is None             # no background retry
 
 
+def test_a_deferred_apply_refused_for_a_port_in_use_is_not_retried_in_the_background(tmp_path, monkeypatch):
+    # Another program took the port while the Apply waited for the firewall: one refusal, then the operator's own Apply.
+    from lhpc.core.probes.backends import Listener
+    fw = {"config_ok": True, "live_ok": False}
+    svc = _svc_gate_pending(tmp_path, monkeypatch, fw)
+    assert not svc.webserver_apply().ok and svc.webserver_apply_pending()
+    fw["live_ok"] = True
+    svc._system.procfs.listeners.append(Listener("ipv4", "0.0.0.0", 8443, 5, uid=os.getuid() + 1))
+    assert svc.webserver_apply_complete_pending().data["reason"] == "port-in-use"
+    assert not svc.webserver_apply_pending()
+    assert svc.webserver_apply_complete_pending() is None
+
+
 @pytest.mark.contract
 @pytest.mark.safety("firewall-fail-closed")
 def test_gate_pending_completion_never_applies_a_changed_policy(tmp_path, monkeypatch):

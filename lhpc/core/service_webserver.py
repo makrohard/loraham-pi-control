@@ -1958,6 +1958,7 @@ class WebserverOpsMixin:
         if automatic and not self._ws_confirmed(policy):
             return ActionResult(False, "other web server settings are saved and not applied", data={"reason": "waits"})
         if (refused := self._ws_port_refusal(config.webserver, proxies)) is not None:
+            self._ws_apply_pending_clear()            # a deferred Apply that is refused is not retried in the background
             return refused
         # With the managed firewall installed, a new or wider listener beyond loopback waits until it is protected. The
         # config is saved already: only the activation is gated.
