@@ -60,6 +60,8 @@ def _nothing(monkeypatch, tmp_path):
 def _open_nmea_pane(page):
     page.wait_for_function("() => document.getElementById('gps-mon-state').textContent === '3D fix'", timeout=15000)
     page.click("#gps-nmea-btn")
+    page.click("#gps-nmea-close")                                           # opened again while the first one is out
+    page.click("#gps-nmea-btn")
 
 
 def _managed_open(page):

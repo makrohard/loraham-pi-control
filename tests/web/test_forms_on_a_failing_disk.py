@@ -48,9 +48,10 @@ def _settings(root):
 def test_a_job_that_cannot_start_says_why(tmp_path, client, csrf, monkeypatch, url, fields, code):
     token = csrf(client)
     before = _settings(tmp_path)
-    monkeypatch.setattr(ControllerService, "is_installed", lambda *_a, **_k: True)              # for the daemon's start
-    monkeypatch.setattr(ControllerService, "start_readiness", lambda *_a, **_k: ([], []))
-    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda *_a, **_k: {"block": [], "warn": []})
+    if fields.get("op") == "start":                                  # the daemon can start: only its file cannot be written
+        monkeypatch.setattr(ControllerService, "is_installed", lambda *_a, **_k: True)
+        monkeypatch.setattr(ControllerService, "start_readiness", lambda *_a, **_k: ([], []))
+        monkeypatch.setattr(ControllerService, "install_dep_gate", lambda *_a, **_k: {"block": [], "warn": []})
     _broken(monkeypatch, code)
     r = client.post(url, data={"_csrf": token, **fields})
     with client.session_transaction() as s:
