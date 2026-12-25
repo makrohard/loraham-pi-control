@@ -359,6 +359,7 @@ def gates():
     did["ap"] = [status, svc.network_view()["mode"], doc.text]
     for tick in ("1", "0"):
         reset()
+        assert svc.webserver_expose(["10.9.0.0/24"], confirm=True).ok and svc.webserver_apply().ok
         was = svc.config().webserver
         join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
         join |= {"ssid": "demo-guest", "allow_console": tick}
@@ -369,7 +370,8 @@ def gates():
                               sorted({*now.ip_sans} - {*was.ip_sans}),
                               [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]]
     reset()                                                      # a console without a login: the red box, and its tick
-    assert svc.webserver_configure(access_mode="no-auth", confirm_public=True).ok
+    assert svc.webserver_expose(["10.9.0.0/24"], confirm=True).ok
+    assert svc.webserver_configure(access_mode="no-auth", confirm_public=True).ok and svc.webserver_apply().ok
     join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
     asked = ask("POST", "/network/connect", {**join, "ssid": "demo-guest"})[1]
     confirm = next(s for a, s in buttons(asked) if a == "/network/connect")

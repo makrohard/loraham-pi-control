@@ -10,6 +10,7 @@ import types
 
 import htmlq
 import network_actions
+import nginx_fixture
 import pytest
 import radios_fixture
 from interrupts import FAILURES, durable_writes, run_interrupted
@@ -391,7 +392,7 @@ def test_the_tick_opens_the_console_to_the_access_points_network(pc, monkeypatch
     svc, _, _ = pc
     opened = []
 
-    def extend(cidr, ip="", extra_dns=(), without_login=False):
+    def extend(cidr, ip="", extra_dns=(), **kw):
         opened.append((cidr, ip, list(svc._paths.under("state").glob("network-psk-*"))))       # the password is gone by then
         return "applied", "", "open"
     monkeypatch.setattr(svc, "_network_extend_console", extend)
@@ -951,6 +952,19 @@ def test_a_wifi_password_is_typed_hidden_with_an_eye_to_show_it(pc, web, csrf, t
     assert [f for f in asked.find("label") if f["for"] == psk["id"]]
     [eye] = form.find("button", **{"data-reveal": psk["id"]})
     assert eye["type"] == "button" and eye.has_attr("hidden") and eye["aria-label"] == "Show the password"
+
+
+@pytest.mark.parametrize("tick", [True, False])
+def test_the_tick_waits_for_an_apply_and_nothing_is_made_before(pc, tick):
+    """Other web server settings are saved and not applied: opening the console would apply them too."""
+    svc, nm, _ = pc
+    nginx_fixture.console_open(svc, "192.168.1.0/24")
+    config.save_webserver_config(svc._paths, allowed_cidrs=["192.168.1.0/24", "10.0.0.0/8"])
+    svc._invalidate_config()
+    nm.calls.clear()
+    res = _on(svc, allow_console=tick)
+    assert res.ok is not tick and ("Press Apply" in res.summary and "clear the tick" in res.summary) is tick
+    assert bool(nm.did("add")) is not tick and (HOTSPOT in nm.profiles) is not tick
 
 
 def test_the_question_before_a_join_on_a_pc_says_what_is_open_without_a_login_once(pc, web, csrf):
@@ -1670,7 +1684,7 @@ def test_a_refused_on_leaves_it_off(two, monkeypatch, there, fault):
 def test_on_opens_the_console_through_the_helper(pc, monkeypatch, without_login):
     svc, nm, _ = pc
     opened = []
-    monkeypatch.setattr(svc, "_network_extend_console", lambda cidr, ip="", extra_dns=(), without_login=False:
+    monkeypatch.setattr(svc, "_network_extend_console", lambda cidr, ip="", extra_dns=(), without_login=False, **kw:
                         opened.append((cidr, ip, without_login)) or ("applied", "", ""))
     assert _switch(svc, ssid="shack-pc", psk=PSK, allow_console=True, without_login=without_login).ok
     assert opened == []                                                                         # nginx may restart for it

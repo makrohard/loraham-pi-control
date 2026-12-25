@@ -1,0 +1,307 @@
+"""What LHPC opens to a network the box is in, and what it leaves closed (core/open_network.py): judged by the config that
+nginx loaded, not by the saved lists."""
+from __future__ import annotations
+
+import os
+import re
+import types
+
+import nginx_fixture
+import pytest
+import radios_fixture
+
+from lhpc.core import config, open_network, pki
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.services import ControllerService
+
+HOME, CAMP, CAMP_IP = "192.168.1.0/24", "192.168.7.0/24", "192.168.7.50"
+PAGE, OTHER = "graywolf@r1", "graywolf@r2"
+PORTS = {"console": 8443, PAGE: 8451, OTHER: 8452}
+LOGIN, NO_LOGIN = "local-open-remote-auth", "no-auth"
+
+
+@pytest.fixture
+def settings(tmp_path):
+    """A box of which only the saved settings matter."""
+    (tmp_path / "config" / "stacks").mkdir(parents=True)
+    radios_fixture.write(tmp_path)
+    paths = Paths(runtime_root=tmp_path)
+    return types.SimpleNamespace(paths=paths, svc=lambda: ControllerService(system=FakeSystem().system, paths=paths))
+
+
+@pytest.fixture
+def box(settings):
+    """The same with a running nginx."""
+    return nginx_fixture.Box(settings.paths.runtime_root)
+
+
+def _save(box, console=(HOME,), pages=None, access=LOGIN):
+    """Save a console open to these networks (None: only at the box itself) and pages {id: (access, *networks)}."""
+    config.save_webserver_config(box.paths, access_mode=access, remote_exposed=bool(console), allowed_cidrs=list(console or ()),
+                                 bind="0.0.0.0" if console else "127.0.0.1")
+    for page, (mode, *cidrs) in (pages or {}).items():
+        config.save_stackweb_config(box.paths, page, port=PORTS[page], mode="lan", access_mode=mode, allowed_cidrs=cidrs)
+
+
+def _opened(box, **settings):
+    """The box with these settings, saved and applied."""
+    _save(box, **settings)
+    box.apply()
+    return box.svc()
+
+
+def _lets_in(box):
+    """{console or page: the networks nginx lets in there}."""
+    names = {str(port): name for name, port in PORTS.items()}
+    return {names[m[1]]: [c for c in re.findall(r"allow ([\d./]+/\d+);", block)]
+            for block in re.split(r"\n(?=\s*server \{)", box.nginx.loaded)
+            if (m := re.search(r"listen 0\.0\.0\.0:(\d+)", block))}
+
+
+def _names(rows):
+    return [key or "console" for key, *_ in rows]
+
+
+def _let_in(svc, cidr=CAMP, **kw):
+    return svc._network_extend_console(cidr, ip=CAMP_IP, extra_dns=["box.local"], **kw)[0]
+
+
+# ---- what counts as opened
+
+@pytest.mark.parametrize("saved, counts, no_login", [
+    ({"console": None}, [], []),
+    ({}, ["console"], []),
+    ({"console": None, "pages": {PAGE: (LOGIN, HOME)}}, [PAGE], []),
+    ({"pages": {PAGE: (NO_LOGIN, HOME)}}, ["console", PAGE], ["Graywolf APRS @r1"]),
+    ({"access": NO_LOGIN, "pages": {PAGE: (LOGIN, HOME)}}, ["console", PAGE], ["the console"]),
+    ({"console": ("192.168.1.9/32",), "pages": {PAGE: (NO_LOGIN, "192.168.1.9/32")}}, [], []),
+    ({"console": ("192.168.1.9/32", "10.0.0.0/8")}, ["console"], []),
+    ({"console": ("0.0.0.0/0",)}, ["console"], [])],
+    ids=["never opened", "console", "a page beside a local console", "a page without a login", "a console without a login",
+         "single devices", "a device and a network", "everywhere"])
+def test_only_what_was_opened_to_a_network_counts(settings, saved, counts, no_login):
+    _save(settings, **saved)
+    rows = open_network.counted(settings.svc())
+    assert _names(rows) == counts and open_network.without_login(rows) == no_login
+
+
+def test_a_console_on_one_address_of_the_box_does_not_count(settings):
+    config.save_webserver_config(settings.paths, remote_exposed=True, bind="192.168.1.5", allowed_cidrs=[HOME])
+    assert open_network.counted(settings.svc()) == []
+
+
+def test_the_access_points_tick_counts_a_console_that_was_never_opened(settings):
+    _save(settings, console=None, access=NO_LOGIN)
+    rows = open_network.counted(settings.svc(), first=True)
+    assert _names(open_network.closed(rows, HOME)) == ["console"] and open_network.without_login(rows) == ["the console"]
+
+
+def test_a_page_of_a_radio_that_is_off_still_counts(settings):
+    """Its settings are used again once the radio is on."""
+    _save(settings, pages={PAGE: (LOGIN, HOME)})
+    config.save_stackweb_config(settings.paths, "graywolf@r9", port=8460, mode="lan", access_mode=NO_LOGIN, allowed_cidrs=[HOME])
+    assert _names(open_network.counted(settings.svc())) == ["console", PAGE, "graywolf@r9"]
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda box: None, ""),
+    (lambda box: _save(box, console=(HOME, "10.0.0.0/8")), open_network.UNAPPLIED),
+    (lambda box: config.save_stackweb_config(box.paths, OTHER, port=8452, mode="lan", access_mode=LOGIN, allowed_cidrs=[HOME]),
+     open_network.UNAPPLIED)], ids=["applied", "a console range", "a page"])
+def test_settings_that_are_saved_and_not_applied_let_nothing_open(box, change, why):
+    svc = _opened(box, pages={PAGE: (LOGIN, HOME)})
+    change(box)
+    svc = box.svc()
+    before = (config.load_config(box.paths).webserver, box.nginx.loaded)
+    assert open_network.why_not(svc) == open_network.why_not(svc, first=True) == why
+    assert _let_in(svc) == ("refused" if why else "applied")
+    assert ((config.load_config(box.paths).webserver, box.nginx.loaded) == before) is bool(why)
+
+
+def test_an_apply_that_waits_for_the_firewall_counts_as_applied(box, monkeypatch):
+    svc = _opened(box)
+    _save(box, console=(HOME, "10.0.0.0/8"))
+    svc = box.svc()
+    monkeypatch.setattr(svc, "firewall_gate_activation", lambda ports, action_hint="": (False, "waits", ["sudo bash firewall-apply.sh"]))
+    assert not svc.webserver_apply().ok and open_network.why_not(svc) == ""
+
+
+def test_a_box_that_was_never_opened_opens_only_to_its_access_point(box):
+    svc = box.svc()
+    assert open_network.why_not(svc) == open_network.NEVER and _let_in(svc) == "refused"
+    assert open_network.why_not(svc, first=True) == "" and _let_in(svc, first=True) == "applied"
+    assert _lets_in(box) == {"console": [CAMP]}
+
+
+# ---- the networks the box is in
+
+def _view(*devices, ap=""):
+    return {"ap": ap, "devices": [{"kind": k, "device": d, "address": a, "network": n, "label": k} for k, d, a, n in devices]}
+
+
+@pytest.mark.parametrize("device, found", [
+    (("cable", "eth0", "192.168.7.50/24", ""), [CAMP]), (("wifi", "wlan0", "192.168.7.50/24", "Camp"), [CAMP]),
+    (("wifi", "wlan0", "192.168.7.1/24", "lhpc-hotspot"), []), (("cable", "eth0", "", ""), []),
+    (("vpn", "wg0", "10.8.0.2/24", ""), []), (("modem", "wwan0", "10.9.0.2/24", ""), []), (("usb", "usb0", "10.7.0.2/24", ""), []),
+    (("bluetooth", "bnep0", "10.6.0.2/24", ""), []), (("cable", "eth0", "10.0.0.2/31", ""), []), (("cable", "eth0", "10.0.0.2/32", ""), []),
+    (("cable", "eth0", "10.0.0.2/30", ""), ["10.0.0.0/30"]), (("cable", "eth0", "10.0.0.2/7", ""), []),
+    (("cable", "eth0", "10.0.0.2/8", ""), ["10.0.0.0/8"]), (("cable", "eth0", "134.61.9.8/16", ""), ["134.61.0.0/16"])])
+def test_the_networks_are_those_of_cable_and_wifi_without_the_own_access_point(settings, device, found):
+    _save(settings)
+    got = open_network.networks(settings.svc(), _view(device, ap="lhpc-hotspot"))
+    assert [n["cidr"] for n in got] == found
+
+
+@pytest.mark.parametrize("own, closed, new", [
+    ("192.168.1.5/24", ["Graywolf APRS @r1"], False), ("192.168.7.50/24", ["the console", "Graywolf APRS @r1"], True),
+    ("10.5.0.9/24", ["the console"], False)], ids=["at home", "in a new network", "in the workshop"])
+def test_a_network_is_new_only_when_nothing_lets_it_in(settings, own, closed, new):
+    """The page is open to the workshop only, on purpose."""
+    _save(settings, pages={PAGE: (NO_LOGIN, "10.5.0.0/16")})
+    [net] = open_network.networks(settings.svc(), _view(("wifi", "wlan0", own, "X")))
+    assert (net["closed"], net["new"], net["ip"]) == (closed, new, own.split("/")[0])
+    assert net["without_login"] == [n for n in closed if n != "the console"]
+
+
+def test_two_networks_at_once_count_each_for_itself_and_one_range_on_two_cards_once(settings):
+    _save(settings)
+    got = open_network.networks(settings.svc(), _view(("cable", "eth0", "192.168.1.5/24", ""), ("wifi", "wlan0", "192.168.7.50/24", "Camp"),
+                                                 ("wifi", "wlan1", "192.168.7.51/24", "Camp")))
+    assert [(n["device"], n["new"]) for n in got] == [("eth0", False), ("wlan0", True)]
+
+
+def test_a_box_that_was_never_opened_has_no_new_network(settings):
+    [net] = open_network.networks(settings.svc(), _view(("cable", "eth0", "192.168.7.50/24", "")))
+    assert (net["closed"], net["new"]) == ([], False)
+
+
+# ---- the opener
+
+@pytest.mark.parametrize("answer", [True, False])
+@pytest.mark.parametrize("saved, opens, without_answer", [
+    ({"pages": {PAGE: (LOGIN, HOME), OTHER: (LOGIN, HOME)}}, ["console", PAGE, OTHER], ["console", PAGE, OTHER]),
+    ({"pages": {PAGE: (LOGIN, HOME), OTHER: (NO_LOGIN, HOME)}}, ["console", PAGE, OTHER], ["console", PAGE]),
+    ({"access": NO_LOGIN, "pages": {PAGE: (LOGIN, HOME)}}, ["console", PAGE], []),
+    ({"access": NO_LOGIN, "console": (HOME, CAMP), "pages": {PAGE: (LOGIN, HOME), OTHER: (NO_LOGIN, HOME)}},
+     ["console", PAGE, OTHER], ["console", PAGE]),
+    ({"pages": {PAGE: (LOGIN, "192.168.0.0/16")}}, ["console"], ["console"]),
+    ({"pages": {PAGE: (LOGIN, "192.168.1.9/32")}}, ["console"], ["console"])],
+    ids=["logins", "a page without", "a console without", "a console without, open there already", "a page with a wider range", "a page for one device"])
+def test_a_network_opens_what_counts_and_what_has_no_login_only_after_a_yes(box, saved, opens, without_answer, answer):
+    svc = _opened(box, **saved)
+    before = _lets_in(box)
+    state = _let_in(svc, without_login=answer)
+    now = _lets_in(box)
+    assert [name for name, nets in now.items() if CAMP in nets] == (opens if answer else without_answer)
+    assert state == ("applied" if answer or without_answer else "refused")
+    assert {name: [c for c in nets if c != CAMP or c in before[name]] for name, nets in now.items()} == before     # kept
+
+
+def test_a_page_beside_a_local_console_opens_alone(box):
+    svc = _opened(box, console=None, access=NO_LOGIN, pages={PAGE: (LOGIN, HOME)})
+    text = box.svc().config().webserver
+    assert _let_in(svc) == "applied" and _lets_in(box) == {PAGE: [HOME, CAMP]}
+    now = config.load_config(box.paths).webserver
+    assert (now.bind, now.remote_exposed, now.allowed_cidrs, now.access_mode) == (text.bind, False, text.allowed_cidrs, NO_LOGIN)
+    assert CAMP_IP in now.ip_sans and "box.local" in now.dns_sans                       # the page has the same certificate
+
+
+def test_a_network_that_is_let_in_already_changes_no_list_and_the_certificate_names_the_box_there(box):
+    svc = _opened(box, console=("192.168.0.0/17", "192.168.128.0/17"), pages={PAGE: (LOGIN, "192.168.0.0/16")})
+    before = _lets_in(box)
+    assert _let_in(svc) == "applied" and _lets_in(box) == before
+    assert CAMP_IP in pki.server_cert_names(box.paths)[1][1]
+
+
+@pytest.mark.parametrize("console, page", [(("0.0.0.0/1",), HOME), ((HOME,), "0.0.0.0/1")], ids=["the console", "a page"])
+def test_two_halves_never_make_an_open_door(box, console, page):
+    svc = _opened(box, console=console, pages={PAGE: (LOGIN, page)})
+    before = _lets_in(box)
+    assert _let_in(svc, cidr="128.0.0.0/1", without_login=True) == "refused" and _lets_in(box) == before
+
+
+def test_a_network_that_another_process_let_in_meanwhile_stays(box):
+    """Saved in the same tick of the file's clock, so the time of the file does not tell."""
+    svc = _opened(box)
+    saved = box.paths.runtime_root / "config" / "local.toml"
+    assert svc.config().webserver.allowed_cidrs == (HOME,)
+    was = saved.stat()
+    _opened(box, console=(HOME, "10.0.0.0/8"))
+    os.utime(saved, ns=(was.st_atime_ns, was.st_mtime_ns))
+    assert _let_in(svc) == "applied" and _lets_in(box) == {"console": [HOME, "10.0.0.0/8", CAMP]}
+
+
+def test_a_busy_config_lock_opens_nothing(box, monkeypatch):
+    svc = _opened(box)
+
+    def busy(paths):
+        raise config.ConfigError("the settings are being changed")
+    monkeypatch.setattr(config, "config_lock", busy)
+    assert _let_in(svc) == "error" and _lets_in(box) == {"console": [HOME]}
+
+
+def test_an_opened_network_counts_as_asked(box, monkeypatch):
+    svc = _opened(box)
+    monkeypatch.setattr(svc, "network_view", lambda: _view(("cable", "eth0", "192.168.1.5/24", ""), ("wifi", "wlan0", "192.168.7.50/24", "Camp")))
+    assert open_network.asked(svc) == [] and _let_in(svc) == "applied"
+    assert open_network.asked(svc) == [f"Camp|{CAMP}"]
+    _let_in(svc)
+    assert open_network.asked(svc) == [f"Camp|{CAMP}"]
+    open_network._asked_path(svc).write_text("{broken")
+    assert open_network.asked(svc) == []
+
+
+def test_a_network_view_that_fails_does_not_undo_the_opening(box, monkeypatch):
+    svc = _opened(box)
+    monkeypatch.setattr(svc, "network_view", lambda: 1 / 0)
+    assert _let_in(svc) == "applied" and _lets_in(box) == {"console": [HOME, CAMP]}
+
+
+def test_a_firewall_that_waits_is_said_and_its_apply_finishes_the_opening(box, monkeypatch):
+    svc = _opened(box)
+    gate = [(False, "waits", ["sudo bash /rt/firewall-apply.sh"])]
+    monkeypatch.setattr(svc, "firewall_gate_activation", lambda ports, action_hint="": gate[0])
+    assert svc._network_extend_console(CAMP)[:2] == ("pending", "sudo bash /rt/firewall-apply.sh")
+    assert _lets_in(box) == {"console": [HOME]}
+    gate[0] = (True, "", [])
+    assert svc.webserver_apply(automatic=True).ok and _lets_in(box) == {"console": [HOME, CAMP]}
+
+
+# ---- before the switch
+
+def _switches(svc, monkeypatch):
+    """Every nmcli call that a join or the access point makes from now on."""
+    calls = []
+    monkeypatch.setattr(svc, "_nmcli", lambda args, *a, **kw: calls.append(list(args)) or (1, "", "no answer"))
+    monkeypatch.setattr(svc, "_network_authorized", lambda: True)
+    monkeypatch.setattr("lhpc.core.ap_switch.actions", lambda svc: {"connect", "ap"})
+    monkeypatch.setattr("lhpc.core.net_devices.join_card", lambda *a: ("wlan0", ""))
+    return calls
+
+
+@pytest.mark.parametrize("ready", [True, False], ids=["applied", "saved, not applied"])
+@pytest.mark.parametrize("tick", [True, False])
+def test_a_tick_that_cannot_work_stops_the_join_before_the_box_leaves_its_network(box, monkeypatch, ready, tick):
+    svc = _opened(box)
+    if not ready:
+        _save(box, console=(HOME, "10.0.0.0/8"))
+        svc = box.svc()
+    calls = _switches(svc, monkeypatch)
+    monkeypatch.setattr(svc, "_net_console_gate", lambda: (True, "", []))
+    res = svc.network_connect(ssid="Camp", psk="x", allow_console=tick, apply=True)
+    stopped = tick and not ready
+    assert not res.ok and ("Press Apply" in res.summary and "clear the tick" in res.summary) is stopped
+    assert any(c[:2] == ["connection", "add"] for c in calls) is not stopped
+
+
+def test_the_outcome_names_what_opened_now_and_not_what_was_open(box, monkeypatch):
+    svc = _opened(box, console=(HOME, CAMP), pages={PAGE: (NO_LOGIN, HOME)})
+    out = {"cidr": CAMP, "address": "192.168.7.50/24"}
+    svc._net_open_console(out, True)
+    assert (out["console"], out["opened"], out["without_login"]) == ("applied", ["Graywolf APRS @r1"], ["Graywolf APRS @r1"])
+    svc._net_open_console(out, True)
+    assert (out["console"], out["opened"]) == ("applied", [])
+    monkeypatch.setattr(svc, "_network_extend_console", lambda *a, **kw: ("refused", "", "no"))
+    svc._net_open_console(again := {**out, "cidr": "10.0.0.0/8"}, True)
+    assert again["opened"] == []

@@ -10,15 +10,13 @@ import json
 import os
 from pathlib import Path
 
+import htmlq
+import nginx_fixture
 import pytest
 import radios_fixture
 
-import htmlq
-import nginx_fixture
-from lhpc.core import ap_network
-from lhpc.core import config
+from lhpc.core import ap_network, config, firewall_auto
 from lhpc.core import deps as deps_mod
-from lhpc.core import firewall_auto
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -236,6 +234,7 @@ def _http_9443(tmp_path):
 def test_join_texts_name_the_configured_scheme_and_port(tmp_path, monkeypatch):
     # red on f291e888b: the dry run and the join answer said https://<host>.local:8443 whatever was saved
     svc = _http_9443(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'N' (33333333-4444-5555-6666-777777777777) successfully added.\n", "")})
     dr = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
@@ -265,6 +264,7 @@ def test_ap_switch_texts_name_the_configured_scheme_and_port(tmp_path, monkeypat
 
 def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     calls = _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'HomeNet2' "
                               "(33333333-4444-5555-6666-777777777777) successfully added.\n",
@@ -301,6 +301,7 @@ def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypat
 
 def test_connect_spawn_failure_cleans_record_and_secret(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'N' "
                               "(33333333-4444-5555-6666-777777777777) successfully added.\n",
@@ -321,6 +322,7 @@ def test_failed_join_deletes_only_the_profile_it_created(tmp_path, monkeypatch, 
     helper runs, that profile goes again — no stray "stored network" behind a "nothing was
     changed" reply. A network the operator had already stored is never deleted."""
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     calls = _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'N' "
                               "(33333333-4444-5555-6666-777777777777) successfully added.\n",
@@ -387,7 +389,7 @@ def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
     ext = []
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(), without_login=False: (ext.append(cidr)
+                        lambda self, cidr, ip="", extra_dns=(), **kw: (ext.append(cidr)
                                             or ("pending",
                                                 "sudo bash /x/firewall-apply.sh",
                                                 "gated")))
@@ -490,9 +492,7 @@ def test_extend_console_unions_under_real_lock_and_applies_outside(tmp_path, mon
     self-contend, the saved list must be the union, and the apply happens after."""
     from lhpc.core import config as _config
     svc = _svc(tmp_path)
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     applied = []
 
     def fake_apply(self):
@@ -870,7 +870,7 @@ def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch, dhcp, dom
     seen = {}
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(), without_login=False:
+                        lambda self, cidr, ip="", extra_dns=(), **kw:
                         (seen.update(cidr=cidr, ip=ip, dns=list(extra_dns))
                          or ("applied", "", "ok")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
@@ -891,9 +891,6 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     from lhpc.core import config as _config
     from lhpc.core import pki as pki_mod
     svc = _svc(tmp_path)
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
     issued = {}
     monkeypatch.setattr(pki_mod, "issue_server_cert",
                         lambda paths, dns_sans, ip_sans, days, **kw: issued.update(
@@ -904,6 +901,7 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     _config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444,
                                  access_mode="local-open-remote-auth",
                                  allowed_cidrs=["10.42.0.0/24"])
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     state, _cmd, _msg = svc._network_extend_console("192.168.178.0/24",
                                                     ip="192.168.178.42",
                                                     extra_dns=["h", "h.local",
@@ -928,10 +926,8 @@ def _open_box(svc, monkeypatch, console, page_access, networks=("10.42.0.0/24",)
     from lhpc.core.services import ActionResult
     radios_fixture.write(svc._paths.runtime_root)
     page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith("meshcom"))
-    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(networks),
-                                 access_mode=console)
     config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode=page_access, allowed_cidrs=["10.42.0.0/24"])
-    svc._invalidate_config()
+    nginx_fixture.console_open(svc, *networks, access_mode=console)
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(True, "applied"))
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     return page
@@ -1057,7 +1053,6 @@ def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch)
     Joining a WLAN is exactly what brings the first NTP sync, so the watchdog can normalise and
     clear the marker while this call waits for the lock -- a stale decision then mints a
     provisional leaf with the marker gone, which nothing ever normalises again."""
-    from lhpc.core import config as _config
     from lhpc.core import pki as pki_mod
     from lhpc.core import service_system
     svc = _svc(tmp_path)
@@ -1066,9 +1061,7 @@ def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch)
     assert svc.webserver_init().ok and pki_mod.provisional_pending(svc._paths)
     monkeypatch.setattr(service_system, "read_kernel_time_state",   # verified by join time
                         lambda: {"synced": True, "maxerror_us": 1000})
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: __import__(
         "lhpc.core.services", fromlist=["ActionResult"]).ActionResult(True, "applied"))
     real_lock = svc._pki_lock
@@ -1092,7 +1085,6 @@ def test_wlan_join_under_a_verified_clock_dates_the_leaf_while_the_marker_is_set
     """C13: the marker is still set (commissioned without a verified clock, not yet normalised),
     but the clock is verified by join time. As `init`, the join's reissue is dated from the clock,
     not the fixed provisional window; the marker stays for the normalisation."""
-    from lhpc.core import config as _config
     from lhpc.core import pki as pki_mod
     from lhpc.core import service_system
     svc = _svc(tmp_path)
@@ -1101,9 +1093,7 @@ def test_wlan_join_under_a_verified_clock_dates_the_leaf_while_the_marker_is_set
     assert svc.webserver_init().ok and pki_mod.provisional_pending(svc._paths)
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 1000})
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["198.51.100.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "198.51.100.0/24")
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: __import__(
         "lhpc.core.services", fromlist=["ActionResult"]).ActionResult(True, "applied"))
     state, _cmd, msg = svc._network_extend_console("192.0.2.0/24", ip="192.0.2.42",
@@ -1130,6 +1120,7 @@ def test_connect_refuses_while_old_firewall_rules_loaded(tmp_path, monkeypatch):
     NOT drop its AP — the join is refused with the migration command until the one-time
     firewall apply ran. Checkbox-off joins skip the gate (SSH-only accepted)."""
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, _std_replies())
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "firewall_gate_activation",
@@ -1169,7 +1160,7 @@ def test_finalize_requires_a_matching_record(tmp_path, monkeypatch):
     _pend(svc, op_id="tok1", allow_console=False)
     called = []
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(), without_login=False:
+                        lambda self, cidr, ip="", extra_dns=(), **kw:
                         (called.append(True) or ("applied", "", "x")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 0 and not called                          # record decides: console off
@@ -1197,6 +1188,7 @@ def test_finalize_refuses_stale_and_other_boot_records_even_with_token(tmp_path,
 def test_connect_preflight_exception_fails_closed(tmp_path, monkeypatch):
     """an unverifiable firewall refuses the join — never allowed=True."""
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, _std_replies())
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
 
@@ -1331,6 +1323,7 @@ def _cli_status(svc, monkeypatch, capsys):
 def _kept_outcome(svc, monkeypatch):
     from lhpc.core.service_base import ActionResult
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "gated", next_commands=svc._fw_apply_lines()))
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     return [svc._network_extend_console("192.168.178.0/24")[1]]
 
 

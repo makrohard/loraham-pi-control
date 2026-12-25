@@ -87,3 +87,16 @@ class Box:
 
     def record(self):
         return webserver.read_applied(self.paths)
+
+
+def runs_saved(svc):
+    """nginx was last proven to run the web server settings that are saved now."""
+    svc._invalidate_config()
+    cfg = svc.config()
+    webserver.write_evidence(svc._paths, {"applied_snapshot": svc._ws_policy(svc._stack_web_proxies(cfg), cfg)})
+
+
+def console_open(svc, *cidrs, **settings):
+    """The console is open to these networks, saved and running."""
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(cidrs), **settings)
+    runs_saved(svc)

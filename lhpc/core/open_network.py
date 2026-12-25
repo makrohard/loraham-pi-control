@@ -1,0 +1,167 @@
+"""Opening LHPC to a network the box is in, in one way for a join's tick, Home's question and `lhpc network --open`. Only what
+was opened to a network before opens, and what has no login is named first. Networks are told apart by their addresses:
+two with the same range are one here."""
+from __future__ import annotations
+
+import ipaddress
+import json
+
+from . import config as _config
+from . import open_ports, runtime_fs
+from . import webserver as _ws
+
+CONSOLE = "the console"
+NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
+UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
+_ASKED_KEPT = 100
+
+
+def _ranges(settings) -> list:
+    """The networks these settings allow; an entry that does not parse allows nothing."""
+    out = []
+    for c in settings.allowed_cidrs:
+        try:
+            out.append(ipaddress.ip_network(c, strict=False))
+        except ValueError:
+            continue
+    return out
+
+
+def _listens(console) -> bool:
+    return console.remote_exposed and console.bind == "0.0.0.0"
+
+
+def counted(svc, first: bool = False) -> list[tuple]:
+    """What was opened to a network, not only to single devices, by the saved settings: (key, name, settings) of the
+    console (key "") and of each stack page. `first`: the console also when it was never opened."""
+    cfg = svc.config()
+    names = {svc._page_keys(p)[0]: p.label for p in svc.web_pages()}
+    pages = [(k, names.get(k, k), cfg.stackweb[k]) for k in dict.fromkeys([*names, *cfg.stackweb]) if k in cfg.stackweb]
+    console = [("", CONSOLE, cfg.webserver)] if first or (_listens(cfg.webserver) and _wide(cfg.webserver)) else []
+    return console + [row for row in pages if row[2].enabled and row[2].remote and _wide(row[2])]
+
+
+def _wide(settings) -> bool:
+    return any(n.num_addresses > 1 for n in _ranges(settings))
+
+
+def closed(rows: list, cidr: str) -> list:
+    """Those of `counted` that do not let all of the network `cidr` in."""
+    net = ipaddress.ip_network(cidr)
+    return [(k, name, s) for k, name, s in rows if not open_ports.covered(net, _ranges(s)) or not (k or _listens(s))]
+
+
+def without_login(rows: list) -> list[str]:
+    """The names of those that anybody can open without a client certificate; http always has that access mode."""
+    return [name for _, name, s in rows if s.access_mode == "no-auth"]
+
+
+def open_without_login(svc, cidr: str) -> list[str]:
+    """What everybody in the network `cidr` can open by the saved settings, by name."""
+    rows = counted(svc)
+    shut = {k for k, *_ in closed(rows, cidr)}
+    return without_login([r for r in rows if r[0] not in shut])
+
+
+def why_not(svc, first: bool = False) -> str:
+    """Why nothing can be opened now, "" when it can. An Apply that waits for the firewall counts as applied. `first`, the
+    access point's tick: a box without a record of an Apply may be opened."""
+    if not first and not counted(svc):
+        return NEVER
+    config = svc.config()
+    if first and not _ws.read_applied(svc._paths) and svc._ws_apply_pending_policy() is None:
+        return ""
+    return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
+
+
+def _plan(svc, cidr: str, answer: bool, first: bool) -> tuple[str, list | None, dict]:
+    """(why nothing opens, the console's new list or None when it stays, {page: its new list}). `answer`: what has no login
+    was named and answered with yes. Without it a console without a login refuses all, and such a page stays closed."""
+    if why := why_not(svc, first):
+        return why, None, {}
+    console, pages = None, {}
+    for key, name, s in closed(counted(svc, first), cidr):
+        if not key:
+            console, missing = svc._net_exposure(s, cidr, answer)
+            if missing:
+                return "console not extended — unmet requirement(s): " + "; ".join(missing), None, {}
+        elif answer or s.access_mode != "no-auth":
+            pages[key] = list(dict.fromkeys([*s.allowed_cidrs, cidr]))
+            if _ws.cidr_set_is_public(pages[key]):
+                return f"{name} would be open to every address with {cidr}", None, {}
+    return "", console, pages
+
+
+def refusal(svc, cidr: str, answer: bool, first: bool) -> str:
+    """Why `let_in` would refuse now, "" when it would not."""
+    return _plan(svc, cidr, answer, first)[0]
+
+
+def let_in(svc, cidr: str, ip: str, names, answer: bool, first: bool) -> tuple[str, str]:
+    """Save the network `cidr` for all that `_plan` opens, and the box's address and names there for the certificate, in one
+    step under the config lock (`hold_lock=False`: a save that takes it again would block itself); then the certificate.
+    ("", its note), or ("refused" | "error", why) with nothing saved by a refusal. The Apply is the caller's."""
+    try:
+        with _config.config_lock(svc._paths):
+            svc._invalidate_config()                                    # fresh from disk under the lock
+            why, console, pages = _plan(svc, cidr, answer, first)
+            if why:
+                return "refused", why
+            cfg = svc.config().webserver
+            opens = {} if console is None else {"bind": "0.0.0.0", "remote_exposed": True, "allowed_cidrs": console}
+            _config.save_webserver_config(
+                svc._paths, ip_sans=list(dict.fromkeys([*cfg.ip_sans, *([ip] if ip else [])])),
+                dns_sans=list(dict.fromkeys([*cfg.dns_sans, *(d for d in names if d)])), hold_lock=False, **opens)
+            for key, allowed in pages.items():
+                _config.save_stackweb_config(svc._paths, key, allowed_cidrs=allowed, hold_lock=False)
+    except Exception as exc:
+        return "error", f"console extension failed: {exc}"
+    finally:
+        svc._invalidate_config()
+    remember(svc, cidr)
+    return "", svc._net_certificate_note(ip)
+
+
+def networks(svc, view: dict) -> list[dict]:
+    """The networks the box is in by cable or Wi-Fi, from a `network_view`, without its own access point: {device, name,
+    cidr, ip, closed: the names that do not let all of it in, without_login: those of them without a login, new: nothing
+    that counts lets it in}."""
+    rows, out = counted(svc), {}
+    for d in view["devices"]:
+        if d["kind"] not in ("cable", "wifi") or not d["address"] or (view["ap"] and d["network"] == view["ap"]):
+            continue
+        own = ipaddress.ip_interface(d["address"])
+        if not 8 <= own.network.prefixlen <= 30:
+            continue
+        shut = closed(rows, cidr := str(own.network))
+        out.setdefault(cidr, {"device": d["device"], "name": d["network"] or d["label"], "cidr": cidr, "ip": str(own.ip),
+                              "closed": [name for _, name, _ in shut], "without_login": without_login(shut),
+                              "new": bool(rows) and len(shut) == len(rows)})
+    return list(out.values())
+
+
+# ---- the networks Home has asked about, or that were opened by an answer: not asked again once one is removed from a list
+
+def _asked_path(svc):
+    return svc._paths.under("state", "network-asked.json")
+
+
+def asked(svc) -> list[str]:
+    """`<name>|<cidr>` of each; [] when the file is missing or unreadable, so Home asks once more."""
+    try:
+        rec = json.loads(runtime_fs.read_text_regular(svc._paths, _asked_path(svc), max_bytes=1 << 16) or "")
+        return [x for x in rec if isinstance(x, str)] if isinstance(rec, list) else []
+    except (OSError, ValueError, runtime_fs.PathContainmentError):
+        return []
+
+
+def remember(svc, cidr: str) -> None:
+    """The box's network `cidr` counts as asked about. Best effort."""
+    try:
+        svc._net_view_invalidate()
+        now = [f"{n['name']}|{n['cidr']}" for n in networks(svc, svc.network_view()) if n["cidr"] == cidr]
+        if now:
+            rec = [x for x in asked(svc) if x not in now] + now
+            runtime_fs.atomic_write(svc._paths, _asked_path(svc), json.dumps(rec[-_ASKED_KEPT:]), 0o600)
+    except Exception as exc:                    # never the end of an opening that is saved
+        print(f"network-asked: not recorded ({exc})", flush=True)

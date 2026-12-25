@@ -34,7 +34,15 @@ import socket
 import time
 from typing import ClassVar
 
-from . import ap_fallback, ap_network, ap_switch, net_devices, runtime_fs, wifi_profiles
+from . import (
+    ap_fallback,
+    ap_network,
+    ap_switch,
+    net_devices,
+    open_network,
+    runtime_fs,
+    wifi_profiles,
+)
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -343,7 +351,7 @@ class NetworkOpsMixin:
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
         view["ap_cidr_confirm"] = ap_network.AP_CIDR_CONFIRM
-        view["without_login"] = ap_network.without_login(self)      # the question asks for the tick then
+        view["without_login"] = open_network.without_login(open_network.counted(self))      # the question asks for the tick then
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
@@ -445,7 +453,7 @@ class NetworkOpsMixin:
         if no_card:
             return ActionResult(False, f"Cannot join '{label}': {no_card}")
         if not apply:
-            named = ap_network.without_login(self) if allow_console else []
+            named = open_network.without_login(open_network.counted(self)) if allow_console else []
             details = [
                 f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
                 "session ends",
@@ -478,6 +486,8 @@ class NetworkOpsMixin:
                                        "NetworkManager control.",
                                 details=["  install the authorization, then retry:",
                                          *(f"    {ln}" for ln in fix.splitlines())])
+        if allow_console and (why := open_network.why_not(self)):
+            return ActionResult(False, f"Cannot join yet: {why} Or clear the tick.")
         # Joining drops the AP: if the firewall is not live-verified for the current console
         # intent, the console would be unreachable on the new network. Refuse BEFORE dropping the AP;
         # the gate names the exact command. Checkbox-off joins skip this (an SSH-only box, accepted).
@@ -650,11 +660,11 @@ class NetworkOpsMixin:
                                       made=own and rec.get("made") is True, was=card if own else "",
                                       armed=rec.get("armed") is True)
                 if rc == 0 and allow_console:
-                    self._net_open_console(outcome, without_login)
+                    self._net_open_console(outcome, without_login, first=True)
                 return rc
             if op == "console":                    # to an access point that was switched on without a start
                 outcome.update(ok=True, address=ap_network.set_address(self), cidr=ap_network.effective(self))
-                self._net_open_console(outcome, without_login)
+                self._net_open_console(outcome, without_login, first=True)
                 return 0
             if op == "look":
                 return ap_fallback.finish_look(self, outcome)
@@ -735,13 +745,16 @@ class NetworkOpsMixin:
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
             _lockstack.close()
 
-    def _net_open_console(self, outcome: dict, without_login: bool) -> None:
-        """Open the console to the network `outcome` names, and say there what came of it."""
-        host = socket.gethostname()
+    def _net_open_console(self, outcome: dict, without_login: bool, first: bool = False) -> None:
+        """Open LHPC to the network `outcome` names, and say there what came of it. `first`: see `open_network.counted`."""
+        host, cidr = socket.gethostname(), outcome["cidr"]
+        shut = [name for _, name, _ in open_network.closed(open_network.counted(self, first), cidr)]
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
-        state, pending_cmd, msg = self._network_extend_console(outcome["cidr"], ip=outcome["address"].split("/")[0],
-                                                               extra_dns=names, without_login=without_login)
-        outcome["without_login"] = ap_network.without_login(self, outcome["cidr"])      # as saved now
+        state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
+                                                               extra_dns=names, without_login=without_login, first=first)
+        still = [name for _, name, _ in open_network.closed(open_network.counted(self, first), cidr)]
+        outcome["opened"] = [name for name in shut if name not in still]                # none: it was open before
+        outcome["without_login"] = open_network.open_without_login(self, cidr)           # as saved now
         outcome["console"] = state               # applied | pending | refused | error
         outcome["console_detail"] = msg
         if state == "pending" and pending_cmd:
@@ -770,44 +783,8 @@ class NetworkOpsMixin:
             # ruleset is exactly the lockout this gate exists to prevent.
             return False, f"firewall state unverifiable ({exc})", []
 
-    def _network_extend_console(self, cidr: str, ip: str = "",
-                                extra_dns=(), without_login: bool = False) -> tuple[bool, str, str]:
-        """(applied, pending_sudo_cmd, message). Phase 1 under the RAW config lock: fresh load -> union
-        (CIDRs, and the joined address/names as certificate SANs, so that a phone finds the name it used)
-        -> exposure gate -> save with `hold_lock=False` (a re-acquiring save would self-contend). Between
-        phases: reissue the server certificate (fail-soft). Phase 2 OUTSIDE any lock: `webserver_apply()`,
-        which fails closed at the firewall gate while the firewall is not verified for the current intent.
-        A `no-auth` listener gets the network only with `without_login` (`_net_exposure`)."""
-        from . import config as _config
-        try:
-            with _config.config_lock(self._paths):
-                cfg = _config.load_config(self._paths).webserver
-                union, missing = self._net_exposure(cfg, cidr, without_login)
-                ip_sans = list(dict.fromkeys([*cfg.ip_sans, *( [ip] if ip else [] )]))
-                dns_sans = list(dict.fromkeys([*cfg.dns_sans,
-                                               *(d for d in extra_dns if d)]))
-                if missing:
-                    # A POLICY refusal is "refused", never "pending" — nothing was
-                    # saved, so there is nothing a later retry could legitimately apply.
-                    return ("refused", "", "console not extended — unmet requirement(s): "
-                            + "; ".join(missing))
-                _config.save_webserver_config(self._paths, bind="0.0.0.0",
-                                              remote_exposed=True,
-                                              allowed_cidrs=union, ip_sans=ip_sans,
-                                              dns_sans=dns_sans, hold_lock=False)
-                # The STACK PROXIES carry their OWN allowlists: without the joined CIDR each would
-                # answer 403 there. Under the same held lock.
-                full = _config.load_config(self._paths)
-                for sid, swc in (full.stackweb or {}).items():
-                    if (swc.enabled and swc.remote and (without_login or swc.access_mode != "no-auth")
-                            and cidr not in swc.allowed_cidrs):
-                        _config.save_stackweb_config(
-                            self._paths, sid,
-                            allowed_cidrs=list(dict.fromkeys([*swc.allowed_cidrs, cidr])),
-                            hold_lock=False)
-        except Exception as exc:
-            return ("error", "", f"console extension failed: {exc}")
-        self._invalidate_config()
+    def _net_certificate_note(self, ip: str) -> str:
+        """Reissue the server certificate for the saved names and `ip`, when one is missing from it. What came of it."""
         # Reissue the server cert for the new SANs BEFORE the apply serves it. Fail-soft
         # (same contract as _expose_add_san_and_reissue): a missing CA must not undo the
         # console extension — the operator just keeps the by-name cert warning. It never
@@ -867,16 +844,22 @@ class NetworkOpsMixin:
             cert_note = f"server certificate NOT reissued ({exc})"
         if cert_note:        # the detached helper's stdout is logs/network-connect.log
             print(f"network-connect: {cert_note}", flush=True)
-        note = f"; {cert_note}" if cert_note else ""
-        res = self.webserver_apply()
+        return cert_note
+
+    def _network_extend_console(self, cidr: str, ip: str = "", extra_dns=(), without_login: bool = False,
+                                first: bool = False) -> tuple[str, str, str]:
+        """Let the network `cidr` in (`open_network.let_in`), then apply: (applied | pending | refused | error, the firewall's
+        command for "pending", message). The Apply runs outside every lock and fails closed at the firewall gate."""
+        why, note = open_network.let_in(self, cidr, ip, extra_dns, without_login, first)
+        if why:
+            return why, "", note
+        res, note = self.webserver_apply(), f"; {note}" if note else ""
         if res.ok:
-            return ("applied", "", f"console allowed from {cidr}{note}")
-        # Config IS saved here — "pending" means exactly "saved, apply gate-blocked": the
-        # watchdog may legitimately retry the apply. No fabricated fallback command: only
-        # the gate's real rendered command, or nothing.
+            return "applied", "", f"console allowed from {cidr}{note}"
+        # The lists ARE saved here: "pending" means "saved, apply gate-blocked", and the watchdog may retry the apply. No
+        # fabricated fallback command: only the gate's real rendered command, or nothing.
         cmd = next((c for c in (res.next_commands or []) if "firewall-apply" in c), "")
-        return (("pending", cmd, res.summary + note) if cmd
-                else ("error", "", res.summary + note))
+        return "pending" if cmd else "error", cmd, res.summary + note
 
     def ap_cidr(self) -> str:                                         # the setting, else the default
         return ap_network.effective(self)

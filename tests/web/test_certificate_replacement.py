@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 
+import nginx_fixture
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -253,9 +254,7 @@ def test_a_due_expose_under_a_held_pki_lock_saves_nothing_a_covered_one_saves(tm
 def _join(svc, monkeypatch, ip, dns):
     monkeypatch.setattr(ControllerService, "webserver_apply",
                         lambda self: ActionResult(True, "applied"))
-    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                 allowed_cidrs=["198.51.100.0/24"],
-                                 access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "198.51.100.0/24")
     return svc._network_extend_console(CIDR, ip=ip, extra_dns=list(dns))
 
 

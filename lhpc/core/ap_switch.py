@@ -10,7 +10,7 @@ import re
 import socket
 import time
 
-from . import ap_fallback, ap_network, net_devices, runtime_fs
+from . import ap_fallback, ap_network, net_devices, open_network, runtime_fs
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
@@ -32,7 +32,7 @@ def question(svc) -> ActionResult:
         view["devices"], c["device"], {n["name"] for n in view["stored"] if n["autoconnect"]}))), {})
     return ActionResult(True, "Start the access point now?", data={
         "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
-        "without_login": ap_network.without_login(svc),
+        "without_login": open_network.without_login(open_network.counted(svc, first=True)),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
 
@@ -124,10 +124,10 @@ def _refusal(svc, allow_console: bool, can: str, without_login: bool) -> ActionR
         return ActionResult(False, "Cannot switch the access point on: NetworkManager needs the package dnsmasq-base for it, "
                                    "which gives the access point's devices their addresses",
                             next_commands=["sudo apt install -y dnsmasq-base"], data={"reason": "dnsmasq-missing"})
-    if allow_console and (missing := svc._net_exposure(svc.config().webserver, ap_network.effective(svc),
-                                                       without_login)[1]):
-        return ActionResult(False, "Cannot open the console to the access point: " + "; ".join(missing)
-                                   + ". Change that on the Webserver page, or clear the checkbox",
+    if allow_console and (why := open_network.refusal(svc, ap_network.effective(svc), without_login, first=True)):
+        return ActionResult(False, f"Cannot open the console to the access point: {why}"
+                                   + (" Or clear the tick." if why == open_network.UNAPPLIED else
+                                      ". Change that on the Webserver page, or clear the checkbox"),
                             data={"reason": ap_network.REASON_CONSOLE})
     return None
 

@@ -63,15 +63,6 @@ def first_host(svc) -> str:
     return str(ap_subnet.first_host(ap_subnet.validate(effective(svc))))
 
 
-def without_login(svc, cidr: str = "") -> list[str]:
-    """What opening this box to a network opens there without a client certificate, by name: the console with access
-    `no-auth` and the remote stack pages with it. With `cidr`: only those whose saved list lets that network in."""
-    console = svc.config().webserver
-    pages = [(p.label, s) for p in svc.web_pages() if (s := svc._page_settings(p)) and s.enabled and s.remote]
-    return [name for name, s in (("the console", console), *pages) if s.access_mode == "no-auth"
-            and (not cidr or cidr in s.allowed_cidrs or webserver.cidr_set_is_public(s.allowed_cidrs))]
-
-
 def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     """`_set_ap_cidr`; the Network panel then reads the subnet anew, whatever came of it."""
     try:

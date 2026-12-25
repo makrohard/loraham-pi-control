@@ -46,9 +46,12 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the
   panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
-- **Allow console from that network** (checkbox, default on): the helper adds the joined subnet
-  to the allow-list of the console and of every remote stack page, and the joined
-  address and names to the server certificate (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
+- **Allow console from that network** (checkbox, default on): the helper adds the joined subnet to the allow-list of the
+  console and of each stack page that was opened to a network before (not only to single devices), and the joined address
+  and names to the server certificate (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With nothing
+  opened before, or with other webserver settings saved and not applied, the join is refused before the box leaves its
+  network. LHPC tells networks apart by their addresses only: what was opened in one network with 192.168.1.0/24 is open
+  in every other one with that range. With the managed
   firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
   for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
   watchdog then completes it, or, when other webserver settings await an Apply, after you press Apply on the
