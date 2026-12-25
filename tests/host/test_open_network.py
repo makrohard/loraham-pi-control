@@ -299,9 +299,9 @@ def test_the_outcome_names_what_opened_now_and_not_what_was_open(box, monkeypatc
     svc = _opened(box, console=(HOME, CAMP), pages={PAGE: (NO_LOGIN, HOME)})
     out = {"cidr": CAMP, "address": "192.168.7.50/24"}
     svc._net_open_console(out, True)
-    assert (out["console"], out["opened"], out["without_login"]) == ("applied", ["Graywolf APRS @r1"], ["Graywolf APRS @r1"])
+    assert (out["console"], out["opened"], out["without_login"]) == ("applied", "Graywolf APRS @r1", ["Graywolf APRS @r1"])
     svc._net_open_console(out, True)
-    assert (out["console"], out["opened"]) == ("applied", [])
+    assert (out["console"], out["opened"]) == ("applied", "")
     monkeypatch.setattr(svc, "_network_extend_console", lambda *a, **kw: ("refused", "", "no"))
     svc._net_open_console(again := {**out, "cidr": "10.0.0.0/8"}, True)
-    assert again["opened"] == []
+    assert again["opened"] == ""

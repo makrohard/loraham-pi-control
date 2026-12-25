@@ -32,7 +32,7 @@ def question(svc) -> ActionResult:
         view["devices"], c["device"], {n["name"] for n in view["stored"] if n["autoconnect"]}))), {})
     return ActionResult(True, "Start the access point now?", data={
         "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
-        "without_login": open_network.without_login(open_network.counted(svc, first=True)),
+        **open_network.tick(svc, first=True),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
 
@@ -201,16 +201,12 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login: bool
         f". The console was not opened to it: {left}" if left else ""))
 
 
-def join_details(svc, label: str, new: bool, find: str, allow_console: bool, named: list, card: str) -> list:
-    """What the question before a join says on a box without home rules, or for a card beside its access point's. Its page
-    says it for what is `named` as open without a login."""
+def join_details(svc, label: str, new: bool, find: str, card: str) -> list:
+    """What the question before a join says on a box without home rules, or for a card beside its access point's."""
     act, home = svc._nm_active(only=card), svc.network_supported()
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
               else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
-            *([] if named else ["  [console] allowed from the joined network automatically — the nginx allowlist and your "
-                                "client certificate stay the gate"] if allow_console else
-              ["  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already"]),
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
             "  [fails] the box's own access point is not touched" if home else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]

@@ -3,11 +3,6 @@
    show on a box with the lhpc-ap profile (`nv.home`), the access point's also where the card can be one. The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
-{# With something open without a login, the tick stands on the next page, beside the names. #}
-{% macro console_tick(later, class='') -%}
-{% if later %}<input type="hidden" name="allow_console" value="1">{% else %}<label{% if class %} class="{{ class }}"{% endif %}><input type="checkbox" name="allow_console" value="1" checked
-  aria-label="Allow console from the joined network"> allow console from that network</label>{% endif %}
-{%- endmacro %}
 {% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
 {% set cards = nv.devices|default([])|selectattr('kind', 'equalto', 'wifi')|list %}
 {% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
@@ -117,7 +112,8 @@
           failed — {{ nv.outcome.error }}
         {% endif %}
         {% if nv.outcome.ok %}
-          {% if nv.outcome.console == 'applied' %}Console allowed from {{ nv.outcome.cidr }}.{% endif %}
+          {% if nv.outcome.already %}Already open: {{ nv.outcome.cidr }} was allowed before (by you, or in another network with the same addresses).
+          {% elif nv.outcome.console == 'applied' %}{{ 'Opened to ' ~ nv.outcome.cidr ~ ': ' ~ nv.outcome.opened if nv.outcome.opened else 'Console allowed from ' ~ nv.outcome.cidr }}.{% endif %}
           {% if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}
             Console access from {{ nv.outcome.cidr }} needs ONE privileged firewall step
             (run it over SSH; the console then appears by itself):
@@ -133,7 +129,7 @@
           {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
             {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
-          {% if nv.outcome.console == 'off' and not (ap_start or ended or nv.outcome.op == 'look') %}Console not opened to that network (checkbox was off).{% endif %}
+          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}LHPC did not open itself to that network (the tick was off).{% endif %}
         {% endif %}
       </div>
     {% endif %}
@@ -274,7 +270,6 @@
             {% if join_cards|length > 1 %}<label for="network-join-card">Wi-Fi card</label>{{ join_card('network-join-card') }}{% endif %}
             <label for="network-join-ssid">Network name</label>
             <input type="text" name="ssid" id="network-join-ssid" autocomplete="off" required>
-            {{ console_tick(nv.without_login, 'wide') }}
           </div>
         </form>
         {% if not can_scan %}<p class="muted">Scanning does not work while the only Wi-Fi card runs the access point. Type the name.</p>{% endif %}
@@ -297,7 +292,6 @@
                   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                   <input type="hidden" name="ssid" value="{{ s.ssid }}">
                   {% if join_cards|length > 1 %}{{ join_card('network-join-card-' ~ slot_key(s.ssid), 'Wi-Fi card for ' ~ s.ssid) }}{% endif %}
-                  {{ console_tick(nv.without_login) }}
                   <button type="submit" class="act" name="_slot" value="slot-net-scan-{{ slot_key(s.ssid) }}">Join…</button>
                 </form>
                 {{ result_slot('slot-net-scan-' ~ slot_key(s.ssid)) }}

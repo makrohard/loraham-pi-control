@@ -214,12 +214,10 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
 def test_connect_dry_run_text(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
-    res = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
-    assert res.ok
+    res = svc.network_connect(ssid="HomeNet", psk="x")
+    assert res.ok and svc.network_connect(uuid="CL-UUID-2").summary == res.summary        # a stored one by its name too
     assert any("AP goes DOWN" in d for d in res.details)
     assert any(".local:8443" in d for d in res.details)
-    off = svc.network_connect(ssid="HomeNet", psk="x", allow_console=False, apply=False)
-    assert any("NOT allowed" in d and "SSH port 22" in d for d in off.details)
 
 
 def _http_9443(tmp_path):
@@ -665,14 +663,13 @@ def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
          patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         for probe in ("controller-network", "HomeNet", "Known networks",
-                      "allow console from that network", "zero2w-ref.local"):
+                      "zero2w-ref.local"):
             assert probe in body, probe
         # unknown op 404s even when supported
         assert c.post("/network/nope", data={"_csrf": tok}).status_code == 404
         # connect stage 1: dedicated confirm page, posting back to the connect route,
         # PSK present only as a password-typed value (never cleartext)
-        r = c.post("/network/connect", data={"_csrf": tok, "ssid": "Other",
-                                             "psk": "pw123", "allow_console": "1"})
+        r = c.post("/network/connect", data={"_csrf": tok, "ssid": "Other", "psk": "pw123"})
         page = r.get_data(as_text=True)
         assert r.status_code == 200
         assert "Join Wi-Fi network" in page
@@ -950,8 +947,8 @@ def _opened(svc, page):
 @pytest.mark.parametrize("tick", [True, False])
 def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, csrf, tmp_path, monkeypatch, console,
                                                                           page_access, names, tick):
-    """From the panel's form over the question to the finished join. With a login everywhere the panel has the tick, on at first.
-    Else the question has it, off at first, in a red box with the names, and it opens everything or nothing."""
+    """From the panel's form over the question to the finished join. The question has the tick, off at first; with something
+    open without a login it stands in a red box with the names, and it opens everything or nothing."""
     svc, _order, _pw = _finalize_svc(tmp_path)
     page = _open_box(svc, monkeypatch, console, page_access)
     names = names and names.replace("PAGE", next(p.label for p in svc.web_pages() if p.page_id == page))
@@ -974,11 +971,11 @@ def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, c
         return htmlq.parse(c.get("/stacks").get_data(as_text=True))
     panel = shown()
     [form] = [f for e in panel.find("form", action="/network/connect") if (f := panel.within(e)).find("input", name="ssid")]
-    assert ticks(form) == [("checkbox", True) if names is None else ("hidden", False)]
+    assert ticks(form) == []
     asked = press(form, ssid="", uuid="CL-UUID-2")
     form = asked.within(asked.find("form", action="/network/connect")[0])
-    assert ticks(form) == [("hidden", False) if names is None else ("checkbox", False)]
-    assert ("client certificate stay the gate" in asked.text) is (names is None and tick)
+    assert ticks(form) == [("checkbox", False)]
+    assert ("LHPC does not open itself to HomeNet" in asked.text) is (names is None)      # else the red box says it
     red = form.by_id("without-login")
     assert (red is not None) is (names is not None)
     if names:
@@ -989,8 +986,27 @@ def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, c
 
     assert _opened(svc, page) == [tick, tick]
     said = shown().by_id("controller-network").text
-    assert ("Console allowed from" in said) is tick and "NOT extended" not in said
+    assert (f"Opened to {HOTEL}: LHPC and" in said) is tick and "NOT extended" not in said
+    assert ("the tick was off" in said) is not tick
     assert (f"Allowed from there without a login: {names}." in said) is (tick and names is not None)
+
+
+@pytest.mark.parametrize("tick", [True, False])
+@pytest.mark.parametrize("console, page, already", [
+    ("192.168.0.0/16", HOTEL, True), (HOTEL, "10.42.0.0/24", False), ("10.42.0.0/24", HOTEL, False), (None, None, False)])
+def test_a_join_says_when_the_network_was_allowed_before(web, tmp_path, monkeypatch, console, page, already, tick):
+    """All that was opened to a network lets this one in already; with one that does not, or with nothing opened, it is no news."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    if console:
+        config.save_stackweb_config(svc._paths, _open_box(svc, monkeypatch, LOGIN, LOGIN, networks=(console,)), allowed_cidrs=[page])
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    _pend(svc, allow_console=tick)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    assert (f"Already open: {HOTEL} was allowed before" in said) is already
+    assert ("the tick was off" in said) is not (already or tick)
 
 
 def _answered(svc, **record):

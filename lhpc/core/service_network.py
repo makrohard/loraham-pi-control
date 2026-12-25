@@ -351,7 +351,6 @@ class NetworkOpsMixin:
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
         view["ap_cidr_confirm"] = ap_network.AP_CIDR_CONFIRM
-        view["without_login"] = open_network.without_login(open_network.counted(self))      # the question asks for the tick then
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
@@ -442,18 +441,19 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
-                        allow_console: bool = True, without_login: bool = False, apply: bool = False,
+                        allow_console: bool = False, without_login: bool = False, apply: bool = False,
                         card: str = "") -> ActionResult:
         """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid), on the Wi-Fi card `card` ("" = the best one).
         Respond-first: the detached finalize helper performs the activation and writes the outcome the panel shows.
-        `without_login`: the question named what has no login (its `data`), and `allow_console` was ticked under that."""
+        `allow_console`: the question's tick, for what its `data` names (`open_network.tick`); `without_login`: it also
+        named what has no login."""
         host = socket.gethostname()
         card, no_card = net_devices.join_card(self, card, uuid, apply)
-        label, home = ssid or uuid, self.network_supported() and card in ("", net_devices.wifi_card(self))
+        label = ssid or next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), uuid)
+        home = self.network_supported() and card in ("", net_devices.wifi_card(self))
         if no_card:
             return ActionResult(False, f"Cannot join '{label}': {no_card}")
         if not apply:
-            named = open_network.without_login(open_network.counted(self)) if allow_console else []
             details = [
                 f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
                 "session ends",
@@ -464,17 +464,13 @@ class NetworkOpsMixin:
                 "asks your router for its local DNS name during the join (works on most "
                 "home routers, whatever their domain) — the exact phone address appears "
                 "in the join outcome on this panel, with the plain IP as the fallback",
-                *([] if named else ["  [console] allowed from the joined network automatically — the nginx allowlist and "
-                                    "your client certificate stay the gate"] if allow_console else
-                  ["  [console] NOT allowed from the joined network (checkbox off) — SSH port 22 stays reachable; the AP "
-                   "returns if the join fails"]),
                 "  [self-heal] wrong password / network gone -> the box is back as its "
                 "own AP within about a minute",
             ]
             if not home:
-                details = ap_switch.join_details(self, label, bool(ssid), details[2], allow_console, named, card)
+                details = ap_switch.join_details(self, label, bool(ssid), details[2], card)
             return ActionResult(True, f"Join Wi-Fi network '{label}'{f' on the Wi-Fi card {card}' if card else ''}?",
-                                data={"own_ap": home, "card": card, "without_login": named}, details=details)
+                                data={"own_ap": home, "card": card, "label": label, **open_network.tick(self)}, details=details)
         if "connect" not in ap_switch.actions(self):
             return ActionResult(False, "network controls are not available on this box")
         if not self._network_authorized():
@@ -724,6 +720,8 @@ class NetworkOpsMixin:
                 self.crl_refresh_if_expired()
             except Exception:
                 pass
+            rows = open_network.counted(self)
+            outcome["already"] = bool(rows) and not open_network.closed(rows, cidr)
             if allow_console:
                 self._net_open_console(outcome, without_login)
             return 0
@@ -748,12 +746,12 @@ class NetworkOpsMixin:
     def _net_open_console(self, outcome: dict, without_login: bool, first: bool = False) -> None:
         """Open LHPC to the network `outcome` names, and say there what came of it. `first`: see `open_network.counted`."""
         host, cidr = socket.gethostname(), outcome["cidr"]
-        shut = [name for _, name, _ in open_network.closed(open_network.counted(self, first), cidr)]
+        shut = open_network.closed(open_network.counted(self, first), cidr)
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
                                                                extra_dns=names, without_login=without_login, first=first)
-        still = [name for _, name, _ in open_network.closed(open_network.counted(self, first), cidr)]
-        outcome["opened"] = [name for name in shut if name not in still]                # none: it was open before
+        still = {key for key, *_ in open_network.closed(open_network.counted(self, first), cidr)}
+        outcome["opened"] = open_network.said([row for row in shut if row[0] not in still])       # "": it was open before
         outcome["without_login"] = open_network.open_without_login(self, cidr)           # as saved now
         outcome["console"] = state               # applied | pending | refused | error
         outcome["console_detail"] = msg

@@ -51,10 +51,9 @@ def _switch(lab, client, op: str, **form) -> dict:
 def test_network_join_wrong_password_and_back_to_ap(lab, client):
     run_lab(lab.env, "scenario", "wrong-password", check=True)
     # two-stage connect: the confirm page collects the password
-    st, body = client.post("/network/connect", {"ssid": "LabNet", "allow_console": "1"},
-                           csrf_from="/stacks?open=network")
+    st, body = client.post("/network/connect", {"ssid": "LabNet"}, csrf_from="/stacks?open=network")
     assert st == 200 and "password" in body.lower()
-    refused = _switch(lab, client, "connect", ssid="LabNet", uuid="", psk="wrong-password", allow_console="1")
+    refused = _switch(lab, client, "connect", ssid="LabNet", uuid="", psk="wrong-password")
     assert (refused["ok"], refused["op"]) == (False, "connect") and "Secrets" in refused["error"], refused
     # healthy scenario: joining a network the box does not know works, and Back-to-AP returns
     run_lab(lab.env, "scenario", "healthy", check=True)

@@ -290,7 +290,7 @@ STORED = [("connect", ("uuid",)), ("autojoin", ("on", "uuid")), ("forget", ("uui
 
 @pytest.mark.parametrize("mode, only_here", [
     ("ap", [("look", ()), ("ap-on", ())]),
-    ("client", [("ap-on", ()), ("scan", ()), ("connect", ("allow_console", "ssid"))]),        # the last: Join of a scanned one
+    ("client", [("ap-on", ()), ("scan", ()), ("connect", ("ssid",))]),        # the last: Join of a scanned one
 ])
 def test_a_box_with_its_own_access_point_keeps_every_action(panel, mode, only_here):
     # The forms of the panel before it came to every box, with the fields each one sends.
@@ -300,7 +300,7 @@ def test_a_box_with_its_own_access_point_keeps_every_action(panel, mode, only_he
     forms = sorted((f["action"].rpartition("/")[2],
                     tuple(sorted({i["name"] for i in seg.within(f).find("input")} - {"_csrf", "return"})))
                    for f in seg.find("form"))
-    assert forms == sorted([("ap-cidr", ("ap_cidr", "confirm_phrase")), ("connect", ("allow_console", "ssid")),
+    assert forms == sorted([("ap-cidr", ("ap_cidr", "confirm_phrase")), ("connect", ("ssid",)),
                             *STORED, *STORED, *only_here])
     assert "password" in _ops(seg) and set(_ops(seg)) <= ap_switch.actions(panel.svc)
     joins = [b for b in seg.find("button") if b.has_attr("form")]

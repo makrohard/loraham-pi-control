@@ -240,6 +240,8 @@ pre.next { background: var(--code-bg); color: var(--code-ink); border: 1px solid
 .depnote-ok { background: var(--flash-ok-bg); border: 1px solid var(--flash-ok-border); color: var(--flash-ok-ink); }
 .depnote-warn { background: var(--flash-warn-bg); border: 1px solid var(--flash-warn-border); color: var(--flash-warn-ink); }
 .depnote-bad { background: var(--flash-bad-bg); border: 1px solid var(--flash-bad-border); color: var(--flash-bad-ink); }
+input:checked ~ .unless-ticked { display: none; }   /* the red line of a tick that is not set */
+#open-tick + label { display: inline; }             /* a long text wraps beside its tick, not below it */
 .depnote-info { background: var(--flash-info-bg); border: 1px solid var(--flash-info-border); color: var(--flash-info-ink); }
 meter { width: 12rem; height: 1rem; vertical-align: middle; margin-right: .5rem; }
 form label { display: inline-block; margin: .2rem .8rem .2rem 0; }

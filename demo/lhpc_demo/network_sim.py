@@ -11,7 +11,8 @@ from lhpc.core.probes.backends import CommandResult
 _WIFI, _DEVICE = "802-11-wireless", "wlan0"
 _KEY, _FLAGS = f"{_WIFI}-security.key-mgmt", f"{_WIFI}-security.psk-flags"
 _AP = "lhpc-ap"
-_CLIENT_ADDRESS, _CABLE_ADDRESS = "192.168.1.50/24", "192.168.1.23/24"
+HOME, _CABLE_ADDRESS = "192.168.1.0/24", "192.168.1.23/24"
+_ADDRESSES = {"demo-wifi": "192.168.1.50/24", "demo-workshop": "192.168.7.50/24", "demo-guest": "172.20.5.50/24"}
 SYSFS = "/sys/class/net/"
 # The boxes: `cable` = whether one is plugged in at eth0, `cards` = {Wi-Fi card: the network it is on}, `own_ap` = the
 # headless image's own access point `lhpc-ap`, `allowed` = whether the authorization to change the network is installed.
@@ -88,7 +89,8 @@ class NetworkSim:
     def _address(self, card: str) -> str:
         """A Wi-Fi card's address: the access point's own, or the joined network's."""
         p = self.find(self._on.get(card, ""))
-        return self._held.get(p["connection.uuid"]) or p["ipv4.addresses"] or _CLIENT_ADDRESS if p else ""
+        return self._held.get(p["connection.uuid"]) or p["ipv4.addresses"] or _ADDRESSES.get(
+            p["802-11-wireless.ssid"], "192.168.9.50/24") if p else ""
 
     def find(self, key: str) -> dict | None:
         """The profile named by its uuid or its name, as nmcli takes either."""

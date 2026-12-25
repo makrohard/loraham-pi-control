@@ -511,6 +511,8 @@ try:
     import shutil as _sh
 
     from lhpc_demo import bridge as _br
+
+    from lhpc.core import webserver as _ws_core
     _sh.rmtree(svc.paths.runtime_root)
     _br.boot("")
     assert _br._svc.start("kiss", apply=True, band="433").ok
@@ -570,12 +572,17 @@ try:
         return json.loads(_br.handle("POST", path, json.dumps({"_csrf": _tok, **form})))
 
     _own = _set_up()
-    assert _own == ["https://localhost"], "set up: Home links the console, no stack web UI yet"
+    assert _own == ["https://localhost"], "set up: Home links the console, and no page of a stopped stack"
     assert _br._svc.webserver_cert_issue("phone", "a-demo-passphrase").ok, "set up: a certificate is made"
     assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
     assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200
-    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500], "set up: a stack web UI is applied"
+    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500, 8452, 8451], "set up: a stack web UI is applied"
     assert _set_up() == _own and "page 8500 · login" in _stopped(), "set up: Home names the stopped stack's web UI, no link"
+    # The tick of a join opens the console and both pages to that network, in the config that nginx loads.
+    _shop = next(n["uuid"] for n in _br._svc.network_view()["stored"] if n["name"] == "demo-workshop")
+    _nginx = lambda: _ws_core.live_config(_br._svc.paths).count("allow 192.168.7.0/24;")  # noqa: E731
+    assert not _nginx() and _form("/network/connect", uuid=_shop, confirmed="yes", allow_console="1")["status"] == 200
+    assert _nginx() == 3 and _br._svc.network_view()["active"]["name"] == "demo-workshop", ("network: the tick of a join", _nginx())
     assert _br.reset_state() == "ok" and _set_up() == _own and "page 8500" not in _stopped(), "set up: Reset"
     R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok

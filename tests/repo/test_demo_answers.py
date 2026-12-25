@@ -362,15 +362,14 @@ def gates():
         assert svc.webserver_expose(["10.9.0.0/24"], confirm=True).ok and svc.webserver_apply().ok
         was = svc.config().webserver
         join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
-        join |= {"ssid": "demo-guest", "allow_console": tick}
+        join |= {"ssid": "demo-guest"}
         confirm = next(s for a, s in buttons(ask("POST", "/network/connect", join)[1]) if a == "/network/connect")
-        ask("POST", "/network/connect", {**confirm, "psk": "a-demo-wifi-key"})
+        ask("POST", "/network/connect", {**confirm, "psk": "a-demo-wifi-key", **({"allow_console": "1"} if tick == "1" else {})})
         now = svc.config().webserver
         did["join" + tick] = [svc.network_view()["active"].get("name"), sorted({*now.allowed_cidrs} - {*was.allowed_cidrs}),
                               sorted({*now.ip_sans} - {*was.ip_sans}),
                               [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]]
     reset()                                                      # a console without a login: the red box, and its tick
-    assert svc.webserver_expose(["10.9.0.0/24"], confirm=True).ok
     assert svc.webserver_configure(access_mode="no-auth", confirm_public=True).ok and svc.webserver_apply().ok
     join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
     asked = ask("POST", "/network/connect", {**join, "ssid": "demo-guest"})[1]
@@ -523,9 +522,9 @@ def test_every_network_button_shows_its_result(views):
                                                                  "ap-restart", "password", "ap-off", "ap-on"), 200)
     assert "demo-guest" in steps["scan"][1]                      # only in range, never stored
     both = ["demo-wifi", "demo-workshop"]
-    assert steps["connect"][1] == ["client", "demo-workshop", "192.168.1.50/24", ["demo-workshop"], both]    # a joined network joins by itself
-    assert steps["autojoin"][1] == ["client", "demo-workshop", "192.168.1.50/24", both, both]
-    assert steps["autojoin-off"][1] == ["client", "demo-workshop", "192.168.1.50/24", ["demo-wifi"], both]
+    assert steps["connect"][1] == ["client", "demo-workshop", "192.168.7.50/24", ["demo-workshop"], both]    # a joined network joins by itself
+    assert steps["autojoin"][1] == ["client", "demo-workshop", "192.168.7.50/24", both, both]
+    assert steps["autojoin-off"][1] == ["client", "demo-workshop", "192.168.7.50/24", ["demo-wifi"], both]
     assert steps["ap-cidr"][1] == "10.55.0.0/24"
     assert steps["ap"][1] == ["ap", "lhpc-ap", "10.55.0.1/24", ["demo-wifi"], both]         # the set subnet
     # a subnet changed while the AP is on: the panel says so and restarts it there
@@ -594,7 +593,7 @@ def test_the_chosen_box_stays_over_a_reload_and_reset_shows_the_first_one(views)
 def test_a_switch_passes_lhpcs_own_gates(views):
     did = views["gates"]
     assert did["ap"][:2] == [200, "client"] and "10.99.0.0/24" in did["ap"][2]       # refused, and the page says why
-    assert did["join1"] == ["demo-guest", ["192.168.1.0/24"], ["192.168.1.50"], []]
+    assert did["join1"] == ["demo-guest", ["172.20.5.0/24"], ["172.20.5.50"], []]
     assert did["join0"] == ["demo-guest", [], [], []]                                # last: the files that hold the password
     red, ticked, opened = did["no login"]
     assert "everybody in this Wi-Fi could open the console." in red and ticked is None and opened == ["the console"]

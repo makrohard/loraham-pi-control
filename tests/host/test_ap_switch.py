@@ -1159,7 +1159,7 @@ def test_a_join_takes_the_card_without_the_access_point(two, home):
     assert [c["device"] for c in _fresh(svc)["join_cards"]] == [STICK, CARD]
     plan = svc.network_connect(uuid=HOME, allow_console=False)
     text = "\n".join(plan.details)
-    assert plan.data == {"own_ap": False, "card": STICK, "without_login": []} and "goes off" not in text and "goes DOWN" not in text
+    assert (plan.data["own_ap"], plan.data["card"]) == (False, STICK) and "goes off" not in text and "goes DOWN" not in text
     assert "goes down" not in svc.network_connect(uuid=HOME, allow_console=False, apply=True).summary
     assert _helper(svc)["address"] == "192.168.1.40/24"
     assert nm.where == {CARD: HOTSPOT, STICK: HOME}
@@ -1188,7 +1188,7 @@ def test_a_network_whose_card_changed_after_the_question_is_not_joined(two):
     svc, nm, spawned = two
     _home_box(nm)
     asked = svc.network_connect(uuid=HOME, allow_console=False)
-    assert asked.data == {"own_ap": False, "card": STICK, "without_login": []}
+    assert (asked.data["own_ap"], asked.data["card"]) == (False, STICK)
     nm.profiles[HOME]["connection.interface-name"] = CARD                      # joining there ends the access point
     res = svc.network_connect(uuid=HOME, card=asked.data["card"], allow_console=False, apply=True)
     assert not res.ok and f"on the Wi-Fi card {CARD} now" in res.summary and not spawned
@@ -1325,7 +1325,7 @@ def test_a_join_never_picks_the_access_points_card_by_itself(two):
     assert cards == [{"device": STICK, "label": "connected to HomeWiFi"}, {"device": CARD, "label": "has the access point"}]
     plan = svc.network_connect(ssid="Club")
     text = "\n".join(plan.details)
-    assert plan.data == {"own_ap": False, "card": STICK, "without_login": []} and "not touched" in text and "by itself" not in text
+    assert (plan.data["own_ap"], plan.data["card"]) == (False, STICK) and "not touched" in text and "by itself" not in text
     assert "'Club'" in plan.summary and STICK in plan.summary
 
 

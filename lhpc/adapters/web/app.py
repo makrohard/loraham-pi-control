@@ -2242,7 +2242,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 # and the password empty.
                 plan = plan or switch(apply=False)
                 # The tick is on at first also beside the names of what has no login: this access point is a way to the box.
-                shown = {**plan.data, "allow_console": form["allow_console"] if res else True, "picked": form["card"]}
+                shown = {**plan.data, "allow_console": form["allow_console"] if res else not plan.data.get("why_not"), "picked": form["card"]}
                 if res and shown.get("make"):
                     shown["ssid"] = form["ssid"]
                 return render_template("network_confirm.html", op_target=op, uuid="", refused=res, plan=shown,
@@ -2257,26 +2257,23 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        # connect: the PASSWORD is collected on the confirm page (stage 1 never sees it,
-        # stage 2 reads it once and it is never echoed into any response).
+        # connect: the PASSWORD and the tick that opens LHPC to the network are on the confirm page (stage 1 never sees the
+        # password, stage 2 reads it once and it is never echoed into any response).
         ssid = request.form.get("ssid", "")
         uuid = request.form.get("uuid", "")
         psk = request.form.get("psk", "")
         card = request.form.get("card", "")
-        allow_console = request.form.get("allow_console") == "1"
         if not confirmed:
-            plan = service.network_connect(ssid=ssid, uuid=uuid, card=card,
-                                           allow_console=allow_console, apply=False)
+            plan = service.network_connect(ssid=ssid, uuid=uuid, card=card, apply=False)
             if not plan.ok:
                 flash(plan.summary, "warn")
                 return back
             return render_template("network_confirm.html", op_target="connect",
-                                   ssid=ssid, uuid=uuid,
-                                   allow_console=allow_console, **plan.data,
+                                   ssid=ssid, uuid=uuid, **plan.data,
                                    question=plan.summary, details=plan.details)
         res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card,
-                                      allow_console=allow_console, without_login=request.form.get("without_login") == "1",
-                                      apply=True)
+                                      allow_console=request.form.get("allow_console") == "1",
+                                      without_login=request.form.get("without_login") == "1", apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 

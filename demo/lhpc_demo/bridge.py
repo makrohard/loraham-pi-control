@@ -36,6 +36,10 @@ def _seed(svc) -> str:
         # The access point's firewall rules, as on a box with the lhpc-ap profile.
         *(_step("firewall", svc.firewall_configure, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
           if svc.network_supported() else []),
+        # Opened at home, with the client certificate: the console and two stack pages.
+        *_step("console", svc.webserver_expose, [network_sim.HOME], confirm=True),
+        *(line for page, port in (("reticulum@r2", 8451), ("meshcore-meshcore-node@r2", 8452)) if svc.web_page(page)
+          for line in _step(page, svc.stack_web_configure, page, mode="lan", port=port, cidrs=[network_sim.HOME], confirm=True)),
         *_step("certificates", svc.webserver_init),         # the CAs and the server's, as a box's first start makes them
         *_step("web server", svc.webserver_start_service)]) or "ok"
 

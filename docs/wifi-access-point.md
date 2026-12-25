@@ -46,24 +46,24 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the
   panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
-- **Allow console from that network** (checkbox, default on): the helper adds the joined subnet to the allow-list of the
-  console and of each stack page that was opened to a network before (not only to single devices), and the joined address
-  and names to the server certificate (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With nothing
-  opened before, or with other webserver settings saved and not applied, the join is refused before the box leaves its
-  network. LHPC tells networks apart by their addresses only: what was opened in one network with 192.168.1.0/24 is open
-  in every other one with that range. With the managed
-  firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
-  for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
-  watchdog then completes it, or, when other webserver settings await an Apply, after you press Apply on the
-  Webserver page; with the AP rules on it completes at once. A join whose console would be
-  blocked by an unverified firewall is refused *before* the AP drops. With the checkbox off the
-  console is not allowed from there; SSH and the other switched-on
-  [open ports](firewall.md#open-ports) still are, as far as their From allows.
-- **Something open without a login.** When the console or a remote stack page has access `no-auth` (`http` always has),
-  the checkbox moves to the confirm page, off at first, into a red box that names what everybody in that Wi-Fi could
-  open. Ticked, all of it is opened there, without the Webserver page's confirm phrase; not ticked, nothing is. The join
-  is never refused for the missing login. **Join** beside a known network shows neither box nor checkbox, and opens
-  nothing new. Graywolf and openHop's dashboard still ask for their own password.
+- **Also open LHPC and my opened stacks to this network** (a tick on the confirm page of each **Join**, off at first). It
+  opens what was opened to a network before, not only to single devices, and the page names it. Ticked, the helper adds
+  the joined subnet to those Allowed CIDRs, and the joined address and names to the server certificate (re-issued;
+  [clock gate](webserver.md#the-clock-gate)), then applies. With the managed firewall's AP rules **off**, the new CIDR
+  changes the ruleset: LHPC applies it itself, or the apply waits for the shown sudo command (over SSH, while its
+  [open port](firewall.md#open-ports) is on) and the watchdog then completes it, or, when other webserver settings await an
+  Apply, after you press Apply on the Webserver page; with the AP rules on it completes at once. A ticked join whose
+  console would be blocked by an unverified firewall is refused *before* the AP drops.
+- Without the tick LHPC does not open itself to that network. SSH and the other switched-on
+  [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
+  opened to a network yet, or while other webserver settings are saved and not applied.
+- **Same addresses, same network.** LHPC tells networks apart by their addresses only. What you opened at home to
+  192.168.1.0/24 is open in every other network with that range, also without the tick; the panel then says
+  "Already open". Your client certificate stays the gate; what has access `no-auth` is open there too.
+- **Something open without a login.** When the console or a stack page has access `no-auth` (`http` always has), the tick
+  stands in a red box that names what everybody in that Wi-Fi could open. Ticked, all of it is opened there, without the
+  Webserver page's confirm phrase; not ticked, nothing is. The join is never refused for the missing login. Graywolf and
+  openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
   or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
   network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the
@@ -98,7 +98,8 @@ settings, and what is connected stays connected.
   to that network only if it has **Auto-join** on: at a [look](#the-network-panel) or after a restart.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
   the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
-  names it, as for a **Join**; here the tick is on at first.
+  names it, as for a **Join**; here the tick is on at first. It is greyed out while other webserver settings are saved and
+  not applied.
 - **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
   stays off until you switch it on again, and the firewall's AP rules for it go off too.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console

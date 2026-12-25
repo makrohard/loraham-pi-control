@@ -637,7 +637,7 @@ class DemoService(ControllerService):
             return ActionResult(False, f"The switch failed: {self.network_view()['outcome'].get('error') or 'no result'}")
         return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
-    def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
+    def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = False,
                         without_login: bool = False, apply: bool = False, card: str = ""):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
                                                         without_login=without_login, apply=apply, card=card))
