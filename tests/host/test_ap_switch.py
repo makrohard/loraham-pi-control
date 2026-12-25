@@ -673,6 +673,15 @@ def test_a_network_joined_on_a_usb_stick_is_no_way_back_without_the_stick(two, h
     assert bool(ap_switch.no_way_in(view, view["ap"])) is not there                 # the warning before Remove, Forget and Auto-join off
 
 
+def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME] |= {"802-11-wireless-security.key-mgmt": "wpa-psk", "802-11-wireless-security.psk-flags": "2"}
+    view = _fresh(svc)
+    assert view["stored"][0]["password"] == "asked" and view["stored"][0]["autoconnect"]
+    assert "the only way to this box" in view["off_refused"] and ap_switch.no_way_in(view, view["ap"])
+
+
 def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):
     svc, nm, _ = pc
     _made(svc, nm)

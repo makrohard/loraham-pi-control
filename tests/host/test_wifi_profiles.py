@@ -201,7 +201,7 @@ def test_a_keyring_networkmanager_does_not_release_stops_the_change(box):
 
 
 def _wifi(name, auto=True, card=""):
-    return {"name": name, "autoconnect": auto, "card": card}
+    return {"name": name, "autoconnect": auto, "card": card, "password": "system"}
 
 
 def _device(kind, network="", address="192.168.1.4/24"):

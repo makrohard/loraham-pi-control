@@ -230,9 +230,11 @@ def actions(svc) -> set:
 
 def _joins(view: dict) -> list[dict]:
     """The stored Wi-Fi networks the box joins by itself: with Auto-join, and bound to no card or to one that is there. A
-    network joined on a USB stick is bound to it, and never comes back without it."""
+    network joined on a USB stick is bound to it, and never comes back without it. One that asks for its password at every
+    join needs a person."""
     cards = {d["device"] for d in view["devices"] if d["kind"] == "wifi"}
-    return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)]
+    return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)
+            and c["password"] != "asked"]  # noqa: S105  # where it is kept, not a password
 
 
 def no_way_in(view: dict, goes: str) -> str:
