@@ -711,7 +711,9 @@ def _loses_the_box(svc, remove=False):
     ("no", "192.168.7.2/24", "", ("192.168.0.0/16",), ""),
     ("no", "192.168.7.2/24", "", ("10.42.0.0/24",), "does not let 192.168.7.0/24 in"),
     ("no", "192.168.7.2/24", "", (), ""),
-], ids=["usual Wi-Fi", "nothing else", "only a VPN", "cable", "cable the console does not let in", "console open to nobody"])
+    ("no", "192.168.7.2/24", "", ("10.42.0.0/24", "192.168.7.0/24"), ""),
+], ids=["usual Wi-Fi", "nothing else", "only a VPN", "cable", "cable the console does not let in", "console open to nobody",
+        "console open to both"])
 def test_off_and_remove_warn_before_the_last_way_to_the_box_and_are_never_refused(pc, joins, cable, vpn, lets_in, why):
     svc, nm, _ = pc
     _made(svc, nm)
@@ -1610,7 +1612,7 @@ def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, consol
     assert says in text and never not in text[text.index("Last join"):]
 
 
-@pytest.mark.parametrize("fault", ["fails", "no address"])
+@pytest.mark.parametrize("fault", ["fails", "later", "no address"])
 def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fault):
     svc, nm, _ = pc
     monkeypatch.setattr(service_network, "time", ap_network.time)
@@ -1618,7 +1620,7 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
     nm.stuck = True
     out = _helper(svc)
-    assert not out["ok"] and ("activation failed" if fault == "fails" else "no IP address") in out["error"]
+    assert not out["ok"] and ("no IP address" if fault == "no address" else "activation failed") in out["error"]
     assert "could not be removed: forget it" in out["error"]
 
 
@@ -2029,14 +2031,30 @@ def test_reboot_on_a_box_without_an_access_point_names_the_wifi_only_without_a_c
     assert any("[warn]" in line for line in svc.power_action("reboot").details) is warns
 
 
-@pytest.mark.parametrize("auto, club, warns", [("no", "no", True), ("yes", "no", False), ("no", "yes", False)],
-                         ids=["none joins by itself", "the one in use does", "a third one does"])
-def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, warns):
-    svc, nm, _ = pc
-    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = auto, {"connection.id": "Club", AUTO: club}
+def test_off_names_a_wifi_on_the_other_card_that_does_not_come_back_by_itself(two):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO] = "no"
     _fresh(svc)
-    asked = "\n".join(svc.network_connect(ssid="Field").details)
-    assert ("[warn] if the join fails, this box has no connection" in asked, "goes back to a Wi-Fi it knows" in asked) == (warns, not warns)
+    assert nm.where == {CARD: HOME, STICK: HOTSPOT}
+    assert any("[warn]" in line and "does not join HomeWiFi by itself" in line for line in svc.network_ap_off().details)
+
+
+@pytest.mark.parametrize("auto, club, joined, cable, waits, warns", [
+    ("no", "no", "Field", "", False, True), ("yes", "no", "Field", "", False, False), ("no", "yes", "Field", "", False, False),
+    ("no", "yes", "Club", "", False, True), ("no", "no", "Field", "192.168.7.2/24", False, False), ("no", "no", "Field", "", True, False),
+], ids=["none joins by itself", "the one in use does", "a third one does", "only the one that fails does", "a cable is in",
+        "the access point waits"])
+def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, joined, cable, waits, warns):
+    svc, nm, _ = pc
+    if waits:
+        _made(svc, nm)
+        nm.on = HOME
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB], nm.cable = auto, {"connection.id": "Club", AUTO: club}, cable
+    assert _fresh(svc)["ap_auto"] is waits
+    asked = "\n".join(svc.network_connect(ssid=joined).details)
+    assert ("[warn] if the join fails, this box has no connection" in asked, "  [fails] " in asked) == (warns, not warns)
+    assert (ap_switch.BACK in asked) is waits
 
 
 def test_the_boxs_own_access_point_is_back_after_a_restart_so_off_asks_nothing(pc):
