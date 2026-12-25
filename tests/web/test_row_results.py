@@ -13,7 +13,7 @@ from lhpc.adapters.web import app as _app
 
 TEMPLATES = Path(_app.__file__).resolve().parent / "templates"
 # Apps-tree partials and macros (pages outside the tree: confirm pages, Home, hardware, logs, the level page shell)
-TREE = sorted(p for p in TEMPLATES.glob("_*.html") if p.name not in ("_hw_add_form.html",))
+TREE = sorted(p for p in TEMPLATES.glob("_*.html") if p.name not in ("_hw_add_form.html", "_new_network.html"))
 EXEMPT = {                                           # route -> why its controls carry no row slot
     "action": "lifecycle start/stop/install/...: a job or confirm page, not a tree result",
     "dep_note_dismiss": "the persistent notice's own server close (it is a banner's ✕, not an action row)",
