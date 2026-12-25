@@ -362,6 +362,21 @@ def test_meshtastic_with_a_power_its_bridge_does_not_take_is_refused_and_the_val
     assert (rc, _mt(launches, "r3")) == (0, ["meshtastic-bridge", "meshtastic"]), out
 
 
+def test_the_bridge_alone_is_refused_with_a_power_it_does_not_take(box, tmp_path, monkeypatch):
+    """`lhpc start meshtastic-bridge@r3`: the component's start hands the same POWER to the bridge as the stack's."""
+    from lhpc.core import config as cfgmod
+    from lhpc.core.commands import Instance
+    from lhpc.core.paths import Paths
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    _stops_end(monkeypatch, tmp_path, "r3")
+    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshtastic", {"dp_POWER": "18"}, inst=Instance("r3"))
+    rc, out, launches = run("start", "meshtastic-bridge@r3")
+    assert rc == 1 and "r3's POWER 18 dBm is outside Meshtastic's 1–17 dBm" in out and launches == [], (out, launches)
+    assert cli.ControllerService().save_daemon_params("meshtastic", {"POWER": "17"}, rid="r3").ok
+    rc, out, launches = run("start", "meshtastic-bridge@r3")
+    assert (rc, _mt(launches, "r3")) == (0, ["meshtastic-bridge"]), out
+
+
 @pytest.mark.parametrize("op", ["start", "restart"])
 def test_meshtastic_on_spi_starts_with_the_radios_power_20(box, tmp_path, monkeypatch, op):
     """The limit is the bridge's: on spi no bridge runs, and a radio with the +20 dBm grant and POWER 20 starts."""
