@@ -74,7 +74,8 @@ radio. A console that never answers lets a start wait up to ~54 min (both window
   launch before the `.lhpc-qemu-built` marker. Build requires: `lhpc deps`; runtime: `libslirp0`.
 - **Firmware**: `scripts/setup.sh --src <the meshcom-firmware remote> --ref {pin:src/MeshCom-Firmware}`
   fetches the firmware at the `meshcom-firmware` pin into `.work/` (always the `{pin:…}` token,
-  never a literal commit); `apply-overlay.sh` copies the QEMU overlay's files (fails closed on a
+  never a literal commit). An own address for it counts on every source lane, an own pin while the QEMU node is on
+  the lane Manual; both are recorded beside the image, so a change reads "not built". `apply-overlay.sh` copies the QEMU overlay's files (fails closed on a
   modified tracked file), `prepare-openeth.sh` resolves the ESP32 platform,
   `build.sh --env qemu-headless-extradio-gpsd` produces `flash.bin`.
 

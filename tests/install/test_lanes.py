@@ -3398,3 +3398,52 @@ def test_auto_install_takes_sideband_from_another_lane_to_its_number(sideband, c
     _pin(sideband, NUMBER, "sideband")
     assert sideband.cli("auto-install", "--source", "manual", "--yes") == 0, capsys.readouterr().out
     assert (sideband.number(), sideband.selector(), sideband.head()) == (NUMBER, "manual", sideband.c[0])
+
+
+# --- the MeshCom firmware: a pin of its own, built by the QEMU node ---
+
+@pytest.fixture
+def meshcom(box, monkeypatch):
+    """The app is MeshCom's QEMU node, whose build fetches the firmware, the stack's second source. `built`: the commits
+    that it was built with."""
+    box.use(GH, lib=True)
+    text = box.manifest.read_text().replace('id = "s"', 'id = "meshcom"').replace('main = "app"', 'main = "meshcom-qemu"')
+    text = text.replace('id = "app"', 'id = "meshcom-qemu"').replace('id = "lib"', 'id = "meshcom-firmware"')
+    source = "[stack.component.source]"
+    text = text.replace(source, 'build_marker = ".work/.done"\nbin = ".work/bin"\nbuild_steps = [{ argv = ["scripts/setup.sh", "--src", '
+                        f'"{OTHER}", "--ref", "{{pin:{LIB}}}", "{{asset}}/scripts/rns-wheel.sh"] }}]\n{source}', 1)
+    head, tail = text.rsplit(f'remote = "{GH}"', 1)                           # the firmware's repository is another one
+    box.manifest.write_text(f'{head}remote = "{OTHER}"{tail}')
+    box.built, stream = [], backends.RealCommandRunner.run_streaming
+
+    def setup(self, argv, *a, **kw):
+        if not argv[0].endswith("setup.sh"):
+            return stream(self, argv, *a, **kw)
+        box.built.append(argv[argv.index("--ref") + 1])
+        (box.dest / ".work").mkdir(exist_ok=True)
+        (box.dest / ".work/bin").touch()
+        return CommandResult(0, "", "")
+    monkeypatch.setattr(backends.RealCommandRunner, "run_streaming", setup)
+    return box
+
+
+def test_an_update_builds_the_node_again_for_another_firmware_pin_alone(meshcom, capsys):
+    box = meshcom
+    assert box.cli("install", "meshcom", "--source", "pinned", "--yes") == 0 and box.cli("build", "meshcom", "--yes") == 0
+    _pin(box, box.c[1], "meshcom-firmware")
+    assert box.cli("update", "meshcom", "--yes") == 0 and set(box.built) == {box.c[0]}            # Known working stays it
+
+    def update(*lane):
+        """The commits that this update built the node with."""
+        box.built.clear()
+        assert box.cli("update", "meshcom", *lane, "--yes") == 0, capsys.readouterr().out
+        assert box.svc().unbuilt_components("meshcom") == []
+        return box.built
+    assert update("--source", "manual") == [box.c[1]] and (box.head(), box.head(LIB)) == (box.c[0], box.c[1])
+    assert update() == []                                                                         # nothing changed
+    _pin(box, box.c[2], "meshcom-firmware")
+    assert update() == [box.c[2]] and box.head() == box.c[0]
+    _pin(box, "", "meshcom-firmware")
+    assert update() == [box.c[0]]
+    _pin(box, box.c[2], "meshcom-firmware")
+    assert update() == [box.c[2]] and update("--source", "pinned") == [box.c[0]]

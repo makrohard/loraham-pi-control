@@ -88,7 +88,7 @@ __all__ = [
 _CONFIG_STABLE_SHARED_TIMEOUT_S = 3.0
 
 
-from . import version_pin, web_client
+from . import firmware_pin, version_pin, web_client
 from .service_admission import AdmissionOpsMixin
 from .service_auto_install import AutoInstallOpsMixin
 from .service_binary_channel import BinaryChannelMixin
@@ -298,7 +298,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
     def stacks(self) -> tuple[Stack, ...]:
         if self._stacks is None:
             self._stacks = manifest_mod.resolve_exec_paths(manifest_mod.load_manifest(self._manifest_path), self._paths)
-        return version_pin.stacks_of(self, self._stacks)      # a part on the lane Manual at its own number
+        return firmware_pin.stacks_of(self, version_pin.stacks_of(self, self._stacks))   # parts at the user's own pin
 
     def stack(self, stack_id: str) -> Stack | None:
         for s in self.stacks():
