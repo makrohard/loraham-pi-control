@@ -89,10 +89,10 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   way into a network then. With several in range, NetworkManager takes the highest `connection.autoconnect-priority`, then
   the one used last.
 - **Look now.** While the AP runs on the only Wi-Fi card, the box cannot see its networks. So every 10
-  minutes it switches the AP off, tries to join, and is the AP again after about half a minute when there is nothing to
-  join; a network that gives no address costs a good minute. It does not look while the box has another connection, while a
-  device is on the AP (`iw` station table), or in the 10 minutes after that or after **Start it now**. The button asks,
-  then looks at once, also while a device is on the AP.
+  minutes, and the first time right after a restart, it switches the AP off, tries to join, and is the AP again after about
+  half a minute when there is nothing to join; a network that gives no address costs a good minute. It does not look while
+  the box has another connection, while a device is on the AP (`iw` station table), or in the 10 minutes after that or
+  after **Start it now**. The button asks, then looks at once, also while a device is on the AP.
 - **Join**, **Change password** and **Forget** for stored networks; **Forget** asks first for the network in use, says when
   the console lets none of the box's other networks in, and leaves its addresses in the Allowed CIDRs. A new password is stored for the whole box, also when the old one was in a
   desktop user's keyring; the box uses it at the next join. The stored password is never shown.
