@@ -93,11 +93,15 @@ def test_a_hidden_tab_asks_nothing(box):
 
 def test_a_hidden_tab_asks_nothing_for_an_open_box_with_folded_sections(box):
     page, _api, asked = box(("sysbox",))
-    asked()
-    page.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
-                             document.dispatchEvent(new Event('visibilitychange')); }""")
+    both = {"/api/health?pins=1", "/api/gps/state"}
+    assert set(asked()) == both
+    show = """v => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => v});
+                     document.dispatchEvent(new Event('visibilitychange')); }"""
+    page.evaluate(show, True)
     page.clock.run_for(180000)
     assert asked() == {}
+    page.evaluate(show, False)
+    assert set(asked()) == both
 
 
 def _pill(page, sel):
