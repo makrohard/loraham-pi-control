@@ -326,7 +326,7 @@ def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
     svc._net_view_invalidate()
     view = svc.network_view()
     on = view["mode"] == "ap"
-    if not (on or view["ap_auto"] or remove):
+    if not (on or view["ap_auto"] or view["ap_gone"] or remove):
         return ActionResult(True, "The access point is off already", data={"done": True})
     if on and not at_box and (why := off_refusal(svc, view)):
         return ActionResult(False, f"Cannot switch the access point off from here: {why}")

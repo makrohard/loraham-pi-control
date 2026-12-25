@@ -695,6 +695,7 @@ def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_t
     view = _fresh(svc)
     assert (view["ap_auto"], view["ap_gone"]) == (False, True)
     assert "has no connection" in " ".join(svc.network_autojoin(HOME, False, ask=True).details)
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and nm.profiles[HOTSPOT][AUTO] == "no"     # it would start with the stick
     assert svc.network_ap_on(apply=True).ok and nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
     view = _fresh(svc)
     assert (view["ap_auto"], view["ap_gone"]) == (True, False)
