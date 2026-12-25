@@ -1532,6 +1532,23 @@ def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, warn
     assert ("[warn] if the join fails, this box has no connection" in asked, "goes back to a Wi-Fi it knows" in asked) == (warns, not warns)
 
 
+def test_the_boxs_own_access_point_is_back_after_a_restart_so_off_asks_nothing(pc):
+    svc, nm, _ = pc
+    _home_box(nm)                                          # HomeWiFi without Auto-join
+    nm.on = HOME
+    assert _fresh(svc)["ap_auto"]
+    asked = svc.network_ap_off()
+    assert asked.ok and asked.data["runs"] is False and not asked.data["warns"] and "by itself: once" not in " ".join(asked.details)
+
+
+def test_an_access_point_whose_profile_names_no_card_waits(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.on = "", HOME
+    view = _fresh(svc)
+    assert (view["ap_auto"], view["ap_gone"]) == (True, False)
+
+
 def test_a_switched_off_access_point_can_be_removed_with_only_a_cable(pc):
     svc, nm, _ = pc
     _made(svc, nm)
