@@ -149,7 +149,8 @@ checks the section first; a joined radio reloads it, the node's own radio is mar
 takes 6–512 symbols (its interface's range); Save refuses a larger one.
 Meshtastic's radio rows (`backend = daemon`) are its bridge's: it sets them from Meshtastic's region and preset (and
 again after a daemon reconnect), so LHPC sends only `TXMODE` and the LBT rows, once at the start (no *Apply*); its
-`POWER` is the bridge's TX power ceiling, from the bridge's next start.
+`POWER` is the bridge's TX power ceiling, from the bridge's next start: 1–17 dBm (2–17 on an SX127x). Save refuses
+another value; the start refuses one saved earlier or taken over from the radio's row.
 A profile is the app's default, not a legal ceiling; the licence-free stacks sit inside the SRD
 limits in [reticulum](reticulum.md#band-limits). Defaults (17 dBm is 14 on a USB
 stick):

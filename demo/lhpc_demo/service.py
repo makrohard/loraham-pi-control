@@ -12,7 +12,7 @@ import os
 import re
 import time
 
-from lhpc.core import commands, known_bands, utcstamp
+from lhpc.core import commands, known_bands, radio_start, utcstamp
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
@@ -448,7 +448,7 @@ class DemoService(ControllerService):
         (radio_start.start_log_name; the rflog registry's `<rid>/<file>`), written once and kept after a stop, as a
         box's launches leave them. The log pages tail them through runtime_fs like a box's. Called after every applied
         start/restart and after a state restore."""
-        from lhpc.core import radio_start, rflog
+        from lhpc.core import rflog
         ts = utcstamp.stamp()
         for sid, rid, band, cid, _pid, _argv, _eps in self._projection():
             logs = {radio_start.start_log_name(cid, band, rid): [
@@ -510,7 +510,7 @@ class DemoService(ControllerService):
     def _sim_status(self, band: str, rid: str = "") -> dict:
         """The simulated STATUS every reader shows (the CONF socket, daemon_view, the socket line): with a radio, its id
         and its saved chip family in the daemon's own CHIPFAMILY spelling (daemon_control._STATUS_FAMILY)."""
-        from lhpc.core import daemon_control, radio_start
+        from lhpc.core import daemon_control
 
         from . import daemon_sim
         fam = (radio_start.chip_family(self, rid) or "") if rid else ""
@@ -1051,6 +1051,8 @@ class DemoService(ControllerService):
         if (refused := self._identity_refusal(sid, self._launch_band_hint(sid, req_band),
                                               "start")) is not None:
             return refused
+        if (refused := radio_start.power_refusal(self, sid, "start", k.get("inst"))) is not None:
+            return refused
         band = req_band if req_band in self._bandswitchable(sid) else self._band(sid)
         refused, plan_data = self._band_takeover(sid, band, apply, k)   # before ANY mutation
         if refused is not None:
@@ -1172,6 +1174,8 @@ class DemoService(ControllerService):
         req_band = self._req_band(k)
         if (refused := self._identity_refusal(sid, self._launch_band_hint(sid, req_band),
                                               "restart")) is not None:
+            return refused
+        if (refused := radio_start.power_refusal(self, sid, "restart", k.get("inst"))) is not None:
             return refused
         band = req_band if req_band in self._bandswitchable(sid) else self._band(sid)
         refused, plan_data = self._band_takeover(sid, band, apply, k)   # before ANY mutation

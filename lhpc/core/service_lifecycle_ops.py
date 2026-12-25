@@ -395,7 +395,7 @@ class LifecycleOpsMixin:
         if rm_block:
             return ActionResult(False, f"Cannot {op} '{target}': {rm_block}",
                                 next_commands=["lhpc hardware"])
-        return None
+        return radio_start.power_refusal(self, target, op, inst)
 
     @invalidates_snapshot
     def start(self, target: str, apply: bool = False, stop_owners: bool = False,

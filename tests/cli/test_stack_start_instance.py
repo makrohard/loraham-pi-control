@@ -334,6 +334,49 @@ def test_meshtastic_on_a_usb_radio_starts_through_the_daemon_and_its_bridge(box,
     assert _saved_backend(tmp_path, "r3") is None                 # its static default is the default: nothing saved
 
 
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_meshtastic_with_a_power_its_bridge_does_not_take_is_refused_and_the_value_stays(box, tmp_path, monkeypatch, op):
+    """The bridge ends at once with a --max-power outside 1 to 17: a POWER the radio's row has for every stack, or one
+    saved for Meshtastic by an older release."""
+    import radios_fixture
+    from lhpc.core import config as cfgmod
+    from lhpc.core import instances
+    from lhpc.core.commands import Instance
+    from lhpc.core.paths import Paths
+    run, svc = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE), cli.ControllerService()
+    stopped = _stops_end(monkeypatch, tmp_path, "r3")
+    if op == "restart":                                           # it runs, with the POWER from before
+        radios_fixture.launch_record(tmp_path, "meshtastic", "meshtastic", "r3", "868", radios_fixture.NO_PID + 1)
+        radios_fixture.live_records(monkeypatch, [radios_fixture.NO_PID + 1])
+    assert svc.save_daemon_params("daemon", {"POWER": "18"}, rid="r3").ok
+    rc, out, launches = run(op, "meshtastic@r3")
+    assert rc == 1 and "r3's POWER 18 dBm is outside Meshtastic's 1–17 dBm" in out and launches == [], (out, launches)
+    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshtastic", {"dp_POWER": "0"}, inst=Instance("r3"))
+    svc = cli.ControllerService()
+    res = getattr(svc, op)("meshtastic", apply=True, inst=instances.copy_of(svc, "meshtastic", "r3")[0])      # no plan first
+    assert not res.ok and "r3's POWER 0 dBm is outside Meshtastic's 1–17 dBm" in res.summary, res.summary
+    assert stopped == []                                          # what runs keeps running
+    assert cli.ControllerService()._daemon_param_applies("meshtastic", "r3")["POWER"] == "0"
+    assert cli.ControllerService().save_daemon_params("meshtastic", {"POWER": "17"}, rid="r3").ok
+    rc, out, launches = run(op, "meshtastic@r3")
+    assert (rc, _mt(launches, "r3")) == (0, ["meshtastic-bridge", "meshtastic"]), out
+
+
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_meshtastic_on_spi_starts_with_the_radios_power_20(box, tmp_path, monkeypatch, op):
+    """The limit is the bridge's: on spi no bridge runs, and a radio with the +20 dBm grant and POWER 20 starts."""
+    from lhpc.core import config as cfgmod
+    from lhpc.core.commands import Instance
+    from lhpc.core.paths import Paths
+    run, svc = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE), cli.ControllerService()
+    _stops_end(monkeypatch, tmp_path, "r2")
+    assert svc.set_high_power("r2", "on").ok and svc.save_daemon_params("daemon", {"POWER": "20"}, rid="r2").ok
+    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshtastic", {"backend": "spi"}, inst=Instance("r2"))
+    assert radio_start.post_power(cli.ControllerService(), "meshtastic", "r2") == "20"
+    rc, out, launches = run(op, "meshtastic@r2")
+    assert (rc, _mt(launches, "r2")) == (0, ["meshtastic"]), out
+
+
 @pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
 def test_meshtastic_on_a_usb_radio_without_a_transparent_build_is_refused_with_the_one_line(
         box, tmp_path, monkeypatch, binary):
@@ -459,22 +502,26 @@ def test_the_restart_plan_of_an_unsaved_spi_radio_shows_what_its_apply_runs_and_
     assert _saved_backend(tmp_path, "r2") is None                                  # the plan wrote nothing
 
 
-def _stops_end_r2(monkeypatch, tmp_path):
-    """Lifecycle.stop ends what r2's instance runs: its records are gone, each component STOPPED."""
+def _stops_end(monkeypatch, tmp_path, rid):
+    """Lifecycle.stop ends what `rid`'s instance runs: its records are gone, each component STOPPED. Returns the list of
+    the components stopped so far."""
     from lhpc.core.lifecycle import Lifecycle
     from lhpc.core.outcomes import CompResult, Outcome
+    stopped = []
 
     def stop(self, comp, band=None, **kw):
-        for f in (tmp_path / "state" / "owned").glob(f"{comp.id}__*__r2.json"):
+        stopped.append(comp.id)
+        for f in (tmp_path / "state" / "owned").glob(f"{comp.id}__*__{rid}.json"):
             f.unlink()
         return CompResult(component=comp.id, action="stop", outcome=Outcome.STOPPED, summary="stopped")
     monkeypatch.setattr(Lifecycle, "stop", stop)
+    return stopped
 
 
 def test_the_restart_of_an_unsaved_spi_radio_runs_its_plan_and_saves_daemon(box, tmp_path, monkeypatch):
     # §3.3: the restart takes its start's first-start step, the apply's save before the restart's guards
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
-    _stops_end_r2(monkeypatch, tmp_path)
+    _stops_end(monkeypatch, tmp_path, "r2")
     rc, out, launches = run("restart", "meshtastic@r2")
     assert (rc, [c for c, _b, r in launches if r == "r2"], _saved_backend(tmp_path, "r2")) == (
         0, ["loraham-daemon", "meshtastic-bridge", "meshtastic"], "daemon"), out
@@ -488,7 +535,7 @@ def test_a_running_unsaved_spi_radio_restarts_on_spi_in_its_plan_and_its_apply(b
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
     radios_fixture.launch_record(tmp_path, "meshtastic", "meshtastic", "r2", "868", pid)
     radios_fixture.live_records(monkeypatch, [pid])
-    _stops_end_r2(monkeypatch, tmp_path)
+    _stops_end(monkeypatch, tmp_path, "r2")
     svc = cli.ControllerService()
     assert instances.running_keys(svc, "meshtastic") == ["meshtastic@r2"]
     plan = svc.restart("meshtastic", inst=instances.copy_of(svc, "meshtastic", "r2")[0])
@@ -507,7 +554,7 @@ def _confirmed_web_job(box, tmp_path, monkeypatch, op, between=None):
     from lhpc.core import instances, jobresult, jobs, procident
     from lhpc.core.lifecycle import Lifecycle
     _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
-    _stops_end_r2(monkeypatch, tmp_path)
+    _stops_end(monkeypatch, tmp_path, "r2")
     launched, launch = [], Lifecycle.start
     monkeypatch.setattr(Lifecycle, "start", lambda self, stack, comp, *a, **kw: launched.append(comp.id) or launch(
         self, stack, comp, *a, **kw))

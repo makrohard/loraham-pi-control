@@ -106,3 +106,17 @@ def test_a_power_saved_while_the_bridge_runs_is_raised_with_a_restart_or_refused
     assert svc.save_daemon_params("meshtastic", {"POWER": "13"}, rid="r4").ok
     marker = svc.restart_required("meshtastic@r4")
     assert marker and "dp_POWER" in str(marker), marker
+
+
+def test_the_panel_takes_only_a_power_its_bridge_starts_with(tmp_path):
+    """The bridge starts with a --max-power of 1 to 17 only. r3's SX127x begins at 2, r4's SX1262 itself takes 0 to 20."""
+    svc, _fake = _svc(tmp_path)
+    assert {rid: _rows(svc, rid)["POWER"]["num"] for rid in ("r3", "r4")} == {
+        "r3": {"min": "2", "max": "17"}, "r4": {"min": "1", "max": "17"}}
+    for rid, power in (("r4", "0"), ("r4", "18"), ("r4", "20"), ("r4", "22"), ("r3", "1"), ("r3", "18"), ("r3", "20")):
+        res = svc.save_daemon_params("meshtastic", {"POWER": power}, rid=rid)
+        assert not res.ok and "17 dBm for Meshtastic" in res.summary, (rid, power, res.summary)
+        assert "POWER" not in radio_start.instance_dp(svc, "meshtastic", rid), (rid, power)
+    for rid, power in (("r4", "1"), ("r4", "17"), ("r3", "2"), ("r3", "17")):
+        assert svc.save_daemon_params("meshtastic", {"POWER": power}, rid=rid).ok, (rid, power)
+    assert svc.save_daemon_params("daemon", {"POWER": "20"}, rid="r4").ok      # the radio's own: what its chip takes
