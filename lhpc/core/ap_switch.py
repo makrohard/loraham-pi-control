@@ -335,6 +335,7 @@ def only_until_lost(view: dict) -> str:
 def after_restart(svc) -> str:
     """The warning before Reboot: `only_until_lost`, unless the access point starts then; for a box on Wi-Fi also that
     NetworkManager does not tell."""
+    svc._net_view_invalidate()                              # a cable may have been pulled since the question
     view = svc.network_view()
     if view["ap_auto"]:
         return ""

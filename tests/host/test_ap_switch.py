@@ -2094,6 +2094,16 @@ def test_a_yes_does_not_count_when_the_way_back_that_was_named_is_gone(pc, asks)
     assert asks == "reboot" or (svc.network_forget(HOME, warned=shown).data.get("ask") and HOME in nm.profiles)
 
 
+def test_a_cable_pulled_while_the_reboot_question_stands_brings_its_warning(pc):
+    """The yes comes within the seconds for which the panel keeps its view of the network."""
+    svc, nm, _ = pc
+    nm.on, nm.profiles[HOME][AUTO], nm.cable = HOME, "no", "192.168.7.2/24"
+    _fresh(svc)
+    shown = ap_switch.warnings(svc.power_action("reboot").details)
+    nm.cable = ""
+    assert not shown and ap_switch.warns_anew(svc.power_action("reboot").details, shown)
+
+
 @pytest.mark.parametrize("stuck", [False, True])
 def test_a_join_that_cannot_start_removes_the_network_it_stored(pc, monkeypatch, stuck):
     svc, nm, _ = pc
