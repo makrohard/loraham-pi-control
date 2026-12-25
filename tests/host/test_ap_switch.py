@@ -1047,7 +1047,8 @@ def test_a_network_that_joins_only_with_somebody_logged_in_is_named_so_and_is_no
     nm.profiles[HOME] |= {"802-11-wireless-security.key-mgmt": "wpa-psk", **change}
     view = _fresh(svc)
     assert "unless HomeWiFi is in range and somebody is logged in at the box" in _loses_the_box(svc)
-    assert "joins HomeWiFi only while somebody is logged in at it" in _no_way_in_without_it(view)
+    alone = _no_way_in_without_it(view)
+    assert "joins HomeWiFi only while somebody is logged in at it" in alone and "While nobody is, it has no connection" in alone
     nm.on = HOME
     assert _fresh(svc)["cuts"]["joins"] is True                            # somebody may be logged in, so it may come back
     assert svc.network_ap_now().data["cuts"]["joins"] is True              # the page before it too
