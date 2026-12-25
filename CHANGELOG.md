@@ -55,7 +55,7 @@
 - Home's **Webserver** box groups the stacks into Running and Stopped, by radio, and remembers what you fold; why it is not
   green shows with a click on its word
 - Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
-  **Discard changes** beside them. Passwords, keys and the fixed position are never put back
+  **Discard changes** beside them. Passwords, keys, the fixed position and a tick that opens a port are never put back
 - A stack's Settings saved while no radio could run it were gone once the radio was there; the save is now refused, with
   the link to Add Hardware
 
