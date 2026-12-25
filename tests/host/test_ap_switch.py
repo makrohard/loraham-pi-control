@@ -811,6 +811,12 @@ def test_a_stored_network_is_not_called_gone_when_networkmanager_does_not_list_t
     assert not res.ok and res.data == {"reason": "wifi-state-unread"} and "did not list" in res.summary and nm.did("modify", "delete", "edit") == []
 
 
+def test_a_network_typed_in_by_name_is_joined_while_networkmanager_does_not_list_the_others(pc):
+    svc, nm, _ = pc
+    nm.mute = {"profiles"}
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+
+
 def test_a_join_does_not_call_a_network_gone_that_networkmanager_listed_a_moment_before(pc, monkeypatch):
     svc, nm, _ = pc
     lock = svc._net_op_lock
@@ -1986,6 +1992,15 @@ def test_a_wifi_that_does_not_come_back_by_itself_is_named_before_its_last_help_
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     _fresh(svc)
     assert reboot() is warns
+
+
+@pytest.mark.parametrize("cable, warns", [("", True), ("192.168.7.2/24", False)], ids=["Wi-Fi only", "a cable too"])
+@pytest.mark.parametrize("mute", [set(), {"details"}], ids=["answers", "details left out"])
+def test_reboot_on_a_box_without_an_access_point_names_the_wifi_only_without_a_cable(pc, cable, warns, mute):
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.on, nm.cable, nm.mute = "no", HOME, cable, mute
+    _fresh(svc)
+    assert any("[warn]" in line for line in svc.power_action("reboot").details) is warns
 
 
 @pytest.mark.parametrize("auto, club, warns", [("no", "no", True), ("yes", "no", False), ("no", "yes", False)],

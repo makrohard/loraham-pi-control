@@ -289,8 +289,9 @@ def _with_login(view: dict, goes: str = "") -> str:
 
 def only_until_lost(view: dict) -> str:
     """The warning that the box is connected only by Wi-Fi networks it does not join by itself, and joins no other: gone
-    after a restart. "" otherwise, and with `lhpc-ap`, which is back then."""
-    here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != view["ap"]}
+    after a restart. "" otherwise, and with `lhpc-ap`, which is back then. A cable that NetworkManager does not manage has
+    the network ""."""
+    here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != (view["ap"] or None)}
     if view["home"] or not here or joins(view) or here - {c["name"] for c in view["stored"]}:
         return ""
     names = " or ".join(sorted(here))
