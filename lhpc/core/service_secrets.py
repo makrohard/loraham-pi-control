@@ -181,13 +181,11 @@ class SecretsOpsMixin:
                 sb.write_encrypted(os.dup(fd), dirfd, root, members, meta, absent, password)
             sb.recheck(root, members)
             size, digest = sb.file_digest(fd)
-        except (sb.SecretsError, OSError) as exc:
-            sb.discard(fd, dirfd, name)
-            reason = str(exc) if isinstance(exc, sb.SecretsError) else (exc.strerror or str(exc))
-            return ActionResult(False, f"Backup refused: {reason}. No file was left behind.")
+            details = sb.backup_details(out, size, digest, members, roots, absent, password is not None)
+        except BaseException as exc:           # Ctrl-C too
+            return ActionResult(False, sb.refusal(exc, sb.discard(fd, dirfd, name), out))
         if name is not None:
             os.close(fd)
-        details = sb.backup_details(out, size, digest, members, roots, absent, password is not None)
         return ActionResult(True, "Backup written.", details=details,
                             data={"path": out, "size": size, "sha256": digest, **({"fd": fd} if name is None else {})})
 

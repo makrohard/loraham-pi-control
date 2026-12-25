@@ -22,6 +22,7 @@
 - Saving the +20 dBm permission stays on the radio it was saved for; on a box with two radios it went to the first one's
   switch, where the save looked undone
 - A power cut in the seconds after a settings save no longer undoes that save at the next start
+- `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
 
 ## 0.17.3
 
