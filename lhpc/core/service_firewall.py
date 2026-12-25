@@ -14,9 +14,9 @@ import json
 import os
 import stat
 
+from . import ap_network, firewall_auto
 from . import exposure_hints as _hints
 from . import firewall as _fw
-from . import firewall_auto
 from . import listeners as _listener_inv
 from . import open_ports as _op
 from .service_base import ActionResult
@@ -1202,13 +1202,13 @@ class FirewallOpsMixin:
     def firewall_configure(self, *, mode=None, enabled=None, allow_endpoints=None, open_ports=None,
                            ap_enabled=None, ap_interface=None, ap_cidr=None,
                            recommended=False, confirm_close_ssh=False) -> ActionResult:
-        """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended`
-        applies the safe preset: switched on, secure-default, no direct-access exceptions, AP off — the
-        one-click 'Use recommended settings' (it keeps only the switched-on SSH rows). `open_ports` REPLACES
-        the rows; limiting or closing SSH needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
+        """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended` = the preset: switched on,
+        secure-default, no direct access, only the switched-on SSH rows, AP rules only with an access point. `open_ports`
+        REPLACES the rows; limiting or closing SSH needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
         from . import config as _cfg
         if recommended:
-            mode, enabled, allow_endpoints, ap_enabled = "secure-default", True, [], False
+            mode, enabled, allow_endpoints = "secure-default", True, []
+            ap_enabled, ap_interface, ap_cidr = ap_network.recommended_rules(self)
         # FAIL CLOSED BEFORE saving: a checked AP without an explicit interface AND CIDR is
         # REJECTED (never silently downgraded to disabled). Validate inputs before any write.
         if ap_enabled and (not (ap_interface or "").strip() or not (ap_cidr or "").strip()):

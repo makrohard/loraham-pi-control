@@ -527,6 +527,60 @@ def test_remove_leaves_the_firewall_rules_of_another_access_point_on(pc):
     assert svc.config().firewall.ap_enabled
 
 
+def _rules(svc):
+    svc._invalidate_config()
+    fw = svc.config().firewall
+    return fw.ap_enabled, fw.ap_interface, fw.ap_cidr
+
+
+@pytest.mark.parametrize("name", ["lhpc-ap", "lhpc-hotspot"])
+@pytest.mark.parametrize("on, starts_itself, rules", [(HOTSPOT, "no", True), (HOME, "yes", True), (HOME, "no", False)],
+                         ids=["on and running", "on, the box on another Wi-Fi", "off"])
+def test_the_recommended_firewall_settings_follow_the_access_points_switch(pc, name, on, starts_itself, rules):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    rules = rules or name == "lhpc-ap"                  # switched off, it comes back at the next restart
+    nm.profiles[HOTSPOT].update({"connection.id": name, "connection.autoconnect": starts_itself})
+    nm.on, svc._net_cap_cache = on, None
+    for saved in (not rules, rules):
+        assert svc.firewall_configure(ap_enabled=saved, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+        assert svc.firewall_configure(recommended=True).ok
+        assert _rules(svc) == (rules, CARD, "10.42.0.0/24")
+
+
+@pytest.mark.parametrize("card, cidr", [(CARD, "10.77.0.0/24"), ("wlan1", "10.42.0.0/24")],
+                         ids=["another subnet, for its next start", "another card"])
+def test_the_recommended_firewall_settings_keep_the_rules_saved_for_the_access_points_card(pc, card, cidr):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=card, ap_cidr=cidr).ok
+    assert svc.firewall_configure(recommended=True).ok
+    assert _rules(svc) == (True, CARD, cidr)                            # nobody on CARD gets an address by wlan1's rules
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["saved on", "saved off"])
+@pytest.mark.parametrize("silent", ["active", "profiles", "settings"])
+def test_without_an_answer_from_networkmanager_the_access_point_rules_stay_as_saved(pc, monkeypatch, silent, saved):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert svc.firewall_configure(ap_enabled=saved, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    svc._net_cap_cache, answer = None, nm._answer
+    kind = {"active": lambda a: "--active" in a, "profiles": lambda a: a[-2:] == ["connection", "show"],
+            "settings": lambda a: a[0] == "-g" and a[2:4] == ["connection", "show"]}[silent]
+    monkeypatch.setattr(nm, "_answer", lambda args: (124, "") if kind(args) else answer(args))
+    assert svc.firewall_configure(recommended=True).ok
+    assert _rules(svc) == (saved, CARD, "10.42.0.0/24")
+
+
+@pytest.mark.parametrize("on, card", [(HOTSPOT, CARD), (HOME, "wlan0")], ids=["running", "not running"])
+def test_an_access_point_that_names_no_card(pc, on, card):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT].update({"connection.id": "lhpc-ap", "connection.autoconnect": "yes", "connection.interface-name": ""})
+    nm.on, svc._net_cap_cache = on, None
+    assert ap_network.switched_on(svc) == (card, "10.42.0.0/24")
+
+
 def test_a_page_open_only_to_the_removed_access_point_goes_back_to_the_box_itself(pc, monkeypatch):
     # An empty list would mean every network.
     svc, nm, _ = pc

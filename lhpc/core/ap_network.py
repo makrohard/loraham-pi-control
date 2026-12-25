@@ -197,6 +197,38 @@ def old_address(svc, stored: str, act: dict) -> str:
     return running or stored.split(",")[0].strip() or NM_ADDRESS
 
 
+def switched_on(svc) -> tuple[str, str] | None:
+    """The (interface, subnet) of the box's access point while its switch is On: it runs, or NetworkManager may start it
+    by itself (autoconnect), also while the box is on another Wi-Fi. `lhpc-ap` counts as On also while it is switched
+    off: it comes back at the next restart, the way in without a screen. None when it is Off or there is none. While
+    NetworkManager gives no answer: what the firewall's rules were saved for."""
+    if not svc._nm_installed():
+        return None
+    fw = svc.config().firewall
+    saved = (fw.ap_interface, fw.ap_cidr) if fw.ap_enabled else None
+    listed, profiles = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2], {c["name"]: c for c in svc._nm_connections()}
+    if listed[0] != 0 or not profiles:
+        return saved
+    name = next((n for n in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE) if n in profiles), "")
+    act = svc._nm_active(listed, timeout=READ_S) if name else {}
+    runs = act.get("name") == name
+    if not name or not (runs or profiles[name]["autoconnect"] or name == svc.AP_PROFILE):
+        return None
+    if (stored := profile(svc)) is None:
+        return saved
+    iface = stored[0] or (act["device"] if runs else "wlan0")
+    return iface, str(ipaddress.ip_interface(old_address(svc, stored[1], act)).network)
+
+
+def recommended_rules(svc) -> tuple[bool, str | None, str | None]:
+    """`firewall_configure`'s AP values for the recommended settings: on while the access point's switch is, else off with
+    the saved interface and subnet kept. Rules saved for its interface stay: their subnet may be the next start's."""
+    ap, fw = switched_on(svc), svc.config().firewall
+    if ap and fw.ap_enabled and fw.ap_interface == ap[0]:
+        ap = fw.ap_interface, fw.ap_cidr
+    return (True, *ap) if ap else (False, None, None)
+
+
 def restart_due(svc, act: dict) -> dict:
     """The subnet the box's Wi-Fi still runs on and the set one, {} unless the AP is on (`act`) and they differ."""
     if act.get("name") != _name(svc) or not act.get("address") or not svc.config().network.valid:

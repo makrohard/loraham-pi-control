@@ -91,6 +91,7 @@
 - An allowed-networks list that names everyone (`0.0.0.0/0`) and one more network: the firewall no longer lets only
   that network in
 - Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
+- **Use recommended settings** (firewall) no longer cuts devices off from the box's own access point: its rules stay on
 
 How to fix
 

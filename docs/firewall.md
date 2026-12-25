@@ -183,7 +183,10 @@ Firewall page.
 LHPC warns and asks for a confirm when you save such a port for a stack. It does not when you edit the settings by hand
 or reset them, add an SSH row on a stack's port, or move sshd there. Root does not refuse it either.
 
-**Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
+**Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row.
+The access point rules are on afterwards if the box's own access point is on or may start by itself (its autoconnect),
+and always with `lhpc-ap`, which comes back at the next restart; else off. When NetworkManager does not answer, they
+stay as they are. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
 anywhere turns it to a warning.
 
