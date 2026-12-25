@@ -391,6 +391,18 @@ if [ "$UNITS_REMOVED" -eq 1 ]; then
 	for _f in ${STAGED[@]+"${STAGED[@]}"}; do rm -f "${_f}.uninstall-staged" 2>/dev/null || true; done   # reload OK -> finalize
 fi
 
+# --------------------------------------------------------------------------- the panel's access point
+# NetworkManager starts it by itself. Without LHPC nothing would keep its firewall rules or switch it off, so it stays
+# stored but no longer starts. Only for the deployment whose units ran here; the headless image's own lhpc-ap is kept.
+if [ "$UNITS_REMOVED" -eq 1 ] && [ "$(nmcli -g connection.autoconnect connection show lhpc-hotspot 2>/dev/null)" = yes ]; then
+	step "Access point"
+	if nmcli connection modify lhpc-hotspot connection.autoconnect no >/dev/null 2>&1; then
+		note "the access point lhpc-hotspot no longer starts by itself; one that runs stays on until the next restart"
+	else
+		note "the access point lhpc-hotspot still starts by itself. Switch that off: nmcli connection modify lhpc-hotspot connection.autoconnect no"
+	fi
+fi
+
 # --------------------------------------------------------------------------- PATH symlink
 step "Command integration"
 if [ -L "$LOCAL_BIN_LINK" ]; then

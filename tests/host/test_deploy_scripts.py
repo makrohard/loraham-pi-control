@@ -35,14 +35,20 @@ _REAL_GIT = "/usr/bin/git"
 
 
 def _fake_bin(tmp_path: Path, *, git_src: Path | None = None, systemctl: str = "ok",
-              trap_lhpc: bool = False, break_restore: bool = False) -> Path:
+              trap_lhpc: bool = False, break_restore: bool = False, hotspot: str = "") -> Path:
     """A bin dir (prepended to PATH) with fakes. `git_src` makes `git clone` serve a local
     clone of that repo as the canonical origin. `systemctl` = ok|stopfail|reloadfail|absent.
     `trap_lhpc` installs an `lhpc` that fails the test if the uninstaller ever calls it.
     `break_restore` overlays an `mv` that fails ONLY the restore direction (a `*.uninstall-staged`
-    source), to simulate a rollback that cannot complete — staging and all other moves still pass."""
+    source), to simulate a rollback that cannot complete — staging and all other moves still pass.
+    `nmcli` is always a fake: `hotspot` = whether the access point lhpc-hotspot starts by itself ("" = there is none);
+    a "refused" one cannot be changed."""
     b = tmp_path / "fakebin"
     b.mkdir(exist_ok=True)
+    (b / "nmcli").write_text(
+        f'#!/usr/bin/env bash\necho "$*" >> "{tmp_path / "nmcli.log"}"\n[ -n "{hotspot}" ] || exit 10\n'
+        f'case "$*" in *modify*) [ "{hotspot}" != refused ] ;; *) echo "{"yes" if hotspot == "refused" else hotspot}" ;; esac\n')
+    (b / "nmcli").chmod(0o755)
     if break_restore:
         # The source (second-to-last positional arg of `mv -f SRC DST`) ending in .uninstall-staged
         # marks the restore rename; fail exactly those so restore_staged cannot complete.
@@ -838,6 +844,22 @@ def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
     assert closed.exists() or cut == "signal"
     assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"], r.stderr
     assert [p.name for p in (root / "state").iterdir()] == ["graywolf"]
+
+
+@pytest.mark.parametrize("hotspot, mine, asks, says", [
+    ("yes", True, True, "no longer starts by itself"), ("refused", True, True, "still starts by itself"),
+    ("no", True, False, ""), ("", True, False, ""), ("yes", False, False, "")],
+    ids=["on", "on, not allowed", "off", "none", "of another deployment"])
+def test_uninstall_leaves_no_access_point_that_starts_by_itself(tmp_path, hotspot, mine, asks, says):
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"
+    _deployment(root, unit_home=home, unit_target=None if mine else home / "other")
+    r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, _fake_bin(tmp_path, hotspot=hotspot))
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = tmp_path / "nmcli.log"
+    asked = [c for c in (log.read_text().splitlines() if log.exists() else []) if "modify" in c]
+    assert asked == ["connection modify lhpc-hotspot connection.autoconnect no"] * asks
+    assert says in r.stdout and ("lhpc-hotspot" in r.stdout) is asks
 
 
 def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):

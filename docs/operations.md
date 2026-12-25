@@ -451,7 +451,8 @@ failed write never blocks the action.
 ## Network
 
 The **Network** panel: [wifi-access-point.md](wifi-access-point.md#the-network-panel). The stored networks and their
-**Auto-join** are NetworkManager's: an uninstall leaves them as they are.
+**Auto-join** are NetworkManager's: an uninstall leaves them as they are. An access point that the panel made
+(`lhpc-hotspot`) stays stored too, but no longer starts by itself.
 
 ## Clock
 
