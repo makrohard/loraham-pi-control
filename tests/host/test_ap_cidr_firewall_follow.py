@@ -3,12 +3,16 @@ through firewall_configure, so the rendered firewall apply script carries the ne
 kept and the script keeps it. No privileged command runs: the scripts are rendered, never executed."""
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
+from unittest.mock import create_autospec
 
 import pytest
 
 from lhpc.core import config as cfgmod
+from lhpc.core import runtime_fs
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
@@ -131,7 +135,8 @@ def test_a_firewall_that_cannot_follow_rolls_the_setting_back(tmp_path, monkeypa
     assert cfgmod.load_config(svc._paths).network.ap_cidr == "10.42.0.0/24"
 
 
-def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fault", [cfgmod.ConfigError, OSError], ids=["busy", "disk"])
+def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypatch, fault):
     svc = _svc(tmp_path)
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
     svc._invalidate_config()
@@ -143,7 +148,7 @@ def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypa
     def set_network(paths, *, ap_cidr):
         calls.append(ap_cidr)
         if len(calls) > 1:                                  # the rollback write fails
-            raise cfgmod.ConfigError("local.toml is busy")
+            raise fault("local.toml is busy")
         return real(paths, ap_cidr=ap_cidr)
     monkeypatch.setattr(cfgmod, "set_network", set_network)
     res = svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM)
@@ -152,3 +157,15 @@ def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypa
                            "back (local.toml is busy): network.ap_cidr is 10.43.0.0/24, the firewall's AP subnet may "
                            "differ")
     assert res.next_commands == ["lhpc network --ap-cidr 10.42.0.0/24 --confirm-phrase change-ap-subnet"]
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EROFS], ids=["full", "read-only"])
+@pytest.mark.parametrize("stored, wanted", [("10.42.0.0/24", "10.43.0.0/24"), ("not a subnet", "default")], ids=["a new range", "a bad stored one"])
+def test_a_range_that_the_disk_refuses_says_why_and_changes_nothing(tmp_path, monkeypatch, stored, wanted, code):
+    svc = _svc(tmp_path)
+    local = tmp_path / "config" / "local.toml"
+    local.write_text(f'[network]\nap_cidr = "{stored}"\n')
+    before = local.read_bytes()
+    monkeypatch.setattr(runtime_fs, "atomic_write_bytes", create_autospec(runtime_fs.atomic_write_bytes, side_effect=OSError(code, os.strerror(code))))
+    res = svc.network_set_ap_cidr(wanted, svc.AP_CIDR_CONFIRM)
+    assert not res.ok and os.strerror(code) in res.summary and local.read_bytes() == before

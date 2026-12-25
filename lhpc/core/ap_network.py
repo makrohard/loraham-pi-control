@@ -98,7 +98,7 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         return refused
     try:
         stored = cfgmod.set_network(svc._paths, ap_cidr=value)
-    except (ap_subnet.ApSubnetError, cfgmod.ConfigError) as exc:
+    except (ap_subnet.ApSubnetError, cfgmod.ConfigError, OSError) as exc:
         return ActionResult(False, f"Not changed: {exc}", data={"reason": "invalid-value"})
     svc._invalidate_config()
     fw = svc.config().firewall
@@ -109,7 +109,7 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         if not res.ok:                          # the setting goes back, so the two never disagree
             try:
                 cfgmod.set_network(svc._paths, ap_cidr="default" if previous == ap_subnet.DEFAULT else previous)
-            except (ap_subnet.ApSubnetError, cfgmod.ConfigError) as exc:
+            except (ap_subnet.ApSubnetError, cfgmod.ConfigError, OSError) as exc:
                 svc._invalidate_config()
                 return ActionResult(False, f"The firewall's AP subnet could not follow ({res.summary}) and the setting "
                                            f"could not be set back ({exc}): network.ap_cidr is {stored}, the firewall's "
@@ -174,7 +174,7 @@ def _recover(svc, value: str, exc: Exception) -> ActionResult:
                             data={"reason": "config-unreadable"})
     try:
         cfgmod.set_network(svc._paths, ap_cidr="default")
-    except cfgmod.ConfigError as exc2:
+    except (cfgmod.ConfigError, OSError) as exc2:
         return ActionResult(False, f"Not changed: {exc2}", data={"reason": "config-unreadable"})
     svc._invalidate_config()
     try:
