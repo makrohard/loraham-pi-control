@@ -523,6 +523,29 @@ def test_a_mixed_stack_updates_each_source_on_its_own_lane(box):
     assert (box.head(LIB), box.selector(LIB)) == (tip, "stable")
 
 
+@pytest.mark.parametrize("lib, label", [("", "As installed (Development)"), ("stable", "As installed (Development, Latest stable)")],
+                         ids=["one lane", "two lanes"])
+def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, csrf, monkeypatch, lib, label):
+    """Update, then Confirm with nothing chosen, on a box with a published binary: what a browser sends."""
+    if lib:
+        box.use(GH, lib=True)
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    assert not lib or box.cli("update", "lib", "--source", lib, "--yes") == 0
+    tip = box.advance()
+    monkeypatch.setattr(ControllerService, "allowed_channels", lambda self, sid: ("binary", *self.SOURCE_CHOICES))
+    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
+    doc = htmlq.parse(client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "s"}).get_data(as_text=True))
+    [form] = [f for f in doc.find("form") if doc.within(f).find("select", name="source")]
+    form = doc.within(form)
+    [chosen] = [o for o in form.find("option") if o.has_attr("selected")]
+    assert " ".join(chosen.text.split()) == label
+    assert [o["value"] for o in form.find("option")] == ["", "binary", "pinned", "dev", "stable"]
+    sent = {i["name"]: i["value"] for i in form.find("input", type="hidden")}
+    client.post("/action", data={**sent, "source": chosen["value"]})
+    assert (box.head(), box.selector()) == (tip, "dev")
+    assert not lib or box.selector(LIB) == lib
+
+
 def test_control_a_mixed_stack_with_one_stable_update_offers_the_update(box, web, csrf):
     """Each source is checked on its own lane (U1's probe): a current dev source does not hide the stable one's."""
     box.use(GH, lib=True)

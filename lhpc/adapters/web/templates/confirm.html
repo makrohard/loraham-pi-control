@@ -84,18 +84,22 @@
             <input type="hidden" name="stop_owners" value="yes">
           {% endif %}
           {% if source_choices %}
+            {% set lane_names = {'dev':'Development','stable':'Latest stable','pinned':'Known working','binary':'Binary (prebuilt)'} %}
+            {# An update that names no lane, as the terminal's bare update: the plan above is the one of this entry. #}
+            {% set as_installed = op == 'update' and source not in source_choices %}
             <h3>Version to install</h3>
             <label>source
               <select name="source">
+                {% if as_installed %}<option value="" selected>As installed
+                  {%- for lane in (plan.data or {}).get('lanes', []) %}{{ ' (' if loop.first else ', ' }}{{ lane_names.get(lane, lane) }}{{ ')' if loop.last }}{% endfor %}</option>{% endif %}
                 {% for ch in source_choices %}
                   <option value="{{ ch }}" {% if source==ch %}selected{% endif %}>
                     {%- if target == 'meshtastic-web' %}{{ ch }}{# its channel names as they are #}
-                    {%- else %}{{ {'dev':'Development','stable':'Latest stable','pinned':'Known working',
-                        'binary':'Binary (prebuilt)'}.get(ch, ch) }}{% endif %}</option>
+                    {%- else %}{{ lane_names.get(ch, ch) }}{% endif %}</option>
                 {% endfor %}
               </select>
             </label>
-            <span class="muted">Binary = download a prebuilt, sha256-verified artifact built
+            <span class="muted">{% if as_installed %}As installed = each source keeps the version type it was installed as · {% endif %}Binary = download a prebuilt, sha256-verified artifact built
               from the pinned commits (minutes instead of hours; build and host tests then need
               a source channel) · Known working = the manifest pin · Development = configured branch tip · Latest stable =
               newest release tag, else newest tag, else the default branch</span>

@@ -416,7 +416,7 @@ is a host test too; it runs against the pinned upstream in the built environment
   installed stack it updates from source) refuses, as `install` does, while a mandatory system dependency is
   missing, and names its install command.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (one
-  exception, in [selections](provenance.md#selections)); a named
+  exception, in [selections](provenance.md#selections)); the console's Update starts on the same, **As installed**; a named
   `--source` installs its lane's target wherever it lies, with a warning when back, sideways or over
   commits not on the configured branch or a tag upstream ([selections](provenance.md#selections)).
 - A fetched release (graywolf) has no checkout; its lanes:

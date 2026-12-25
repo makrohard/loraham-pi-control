@@ -1452,9 +1452,9 @@ class MaintenanceOpsMixin:
                                f"{sel[c.source.path]} version from {c.source.remote or 'local checkout'}")
             return ActionResult(
                 True, f"Update plan for '{target or 'all'}': refresh {len(items)} source(s) from the remote.",
-                details=details,
-                next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
-                data={"changes": len(items), "warned_heads": {p: head for p, (_, head) in warned.items()}})
+                details=details, next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
+                data={"changes": len(items), "warned_heads": {p: head for p, (_, head) in warned.items()},
+                      "lanes": sorted({sel[c.source.path] for _, c in items})})
         # Every consumer of an affected path, a shared one too, must be stopped. An update stops nothing itself: the
         # refusal names the commands.
         affected = {c.source.path for _, c in items}
