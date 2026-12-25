@@ -80,6 +80,7 @@ from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
 from lhpc.core import secrets_backup as _sb
+from lhpc.core import stack_groups as _groups
 from lhpc.core import system_box as _system_box
 from lhpc.core import webserver as _webserver
 from lhpc.core.ap_network import AP_CIDR_CONFIRM as _AP_CIDR_CONFIRM
@@ -1506,9 +1507,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         groups.sort(key=lambda g: (not g["running"], len(g["dep_stacks"]), g["stack"].id))
         return groups, snapshot
 
-    def _firewall_view_safe(svc, fw=None):
+    def _firewall_view_safe(svc, fw, snapshot):
         try:
-            return svc.firewall_settings_view(fw)
+            view = svc.firewall_settings_view(fw)
+            return {**view, "groups": _groups.firewall(svc, view, snapshot)} if view["built"] else view
         except Exception:
             return None                    # fail-safe: never break the Apps page over firewall
 
@@ -1615,7 +1617,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             "controller": service.controller_status(),
             "ws_mon": _ws, "ws_certs": (_ws or {}).get("pki", {}).get("clients", []),
             "ws_modes": list(_WS_MODES), "ws_p12_allowed": p12_allowed(),
-            "firewall_view": _firewall_view_safe(service, fw_status),
+            "firewall_view": _firewall_view_safe(service, fw_status, snapshot),
             "st": service.self_update_status(), "jobs": service.active_jobs(),
             "updater": service.updater_integration(),
             "dep_summary": (_dep := service.dependency_overview()),

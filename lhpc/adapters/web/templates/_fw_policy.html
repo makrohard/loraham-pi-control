@@ -1,3 +1,4 @@
+{% from "_fw_group.html" import fw_group -%}
 <details class="advcfg" id="firewall-row--policy">
         <summary>Policy</summary>
         <section class="cfgsec">
@@ -12,23 +13,30 @@
             Live {{ '✓' if firewall_view.status.live_ok else '✗' }}
             {% if not firewall_view.status.installed %} · <span class="ver ver-red">not set up</span>{% endif %}
           </td></tr>
-          <tr><th>Direct access allowed</th><td>
-            {% set allowed = firewall_view.endpoints | selectattr('selected') | list %}
-            {% if allowed %}{% for e in allowed %}<span class="pill {{ 'pill-warn' if e.auth == 'none' else 'pill-ok' }}"
-                title="{{ 'unauthenticated — reachable without a password' if e.auth == 'none' else 'authenticated' }}">{{ e.proto }}/{{ e.port }}{% if e.auth == 'none' %} · unauthenticated{% endif %}</span> {% endfor %}
-            {% else %}<span class="muted">none — no listener is opened directly</span>{% endif %}</td></tr>
-          <tr><th>Blocked (default-drop)</th><td>
-            {% set blocked = firewall_view.endpoints | rejectattr('selected') | list %}
-            {% if blocked %}{% for e in blocked %}<span class="pill">{{ e.proto }}/{{ e.port }}</span> {% endfor %}
-            {% else %}<span class="muted">—</span>{% endif %}</td></tr>
-          <tr><th>Open ports</th><td>{% for r in firewall_view.open_ports if r.on %}<span class="pill{{ ' pill-bad' if r['from'] == 'anywhere' and r is not ssh_row }}">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none (SSH closed)</span>{% endfor %}</td></tr>
-          <tr><th>Proxy ingress (nginx)</th><td>
-            {% if firewall_view.proxy_ingress %}{% for p in firewall_view.proxy_ingress %}<span class="pill">{{ p.proto }}/{{ p.port }} @ {{ p.addr }}</span> {% endfor %}
-            {% else %}<span class="muted">none exposed</span>{% endif %}
-            {% for c in firewall_view.port_conflicts %}<p class="depnote depnote-warn">{{ c }}</p>{% endfor %}</td></tr>
-          <tr><th>Access-Point rules</th><td>{% if firewall_view.ap.enabled %}enabled — {{ firewall_view.ap.interface or 'wlan0' }} / {{ firewall_view.ap.cidr }}
-            {% else %}<span class="muted">off</span>{% endif %}</td></tr>
         </table>
+        {% set groups = firewall_view.groups %}
+        <div class="fwgrp">
+        <div class="fwhead">Always <span class="muted">whatever runs</span></div>
+        <table class="paramgrid">
+          <tr><th>Console</th><td>{% if groups.console %}<span class="pill {{ 'pill-ok' if groups.console_login else 'pill-bad' }}">page {{ groups.console.port }} · {{ 'login' if groups.console_login else 'no password' }}{% if groups.console.allow_cidrs %} · your networks{% endif %}</span>
+            {% else %}<span class="muted">this box only</span>{% endif %}</td></tr>
+          <tr><th>SSH</th><td>{% for r in firewall_view.open_ports if r.on and r is ssh_row %}<span class="pill">{{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">closed</span>{% endfor %}</td></tr>
+          <tr><th>Ports you opened</th><td>{% for r in firewall_view.open_ports if r.on and r is not ssh_row %}<span class="pill{{ ' pill-bad' if r['from'] == 'anywhere' }}">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+          <tr><th>Access point</th><td>{% if firewall_view.ap.enabled %}rules on — {{ firewall_view.ap.interface or 'wlan0' }} / {{ firewall_view.ap.cidr }}
+            {% else %}<span class="muted">rules off</span>{% endif %}</td></tr>
+          {% if groups.other %}<tr><th>Other page ports</th><td>{% for p in groups.other %}<span class="pill">{{ p.proto }}/{{ p.port }}</span> {% endfor %}</td></tr>{% endif %}
+        </table>
+        {% for c in firewall_view.port_conflicts %}<p class="depnote depnote-warn">{{ c }}</p>{% endfor %}
+        </div>
+        {% for name, group in (('Running', groups.running), ('Stopped', groups.stopped)) %}
+        {% call(row) fw_group('policy', name, group, quiet=firewall_view.enabled and firewall_view.status.live_ok) %}
+          {% for p in row.pages %}<span class="pill{{ '' if p.state != 'open' else ' pill-ok' if p.login else ' pill-bad' }}">{% if p.name %}{{ p.name }} {% endif %}page{% if p.port %} {{ p.port }}{% endif %} · {{
+            'not open' if p.state == 'closed' else 'port open, page local only' if p.state == 'ahead' else 'login' if p.login else 'no password' }}</span> {% endfor %}
+          {% for e in row.ports %}<span class="pill{{ '' if not e.selected else ' pill-bad' if e.auth == 'none' else ' pill-ok' }}">direct {{ e.proto }}/{{ e.port }}{{
+            ' · no password' if e.auth == 'none' }} · {{ 'blocked' if not e.selected else 'OPEN' if e.auth == 'none' else 'your networks' if e.cidrs else 'open' }}</span> {% endfor %}
+        {% endcall %}
+        {% endfor %}
+        <p class="muted">The rules of a stopped stack count all the same: they are your settings, not what runs.</p>
         <p class="muted">The console cannot read the live ruleset: the state
           above is the saved policy plus its last verification (Config/Boot/Live).</p>
         </section>

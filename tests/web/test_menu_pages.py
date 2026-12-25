@@ -203,7 +203,8 @@ def test_each_level_has_one_link_and_its_page_shows_the_same_block(tmp_path, web
             # a fold inside a level's body (Install › Dependencies' groups, class dep-fold) is no level
             assert not re.search(r"<details(?![^>]*\b(?:id=|class=\"dep-fold\"))[^>]*>", shown), \
                 f"{owner}: a level without an id"
-            ids |= {i for i in re.findall(r'<(?:details\b|div class="daemonview")[^>]*\bid="([^"]+)"', shown)
+            # neither is a group of the Firewall lists, whose id only lets the page remember it
+            ids |= {i for i in re.findall(r'<(?:details\b|div class="daemonview")[^>]*\bid="((?!fwgrp-)[^"]+)"', shown)
                     if not only or only.fullmatch(i)}
             hrefs = [a["href"] for a in parse(shown).find("a", class_="pagelink")]
             assert len(hrefs) == len(set(hrefs)), owner                 # one link per shown level

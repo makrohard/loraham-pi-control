@@ -1167,7 +1167,7 @@ class FirewallOpsMixin:
             seen_ids.add(e["id"])
             rows.append({"id": e["id"], "port": e["port"], "proto": e["proto"],
                          "family": e["family"], "deny": e["deny_default"],
-                         "selected": e["selected"], "auth": e.get("auth", "none")})
+                         "selected": e["selected"], "auth": e.get("auth", "none"), "cidrs": e["allow_cidrs"]})
         scripts = self._fw_script_paths()             # paths only — GET must not write files
         auto_line, auto_cmd = firewall_auto.advice(self, st)
         return {

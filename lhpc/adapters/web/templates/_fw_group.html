@@ -1,0 +1,14 @@
+{# One group of the Firewall lists, for Policy and Configure: `caller(row)` is a row's cell. Running stands open and Stopped closed until
+   the viewer toggles one: dash.js remembers it by the id. The headline names a port that is open without
+   a password also while the group is closed; it says that there is none only of a firewall that is on and verified (`quiet`). #}
+{% macro fw_group(list, name, group, quiet=false) %}
+<details class="fwgrp" id="fwgrp-{{ list }}-{{ name | lower }}"{% if name == 'Running' %} open{% endif %}>
+  <summary>{{ name }} ({{ group.rows | length }}){% for risk in group.risks %} <span class="pill pill-bad">{{ risk }}</span>{% else %}
+    <span class="names">{{ group.rows | map(attribute='label') | join(' · ') }}{% if quiet and group.rows %} · nothing open without a password{% endif %}</span>{% endfor %}</summary>
+  <table class="paramgrid">
+    {% for row in group.rows %}
+    <tr><th>{{ row.label }}{% if not row.installed %} <span class="muted">not installed</span>{% endif %}</th><td>{{ caller(row) }}</td></tr>
+    {% endfor %}
+  </table>
+</details>
+{% endmacro %}

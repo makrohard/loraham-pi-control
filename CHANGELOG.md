@@ -50,6 +50,8 @@
   start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
 - Reticulum's airtime limits take only a number above 0 up to 100: `1,0` or `5 %` was saved, and the node then did not
   start; the start now names one that was saved earlier
+- The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
+  Stopped; what is open without a password shows in red also on a closed group
 
 How to fix
 
