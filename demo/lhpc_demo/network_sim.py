@@ -35,7 +35,8 @@ def _profile(name: str, ssid: str = "", autoconnect: str = "no", card: str = "",
     """One stored Wi-Fi profile by nmcli's own property names; its uuid is fixed by its name."""
     return {"connection.uuid": str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"{name}.demo.invalid")), "connection.id": name,
             "connection.type": _WIFI, "connection.autoconnect": autoconnect, "connection.autoconnect-priority": "0",
-            "connection.timestamp": "0", "connection.permissions": "", "connection.interface-name": card, "802-11-wireless.ssid": ssid or name, "ipv4.method": "auto",
+            "connection.timestamp": "0", "connection.permissions": "", "connection.interface-name": card, "802-11-wireless.ssid": ssid or name,
+            "802-11-wireless.mode": "infrastructure", "802-11-wireless.mac-address": "", "ipv4.method": "auto",
             "ipv4.addresses": "", _KEY: "", _FLAGS: "0", **more}
 
 
@@ -64,7 +65,7 @@ class NetworkSim:
         self.box, spec = box, BOXES[box]
         own_ap = spec.get("own_ap", False)
         self._cable, self._allowed = spec["cable"], spec.get("allowed", True)
-        self._profiles = [_profile(_AP, self._hostname, "yes", _DEVICE, **{"ipv4.method": "shared",
+        self._profiles = [_profile(_AP, self._hostname, "yes", _DEVICE, **{"802-11-wireless.mode": "ap", "ipv4.method": "shared",
                                    "ipv4.addresses": "10.42.0.1/24", "connection.autoconnect-priority": "999"})] if own_ap else []
         if spec["cards"]:
             self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not own_ap else "no",
