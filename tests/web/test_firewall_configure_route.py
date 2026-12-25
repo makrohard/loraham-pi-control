@@ -281,9 +281,13 @@ def test_each_form_that_starts_to_limit_ssh_asks_and_takes_the_confirm(tmp_path,
         assert ("this limits SSH" in page and "port 22: home" in page) is not bool(confirm)
 
 
-def test_a_form_opened_before_the_access_point_was_switched_on_does_not_take_its_rules_out(tmp_path, web):
+@pytest.mark.parametrize("shown", [{"ap_enabled": False, "ap_interface": "wlan0", "ap_cidr": "10.42.0.0/24"},
+                                   {"ap_enabled": True, "ap_interface": "wlan1", "ap_cidr": "10.42.0.0/24"},
+                                   {"ap_enabled": True, "ap_interface": "wlan0", "ap_cidr": "10.43.0.0/24"}],
+                         ids=["switched on", "moved to another card", "another address range"])
+def test_a_form_opened_before_the_access_point_changed_does_not_take_its_rules_back(tmp_path, web, shown):
     client, paths, pressed = web(), Paths(runtime_root=tmp_path), {"_slot": "slot-fw-save"}
-    save_firewall_config(paths, enabled=True, mode="secure-default")
+    save_firewall_config(paths, enabled=True, mode="secure-default", **shown)
     form, old = _confirming_form(client.get("/stacks").get_data(as_text=True), "Save firewall settings")
     save_firewall_config(paths, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")       # what its switch saves
     before = load_config(paths).firewall
