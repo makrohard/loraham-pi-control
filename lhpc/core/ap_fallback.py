@@ -119,12 +119,16 @@ def look_when_due(svc, conns: list) -> str:
     ap, act = net_devices.ap_profile(svc, conns), svc._nm_active()
     if not ap or act.get("uuid") != ap["uuid"]:
         return "the access point does not run"
-    now, rec = _uptime(svc), _record(svc)
-    if not _unused(svc, act["device"]):                  # each minute: a device that comes and goes between two looks counts
-        _note(svc, seen=now)
-        return "a device is on the access point, or iw does not say"
     if not (needs := needs_ap_card(svc, conns)):
         return "no network needs its card"
+    now, rec = _uptime(svc), _record(svc)
+    if not _unused(svc, act["device"]):                  # each minute: a device that comes and goes between two looks counts
+        if "busy" not in rec:                            # one write when it comes and one when it is gone, not one a minute
+            _note(svc, busy=now)
+        return "a device is on the access point, or iw does not say"
+    if "busy" in rec:
+        _note(svc, seen=now, busy=-1.0)
+        return "the last device has just left the access point"
     if any(net_devices.connects(d) and d["device"] != act["device"] for d in net_devices.read(svc)["devices"]):
         return "the box has another connection"
     if now - rec.get("seen", -UNUSED_S) < UNUSED_S:
@@ -241,14 +245,14 @@ def _record_path(svc) -> Path:
 
 
 def _record(svc) -> dict:
-    """{seen, looked}: the uptime when a device was last on the access point and of the last look, in this boot. A time
-    that is still to come is a damaged one."""
+    """{busy, seen, looked}: the uptime since when a device is on the access point, when the last one was gone, and of the
+    last look, in this boot. A negative time is none, and one that is still to come is a damaged one."""
     from .lifecycle import current_boot_id
     try:
         rec = json.loads(runtime_fs.read_text_regular(svc._paths, _record_path(svc), max_bytes=512) or "")
         if not current_boot_id() or rec["boot_id"] != current_boot_id():
             return {}
-        return {k: float(rec[k]) for k in ("seen", "looked") if k in rec and 0 <= float(rec[k]) <= _uptime(svc)}
+        return {k: float(rec[k]) for k in ("busy", "seen", "looked") if k in rec and 0 <= float(rec[k]) <= _uptime(svc)}
     except (OSError, PathContainmentError, ValueError, TypeError, KeyError):
         return {}
 

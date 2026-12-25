@@ -2844,7 +2844,20 @@ def test_the_box_looks_every_ten_minutes_and_ten_minutes_after_the_last_device(p
     nm.iw = SOMEBODY
     assert _minute(svc, nm, 1500) == []
     nm.iw = NOBODY
-    assert [at for at in (1560, 1903, 2099, 2101) if _minute(svc, nm, at)] == [2101] and nm.on == HOME
+    assert [at for at in (1560, 1903, 2159, 2161) if _minute(svc, nm, at)] == [2161] and nm.on == HOME      # gone at 1560
+
+
+@pytest.mark.parametrize("auto, writes", [("yes", [860, 1100]), ("no", [])], ids=["a network to look for", "none"])
+def test_a_device_on_the_access_point_is_not_written_down_every_minute(pc, monkeypatch, auto, writes):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    nm.profiles[HOME][AUTO], seen, write = auto, [], runtime_fs.atomic_write
+    monkeypatch.setattr(runtime_fs, "atomic_write", lambda paths, target, *a, **kw: (
+        seen.append(at) if target.name == "network-look.json" else None, write(paths, target, *a, **kw))[1])
+    for at in range(860, 1220, 60):                                        # it stays for four minutes
+        nm.iw = SOMEBODY if at < 1100 else NOBODY
+        assert _minute(svc, nm, at) == []
+    assert seen == writes
 
 
 @pytest.mark.parametrize("what", ["nothing", "a device", "iw does not say", "a cable", "no Auto-join", "it does not run",
