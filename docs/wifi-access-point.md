@@ -59,8 +59,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 - **Something open without a login.** When the console or a remote stack page has access `no-auth` (`http` always has),
   the checkbox moves to the confirm page, off at first, into a red box that names what everybody in that Wi-Fi could
   open. Ticked, all of it is opened there, without the Webserver page's confirm phrase; not ticked, nothing is. The join
-  is never refused for the missing login. **Reconnect** shows neither box nor checkbox, and opens nothing new. Graywolf
-  and openHop's dashboard still ask for their own password.
+  is never refused for the missing login. **Join** beside a known network shows neither box nor checkbox, and opens
+  nothing new. Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
   or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
   network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the
