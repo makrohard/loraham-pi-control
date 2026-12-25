@@ -97,6 +97,8 @@
 - The REVERT line that `bootstrap-deps.sh` prints for Wi-Fi power-save brings it back: it also names the connection
 - An update from source cut off while it deletes the old version: the next install, update or build finishes that,
   instead of refusing for every stack until you delete two things by hand
+- `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
+  instead of stopping with "Could not get lock"
 
 How to fix
 

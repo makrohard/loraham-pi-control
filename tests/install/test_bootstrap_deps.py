@@ -1289,6 +1289,14 @@ def test_gui_packages_are_not_in_the_default_apt_block(tmp_path):
     assert "libgtk-3-dev" in lines[1]
 
 
+def test_the_installs_wait_for_another_apt_that_holds_the_package_lock(tmp_path):
+    # Ubuntu's unattended-upgrades holds dpkg's lock for minutes after a boot; apt-get alone ends at once.
+    r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "soft-cs", "--with-gui"])
+    assert r.returncode == 0, r.stderr
+    lines = [ln for ln in apt.splitlines() if ln.startswith("apt-get install")]
+    assert len(lines) == 2 and all(" -o DPkg::Lock::Timeout=300 " in ln for ln in lines), apt
+
+
 # --- --dry-run pre-flight verdicts ------------------------------------------------------------
 # The blocker this guards: the real package closure used to be discovered only while installing on
 # hardware. These drive the generated script with a FAKE apt-get so the verdicts are deterministic

@@ -231,6 +231,7 @@ _SUDO_RE = _re.compile(r"(^[ \t]*|[|&;(][ \t]*|\$\([ \t]*)sudo\s+", _re.MULTILIN
 
 def _desudo(block: str) -> str:
     return _SUDO_RE.sub(r"\1", block)
+_APT_LOCK_WAIT = "-o DPkg::Lock::Timeout=300"      # seconds; apt-get's own default is not to wait
 _USERMOD_RE = _re.compile(r"usermod\s+-a?G\s+([A-Za-z0-9,_-]+)")
 _OVERLAY_RE = _re.compile(r"dtoverlay=([A-Za-z0-9_.-]+)")
 _DISABLE_UNIT_RE = _re.compile(r"systemctl\s+disable\s+(?:--now\s+)?([A-Za-z0-9@._-]+)")
@@ -1497,8 +1498,11 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "# --no-install-recommends: Recommends are what turned a headless install into a desktop one.",
             "# Nothing here needs them — e.g. git Recommends openssh-client, which Recommends xauth, which",
             "# Depends on libX11. Only hard Depends are installed, so the closure stays display-free.",
+            "# The install waits up to 5 minutes for another apt that holds the package lock (Ubuntu's own",
+            "# updater runs right after a boot); apt says what it waits for.",
             "apt-get update",
-            "apt-get install -y --no-install-recommends \\")
+            "apt-get install -y --no-install-recommends \\",
+            f"    {_APT_LOCK_WAIT} \\")
         pk = sorted(apt_pkgs)
         for p in pk:
             out(f"    {p} \\")
@@ -1573,7 +1577,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "# server: it assumes the machine already has a graphical session.",
             'if [ -n "$WITH_GUI" ]; then')
         if gui_pkgs:
-            out("\tapt-get install -y \\")
+            out("\tapt-get install -y \\", f"\t\t{_APT_LOCK_WAIT} \\")
             gp = sorted(gui_pkgs)
             for i, pkg in enumerate(gp):
                 out(f"\t\t{pkg}" + (" \\" if i < len(gp) - 1 else ""))
