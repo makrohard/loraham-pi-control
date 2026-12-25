@@ -115,7 +115,7 @@ def _apply_flow(run, yes: bool) -> int:
     return _render(run(True))
 
 
-def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None) -> int:
+def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None, join: bool = False) -> int:
     """`lhpc stack start`: `_apply_flow`, except when the plan names running stacks that hold what
     the start needs. Then it asks, as the console's confirm page does, whether to stop them and
     start; `--yes` answers yes. A no, or no terminal to ask on, refuses with nothing stopped; its
@@ -132,7 +132,7 @@ def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None) ->
     if yes or (sys.stdin.isatty() and sys.stdout.isatty() and _confirm(
             f"\n{held} held by {who} — stop them and start {stack}? [y/N] ")):
         return _render(run(True, stop_owners=True))
-    retry = f"lhpc stack start {stack} --yes"                 # `stack` names its radio; no --band
+    retry = f"lhpc stack start {stack} {'--join ' if join else ''}--yes"     # `stack` names its radio; no --band
     return _render(ActionResult(
         False, f"Cannot run '{stack}': {who} must be stopped first.",
         details=[f"  `{retry}` stops them and starts it without asking"],
@@ -1756,19 +1756,21 @@ def _run(argv: list[str] | None = None) -> int:
                         and manual_required_only(res.results)):
                     return replace(res, ok=True)
                 return res
-            if args.stack_action == "start" and getattr(args, "join", False):
-                from lhpc.core import reticulum_members
-                ok, msg = reticulum_members.save_join(svc, sid, inst)          # the intent, then the start joins
-                if not ok:
-                    print(f"ERR   {msg}", file=sys.stderr)
-                    return 1
-                rc = _start_flow(_run, args.stack, yes=args.yes)
-                reticulum_members.drop_join(svc, inst)     # clean up a declined or failed Connect
-                return rc
             if args.stack_action == "start":
-                return _start_flow(_run, args.stack, yes=args.yes,
-                                   stop_cmds=svc.owner_stop_commands,
-                                   stop_labels=svc.owner_stops)
+                from lhpc.core import reticulum_members
+                join = getattr(args, "join", False)
+                ok = True
+                try:
+                    if join:
+                        ok, msg = reticulum_members.save_join(svc, sid, inst)      # the intent, then the start joins
+                        if not ok:
+                            print(f"ERR   {msg}", file=sys.stderr)
+                            return 1
+                    return _start_flow(_run, args.stack, yes=args.yes, stop_cmds=svc.owner_stop_commands,
+                                       stop_labels=svc.owner_stops, join=join)
+                finally:
+                    if join and ok:                # clean up a declined, interrupted or failed Connect
+                        reticulum_members.drop_join(svc, inst)
             return _apply_flow(_run, yes=args.yes)
         # Not through argparse's --help action: it calls sys.exit(0), so `lhpc stack || handle_error` would pass.
         # Every sibling (config, logs, build, daemon, ...) exits 2 on a missing argument; match them.

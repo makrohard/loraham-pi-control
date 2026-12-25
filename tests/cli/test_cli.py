@@ -838,6 +838,17 @@ def test_the_held_band_refusal_repeats_the_band(monkeypatch, capsys):
 
 
 @pytest.mark.contract
+def test_the_held_radio_refusal_repeats_the_join(monkeypatch, capsys):
+    # Without --join the suggested start is refused: the node runs on another radio.
+    from lhpc.core import reticulum_members
+    _held_band(monkeypatch, tty=False)
+    monkeypatch.setattr(reticulum_members, "save_join", lambda svc, sid, inst: (True, ""))
+    monkeypatch.setattr(reticulum_members, "drop_join", lambda svc, inst: None)
+    assert main(["stack", "start", "reticulum@r2", "--join"]) == 1
+    assert "lhpc stack start reticulum@r2 --join --yes" in capsys.readouterr().out
+
+
+@pytest.mark.contract
 def test_stack_start_refuses_a_radio_the_box_does_not_have(tmp_path, monkeypatch, capsys):
     # A 433-only board: `--band 868` is refused in the PLAN, before anything starts.
     _rt(monkeypatch, tmp_path, capsys)

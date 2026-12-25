@@ -55,6 +55,8 @@
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
 - Ctrl-C during `lhpc build`, `install`, `update` or `test` also ends the build, test or download step that runs; before,
   it went on in the background
+- Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
+  then joined the node at its next start
 
 How to fix
 
