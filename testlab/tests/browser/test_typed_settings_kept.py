@@ -107,6 +107,25 @@ def test_a_value_stored_meanwhile_wins_over_the_typed_one(flask_page):
     assert page.input_value(TXF) == "433.900" and "1 changed value," in page.locator(NOTE).inner_text()
 
 
+def test_a_choice_stored_meanwhile_wins_over_the_typed_one(flask_page):
+    page = _open(flask_page)
+    stored = ["a"]                                                              # a made-up form: the console has no group of three
+
+    def form(route):
+        buttons = "".join(f'<input type="radio" name="way" value="{v}"{" checked" if v == stored[0] else ""}>' for v in "abc")
+        route.fulfill(content_type="text/html", body=f'<form data-keep>{buttons}</form><script src="/static/keep.js"></script>')
+
+    page.route("**/three-choices", form)
+    way = "() => new FormData(document.forms[0]).get('way')"
+    page.goto(ORIGIN + "/three-choices")
+    page.check('input[value="b"]')
+    page.reload()
+    assert page.evaluate(way) == "b" and page.locator(".unsaved").count() == 1   # still stored: a
+    stored[0] = "c"
+    page.reload()
+    assert page.evaluate(way) == "c" and page.locator(".unsaved").count() == 0
+
+
 def test_firewall_rows_keep_a_draft_only_while_they_are_the_same_rows(flask_page):
     page = _open(flask_page, path=FIREWALL)                                     # row 0 is the stored SSH rule, row 1 the empty new one
     save = 'button[value="slot-fw-save"]'
