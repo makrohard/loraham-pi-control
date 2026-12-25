@@ -23,6 +23,8 @@
   switch, where the save looked undone
 - A power cut in the seconds after a settings save no longer undoes that save at the next start
 - `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
+- Resetting the web server while an install runs (console or `lhpc webserver`) says that the settings are busy, instead
+  of telling you to repair or remove a configuration file
 
 ## 0.17.3
 

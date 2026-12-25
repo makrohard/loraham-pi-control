@@ -1027,6 +1027,42 @@ def test_gui_revoke_requires_typed_label(tmp_path, web, csrf):
                if x["label"] == "laptop")
 
 
+def _refused_config_lock(refusal):
+    def _lock(paths, timeout=config.CONFIG_LOCK_TIMEOUT_S):
+        raise refusal
+    return _lock
+
+
+_BUSY = "config is busy — a long-running operation holds it; try again shortly"
+_RECOVERY = "recovery-required: an unfinished config save (state/config-txn.json) could not be recovered; resolve it first"
+
+
+@pytest.mark.parametrize("refusal, says", [
+    (config.ConfigLockBusy(_BUSY), "config is busy"),
+    (config.ConfigRecoveryRequired(_RECOVERY), "recovery-required"),      # a refused lock too: its own text
+])
+def test_gui_reset_under_a_busy_config_lock_says_busy_and_names_no_file_to_repair(tmp_path, web, csrf, monkeypatch,
+                                                                                  refusal, says):
+    # An install holds the config lock for its whole run. The refused save is no malformed file: an operator told to
+    # "repair or remove" one would delete a good config/local.toml.
+    c, _svc_ = _app(web, tmp_path)
+    tok = csrf(c)
+    monkeypatch.setattr(config, "config_lock", _refused_config_lock(refusal))
+    r = c.post("/webserver/reset", data={"_csrf": tok, "confirm_phrase": "reset"})
+    text = r.get_data(as_text=True)
+    assert r.status_code == 409 and says in text
+    assert "malformed" not in text and "remove" not in text
+
+
+def test_cli_reset_under_a_busy_config_lock_says_busy_and_names_no_file_to_repair(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path)); (tmp_path / "config").mkdir(exist_ok=True)
+    monkeypatch.setattr(config, "config_lock", _refused_config_lock(config.ConfigLockBusy(_BUSY)))
+    assert main(["webserver", "reset-defaults"]) == 1
+    err = capsys.readouterr().err
+    assert "config is busy" in err
+    assert "malformed" not in err and "remove" not in err
+
+
 def test_trusted_host_enforced_in_all_modes(tmp_path, web):
     # the trusted-host policy is enforced in EVERY serving mode — including the interactive
     # loopback console (Secure cookies off), not only productive/HTTPS.

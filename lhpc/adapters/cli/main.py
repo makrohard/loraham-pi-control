@@ -1208,11 +1208,14 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry. Fail-closed boundary: a malformed/unreadable stored configuration surfaces as a
     clean typed failure (rc 1) with the offending file left untouched — never a traceback, and never
     a silent fall-through to defaults. Ctrl-C ends with one line and rc 130."""
-    from lhpc.core.config import ConfigError
+    from lhpc.core.config import ConfigError, ConfigLockBusy
     from lhpc.core.source_fs import arm_lease_break_handler
     arm_lease_break_handler()
     try:
         return _run(argv)
+    except ConfigLockBusy as exc:                            # the config lock was refused: no file is malformed
+        sys.stderr.write(f"error: {exc}\n")
+        return 1
     except ConfigError as exc:
         sys.stderr.write(
             f"error: a stored configuration file is unreadable or malformed — {exc}\n"
