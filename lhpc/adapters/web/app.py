@@ -2226,8 +2226,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             view = service.network_view()
             name = next((c["name"] for c in view["stored"] if c["uuid"] == uuid), "")
             res = service.network_password(uuid, request.form.get("psk", "")) if confirmed or not name else None
-            if res is None and not view["read"]:                        # the question would leave its warning out
-                res = _ap_switch.ap_network.unread_refusal(f"change the password of '{name}'")
+            if not view["read"] and not (res and res.ok):               # the question would leave its warning out
+                res = res or _ap_switch.ap_network.unread_refusal(f"change the password of '{name}'")
             elif res is None or (name and not res.ok):
                 gone = _ap_switch.no_way_in(view, name)
                 return render_template("network_confirm.html", op_target=op, uuid=uuid, refused=res, question=f"Change the password of '{name}'?",
@@ -2254,13 +2254,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # `without_login`, here and below: the ids of what the question named beside the tick.
             switch = service.network_ap_now if op == "ap" else service.network_ap_on
             plan = None if confirmed else switch(apply=False)
-            if op == "ap" and plan and not service.network_view()["read"]:          # the question would leave its warnings out
-                flash(_ap_switch.ap_network.unread_refusal().summary, "warn")
-                return back
             confirmed = confirmed or (op == "ap-on" and not plan.data.get("make"))
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
                     "without_login": request.form.get("without_login", "").split(), "card": request.form.get("card", "")}
             res = switch(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
+            if op == "ap" and not (res and res.ok) and not service.network_view()["read"]:   # the question would leave its warnings out
+                flash((res or _ap_switch.ap_network.unread_refusal()).summary, "warn")
+                return back
             if res is None or (not res.ok and not service.network_supported()):
                 # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
                 # and the password empty.

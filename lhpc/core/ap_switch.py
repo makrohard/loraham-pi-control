@@ -80,6 +80,8 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             return ActionResult(False, f"This box has an access point by now ('{ap_network.ssid(svc)}'), so no new one was made")
         if not home:
             here = net_devices.read(svc, card)
+            if not here["read"]:                                        # every card looks unmanaged then
+                return ap_network.unread_refusal("switch the access point on")
             card = here["card"]
             if (refused := _refusal(svc, allow_console, here["can"], without_login)) is not None:
                 return refused

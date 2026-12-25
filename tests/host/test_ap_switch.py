@@ -961,6 +961,25 @@ def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_no
     assert "[warn]" in asked.text or asked.find("div", class_="depnote-bad")
 
 
+@pytest.mark.parametrize("op, yes, says", [("ap", {}, "Cannot switch the access point on: NetworkManager did not say"),
+                                           ("password", {"psk": "short"}, "8 to 63")], ids=["start", "password"])
+def test_a_refused_yes_asks_again_only_when_networkmanager_still_answers(pc, web, csrf, op, yes, says):
+    """It would ask without the red warning that stood there before."""
+    svc, nm, _ = pc
+    _made(svc, nm) if op == "ap" else _home_box(nm)
+    nm.on, nm.profiles[HOME][AUTO], nm.profiles[HOTSPOT][AUTO] = HOME, "yes", "no"
+    _fresh(svc)
+    c = web(service_factory=lambda: svc)
+    sent = {"_csrf": csrf(c), "uuid": HOME}
+    asked, _form = _question(c, sent, f"/network/{op}")
+    assert "[warn]" in asked.text or asked.find("div", class_="depnote-bad")
+    nm.mute = {"devices"}
+    svc._net_view_invalidate()
+    page = htmlq.parse(c.post(f"/network/{op}", data={**sent, **yes, "confirmed": "yes"}, follow_redirects=True).get_data(as_text=True))
+    assert says in " ".join(page.text.split())
+    assert not page.find("input", name="confirmed") and not svc._net_pending_path().exists() and nm.on == HOME
+
+
 def test_forget_of_the_network_in_use_waits_when_only_the_second_answer_comes(pc, monkeypatch):
     svc, nm, _ = pc
     _fresh(svc)
