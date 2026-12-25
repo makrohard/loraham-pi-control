@@ -294,19 +294,25 @@ def firewall_subnet(svc, on_profile: str) -> str:
     return cand if svc.config().firewall.ap_cidr == cand else on_profile
 
 
-def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
-    """Save the firewall's AP rules for a switch to AP. None when they are saved, else the refusal: live rules that
-    are not saved are dropped by the next apply, which cuts the AP's clients off."""
+def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None:
+    """Save the firewall's rules for the access point (iface, cidr) with its switch, on or off, and ask for their apply.
+    None when they are saved so, else the refusal. Off leaves the rules of another access point alone. On goes before
+    the access point starts, off after it stopped: live rules that are not saved are dropped by the next apply, which
+    cuts its clients off."""
     fw = svc.config().firewall
-    if fw.ap_enabled and fw.ap_interface == iface and fw.ap_cidr == cidr:
+    if (fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (iface, cidr)) == on:
         return None                        # nothing to save: other saved settings the firewall refuses do not matter
     try:
-        res = svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cidr)
+        res = svc.firewall_configure(ap_enabled=on, ap_interface=iface, ap_cidr=cidr)
     except cfgmod.ConfigError as exc:      # a stack's settings file that does not read
         res = ActionResult(False, str(exc))
     svc._invalidate_config()
     if res.ok:
         return None
+    if not on:
+        return ActionResult(False, f"the firewall's AP rules are still on ({res.summary}): switch them off on the "
+                                   "Firewall page", details=res.details, data={"reason": "ap-rules-not-saved"},
+                            next_commands=["lhpc firewall --ap off"])
     return ActionResult(False, f"Cannot switch to AP: the firewall's AP rules could not be saved: {res.summary}",
                         details=res.details, data={"reason": "ap-rules-not-saved"},
                         next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
@@ -426,7 +432,7 @@ def ap_start_gate(svc) -> ActionResult | None:
         return refused
     cand = str(ap_subnet.validate(effective(svc)))
     iface = _ap_interface(svc)
-    if _saves_rules_first(svc, iface, cand) and (refused := save_ap_rules(svc, iface, cand)) is not None:
+    if _saves_rules_first(svc, iface, cand) and (refused := ap_rules_follow(svc, True, iface, cand)) is not None:
         return refused
     return firewall_refusal(svc)
 

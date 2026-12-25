@@ -1445,9 +1445,34 @@ def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatc
 @pytest.mark.parametrize("other", [{"ap_interface": "wlan1"}, {"ap_cidr": "192.168.4.0/24"}], ids=["interface", "subnet"])
 def test_ap_rules_saved_for_another_access_point_are_saved_anew(box, other):
     box.save(**{"ap_enabled": True, "ap_interface": "wlan0", "ap_cidr": "10.42.0.0/24", **other})
-    assert ap_network.save_ap_rules(box.svc(), "wlan0", "10.42.0.0/24") is None
+    assert ap_network.ap_rules_follow(box.svc(), True, "wlan0", "10.42.0.0/24") is None
     saved = box.svc().config().firewall
     assert (saved.ap_enabled, saved.ap_interface, saved.ap_cidr) == (True, "wlan0", "10.42.0.0/24")
+
+
+def test_the_ap_rules_go_off_with_their_access_point_and_are_applied(box):
+    mine, other = ("wlan0", "10.42.0.0/24"), ("wlan1", "10.42.0.0/24")
+    assert ap_network.ap_rules_follow(box.svc(), True, *mine) is None and box.svc()._fw_ap_live(*mine)
+    assert ap_network.ap_rules_follow(box.svc(), False, *other) is None
+    assert box.svc().config().firewall.ap_enabled and box.svc()._fw_ap_live(*mine)      # another one's stay
+    assert ap_network.ap_rules_follow(box.svc(), False, *mine) is None
+    assert not box.svc().config().firewall.ap_enabled
+    assert _applied(box) and not box.svc()._fw_applied_candidate()["ap"]["enabled"]
+
+
+@pytest.mark.parametrize("why", ["no space left", "kiss@r1.toml"], ids=["disk full", "unreadable"])
+def test_ap_rules_that_cannot_go_off_are_named(box, monkeypatch, why):
+    assert ap_network.ap_rules_follow(box.svc(), True, "wlan0", "10.42.0.0/24") is None
+
+    def full(*args, **kwargs):
+        raise OSError(why)
+    if why == "no space left":
+        monkeypatch.setattr(cfgmod, "save_firewall_config", full)
+    else:
+        _unreadable(box)
+    res = ap_network.ap_rules_follow(box.svc(), False, "wlan0", "10.42.0.0/24")
+    assert not res.ok and "still on" in res.summary and why in res.summary
+    assert box.svc().config().firewall.ap_enabled
 
 
 @pytest.mark.parametrize("other", ["refused", "unreadable"])

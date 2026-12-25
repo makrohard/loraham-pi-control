@@ -285,9 +285,6 @@ def _close_to(svc, iface: str, net: str) -> str:
     svc._invalidate_config()
     if changed and not (res := svc.webserver_apply()).ok:
         problems.append(f"the web pages still let {net} in ({res.summary}): press Apply on the Webserver page")
-    fw = svc.config().firewall
-    if fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (iface, net):
-        res = svc.firewall_configure(ap_enabled=False, ap_interface=iface, ap_cidr=net)
-        if not res.ok:
-            problems.append(f"the firewall's AP rules are still on ({res.summary}): switch them off on the Firewall page")
+    if (left_on := ap_network.ap_rules_follow(svc, False, iface, net)) is not None:
+        problems.append(left_on.summary)
     return "; ".join(problems)
