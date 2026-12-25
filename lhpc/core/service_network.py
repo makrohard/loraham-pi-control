@@ -960,7 +960,7 @@ class NetworkOpsMixin:
                     res = self.webserver_apply(automatic=True)
                     waits = res.data.get("reason") == "waits"       # stays "pending": the pass after that Apply ends it
                     failed = not (res.ok or waits or res.data.get("firewall_gate"))      # not repeated every minute
-                    if res.ok or failed or "firewall_cmd" in outcome and waits:
+                    if res.ok or failed or (waits and "firewall_cmd" in outcome):
                         outcome["console"] = "applied" if res.ok else "error" if failed else "pending"
                         outcome["console_detail"] = "completed by the watchdog" if res.ok else res.summary
                         outcome.pop("firewall_cmd", None)
