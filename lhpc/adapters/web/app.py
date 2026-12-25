@@ -2216,9 +2216,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if op in ("autojoin", "forget"):
             uuid = request.form.get("uuid", "")
             res = (service.network_autojoin(uuid, request.form.get("on") == "1", ask=not confirmed) if op == "autojoin" else
-                   service.network_forget(uuid, ask=not confirmed))
+                   service.network_forget(uuid, ask=not confirmed, warned=request.form.get("shown_warning", "") if confirmed else None))
             if res.data.get("ask"):
-                return render_template("network_confirm.html", op_target=op, uuid=uuid, question=res.summary, details=res.details)
+                return render_template("network_confirm.html", op_target=op, uuid=uuid, question=res.summary, details=res.details,
+                                       warning=_ap_switch.warnings(res.details))
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op == "password":
@@ -2315,9 +2316,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         if kind not in ("reboot", "poweroff") or not service.power_supported(kind):
             abort(404)
-        if request.form.get("confirmed") != "yes":
-            plan = service.power_action(kind, apply=False)
-            return render_template("power_confirm.html", kind=kind,
+        # The yes counts for the red warnings that the page showed: with a new one the question comes again.
+        plan, shown = service.power_action(kind, apply=False), request.form.get("shown_warning", "")
+        if request.form.get("confirmed") != "yes" or _ap_switch.warns_anew(plan.details, shown):
+            return render_template("power_confirm.html", kind=kind, warning=_ap_switch.warnings(plan.details),
                                    question=plan.summary, details=plan.details)
         # The record names the client only by a certificate nginx verified (it sets both headers)
         _dn = request.headers.get("X-LHPC-Client-DN", "") if request.headers.get("X-LHPC-Client-Verify") == "SUCCESS" else ""

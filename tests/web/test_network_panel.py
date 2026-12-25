@@ -490,8 +490,8 @@ def test_a_known_network_says_where_its_password_is(panel, over, says, change):
 def test_forgetting_the_network_in_use_asks_first(panel, csrf, monkeypatch):
     calls = []
 
-    def forget(self, uuid, ask=False):
-        calls.append((uuid, ask))
+    def forget(self, uuid, ask=False, warned=None):
+        calls.append((uuid, ask, warned))
         return ActionResult(True, "Forget 'HomeNet'?", data={"ask": ask}, details=["  [warn] the connection ends"])
     monkeypatch.setattr(ControllerService, "network_forget", forget)
     seg = panel(_view(**{**HOME, "stored": [{**HOME["stored"][0], "active": True}, HOME["stored"][1]]}, mode="client",
@@ -501,7 +501,7 @@ def test_forgetting_the_network_in_use_asks_first(panel, csrf, monkeypatch):
     doc = parse(panel.client.post("/network/forget", data=form).get_data(as_text=True))
     assert "the connection ends" in doc.text and [i["value"] for i in doc.find("input") if i["name"] == "uuid"] == ["U1"]
     assert _press(panel.client, doc).status_code in (302, 303)
-    assert calls == [("U1", True), ("U1", False)]
+    assert calls == [("U1", True, None), ("U1", False, "[warn] the connection ends")]
 
 
 def test_auto_join_is_switched_from_the_networks_row_and_off_asks_when_no_way_in_is_left(panel, csrf, monkeypatch):

@@ -2046,6 +2046,22 @@ def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault
     assert out["ok"] is (fault == "later") and says in out.get("error", "")
 
 
+@pytest.mark.parametrize("change, says", [("the cable is pulled", "only connection"), ("nothing", "")])
+def test_a_yes_to_forget_counts_for_the_warnings_that_were_shown(pc, change, says):
+    svc, nm, _ = pc
+    nm.on, nm.cable = HOME, "192.168.7.2/24"
+    _console(svc, "192.168.7.0/24")
+    _fresh(svc)
+    shown = ap_switch.warnings(svc.network_forget(HOME, ask=True).details)
+    assert "the box uses this network now" in shown and "only connection" not in shown
+    nm.cable = "" if says else nm.cable
+    res = svc.network_forget(HOME, warned=shown)
+    assert res.ok and bool(res.data.get("ask")) is bool(says) and (HOME in nm.profiles) is bool(says)
+    if says:
+        assert says in ap_switch.warnings(res.details)
+        assert svc.network_forget(HOME, warned=ap_switch.warnings(res.details)).ok and HOME not in nm.profiles
+
+
 @pytest.mark.parametrize("stuck", [False, True])
 def test_a_join_that_cannot_start_removes_the_network_it_stored(pc, monkeypatch, stuck):
     svc, nm, _ = pc

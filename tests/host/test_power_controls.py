@@ -444,6 +444,26 @@ def test_the_page_shows_a_warning_in_red_and_the_other_lines_below_it(web, csrf,
     assert "does not join Home" in red.text and "[warn]" not in doc.text and rest.text.split() == ["[running]", "kiss"]
 
 
+def test_a_yes_to_reboot_counts_for_the_warnings_that_were_shown(web, csrf, tmp_path, monkeypatch):
+    _, c = _web(web, tmp_path, monkeypatch, supported=True)
+    details, done = ["  [running] kiss"], []
+
+    def power(self, kind, apply=False, client=""):
+        done.extend([kind] if apply else [])
+        return ActionResult(True, "Reboot this box?", details=details)
+    monkeypatch.setattr(ControllerService, "power_action", power)
+
+    def post(doc=None):
+        sent = {i["name"]: i["value"] for i in doc.find("input")} if doc else {"_csrf": csrf(c)}
+        return c.post("/power/reboot", data=sent)
+    asked = htmlq.parse(post().get_data(as_text=True))
+    details.append("  [warn] the box does not join Home by itself")             # a cable was pulled since
+    again = post(asked)
+    page = htmlq.parse(again.get_data(as_text=True))
+    assert again.status_code == 200 and not done and "does not join Home" in page.text
+    assert post(page).status_code in (302, 303) and done == ["reboot"]
+
+
 def test_web_csrf_required(web, tmp_path, monkeypatch):
     _, c = _web(web, tmp_path, monkeypatch, supported=True)
     assert c.post("/power/reboot").status_code == 400

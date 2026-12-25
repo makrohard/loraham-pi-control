@@ -22,6 +22,7 @@
       <form method="post" action="{{ url_for('power', kind=kind) }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <input type="hidden" name="confirmed" value="yes">
+        {% if warning %}<input type="hidden" name="shown_warning" value="{{ warning }}">{% endif %}
         <button type="submit" class="warnbtn">{{ 'Yes, reboot now' if kind == 'reboot' else 'Yes, shut down now' }}</button>
         <a class="btnlink" href="{{ url_for('dashboard') }}">Cancel</a>
       </form>

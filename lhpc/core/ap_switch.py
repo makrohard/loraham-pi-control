@@ -395,6 +395,16 @@ def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
            "let that network in"] if known else [])])
 
 
+def warnings(details: list) -> str:
+    """The red warnings of a question, for its yes to carry back."""
+    return " ".join(line.strip() for line in details if "[warn]" in line)
+
+
+def warns_anew(details: list, warned: str) -> bool:
+    """Whether a question has a red warning now that is not in `warned`, those that were answered with yes."""
+    return any("[warn]" in line and line.strip() not in warned for line in details)
+
+
 def on_warning(view: dict) -> str:
     """The command's line for `cuts`, which the page words itself; "" while another connection of the box stays."""
     if not (cut := view["cuts"]):

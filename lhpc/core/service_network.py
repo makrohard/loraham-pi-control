@@ -866,8 +866,8 @@ class NetworkOpsMixin:
     # ---- the stored networks ----------------------------------------------------------
 
     @invalidates_snapshot
-    def network_forget(self, uuid: str, ask: bool = False) -> ActionResult:
-        """Delete a stored network. `ask`: return the question of `forget_question` instead, if it has one (`data["ask"]`)."""
+    def network_forget(self, uuid: str, ask: bool = False, warned: str | None = None) -> ActionResult:
+        """Delete a stored network. `ask`: return `forget_question` instead, if there is one (`data["ask"]`); `warned`: see `warns_anew`."""
         if not ("forget" in ap_switch.actions(self) and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
         stack, err = self._net_op_lock("network-forget", "Wi-Fi")
@@ -880,13 +880,12 @@ class NetworkOpsMixin:
             if target is None or target["name"] in (self.AP_PROFILE, self.HOTSPOT_PROFILE) \
                     or not target["type"].startswith("802-11-wireless"):
                 return ActionResult(False, "no forgettable Wi-Fi network with that id (the AP profile is never removable)")
-            if ask and (asked := ap_switch.forget_question(self, target["name"], uuid)):
+            if (ask or warned is not None) and (asked := ap_switch.forget_question(self, target["name"], uuid)) \
+                    and (ask or ap_switch.warns_anew(asked.details, warned)):
                 return asked
             rc, _out, cerr = self._nmcli(["connection", "delete", uuid])
-            if rc != 0:
-                return ActionResult(False, f"forget failed: {cerr.strip()[:200]}")
             self._net_view_invalidate()
-            return ActionResult(True, ". ".join(filter(None, [f"forgot '{target['name']}'", open_network.kept(self)])))
+            return ActionResult(False, f"forget failed: {cerr.strip()[:200]}") if rc != 0 else ActionResult(True, ". ".join(filter(None, [f"forgot '{target['name']}'", open_network.kept(self)])))
 
     @invalidates_snapshot
     def network_autojoin(self, uuid: str, on: bool, ask: bool = False) -> ActionResult:
