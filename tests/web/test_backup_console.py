@@ -304,7 +304,10 @@ def test_a_running_restore_keeps_its_file_and_is_not_called_undone(staged, monke
         first.join(60)
     _refused_on_the_page(c, r, "Another upload or restore of a backup is still running")
     assert answer[0].status_code == 200 and _tree(root) == want
-    _planned(c, token, body)                                                 # done: the next upload is taken
+    _planned(c, token, body)                                                 # done: the next upload is taken,
+    r = c.post("/backup/restore", data=form)                                 # and the used plan leaves it alone
+    _refused_on_the_page(c, r, "that restore may be done")
+    assert file.read_bytes() == body
 
 
 def test_the_restore_button_is_busy_from_the_first_press(staged):
