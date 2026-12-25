@@ -2,12 +2,18 @@
 named, canonical keys are stable, a dead holder's lock is automatically free, and the
 controller's same-process claims serialize instead of refusing each other."""
 
+import errno
+import json
 import multiprocessing as mp
+import subprocess
+import sys
 import time
 
 import pytest
+import radios_fixture
 
-from lhpc.core import reslock
+from lhpc.core import reslock, runtime_fs
+from lhpc.core.commands import Instance
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -42,6 +48,85 @@ def test_lock_released_after_operation(tmp_path):
     with reslock.operation_lock(p, "radio.433", "start", "kiss"):
         assert reslock.read_owner(p, "radio.433")["operation"] == "start"
     assert reslock.read_owner(p, "radio.433") is None      # owner record cleared
+
+
+def _fill_the_disk(monkeypatch):
+    """From here on every write under the runtime root fails as on a full disk."""
+    def full(paths, path, data, mode=0o600):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(runtime_fs, "atomic_write_bytes", full)
+
+
+def _a_dead_holders_record(p, key):
+    """An owner record on disk with the lock free, as a holder that was killed leaves it."""
+    with reslock.operation_lock(p, key, "build", "daemon"):
+        left = json.dumps(reslock.read_owner(p, key))
+    runtime_fs.write_marker(p, reslock._owner_path(p, key), left)
+    assert reslock.read_owner(p, key)["operation"] == "build"
+
+
+@pytest.mark.parametrize("blocking", [False, True])
+@pytest.mark.parametrize("operation", ["stop", "kill"])
+def test_a_stop_or_kill_holds_its_lock_when_the_owner_record_cannot_be_written(tmp_path, monkeypatch, operation,
+                                                                               blocking):
+    # The flock is the lock: on a full disk it is taken and exclusive, with no record. The dead holder's record is
+    # gone, so the conflict names no process that does not hold the lock.
+    p = Paths(runtime_root=tmp_path)
+    _a_dead_holders_record(p, "radio.433")
+    _fill_the_disk(monkeypatch)
+    with reslock.operation_lock(p, "radio.433", operation, "kiss", blocking=blocking):
+        with pytest.raises(reslock.ResourceBusy) as ei:
+            with reslock.operation_lock(p, "radio.433", "start", "kiss"):
+                pass
+        assert ei.value.holder == {}
+    with reslock.operation_lock(p, "radio.433", operation, "kiss"):       # released again
+        pass
+
+
+@pytest.mark.parametrize("blocking", [False, True])
+def test_another_operation_fails_when_its_owner_record_cannot_be_written(tmp_path, monkeypatch, blocking):
+    p = Paths(runtime_root=tmp_path)
+    _fill_the_disk(monkeypatch)
+    with pytest.raises(OSError) as ei:
+        with reslock.operation_lock(p, "radio.433", "restart", "kiss", blocking=blocking):
+            pass
+    assert ei.value.errno == errno.ENOSPC
+    with reslock.operation_lock(p, "radio.433", "stop", "kiss"):          # and holds no lock
+        pass
+
+
+@pytest.fixture
+def running_kiss(tmp_path):
+    """(service, process): kiss@r1 runs as a real process with its launch record."""
+    radios_fixture.write(tmp_path)
+    svc = _svc(tmp_path)
+    kiss = svc.stack("kiss")
+    proc = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True)
+    try:
+        assert svc._lifecycle().record_launch(kiss, kiss.component("loraham-kiss-tnc"), proc.pid, band="433",
+                                              extra={"rid": "r1"})
+        yield svc, proc
+    finally:
+        proc.kill()
+        proc.wait(timeout=5)
+
+
+def test_a_stop_on_a_full_disk_stops_the_stack(running_kiss, monkeypatch):
+    svc, proc = running_kiss
+    _fill_the_disk(monkeypatch)
+    res = svc.stop("kiss", apply=True, inst=Instance("r1", band="433"))
+    assert res.ok, (res.summary, res.details)
+    assert proc.wait(timeout=10) is not None
+
+
+def test_a_restart_on_a_full_disk_is_refused_and_stops_nothing(running_kiss, monkeypatch):
+    # A restart could stop the stack there and then not start it: it is refused before its stop.
+    svc, proc = running_kiss
+    _fill_the_disk(monkeypatch)
+    res = svc.restart("kiss", apply=True, inst=Instance("r1", band="433"))
+    assert not res.ok, res.summary
+    assert proc.poll() is None
+    assert svc._lifecycle().owned_records("loraham-kiss-tnc", role=None)        # its launch record stands
 
 
 def _hold(root, key, secs):

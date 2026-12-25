@@ -19,7 +19,7 @@ import os
 import re
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from . import procident, runtime_fs
 from .paths import Paths
@@ -155,6 +155,25 @@ def _publish_lock(key: str) -> threading.Lock:
         return lk
 
 
+# A stop and a kill end processes and start none, so they must also work on a full disk: they hold their locks
+# without an owner record when it cannot be written. Any other operation fails there as before; a restart that went
+# on would stop the stack and then fail to start it.
+_RUNS_WITHOUT_RECORD = frozenset({"stop", "kill"})
+
+
+def _publish_owner(paths: Paths, key: str, operation: str, owner: str) -> None:
+    """Write the owner record of a lock this process holds. When that fails, a record that an earlier holder left
+    is removed if possible (it names a process that does not hold the lock), and the error is raised unless the
+    operation is one of `_RUNS_WITHOUT_RECORD`."""
+    try:
+        runtime_fs.write_marker(paths, _owner_path(paths, key), owner)
+    except OSError:
+        with suppress(OSError):
+            runtime_fs.unlink(paths, _owner_path(paths, key))
+        if operation not in _RUNS_WITHOUT_RECORD:
+            raise
+
+
 @contextmanager
 def operation_lock(paths: Paths, resource_key: str, operation: str,
                    target: str = "", blocking: bool = False, stamp: float | None = None):
@@ -165,7 +184,8 @@ def operation_lock(paths: Paths, resource_key: str, operation: str,
     and the kernel releases the flock automatically if this process dies mid-operation.
 
     Acquisition and publication of the owner record are serialized per key within this
-    process (see `_PUBLISH_LOCKS`), so no other thread here can see one without the other.
+    process (see `_PUBLISH_LOCKS`), so no other thread here can see one without the other. The lock of a
+    stop or a kill whose record could not be written is the exception (`_publish_owner`): it is held with no record.
     """
     key = canonical_key(resource_key)
     lockfile = paths.under("state", "locks", key + ".lock")
@@ -181,14 +201,14 @@ def operation_lock(paths: Paths, resource_key: str, operation: str,
             # never attempted while holding `pub`. The publish itself still is.
             fcntl.flock(fh, fcntl.LOCK_EX)
             with pub:
-                runtime_fs.write_marker(paths, _owner_path(paths, key), owner)
+                _publish_owner(paths, key, operation, owner)
         else:
             with pub:
                 try:
                     fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError as exc:
                     raise ResourceBusy(key, read_owner(paths, key)) from exc
-                runtime_fs.write_marker(paths, _owner_path(paths, key), owner)
+                _publish_owner(paths, key, operation, owner)
         try:
             yield fh
         finally:
