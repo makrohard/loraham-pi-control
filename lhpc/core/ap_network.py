@@ -257,9 +257,9 @@ def _switch(svc) -> tuple[str, str] | str | None:
 
 def recommended_rules(svc) -> tuple[bool, str | None, str | None]:
     """`firewall_configure`'s AP values for the recommended settings: on while the access point's switch is, else off with
-    the saved interface and subnet kept. Rules saved for its interface stay: their subnet may be the next start's."""
+    the saved interface and subnet kept. Rules saved for its interface and the set subnet stay: the next start needs them."""
     ap, fw = switched_on(svc), svc.config().firewall
-    if ap and fw.ap_enabled and fw.ap_interface == ap[0]:
+    if ap and fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (ap[0], effective(svc)):
         ap = fw.ap_interface, fw.ap_cidr
     return (True, *ap) if ap else (False, None, None)
 

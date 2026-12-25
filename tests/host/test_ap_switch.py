@@ -1405,14 +1405,20 @@ def test_the_recommended_firewall_settings_follow_the_access_points_switch(pc, n
         assert _rules(svc) == (rules, CARD, "10.42.0.0/24")
 
 
-@pytest.mark.parametrize("card, cidr", [(CARD, "10.77.0.0/24"), ("wlan1", "10.42.0.0/24")],
-                         ids=["another subnet, for its next start", "another card"])
-def test_the_recommended_firewall_settings_keep_the_rules_saved_for_the_access_points_card(pc, card, cidr):
+@pytest.mark.parametrize("card, cidr, subnet, kept", [
+    (CARD, "10.77.0.0/24", "10.77.0.0/24", "10.77.0.0/24"), (CARD, "10.77.0.0/24", "10.42.0.0/24", "10.42.0.0/24"),
+    (CARD, "10.55.0.0/24", "10.77.0.0/24", "10.42.0.0/24"), ("wlan1", "10.42.0.0/24", "10.42.0.0/24", "10.42.0.0/24")],
+    ids=["the new subnet, for its next start", "a subnet nothing uses", "neither this one nor the new one", "another card"])
+@pytest.mark.parametrize("on", [HOTSPOT, HOME], ids=["running", "waiting"])
+def test_the_recommended_firewall_settings_keep_only_rules_that_the_access_point_needs(pc, on, card, cidr, subnet, kept):
     svc, nm, _ = pc
     _made(svc, nm)
+    nm.on, nm.profiles[HOTSPOT][AUTO], svc._net_cap_cache = on, "yes", None
+    config.set_network(svc._paths, ap_cidr=subnet)
+    svc._invalidate_config()
     assert svc.firewall_configure(ap_enabled=True, ap_interface=card, ap_cidr=cidr).ok
     assert svc.firewall_configure(recommended=True).ok
-    assert _rules(svc) == (True, CARD, cidr)                            # nobody on CARD gets an address by wlan1's rules
+    assert _rules(svc) == (True, CARD, kept)                            # nobody on CARD gets an address by wlan1's rules
 
 
 @pytest.mark.parametrize("saved", [True, False], ids=["saved on", "saved off"])
