@@ -10,7 +10,7 @@ import re
 import socket
 import time
 
-from . import ap_fallback, ap_network, net_devices, open_network, runtime_fs
+from . import ap_fallback, ap_network, net_devices, open_network, runtime_fs, webserver
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
@@ -347,18 +347,25 @@ def _last_let_in(svc, view: dict, card: str) -> str:
     """The start's own words for `_console_closed`, when the network on `card` ends."""
     here = [d for d in view["devices"] if net_devices.connects(d)]
     ends = next((d for d in here if d["device"] == card), None)
-    if not ends or not _console_closed(svc, ends["address"], [d for d in here if d is not ends]):
+    if not ends or not (closed := _console_closed(svc, ends["address"], [d for d in here if d is not ends])):
         return ""
+    if not webserver.read_applied(svc._paths):
+        return closed
     return f"this cuts {ends['network'] or ends['device']}, the only network the console lets in"
 
 
 def _console_closed(svc, own: str, others: list) -> str:
     """What to know before the connection with the address `own` ends while `others` stay: the console lets no device
-    in there. "" when it lets one in, when there is none, or when it does not answer on `own` either."""
+    in there, or it is not known which it lets in. "" when it lets one in, when there is none, or when it does not answer on
+    `own` either."""
+    known = webserver.read_applied(svc._paths) or not svc.config().webserver.remote_exposed
     if not others or any(ap_network.console_open_to(svc, d["address"], any_device=True) for d in others) or (
-            own and not ap_network.console_open_to(svc, own, any_device=True)):
+            known and own and not ap_network.console_open_to(svc, own, any_device=True)):
         return ""
     nets = " or ".join(str(ipaddress.ip_interface(d["address"]).network) for d in others)
+    if not known:
+        return (f"it is not known whether the console lets {nets} in: what the web server runs with was not recorded. Press "
+                "Apply on the Webserver page first")
     return (f"the console does not let {nets} in, so you cannot open it from there. To change that first, add that network "
             "to its Allowed CIDRs on the Webserver page and press Apply")
 

@@ -672,6 +672,24 @@ def test_off_warns_when_the_console_lets_in_one_device_on_the_access_point_and_n
     assert "the console does not let 192.168.7.0/24 in" in _loses_the_box(svc)
 
 
+@pytest.mark.parametrize("exposed", [True, False])
+def test_a_way_to_the_console_that_is_not_known_is_named_so(pc, exposed):
+    """Without a record of the last Apply; a console that is open to nobody loses nothing."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.cable = "192.168.7.2/24"
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=exposed, allowed_cidrs=["10.42.0.0/24"])
+    svc._invalidate_config()
+    webserver.drop_applied(svc._paths)
+    _fresh(svc)
+    says = "it is not known whether the console lets 192.168.7.0/24 in"
+    assert (says in _loses_the_box(svc)) is exposed
+    nm.on = HOME
+    _fresh(svc)
+    asked = svc.network_ap_now()
+    assert (any(says in line for line in asked.details), asked.data["warns"]) == (exposed, exposed)
+
+
 def _loses_the_box(svc, remove=False):
     """The red warning that Off or Remove takes the last way to the box, "" without one."""
     asked = svc.network_ap_off(remove=remove)
