@@ -25,8 +25,8 @@ REASON_CONSOLE = "console-not-reachable"
 REASON_UNREAD = "wifi-state-unread"
 # NetworkManager's own for a shared profile that names none, unless that network is taken: then it is 10.42.1.1/24 or on.
 NM_ADDRESS = "10.42.0.1/24"
-# The limits of the start's nmcli calls and of its wait for the address, on the way back too. Their sum stays below the
-# pending record's NET_PENDING_TTL_S.
+# The limits of the start's nmcli calls and of its wait for the address, on the way back too. With the repeated checks they
+# come to about 200 s at most, below the pending record's NET_PENDING_TTL_S.
 READ_S, MODIFY_S, UP_S, ADDRESS_WAIT_S = 5.0, 15.0, 45.0, 10.0
 
 
@@ -473,12 +473,15 @@ def drop_profile(svc, uuid: str) -> str:
 
 def _refusal_now(svc, approved) -> ActionResult | None:
     """The gate's decisions once more, right before the start: the setting is still the subnet the gate approved, and the
-    console and the firewall still let it go on. Nothing is saved here."""
-    if (refused := config_refusal(svc)) is not None:
-        return refused
-    if effective(svc) != approved:
-        return ActionResult(False, f"the AP subnet was changed to {effective(svc)} meanwhile: start the AP again")
-    return console_refusal(svc) or firewall_refusal(svc)
+    console and the firewall still let it go on. Both read the setting themselves, so it is compared after them too.
+    Nothing is saved here."""
+    def changed():
+        if (refused := config_refusal(svc)) is not None:
+            return refused
+        if effective(svc) != approved:
+            return ActionResult(False, f"the AP subnet was changed to {effective(svc)} meanwhile: start the AP again")
+        return None
+    return changed() or console_refusal(svc) or firewall_refusal(svc) or changed()
 
 
 def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False) -> int:

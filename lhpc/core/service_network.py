@@ -57,7 +57,7 @@ class NetworkOpsMixin:
     # wait for earlier nginx restarts (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out
     # then.
     NET_PENDING_TTL_S: ClassVar[float] = 240.0
-    NET_HELPER_BUDGET_S: ClassVar[float] = 120.0
+    NET_HELPER_BUDGET_S: ClassVar[float] = 120.0        # a join's; an AP start has its own limits (ap_network.py)
     # Preferred-network retry cadence: each attempt costs a bounded AP outage while the
     # WLAN is away, so this is deliberately generous. The panel offers "Retry now".
     NET_RETRY_INTERVAL_S: ClassVar[float] = 600.0

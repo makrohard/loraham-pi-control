@@ -861,6 +861,26 @@ def test_the_helper_starts_only_what_the_gate_approved(tmp_path, monkeypatch, me
     assert _modified(nm) == [] and (nm.addr, nm.on) == ("10.42.0.1/24", on)
 
 
+def test_the_helpers_checks_count_only_for_the_approved_subnet(tmp_path, monkeypatch):
+    """The setting and its firewall rules change while the helper looks: its checks then pass for the other subnet."""
+    other = "10.44.0.0/24"
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch)
+    _console(svc, [OLD, NEW, other])
+    assert svc.network_ap_now(apply=True).ok
+    console = ap_network.console_refusal
+
+    def changes_meanwhile(svc):
+        cfgmod.set_network(svc._paths, ap_cidr=other)
+        cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=other)
+        svc._invalidate_config()
+        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: cidr == other)
+        return console(svc)
+    monkeypatch.setattr(ap_network, "console_refusal", changes_meanwhile)
+    out = _helper(svc)
+    assert not out["ok"] and f"{other} meanwhile" in out["error"]
+    assert _modified(nm) == [] and (nm.addr, nm.on) == ("10.42.0.1/24", "10.42.0.1/24")
+
+
 @pytest.mark.parametrize("when", ["press", "after the checks", "helper", "after the helper's checks"])
 @pytest.mark.parametrize("query", ["active", "address"])
 def test_an_unread_wifi_state_changes_nothing(tmp_path, monkeypatch, query, when):
