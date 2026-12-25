@@ -351,6 +351,7 @@ def _ssh_confirm(r: ActionResult, command: str) -> ActionResult:
 
 def _network_status(svc) -> int:
     """`lhpc network`: the Network panel's devices, access point and last change."""
+    from lhpc.core import open_network
     from lhpc.core.ap_switch import NOT_POSSIBLE
     view = svc.network_view()
     on = view["mode"] == "ap"
@@ -361,6 +362,10 @@ def _network_status(svc) -> int:
                 " ".join(filter(None, (wifi and d["network"], d["address"])))
                 or ("connected, no address" if not wifi and d["link"] == "1" else "not connected"))
         print(f"  {d['label']:<13} {d['device']:<16} {what}")
+    if open_network.counted(svc):
+        for n in open_network.networks(svc, view):
+            print(f"  Web pages in {n['cidr']}: " + (f"closed there: {n['opens']}. To open: lhpc network --open {n['cidr']}"
+                                                     if n["closed"] else "open"))
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (
         f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
@@ -459,6 +464,37 @@ def _network_look(svc, yes: bool) -> int:
         if not yes and not _confirm("\nLook for your networks now? [y/N] "):
             return _render(ActionResult(False, "Nothing was switched. --yes looks without this question"))
     return _render(svc.network_look_now())
+
+
+def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
+    """`lhpc network --open [CIDR]`: Home's question in a terminal, for a network the box is in. `no_login`: the yes to what
+    has no login, which `yes` alone is not."""
+    from lhpc.core import open_network
+    if why := open_network.why_not(svc):
+        return _render(ActionResult(False, why))
+    nets = open_network.networks(svc, svc.network_view())
+    try:
+        cidr = str(ipaddress.ip_network(cidr, strict=False)) if cidr else ""
+    except ValueError:
+        return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
+    hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"])]
+    if not hit:
+        where = ", ".join(n["cidr"] for n in nets) or "none by cable or Wi-Fi"
+        return _render(ActionResult(False, f"This box is not in the network {cidr} now, but in: {where}") if cidr or not nets else
+                       ActionResult(True, f"Already open to every network this box is in: {where}"))
+    if len(hit) > 1:
+        return _render(ActionResult(False, "This box is in more than one network that something is closed to. Nothing was changed",
+                                    next_commands=[f"lhpc network --open {n['cidr']}" for n in hit]))
+    [net] = hit
+    if net["closed"]:
+        print(f"  {net['name']} ({net['cidr']}): {net['opens']}")
+        if net["without_login"]:
+            print(f"  [warn] No login: everybody in this network could open {', '.join(net['without_login'])}")
+            if yes and not no_login:
+                return _render(ActionResult(False, "Nothing was opened. Add --without-login to open that too"))
+        if not yes and not _confirm("\nOpen to this network? [y/N] "):
+            return _render(ActionResult(False, "Nothing was opened"))
+    return _render(open_network.open_to(svc, net["cidr"], net["without_login"]))
 
 
 def _cmd_open_port(svc, args) -> int:
@@ -1114,7 +1150,7 @@ def build_parser() -> argparse.ArgumentParser:
     # NA: the console's Network panel in a terminal. --ap-cidr stores the setting (network_set_ap_cidr: the phrase
     # first, then the value); the AP takes it at its next start.
     p_net = sub.add_parser("network", help="The box's network devices and its access point: status, on, off, start, remove, "
-                                           "look for networks, IPv4 subnet",
+                                           "look for networks, open LHPC to one, IPv4 subnet",
                            description="The box's network devices and its access point. Joining a network, its password and "
                                        "Auto-join are the system's own Wi-Fi settings: use nmcli or nmtui.")
     net_do = p_net.add_mutually_exclusive_group()
@@ -1123,10 +1159,14 @@ def build_parser() -> argparse.ArgumentParser:
                              "time, on and start ask for its name and password")
     net_do.add_argument("--look", action="store_true",
                         help="Look now for the networks with Auto-join while the access point has their Wi-Fi card")
+    net_do.add_argument("--open", nargs="?", const="", metavar="CIDR",
+                        help="Open what you opened to a network before also to CIDR, a network the box is in (default: the one)")
     net_do.add_argument("--ap-cidr", metavar="CIDR|default",
                         help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
     p_net.add_argument("--yes", action="store_true",
-                       help="Switch without confirmation, also when that cuts the box's only connection or your SSH session")
+                       help="Switch or open without confirmation, also when that cuts the box's only connection or your SSH session")
+    p_net.add_argument("--without-login", action="store_true",
+                       help="With --open --yes: open also what has no certificate login")
     from lhpc.core.ap_network import AP_CIDR_CONFIRM
     p_net.add_argument("--confirm-phrase", default="",
                        help=f"Type '{AP_CIDR_CONFIRM}' to confirm a new subnet")
@@ -1979,6 +2019,11 @@ def _run(argv: list[str] | None = None) -> int:
     if args.command == "network":
         if args.ap_cidr is not None:
             return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
+        if args.without_login and args.open is None:
+            print("--without-login goes with --open.")
+            return 2
+        if args.open is not None:
+            return _network_open(svc, args.open, args.yes, args.without_login)
         if args.look:
             return _network_look(svc, args.yes)
         return _network_ap(svc, args.ap, args.yes) if args.ap else _network_status(svc)

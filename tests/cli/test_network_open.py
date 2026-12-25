@@ -1,0 +1,113 @@
+"""`lhpc network --open`: opens to a network the box is in, by the rule and with the refusals of the page's question."""
+from __future__ import annotations
+
+import nginx_fixture
+import pytest
+import radios_fixture
+
+import lhpc.adapters.cli.main as cli
+from lhpc.core import config
+from lhpc.core.services import ControllerService
+
+HOME, CAMP = "192.168.1.0/24", "192.168.7.0/24"
+PAGE = "graywolf@r1"
+CABLE, WIFI = ("cable", "eth0", "192.168.1.5/24", ""), ("wifi", "wlan0", "192.168.7.50/24", "Camp")
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch, capsys):
+    """A box in the network Camp, its console and a page open at home. `run` types the command: (exit code, what it prints)."""
+    (tmp_path / "config" / "stacks").mkdir(parents=True)
+    radios_fixture.write(tmp_path)
+
+    class Box(nginx_fixture.Box):
+        asked: list = []
+
+        def lists(self, *console, page=(HOME,), access="auth-everywhere", apply=True):
+            config.save_webserver_config(self.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console))
+            config.save_stackweb_config(self.paths, PAGE, port=8451, mode="lan", access_mode=access, allowed_cidrs=list(page))
+            if apply:
+                self.apply()
+
+        def at(self, *devices):
+            view = {"ap": "", "mode": "client", "active": {}, "ap_ssid": "", "ap_auto": False, "can": "yes", "pending": {}, "outcome": {},
+                    "authorized": True, "devices": [{"kind": k, "device": d, "address": a, "network": n, "label": k, "link": "1"}
+                                                    for k, d, a, n in devices]}
+            monkeypatch.setattr(ControllerService, "network_view", lambda self: view)
+
+        def run(self, *args, answer=""):
+            monkeypatch.setattr("builtins.input", lambda prompt: self.asked.append(prompt) or answer)
+            rc = cli.main(["network", *args])
+            return rc, capsys.readouterr().out
+
+        def camp(self):
+            return self.nginx.loaded.count(f"allow {CAMP};")
+
+    out = Box(tmp_path)
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **kw: out.svc())
+    out.asked = []
+    out.lists(HOME)
+    out.at(WIFI)
+    return out
+
+
+@pytest.mark.parametrize("args", [("--open",), ("--open", CAMP), ("--open", "192.168.7.50/24")])
+def test_it_asks_with_the_names_and_a_yes_opens(box, args):
+    rc, out = box.run(*args)
+    assert rc == 1 and "Nothing was opened" in out and box.camp() == 0 and "[y/N]" in box.asked[0]
+    assert f"Camp ({CAMP}): LHPC and Graywolf APRS @r1" in out and "No login" not in out
+    rc, out = box.run(*args, answer="y")
+    assert rc == 0 and f"Opened to {CAMP}: LHPC and Graywolf APRS @r1" in out and box.camp() == 2
+    box.asked.clear()
+    rc, out = box.run(*args)
+    assert rc == 0 and "lready open" in out and box.asked == []
+
+
+def test_yes_alone_never_opens_what_has_no_login(box):
+    box.lists(HOME, access="no-auth")
+    rc, out = box.run("--open", "--yes")
+    assert rc == 1 and "could open Graywolf APRS @r1" in out and "--without-login" in out and box.camp() == 0
+    rc, out = box.run("--open", "--yes", "--without-login")
+    assert rc == 0 and box.camp() == 2 and box.asked == []
+
+
+def test_a_yes_typed_under_the_name_opens_what_has_no_login(box):
+    box.lists(HOME, access="no-auth")
+    rc, out = box.run("--open", answer="y")
+    assert rc == 0 and "could open Graywolf APRS @r1" in out and box.camp() == 2
+
+
+def test_yes_opens_beside_what_is_open_there_without_a_login_already(box):
+    box.lists(HOME, page=(HOME, CAMP), access="no-auth")
+    rc, out = box.run("--open", "--yes")
+    assert rc == 0 and "No login" not in out and box.camp() == 2
+
+
+def test_with_several_networks_it_names_them_and_changes_nothing(box):
+    box.lists("10.0.0.0/8", page=("10.0.0.0/8",))
+    box.at(CABLE, WIFI)
+    rc, out = box.run("--open", "--yes")
+    assert rc == 1 and f"--open {HOME}" in out and f"--open {CAMP}" in out and box.camp() == 0
+    assert box.run("--open", CAMP, "--yes")[0] == 0 and box.camp() == 2
+
+
+@pytest.mark.parametrize("args, says", [
+    (("--open", "10.1.1.0/24"), f"not in the network 10.1.1.0/24 now, but in: {CAMP}"), (("--open", "camp"), "is no network"),
+    (("--without-login",), "--without-login goes with --open")])
+def test_an_argument_that_names_no_network_of_the_box_changes_nothing(box, args, says):
+    rc, out = box.run(*args, "--yes")
+    assert rc != 0 and says in out and box.camp() == 0
+
+
+@pytest.mark.parametrize("lists, says", [({"apply": False}, "Press Apply"), ({"page": ("192.168.1.9/32",)}, "not open to any network yet")])
+def test_what_cannot_open_says_why(box, lists, says):
+    box.lists(*(("10.0.0.0/8",) if "apply" in lists else ("192.168.1.9/32",)), **lists)
+    rc, out = box.run("--open", "--yes")
+    assert rc == 1 and says in out and box.camp() == 0
+
+
+def test_the_status_names_what_is_closed_in_each_network(box):
+    box.at(CABLE, WIFI)
+    _rc, out = box.run()
+    assert f"Web pages in {HOME}: open" in out
+    assert f"Web pages in {CAMP}: closed there: LHPC and Graywolf APRS @r1. To open: lhpc network --open {CAMP}" in out

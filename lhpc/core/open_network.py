@@ -230,5 +230,5 @@ def not_now(svc, cidr: str) -> ActionResult:
     """Home's other answer: nothing opens, and it does not ask again."""
     if not remember(svc, cidr):
         return ActionResult(False, "The answer could not be saved, so Home asks again. Nothing was opened.")
-    return ActionResult(True, f"Not opened to {cidr}. To open it later, add it to the Allowed CIDRs on the Webserver page and "
-                        "on each stack page.")
+    return ActionResult(True, f"Not opened to {cidr}. To open it later: `lhpc network --open`, or the Allowed CIDRs on the "
+                        "Webserver page and on each stack page.")

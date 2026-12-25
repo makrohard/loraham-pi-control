@@ -62,8 +62,9 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   "Already open". Your client certificate stays the gate; what has access `no-auth` is open there too.
 - **A new network.** When the box is in a network with private addresses that nothing opened lets in, by cable or
   Wi-Fi and also after a **Join** without the tick, Home asks whether to open to it, once for each such network.
-  **Open** does what the tick does, at once; **Not now** opens nothing. A network with public addresses, a VPN and a
-  modem are never asked about. Of a card with two addresses LHPC sees the first.
+  **Open** does what the tick does, at once; **Not now** opens nothing. [`lhpc network --open`](cli.md#network)
+  does it in a terminal, also in a network with public addresses. Home never asks about a network with public
+  addresses, a VPN or a modem. Of a card with two addresses LHPC sees the first.
 - **To close a network again**, take it out of the Allowed CIDRs on the Webserver page and on each stack page. Home
   does not ask about it again.
 - **Something open without a login.** When the console or a stack page has access `no-auth` (`http` always has), the
