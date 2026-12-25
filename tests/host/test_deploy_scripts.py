@@ -478,7 +478,8 @@ def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path):
 def test_install_rollback_stops_the_units_it_started(tmp_path):
     """An install interrupted after it started the console (here: SIGTERM from the fake `loginctl`, the command after
     the start): the rollback stops and disables every unit while its file is still there, then removes the file.
-    Nothing keeps running from the removed folder."""
+    Nothing keeps running from the removed folder. A second signal while it works (SIGHUP from the fake `systemctl`
+    at its first `disable`; a dropped session sends two) does not end the rollback."""
     home = tmp_path / "home"
     home.mkdir()
     root, log = home / "loraham-pi-control", tmp_path / "systemctl.log"
@@ -486,7 +487,8 @@ def test_install_rollback_stops_the_units_it_started(tmp_path):
     _fake_toolchain(fb)
     ud = home / ".config" / "systemd" / "user"
     (fb / "systemctl").write_text(
-        f'#!/usr/bin/env bash\n[ ! -e "{ud}/${{4:-none}}" ] || there=" unit-file-there"\necho "$*${{there:-}}" >> "{log}"\n')
+        f'#!/usr/bin/env bash\n[ ! -e "{ud}/${{4:-none}}" ] || there=" unit-file-there"\necho "$*${{there:-}}" >> "{log}"\n'
+        f'[ "$2" != disable ] || [ -e "{log}.hup" ] || {{ touch "{log}.hup"; kill -HUP "$PPID"; }}\n')
     (fb / "loginctl").write_text('#!/usr/bin/env bash\nkill -TERM "$PPID"\n')
     r = _run(INSTALL, ["--target", str(root), "--no-path"], home, fb)
     assert r.returncode != 0 and "rollback done" in r.stderr, r.stdout + r.stderr
