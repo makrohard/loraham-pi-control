@@ -502,6 +502,8 @@ def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
     if not remove and (why := ap_fallback.disarm(svc, uuid, home)):
         outcome["error"] = f"the access point was not switched off: {why}"
         return 1
+    if not remove:
+        act = ap_network.active(svc)                        # it may have started by itself before `disarm`
     rc, err = 0, ""
     if remove or act is None or act.get("uuid") == uuid:
         rc, _out, err = svc._nmcli(["connection", "delete" if remove else "down", uuid], timeout=30.0)

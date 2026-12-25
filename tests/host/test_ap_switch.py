@@ -2864,6 +2864,23 @@ def test_a_bad_stored_subnet_does_not_stop_the_look(pc, monkeypatch):
     assert "network.ap_cidr" in svc._network_watch_tick()[1] and nm.on == HOME
 
 
+@pytest.mark.parametrize("starts", [True, False], ids=["it starts meanwhile", "it keeps waiting"])
+def test_off_ends_an_access_point_that_starts_by_itself_just_before_auto_start_is_off(pc, monkeypatch, starts):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    nm.on, nm.profiles[HOTSPOT][AUTO], svc._net_cap_cache = HOME, "yes", None
+    assert svc.network_ap_off(apply=True).ok
+    answer = nm._answer
+
+    def meanwhile(args):
+        if starts and args[:2] == ["connection", "modify"] and args[-2:] == [AUTO, "no"]:
+            nm.on = HOTSPOT
+        return answer(args)
+    monkeypatch.setattr(nm, "_answer", meanwhile)
+    assert _helper(svc)["ok"] and nm.on == HOME and _rules(svc)[0] is False and len(nm.did("down")) == starts
+
+
 def test_off_takes_the_firewall_rules_of_a_new_subnet_that_waits_for_a_restart(pc):
     svc, nm, _ = pc
     _made(svc, nm)
