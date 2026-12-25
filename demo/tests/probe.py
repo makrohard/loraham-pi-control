@@ -555,6 +555,11 @@ try:
         _ws, = _doc.find("div", **{"data-card": "card-ws"})
         return [a["href"] for a in _doc.within(_ws).find("a", class_="wsurl")]      # the console's link, then the stacks'
 
+    def _stopped():                                  # the Stopped group of Home's web server card
+        _doc = htmlq.parse(json.loads(_br.handle("GET", "/"))["body"])
+        _group, = _doc.find("details", id="wsgrp-stopped")
+        return _doc.within(_group).text
+
     def _form(path, **form):
         _tok = _re.search(r'name="_csrf" value="([^"]+)"', json.loads(_br.handle("GET", "/stacks"))["body"]).group(1)
         return json.loads(_br.handle("POST", path, json.dumps({"_csrf": _tok, **form})))
@@ -565,8 +570,8 @@ try:
     assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
     assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200
     assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500], "set up: a stack web UI is applied"
-    assert _set_up() == [*_own, "https://127.0.0.1:8500"], "set up: Home links the stack's web UI"
-    assert _br.reset_state() == "ok" and _set_up() == _own, "set up: Reset"
+    assert _set_up() == _own and "page 8500 · login" in _stopped(), "set up: Home names the stopped stack's web UI, no link"
+    assert _br.reset_state() == "ok" and _set_up() == _own and "page 8500" not in _stopped(), "set up: Reset"
     R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok
     _br.boot(_br.dump_state())
