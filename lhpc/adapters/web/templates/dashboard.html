@@ -533,7 +533,7 @@
                (w.addr set by the adapter from listen_scope + viewer). Loopback-remote / absent → no
                dead proxy URL; link to this stack's Webserver Settings (Apply if the proxy is down). #}
             {% if w.addr %}{{ webserver_pills(w.posture, w.addr, link=true) }}{% if w.mode_note %} <span class="pill" title="{{ w.mode_note }}">not served in this mode</span>{% endif %}
-            {% else %}{{ webserver_pills(w.posture, '', link=false) }} <a class="pill wsurl" href="{{ wl }}" title="Open it on the Pi, or Apply/expose it in this stack's Settings">{{ 'proxy not active — Apply' if w.listen_scope == 'absent' else 'local only' }}</a>{% endif %}
+            {% else %}{{ webserver_pills(w.posture, '', link=false) }} <a class="pill wsurl" href="{{ wl }}" title="Open it on the Pi, or Apply/expose it in this stack's Settings">{{ 'local only' if w.listen_scope != 'absent' else 'listener unverified' if ws_groups.console.unread else 'proxy not active — Apply' }}</a>{% endif %}
             {% if w.kind == 'console' and w.listen_scope == 'absent' and not w.in_summary %}<span class="pill" title="The proxy does not listen, so this row does not count for the box's colour">proxy not active</span>{% endif %}
             {% if w.pending_disable %}<span class="pill pill-warn" title="Disabled in the saved settings — nginx still serves this proxy until Apply runs">disable pending</span>{% endif %}
             {% if w.comp_state == 'stopped' %}<span class="pill pill-off" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</span>{% endif %}
