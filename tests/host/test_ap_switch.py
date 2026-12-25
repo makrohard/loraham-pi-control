@@ -363,6 +363,7 @@ def test_a_later_start_that_fails_keeps_the_profile(pc):
     assert svc.network_ap_now(apply=True, allow_console=False).ok
     out = _helper(svc)
     assert not out["ok"] and "did not start" in out["error"]
+    assert nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
     assert HOTSPOT in nm.profiles and len(nm.did("up")) == 1               # and is not started on its old address
 
 
@@ -744,6 +745,28 @@ def test_off_and_remove_wait_while_networkmanager_does_not_say_what_is_on(pc, ho
         assert not res.ok and res.data == {"reason": "wifi-state-unread"}
     nm.mute, svc._net_cap_cache = set(), None
     assert svc.network_ap_off().data["runs"] is True
+
+
+def test_off_waits_when_the_list_of_networks_is_answered_only_once(pc, monkeypatch):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on = HOME                                                           # the access point waits
+    monkeypatch.setattr(svc, "_ap_profile", lambda: "lhpc-hotspot")        # known from the list a moment before
+    nm.mute = {"profiles"}
+    res = svc.network_ap_off()
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"}
+
+
+@pytest.mark.parametrize("mute", ["active", "devices"])
+def test_auto_join_off_waits_while_networkmanager_does_not_say_what_is_on(pc, mute):
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.on, nm.profiles[HOTSPOT][AUTO], nm.profiles[HOME][AUTO] = HOME, "no", "yes"
+    nm.mute = {mute}
+    res = svc.network_autojoin(HOME, False, ask=True)
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"} and nm.profiles[HOME][AUTO] == "yes"
+    nm.mute = set()
+    assert svc.network_autojoin(HOME, False, ask=True).data["ask"]
 
 
 @pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect"])

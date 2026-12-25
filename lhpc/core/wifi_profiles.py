@@ -50,6 +50,8 @@ def set_autojoin(svc, uuid: str, on: bool, ask: bool) -> ActionResult:
     if isinstance(target := _stored(svc, uuid), ActionResult):
         return target
     svc._net_view_invalidate()
+    if ask and not on and not svc.network_view()["read"]:   # the question would warn of nothing
+        return ap_network.unread_refusal(f"switch Auto-join of '{target['name']}' off")
     if ask and not on and (why := ap_switch.no_way_in(svc.network_view(), target["name"])):
         return ActionResult(True, f"Switch Auto-join of '{target['name']}' off?", data={"ask": True}, details=[f"  [warn] {why}"])
     stack, err = svc._net_op_lock("network-autojoin", target["name"])
