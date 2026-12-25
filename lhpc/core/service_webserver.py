@@ -1373,7 +1373,8 @@ class WebserverOpsMixin:
             details += self._stack_web_saved_details(sid, c)
         return self._apply_saved(lambda ar: ActionResult(
             ar.ok, f"common policy saved for {len(candidates)} stack web UI(s). {ar.summary}",
-            details=[*details, *ar.details], next_commands=ar.next_commands, data=ar.data), restart_later)
+            details=[*(() if ar.data.get("reason") == "port-in-use" else details), *ar.details],      # as for one page
+            next_commands=ar.next_commands, data=ar.data), restart_later)
 
     @invalidates_snapshot
     def webserver_expose(self, cidrs, *, access_mode=None, confirm=False,

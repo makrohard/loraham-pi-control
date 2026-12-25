@@ -654,6 +654,18 @@ def test_a_port_in_use_on_the_network_is_put_into_the_form_and_its_confirmation_
     assert (saved.stackweb["meshcom@r1"] if path == MESHCOM else saved.webserver).port == 9000
 
 
+def test_another_computers_browser_gets_no_link_to_an_address_of_the_box_alone(moving):
+    remote = {"X-LHPC-Peer": "remote"}
+    config.save_webserver_config(moving.paths, bind="0.0.0.0", remote_exposed=True, access_mode="auth-everywhere",
+                                 allowed_cidrs=["192.168.1.0/24"])
+    _seed_applied(moving.paths, console_bind="0.0.0.0", proxies=[("meshcom@r1", "127.0.0.1", 8444)])
+    moving.fake.held, moving.fake.flipped = {8443: "0.0.0.0", 8444: "127.0.0.1"}, True
+    done = moving.post(MESHCOM, {**MESHCOM_LOCAL, "port": "9002", "offered": "1"}, headers=remote)
+    shown = parse(moving.client.get(done.headers["Location"], headers=remote).get_data(as_text=True))
+    [result] = [b for b in shown.find("div", class_="depnote-ok") if "is on port 9002 now" in b.text]
+    assert "http://127.0.0.1:9002/" in result.text and not shown.within(result).find("a")
+
+
 def test_a_port_in_use_with_none_free_near_it_offers_no_button(moving):
     moving.fake.others = tuple(range(9000, 9021))
     banner, text = _in_use_banner(moving, MESHCOM, {**MESHCOM_LOCAL, "port": "9000"})
@@ -676,11 +688,14 @@ def test_the_command_that_saves_the_free_port_is_the_whole_one(moving):
     assert r.next_commands == ["lhpc webserver configure --port 9002"]
 
 
-def test_an_apply_from_another_form_says_whose_port_is_in_use(moving):
+@pytest.mark.parametrize("path, fields", [
+    ("/webserver/apply", {}), ("/webserver/stacks", {"mode": "local", "scheme": "http", "access_mode": "no-auth"}),
+], ids=["firewall-panel", "all-stacks"])
+def test_an_apply_from_another_form_says_whose_port_is_in_use(moving, path, fields):
     config.save_stackweb_config(moving.paths, "meshcom@r1", mode="local", port=9000)
     moving.fake.others = (9000,)
-    banner, text = _in_use_banner(moving, "/webserver/apply", {})
-    assert "meshcom@r1 web page" in text
+    banner, text = _in_use_banner(moving, path, fields)
+    assert "meshcom@r1 web page" in text and "http://" not in text             # no address on a port that is not served
     assert [f["action"] for f in banner.find("form", method="post")] == [MESHCOM]   # the button goes to that page's form
 
 

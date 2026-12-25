@@ -3832,7 +3832,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             confirm_public=(phrase == "enable-remote-danger"), **_apply_opts())
         if r.ok and f.get("offered") and not r.data.get("restart"):        # the button of `_port_in_use_banner`
             name, _, rid = page.label.partition(" @")
-            link = Markup('<a href="{0}">{0}</a>')
+            link = Markup('<a href="{0}">{0}</a>') if peer_is_loopback() else "{0}"     # the box's own address
             r = _dataclasses.replace(
                 r, summary=f"The {name} web page{f' of {rid}' if rid else ''} is on port {f['port']} now",
                 details=["Web server settings applied.",
