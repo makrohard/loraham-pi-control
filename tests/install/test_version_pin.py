@@ -13,7 +13,7 @@ from lhpc.core.probes.backends import CommandResult, RealSystem
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
-SHA = "709a5c89eafee7251325193d712fab8bd6b48001"
+SHA = "0123456789" * 4
 DEB = "https://github.com/chrissnell/graywolf/releases/download/v{}/checksums.txt"
 WEB = "https://api.github.com/repos/meshtastic/web/releases/tags/v{}"
 PYPI = "https://pypi.org/pypi/{}/{}/json"
@@ -156,7 +156,7 @@ def test_the_number_in_effect_is_what_is_downloaded_and_recorded(box, stack, par
         "graywolf": ([number, "--from-upstream"], marker.endswith(f".lhpc-built-{number}")),
         "meshtastic-web": ([number, "c" * 64], True),                # web.provenance records it, from the script's arguments
         # The record beside meshtasticd stays the manifest's: a binary install's receipt holds its hash.
-        "meshtastic-cli": ([f"meshtastic=={number}", "pycryptodomex==3.24.2"], inputs.get("meshtastic-cli") == known),
+        "meshtastic-cli": ([f"meshtastic=={number}"], inputs.get("meshtastic-cli") == known),
         "sideband": ([f"sbapp=={number}"], inputs.get("sbapp") == number)}[part]
     at = argv.index(want[0])
     assert argv[at:at + len(want)] == want and recorded

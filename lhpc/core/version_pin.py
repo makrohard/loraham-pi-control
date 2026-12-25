@@ -110,11 +110,12 @@ def in_effect(paths) -> dict:
 
 
 def signature(paths):
-    """What tells one state of the record from another; None without one."""
+    """What tells one state of the record from another; None without one. Asked at every `stacks()`, hundreds of times for
+    a page: `paths.under`, which resolves links, is left to the read of the record."""
     try:
-        st = os.stat(paths.under(*RECORD.split("/")))
+        st = os.stat(paths.runtime_root / RECORD)
         return st.st_ino, st.st_size, st.st_mtime_ns
-    except (OSError, PathContainmentError):
+    except OSError:
         return None
 
 
@@ -137,9 +138,9 @@ def stacks_of(svc, base: tuple) -> tuple:
     if (sig := signature(svc._paths)) is None:
         return base
     kept = getattr(svc, "_stacks_in_effect", None)
-    if kept is None or kept[0] != (sig, id(base)):
-        kept = svc._stacks_in_effect = ((sig, id(base)), effective(base, in_effect(svc._paths)))
-    return kept[1]
+    if kept is None or kept[0] != sig or kept[1] is not base:
+        kept = svc._stacks_in_effect = (sig, base, effective(base, in_effect(svc._paths)))
+    return kept[2]
 
 
 def manifest_stacks(svc) -> tuple:
