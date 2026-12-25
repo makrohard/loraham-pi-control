@@ -10,6 +10,7 @@ import pytest
 
 import radios_fixture
 from lhpc.core import runtime_fs
+from lhpc.core.config import save_webserver_config
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -112,6 +113,7 @@ def test_a_reset_on_a_read_only_disk_is_refused_as_under_a_busy_lock(tmp_path, c
 def test_a_reset_on_a_disk_that_fails_after_its_first_save_leaves_no_page_open(tmp_path, client, csrf, monkeypatch):
     token, svc = csrf(client), _service(tmp_path)
     assert svc.stack_web_configure("graywolf@r1", mode="lan", cidrs=["10.0.0.0/8"], confirm=True).ok
+    save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.0.0.0/8"])
     opened, real = [], runtime_fs.open_lock
 
     def once(paths, path):
