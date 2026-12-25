@@ -1655,6 +1655,16 @@ def test_reset_keeps_the_consoles_port_while_another_program_holds_the_default_o
     assert webserver.read_applied(svc._paths)["console"]["port"] == 9000
 
 
+def test_reset_keeps_the_port_nginx_has_not_one_saved_without_an_apply(tmp_path, monkeypatch):
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc = _applied_then_kept_by_nginx(tmp_path, kept=9443)
+    cfgmod.save_webserver_config(svc._paths, port=9500)
+    svc._invalidate_config()
+    monkeypatch.setattr(webserver, "port_in_use", lambda *a, **k: {"port": 8443, "held": "is"})
+    res = svc.webserver_reset_defaults()
+    assert "stays on port 9443" in res.summary and svc.config().webserver.port == 9443, res.summary
+
+
 @pytest.mark.parametrize("why, says", [("console", "STILL bound remotely"), ("stopped", "nginx is not running"),
                                        ("reload", "nginx reload failed"), ("unread", "listeners can't be read"),
                                        ("invalid", "loopback config invalid")])
