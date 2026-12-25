@@ -16,6 +16,8 @@
 - On a read-only disk `lhpc stack stop` and `lhpc kill` say in one line why they cannot run, instead of a Python error
 - The MeshCore chat node writes its contacts, channels and settings to the SD card only when they changed; before, all of
   them every 30 s
+- A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
+  console does not know the address
 
 ## 0.17.3
 
