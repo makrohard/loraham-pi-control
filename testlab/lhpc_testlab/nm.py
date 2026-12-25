@@ -113,7 +113,7 @@ def _property(p: dict, name: str) -> str:
     return {"802-11-wireless.ssid": p["ssid"], "connection.interface-name": WIFI,
             "ipv4.method": "shared" if ap else "auto",
             "ipv4.addresses": p.get("address", "10.42.0.1/24" if ap else ""), "connection.uuid": p["uuid"], "connection.timestamp": "0",
-            "connection.permissions": "",
+            "connection.permissions": "", "802-11-wireless.mode": "ap" if ap else "infrastructure", "802-11-wireless.mac-address": "",
             "802-11-wireless-security.key-mgmt": "wpa-psk" if ap or p.get("secured") else "",
             "802-11-wireless-security.psk-flags": "0"}[name]
 

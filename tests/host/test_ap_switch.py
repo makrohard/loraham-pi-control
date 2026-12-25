@@ -132,6 +132,8 @@ class _Pc:
                 return 10 if gone else 0, "\n".join(f"connection.uuid:{u}\nconnection.interface-name:"
                                                     f"{self.profiles[u].get('connection.interface-name', '')}\n"
                                                     f"connection.timestamp:{self.profiles[u].get('connection.timestamp', '0')}\n"
+                                                    + "".join(f"{k}:{self.profiles[u].get(k, '')}\n"
+                                                              for k in ("802-11-wireless.mode", "802-11-wireless.mac-address") if k in fields)
                                                     + "".join(f"{k}:{v}\n" for k, v in self.profiles[u].items() if k == FLAGS and k in fields)
                                                     for u in uuids if u in self.profiles)
             case ["-t", "-f", fields, "connection", "show", *_] if fields.startswith("connection.uuid,connection.permissions,") and "details" in self.mute:
@@ -3086,6 +3088,32 @@ def test_look_now_does_not_wait_for_the_devices_on_the_access_point(pc, ups, joi
     assert res.ok and "HomeWiFi" in res.summary and nm.did("up") == []             # its answer goes out first
     out = _helper(svc)
     assert (out["ok"], out["op"], out["ssid"]) == (True, "look", joined) and nm.on == ends_on
+
+
+@pytest.mark.parametrize("mode, looks", [("", True), ("infrastructure", True), ("ap", False), ("adhoc", False), ("mesh", False)])
+def test_a_look_is_for_networks_to_join_and_not_for_another_access_point_of_the_box(pc, mode, looks):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    nm.profiles[HOME]["802-11-wireless.mode"] = mode
+    assert svc.network_look_now(ask=True).ok is looks
+    assert _minute(svc, nm, 800) == [HOME] * looks and nm.profiles[HOTSPOT][RANK] == ("-999" if looks else "999")
+
+
+def test_with_two_cards_a_look_is_for_a_network_bound_to_a_cards_address(two):
+    svc, nm, _ = two
+    _away(svc, nm)
+    nm.where, nm.profiles[HOTSPOT]["connection.interface-name"] = {CARD: HOTSPOT, STICK: ""}, CARD
+    nm.profiles[HOME]["802-11-wireless.mac-address"] = "02:00:00:00:00:01"
+    assert _minute(svc, nm, 800) == [HOME] and nm.profiles[HOTSPOT][RANK] == "-999"
+
+
+def test_a_look_takes_an_answer_with_fields_missing(pc, monkeypatch):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    answer = nm._answer
+    monkeypatch.setattr(nm, "_answer", lambda args: (0, "\n".join(f"connection.uuid:{u}\n" for u in args[5:]))
+                        if args[:2] == ["-t", "-f"] and args[2].startswith("connection.uuid,connection.interface-name,") else answer(args))
+    assert _minute(svc, nm, 800) == [HOME]
 
 
 def test_a_look_by_hand_puts_the_next_one_off_by_ten_minutes(pc):

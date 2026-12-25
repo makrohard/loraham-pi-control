@@ -24,7 +24,7 @@ UP_S, SETTLE_S = 45.0, 30.0                              # one try to join; then
 def needs_ap_card(svc, conns: list) -> list[dict] | None:
     """The networks among the box's profiles `conns` that join by themselves and need the access point's Wi-Fi card: bound
     to it, or to none while it is the only one that can be used; the first to try first. One that asks for its password at
-    every join is none of them. None when NetworkManager does not say."""
+    every join is none of them, nor is another access point. None when NetworkManager does not say."""
     from .wifi_profiles import FLAGS, KEPT
     ap = net_devices.ap_profile(svc, conns)
     joins = [c for c in conns if c["autoconnect"] and c["type"].startswith("802-11-wireless")
@@ -33,18 +33,25 @@ def needs_ap_card(svc, conns: list) -> list[dict] | None:
         return None
     if not joins:
         return []
-    rc, out, _err = svc._nmcli(["-t", "-f", f"connection.uuid,connection.interface-name,connection.timestamp,{FLAGS}", "connection",
-                                "show", ap["uuid"], *(c["uuid"] for c in joins)])
+    fields = ("connection.uuid,connection.interface-name,connection.timestamp,802-11-wireless.mode,802-11-wireless.mac-address,"
+              + FLAGS)
+    rc, out, _err = svc._nmcli(["-t", "-f", fields, "connection", "show", ap["uuid"], *(c["uuid"] for c in joins)])
     if rc != 0:
         return None
-    said = {uuid: (card, int(used or 0), "".join(flags).split(" ")[0]) for uuid, card, used, *flags in (      # an open one has none
-        [svc._nm_split(line)[-1] for line in block.splitlines()] for block in out.strip().split("\n\n"))}
-    if any(c["uuid"] not in said for c in (ap, *joins)) or not (card := said[ap["uuid"]][0] or net_devices.wifi_card(svc)):
+    said = {got.get("connection.uuid"): got for block in out.strip().split("\n\n")
+            for got in [{name: ":".join(value) for name, *value in map(svc._nm_split, block.splitlines())}]}
+    if any(c["uuid"] not in said for c in (ap, *joins)) or not (
+            card := said[ap["uuid"]].get("connection.interface-name") or net_devices.wifi_card(svc)):
         return None
     alone = not net_devices.other_cards(svc, card)
-    needs = [c for c in joins if ((on := said[c["uuid"]][0]) == card or (not on and alone))
-             and KEPT.get(said[c["uuid"]][2]) != "asked"]
-    return sorted(needs, key=lambda c: (int(c["priority"]), said[c["uuid"]][1]), reverse=True)
+
+    def needs(got: dict) -> bool:
+        on, mac = got.get("connection.interface-name"), got.get("802-11-wireless.mac-address")
+        return (got.get("802-11-wireless.mode", "") in ("", "infrastructure")        # not another access point
+                and (on == card or (not on and bool(alone or mac)))                  # `mac`: bound to a card, maybe this one
+                and KEPT.get(got.get(FLAGS, "").split(" ")[0]) != "asked")
+    return sorted((c for c in joins if needs(said[c["uuid"]])), reverse=True,
+                  key=lambda c: (int(c["priority"]), int(said[c["uuid"]].get("connection.timestamp") or 0)))
 
 
 def looks_for(svc, conns: list, stored: list) -> list[dict]:
