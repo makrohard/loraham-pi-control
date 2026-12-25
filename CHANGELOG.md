@@ -62,6 +62,8 @@
   it was built
 - The console's **Update** starts on **As installed**: before, Confirm with nothing chosen moved a stack installed
   from source to Binary, or to Known working where there is no binary
+- The console's **Update** to a version type older than the installed one (Development to Known working) shows its
+  warning, then moves on Confirm; before, it refused with "the checkout changed after the warning you confirmed"
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
   answered "Bad Request" before
 - The firewall command run from a shell with a strict umask (027, 077) no longer leaves LHPC unable to read what it
