@@ -248,9 +248,10 @@ def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) ->
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not view["home"] else []),
             f"  [fails] {back}" if back else
-            "  [warn] if the join fails, this box has no connection: it joins " + (
-                f"{person} only while somebody is logged in at it" if (person := _with_login(view, label)) else
-                "no other network by itself") if alone else
+            "  [warn] if the join fails, this box has no connection" + (
+                f": it joins {person} only while somebody is logged in at it" if (person := _with_login(view, label)) else
+                " unless it joins another network by itself, which NetworkManager does not tell" if _undescribed(view, label) else
+                ": it joins no other network by itself") if alone else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
 
@@ -359,7 +360,7 @@ def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
     if not act:
         if not view["read"]:
             return ap_network.unread_refusal(f"forget '{name}'")
-        why = no_way_in(view, name) if any(c["uuid"] == uuid for c in joins(view, logged_in=True)) else ""
+        why = no_way_in(view, name) if name in _undescribed(view) or any(c["uuid"] == uuid for c in joins(view, logged_in=True)) else ""
         return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[f"  [warn] {why}"]) if why else None
     card = act["device"]
     then = ("the box is back as its own AP then" if way_back(svc, card) == BACK else

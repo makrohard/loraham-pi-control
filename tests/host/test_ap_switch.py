@@ -401,6 +401,7 @@ def test_a_refusal_after_the_profile_was_made_removes_it(pc, monkeypatch, fault)
 
 @pytest.mark.parametrize("change, says", [
     ({"psk": "1234567"}, "8 to 63"), ({"psk": "x" * 64}, "8 to 63"), ({"psk": "pass\nword9"}, "8 to 63"),
+    ({"psk": " password9"}, "without a space"), ({"psk": "password9 "}, "without a space"),
     ({"psk": "pässword9"}, "accents"), ({"psk": ""}, "8 to 63"), ({"ssid": ""}, "1 to 32"), ({"ssid": "x" * 33}, "1 to 32"),
     ({"ssid": "shack "}, "without a space"), ({"ssid": " shack"}, "without a space"),
     ({"ssid": "ü" * 17}, "1 to 32"), ({"dnsmasq": None}, "dnsmasq-base"), ({"can_ap": "no"}, "cannot be an access point"),
@@ -1002,6 +1003,21 @@ def test_forget_of_a_network_that_is_not_in_use_asks_when_it_is_the_last_with_au
     asked = svc.network_forget(CLUB, ask=True)
     assert asked.ok and (CLUB in nm.profiles) is asks is ("The box does not join HomeWiFi by itself" in "".join(asked.details))
     assert not asks or (asked.data["ask"] and svc.network_forget(CLUB).ok and CLUB not in nm.profiles)         # and after a yes
+
+
+@pytest.mark.parametrize("mute", [set(), {"details"}], ids=["described", "not described"])
+@pytest.mark.parametrize("club, says", [("no", "No other network that this box can join has Auto-join on"),
+                                        ("yes", "NetworkManager does not tell whether the box joins another network by itself")])
+def test_forget_asks_for_the_last_auto_join_network_also_when_networkmanager_does_not_describe_the_stored_ones(pc, club, says, mute):
+    svc, nm, _ = pc
+    nm.on, nm.mute = "", mute
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = "yes", {**nm.profiles[HOME], "connection.id": "Club", AUTO: club}
+    _fresh(svc)
+    res = svc.network_forget(HOME, ask=True)
+    if club == "yes" and not mute:                                          # the box joins Club by itself
+        assert res.data != {"ask": True} and nm.did("delete") != []
+    else:
+        assert res.data == {"ask": True} and says in " ".join(res.details) and nm.did("delete") == []
 
 
 def test_forget_waits_while_networkmanager_does_not_describe_the_devices(pc):
@@ -2144,6 +2160,16 @@ def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, join
     asked = "\n".join(svc.network_connect(ssid=joined).details)
     assert ("[warn] if the join fails, this box has no connection" in asked, "  [fails] " in asked) == (warns, not warns)
     assert (ap_switch.BACK in asked) is waits
+
+
+@pytest.mark.parametrize("auto, mute, sure", [("yes", {"details"}, False), ("no", {"details"}, True), ("no", set(), True)],
+                         ids=["Auto-join on, not described", "off, not described", "off, described"])
+def test_a_join_says_that_no_other_network_is_joined_only_when_that_is_known(pc, auto, mute, sure):
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.on, nm.mute = auto, HOME, mute
+    _fresh(svc)
+    [said] = [line for line in svc.network_connect(ssid="Field").details if "if the join fails" in line or "[fails]" in line]
+    assert said.startswith("  [warn]") and ("it joins no other network by itself" in said, "which NetworkManager does not tell" in said) == (sure, not sure)
 
 
 def test_the_boxs_own_access_point_is_back_after_a_restart_so_off_asks_nothing(pc):
