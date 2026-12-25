@@ -61,17 +61,27 @@ def test_a_row_that_only_still_listens_is_not_shown_as_running(tmp_path, over, o
     (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad", foreign=True), [], []),       # not the stack's
     (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="warn"), [], []),                    # your networks
     (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, auth="no-auth", level="bad", in_summary=False), [], []),
-    # nobody has seen it listen: the listeners were not read, or the process does not show its port
-    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, live=False), ["page 9444 · saved with login · listener unverified"], []),
-    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, auth="no-auth", level="bad", live=False), [],
-     ["Meshtastic @r2: port 9444 may still listen, open without a password"]),
-    (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad", live_scope="unverified"), [],
-     ["Meshtastic @r2: port 4536 may still listen, open without a password"]),
 ])
 def test_a_stopped_stacks_listener_is_red_only_without_a_password(tmp_path, row, quiet, risks):
     g = _groups(tmp_path, row)["stopped"]
     [(_heading, [shown])] = g["radios"]
     assert (shown["quiet"], g["risks"]) == (quiet, risks)
+
+
+@pytest.mark.parametrize("row, port, login", [
+    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, live=False), "9444", True),                # the listeners were not read
+    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, live=False, direct_scope="loopback"), "9444", True),    # only the stack's own port
+    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, auth="no-auth", level="bad", live=False), "9444", False),
+    (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad", live_scope="unverified"), "4536", False),  # its process does not show it
+])
+def test_a_listener_that_nobody_has_seen_is_not_called_listening(tmp_path, row, port, login):
+    g = _groups(tmp_path, row)["stopped"]
+    [(_heading, [shown])] = g["radios"]
+    [says] = [*shown["quiet"], *g["risks"]]
+    assert port in says
+    assert ("login" in says, "without a password" in says) == (login, not login)
+    assert "still listens" not in says and "still listens" not in shown["listens"]
+    assert "unverified" in says or "may" in says
 
 
 def test_a_running_groups_risk_is_named_too_also_of_a_port_shown_on_its_pages_line(tmp_path):

@@ -128,8 +128,12 @@ def _open_without_a_password(row) -> bool:
 
 def _listens(row) -> str:
     """For a row under Stopped. A page can stand there because the listeners could not be read, a port because its
-    process does not show which one it has: then nobody has seen it listen."""
-    seen = row.get("live_scope") if row["kind"] == "port" else "exposed" if row.get("live") else row.get("direct_scope")
+    process does not show which one it has: then nobody has seen it listen. A page with a proxy (`port`) is the proxy:
+    its own port behind it says nothing about that."""
+    if row["kind"] == "port":
+        seen = row.get("live_scope")
+    else:
+        seen = "exposed" if row.get("live") else "" if row.get("port") else row.get("direct_scope")
     return "may still listen" if seen in ("absent", "unverified", None, "") else "still listens"
 
 
