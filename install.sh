@@ -193,7 +193,7 @@ rollback() {
 	command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload 2>/dev/null || true
 	if [ -d "$TARGET_DIR" ]; then
 		for _e in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]* "$TARGET_DIR"/..?*; do
-			[ -e "$_e" ] || continue
+			[ -e "$_e" ] || [ -L "$_e" ] || continue
 			_b="$(basename "$_e")"
 			case " $PRE_ENTRIES " in *" $_b "*) : ;; *) rm -rf "$_e" ;; esac
 		done
