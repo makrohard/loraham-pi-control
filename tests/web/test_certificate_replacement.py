@@ -205,12 +205,13 @@ def test_console_a_change_between_the_applies_shows_the_replacement_again(tmp_pa
     assert _snapshot(paths) == before
 
 
-@pytest.mark.parametrize("joined", [{"allowed_cidrs": ["10.1.0.0/16"]}, {"ip_sans": ["10.1.0.9"]}], ids=["its network", "the box's address there"])
+@pytest.mark.parametrize("joined", [{"allowed_cidrs": ["10.1.0.0/16"]}, {"ip_sans": ["10.1.0.9"]},
+                                    {"bind": "0.0.0.0", "remote_exposed": True}], ids=["its network", "the box's address there", "the console opened"])
 def test_console_the_second_step_does_not_take_back_what_a_join_saved_meanwhile(tmp_path, monkeypatch, web, csrf, joined):
     svc, paths = _box(tmp_path, monkeypatch)
     c = web(service_factory=lambda: svc)
     was = svc.config().webserver
-    shown = {"shown_cidrs": ",".join(was.allowed_cidrs), "shown_names": ",".join(was.dns_sans + was.ip_sans)}
+    shown = {"shown_bind": was.bind, "shown_cidrs": ",".join(was.allowed_cidrs), "shown_names": ",".join(was.dns_sans + was.ip_sans)}
     asked = parse(_post(c, csrf, _form(**shown)).get_data(as_text=True))
     config.save_webserver_config(paths, **joined)
     svc._invalidate_config()

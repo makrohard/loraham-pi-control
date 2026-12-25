@@ -3749,6 +3749,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         f = request.form
         saved = service.config().webserver
         if (_changed_since("shown_cidrs", ",".join(saved.allowed_cidrs))
+                or _changed_since("shown_bind", saved.bind, "The bind address")
                 or _changed_since("shown_names", ",".join((*saved.dns_sans, *saved.ip_sans)), "The certificate's names")):
             return _ws_back()
         fields = {}
@@ -3777,7 +3778,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if r.data.get("reason") == "certificate-replacement":
             # The confirm page sends the Apply again with this replacement's digest (the digest covers the
             # installed certificate and its old and new names).
-            echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "shown_cidrs", "shown_names",
+            echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "shown_bind", "shown_cidrs", "shown_names",
                                         "dns_sans", "ip_sans", "confirm_phrase", "accept_unverified_clock")
                     if k in f]
             return render_template("webserver_replace_confirm.html", version=__version__,

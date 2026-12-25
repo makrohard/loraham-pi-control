@@ -145,12 +145,16 @@ def test_a_form_opened_before_a_join_does_not_close_what_the_join_opened(box, re
         _applied_as_opened(client, applies, url, action)                # opened again, it goes
 
 
-def test_the_consoles_old_form_does_not_take_a_joins_names_out_of_the_certificate(box):
-    client, svc, applies = box                                          # the network was allowed before: only the names are new
-    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.1.0.0/16"], ip_sans=["192.168.7.5"])
+@pytest.mark.parametrize("shown, saved", [
+    ({"bind": "0.0.0.0", "remote_exposed": True}, {"dns_sans": ["pi.lan"], "ip_sans": ["192.168.7.5", "10.1.0.9"]}),
+    ({"bind": "127.0.0.1", "remote_exposed": False}, {"bind": "0.0.0.0", "remote_exposed": True}),
+], ids=["a join's names in the certificate", "the console opened by the access point's tick"])
+def test_the_consoles_old_form_does_not_take_back_what_changed_beside_the_allowed_networks(box, shown, saved):
+    client, svc, applies = box                                          # the network was allowed before
+    cfgmod.save_webserver_config(svc._paths, allowed_cidrs=["10.1.0.0/16"], ip_sans=["192.168.7.5"], **shown)
     svc._invalidate_config()
     old = _opened(client, CONSOLE, "/webserver/configure")
-    cfgmod.save_webserver_config(svc._paths, dns_sans=["pi.lan"], ip_sans=["192.168.7.5", "10.1.0.9"])
+    cfgmod.save_webserver_config(svc._paths, **saved)
     svc._invalidate_config()
     joined = svc.config().webserver
     r = client.post("/webserver/configure", data={**old, **PHRASE}, follow_redirects=True)
