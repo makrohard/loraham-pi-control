@@ -4,7 +4,7 @@ import pytest
 from firewall_fixture import meshtastic_svc
 from htmlq import parse
 
-from lhpc.core import config, stack_groups
+from lhpc.core import commands, config, stack_groups
 from lhpc.core.probes.backends import Listener
 
 CONSOLE = {"kind": "console", "name": "LHPC", "port": 8443, "posture": None, "in_summary": True}
@@ -105,6 +105,19 @@ def test_a_stopped_stack_whose_settings_cant_be_read_says_so_and_the_box_keeps_i
     assert g["console"] is CONSOLE and _names(g["running"]) == [("", ["Meshtastic @r1"])]
     rows = [w for _heading, ws in g["stopped"]["radios"] for w in ws]
     assert rows and all(w["quiet"] == ["settings can't be read"] for w in rows)
+
+
+def test_a_stopped_stacks_port_that_cant_be_used_is_named_at_its_row_and_the_box_keeps_its_rows(tmp_path, web, monkeypatch):
+    # A save refuses it: r2 listens 133 above its base, on 65633.
+    monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "kiss")
+    svc = meshtastic_svc(tmp_path, running=["r1"])
+    r2 = next(i for i in commands.stack_instances(svc.stack("kiss"), svc._paths) if i.rid == "r2")
+    config.save_stack_config(svc._paths, "kiss", {"kiss_port": "65500"}, inst=r2)
+    doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    text = {g["id"]: g.text for g in doc.find("details", class_="wsgrp")}
+    assert set(text) == {"wsgrp-running", "wsgrp-stopped"}
+    assert "LHPC" in text["wsgrp-running"] and ":8001 · no password" in text["wsgrp-stopped"]
+    assert "65500 on r2" in text["wsgrp-stopped"]
 
 
 def test_a_stopped_stack_has_one_row_and_a_page_that_is_off_is_not_named(tmp_path, monkeypatch):

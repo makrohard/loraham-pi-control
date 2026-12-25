@@ -116,6 +116,7 @@
 - Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
   **Discard changes** beside them. Passwords, keys and the fixed position are never put back
 - A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
+- A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
 
 How to fix
 

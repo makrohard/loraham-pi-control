@@ -138,7 +138,8 @@ def _stopped_page(row) -> list:
 
 def _would_open(svc, row, unread) -> list:
     """The page and port texts of a stopped stack without a listener. `unread`: the listeners were not read, so none is
-    called absent. A stack whose settings can't be read says that; the box keeps its other rows."""
+    called absent. A stack whose settings can't be read, or whose port can't be used, says that; the box keeps its other
+    rows."""
     out = [f"page {saved.port} · {'login' if saved.access_mode != 'no-auth' else 'no password'} · stack stopped"
            for p in svc.stack_web_pages(row.stack.id) if p.page_id.partition("@")[2] == row.inst.rid
            and (saved := svc._page_settings(p)) and saved.enabled]
@@ -149,6 +150,9 @@ def _would_open(svc, row, unread) -> list:
                     e = svc._fw_resolve_scope(row.stack, c, ep, row.inst.band, row.inst)
                 except (ConfigError, OSError):
                     return [*out, "settings can't be read"]
+                except commands.CommandError as exc:           # a port no save takes, from a file changed by hand
+                    out.append(str(exc))
+                    continue
                 out.append(f":{e['port']} · {'no password' if e.get('auth', 'none') == 'none' else 'login'} · "
                            + ("stack stopped" if unread else "not listening"))
     return out
