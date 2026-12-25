@@ -119,6 +119,8 @@
   are never put back
 - A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
 - A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
+- The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
+  most they looked like any other button
 
 How to fix
 

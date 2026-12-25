@@ -583,9 +583,9 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .header-wrap { padding-top: 0; padding-bottom: 0; }
 .fs-sm { font-size: .8rem; }
 .loglabel { margin: .6rem 0 .2rem; }
-/* Yellow buttons: the operator has to act (Restart required, ...) */
-.warnbtn { background: var(--warnbtn-bg); color: var(--warnbtn-ink); border: 1px solid var(--warnbtn-border); font-weight: 600; }
-.warnbtn:hover { background: var(--warn); color: #fff; }
+/* Yellow buttons: the operator has to act (Restart required, ...). `.act .warnbtn` outweighs `.act button`. */
+.warnbtn, .act .warnbtn { background: var(--warnbtn-bg); color: var(--warnbtn-ink); border: 1px solid var(--warnbtn-border); font-weight: 600; }
+.warnbtn:hover, .act .warnbtn:hover { background: var(--warn); color: #fff; }
 
 /* Auto-install, and the list of the proxies a change affects */
 /* One entry per proxy, in as many 16rem columns as fit; a long entry wraps in its column. */
