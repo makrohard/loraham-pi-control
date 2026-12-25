@@ -42,6 +42,8 @@
 - Graywolf's Settings show the TNC port it really uses, not always 8001
 - A stack's Settings saved while no radio could run it were gone once the radio was there; the save is now refused, with
   the link to Add Hardware
+- A start without a radio for the stack asks for the radio first, no longer for a node name or callsign that cannot be
+  saved yet
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
