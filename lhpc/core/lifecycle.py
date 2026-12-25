@@ -370,6 +370,9 @@ class Lifecycle:
                              returncode=0, log_path="", tail=["(no build steps)"])
         # All steps succeeded: write the completion marker; a failed write fails the build.
         if marker is not None:
+            # What the steps wrote (the program itself is their last file) goes to disk before anything says
+            # "built": a power cut after the marker would else leave an empty program under it.
+            os.sync()
             try:
                 # `marker_extra` ties the marker to the consumed sources (is_built compares it). `inputs` is
                 # written before the marker, so a crash in between leaves the component not built.
