@@ -403,8 +403,9 @@ fi
 
 # --------------------------------------------------------------------------- remove files
 # From here on the deletes run to their end: a root cut off half-removed is one that neither this script nor
-# install.sh takes (the controller command is gone, and it is no uninstall remainder yet).
-trap '' INT HUP TERM
+# install.sh takes (the controller command is gone, and it is no uninstall remainder yet). PIPE: a reader of the
+# output that is gone (`uninstall.sh | tee log`: Ctrl-C ends the tee too).
+trap '' INT HUP TERM PIPE
 if [ "$PURGE" -eq 1 ]; then
 	step "Purge the runtime root"
 	rm -rf -- "${TARGET_DIR:?}"          # guard + everything goes with the root

@@ -178,7 +178,9 @@ note "target safe: $TARGET_DIR"
 rollback() {
 	local ec=$?
 	trap - EXIT
-	trap '' HUP INT TERM    # a second signal (a dropped connection sends two, people press Ctrl-C again) must not end it
+	# A second signal (a dropped connection sends two, people press Ctrl-C again) must not end it, nor a message to a
+	# reader that is gone (`install.sh 2>&1 | tee log`: Ctrl-C ends the tee too).
+	trap '' HUP INT TERM PIPE
 	set +e    # every step runs, whatever fails before it: a message to a terminal that is gone (SSH dropped) too
 	[ "$ROLLBACK_ARMED" -eq 1 ] || exit "$ec"
 	warn "install failed (exit $ec) — rolling back what this run created"
