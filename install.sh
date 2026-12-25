@@ -178,7 +178,10 @@ rollback() {
 	set +e    # every step runs, whatever fails before it: a message to a terminal that is gone (SSH dropped) too
 	[ "$ROLLBACK_ARMED" -eq 1 ] || exit "$ec"
 	warn "install failed (exit $ec) — rolling back what this run created"
-	for _u in $CREATED_UNITS; do rm -f "$_u"; done
+	for _u in $CREATED_UNITS; do
+		systemctl --user disable --now "${_u##*/}" >/dev/null 2>&1    # what this run started stops, while its unit file is there
+		rm -f "$_u"
+	done
 	[ -z "$CREATED_LINK" ] || rm -f "$CREATED_LINK"
 	command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload 2>/dev/null || true
 	if [ -d "$TARGET_DIR" ]; then

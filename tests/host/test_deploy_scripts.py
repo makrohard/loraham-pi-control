@@ -475,6 +475,28 @@ def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path):
     assert not root.exists()
 
 
+def test_install_rollback_stops_the_units_it_started(tmp_path):
+    """An install interrupted after it started the console (here: SIGTERM from the fake `loginctl`, the command after
+    the start): the rollback stops and disables every unit while its file is still there, then removes the file.
+    Nothing keeps running from the removed folder."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, log = home / "loraham-pi-control", tmp_path / "systemctl.log"
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb)
+    ud = home / ".config" / "systemd" / "user"
+    (fb / "systemctl").write_text(
+        f'#!/usr/bin/env bash\n[ ! -e "{ud}/${{4:-none}}" ] || there=" unit-file-there"\necho "$*${{there:-}}" >> "{log}"\n')
+    (fb / "loginctl").write_text('#!/usr/bin/env bash\nkill -TERM "$PPID"\n')
+    r = _run(INSTALL, ["--target", str(root), "--no-path"], home, fb)
+    assert r.returncode != 0 and "rollback done" in r.stderr, r.stdout + r.stderr
+    calls = log.read_text().splitlines()
+    assert "--user enable --now lhpc-web.service unit-file-there" in calls, calls
+    for unit in _updater_units.ALL_UNITS:
+        assert f"--user disable --now {unit} unit-file-there" in calls, (unit, calls)
+    assert list(ud.iterdir()) == [] and not root.exists()
+
+
 def test_install_rollback_removes_units_written_before_a_render_failure(tmp_path):
     """A unit render failing part-way rolls back the units already written AND the empty file its
     redirect created — none is left to block the next install."""
