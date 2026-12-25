@@ -402,6 +402,7 @@ def test_a_refusal_after_the_profile_was_made_removes_it(pc, monkeypatch, fault)
 @pytest.mark.parametrize("change, says", [
     ({"psk": "1234567"}, "8 to 63"), ({"psk": "x" * 64}, "8 to 63"), ({"psk": "pass\nword9"}, "8 to 63"),
     ({"psk": "pässword9"}, "accents"), ({"psk": ""}, "8 to 63"), ({"ssid": ""}, "1 to 32"), ({"ssid": "x" * 33}, "1 to 32"),
+    ({"ssid": "shack "}, "without a space"), ({"ssid": " shack"}, "without a space"),
     ({"ssid": "ü" * 17}, "1 to 32"), ({"dnsmasq": None}, "dnsmasq-base"), ({"can_ap": "no"}, "cannot be an access point"),
     ({"state": "10 (unmanaged)"}, "does not manage"), ({"state": "20 (unavailable)"}, "switched off"),
 ])
@@ -1120,6 +1121,15 @@ def test_the_off_question_warns_when_only_a_cable_is_left(pc):
     assert "stays connected: Cable 192.168.7.2/24" in asked and "leave the cable plugged in" in asked
 
 
+def test_the_off_question_does_not_hold_the_box_to_its_cable_while_a_second_card_is_connected(two):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.cable = "no", "192.168.7.2/24"
+    _fresh(svc)
+    asked = "\n".join(svc.network_ap_off().details)
+    assert "stays connected: Cable 192.168.7.2/24" in asked and "192.168.1.40/24" in asked and "leave the cable plugged in" not in asked
+
+
 @pytest.mark.parametrize("bind, lets_in", [("0.0.0.0", True), ("192.168.7.2", True), ("192.168.7.9", False), ("127.0.0.1", False)])
 def test_a_cable_is_a_way_only_where_the_console_listens(pc, bind, lets_in):
     svc, _, _ = pc
@@ -1319,6 +1329,23 @@ def test_a_start_without_an_answer_keeps_the_rules_of_the_boxs_own_access_point_
     out = _helper(svc)
     assert _rules(svc)[0] is True and "switch them off" not in out.get("error", "")
     assert out["ok"] is False
+
+
+@pytest.mark.parametrize("before", ["none", "off"])
+def test_a_start_does_not_go_on_when_networkmanager_stops_to_say_what_is_on(pc, monkeypatch, before):
+    """No answer is not "the access point is off": it would be started over a network that nobody named."""
+    svc, nm, spawned = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    if before == "off":
+        _made(svc, nm)
+        assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    save, started = svc.firewall_configure, len(spawned)
+    monkeypatch.setattr(svc, "firewall_configure", lambda **kw: (save(**kw), nm.mute.add("active"))[0])
+    res = svc.network_ap_now(apply=True, allow_console=False, **({"ssid": "shack-pc", "psk": PSK} if before == "none" else {}))
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"} and len(spawned) == started
 
 
 @pytest.mark.parametrize("silent, by_hand", [("active", False), ("profile", True)], ids=["no rules", "rules saved by hand"])
