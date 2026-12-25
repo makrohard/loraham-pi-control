@@ -135,18 +135,22 @@ def test_daemon_hidden_injected_params_exist(tmp_path):
 # ---- M2: refuse-to-start when no hardware is configured -----------------------------------------
 
 @pytest.mark.contract
-def test_hardware_block_refuses_daemon_and_radio_stacks_when_unset(tmp_path):
+@pytest.mark.parametrize("named", [False, True])
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_hardware_block_refuses_daemon_and_radio_stacks_when_unset(tmp_path, op, named):
     svc = _svc(tmp_path)                                            # default: unset
-    # identity now gates first at the public entry (callsign-identities): satisfy it so
-    # this test keeps exercising the hardware refusal it is about
-    assert svc.set_operator_identity(callsign="XX0XXA").ok
-    _older_node_name(tmp_path)
-    for target in ("daemon", "meshcore", "chat"):
+    # The radio is named first, whether the callsign and MeshCore's node name are set or not: without a radio no node
+    # name can be saved.
+    if named:
+        assert svc.set_operator_identity(callsign="XX0XXA").ok
+        _older_node_name(tmp_path)
+    for target in ("daemon", "meshcore", "meshtastic", "chat"):
         assert "no enabled radio in the hardware list" in svc.hardware_block(target)
         for apply in (False, True):
-            r = svc.start(target, apply=apply)
-            assert not r.ok and "no enabled radio in the hardware list" in r.summary
-            assert "lhpc hardware" in " ".join(r.next_commands)
+            r = getattr(svc, op)(target, apply=apply)
+            assert not r.ok and f"Cannot {op} '{target}'" in r.summary
+            assert "no enabled radio in the hardware list" in r.summary
+            assert r.next_commands == ["lhpc hardware"] and "enforce_fields" not in r.data
 
 
 @pytest.mark.contract
@@ -156,14 +160,19 @@ def test_hardware_block_clears_once_configured(tmp_path):
     assert svc.hardware_block("daemon") == "" and svc.hardware_block("meshcore") == ""
 
 
-def test_start_refuses_absent_band_stack_after_configured(tmp_path):
+@pytest.mark.parametrize("named", [False, True])
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_start_refuses_absent_band_stack_after_configured(tmp_path, op, named):
     # Once hardware IS configured, the (separate) radio-mode gate still refuses a stack whose only
-    # band is not served — with the radio-mode message, not the hardware one.
+    # band is not served — with the radio-mode message, not the hardware one, and before a missing node name.
     svc = _svc(tmp_path)
     _setup(svc, "waveshare-433")                                   # serves 433 only
-    _older_node_name(tmp_path)                                     # plan and apply both judge the identity first
-    r = svc.start("meshcore", apply=False)                         # meshcore is fixed 868
-    assert not r.ok and "the hardware list has radios on 433 only" in r.summary
+    if named:
+        _older_node_name(tmp_path)
+    for apply in (False, True):
+        r = getattr(svc, op)("meshcore", apply=apply)              # meshcore is fixed 868
+        assert not r.ok and f"Cannot {op} 'meshcore'" in r.summary and "the hardware list has radios on 433 only" in r.summary
+        assert r.next_commands == ["lhpc hardware"] and "enforce_fields" not in r.data
 
 
 # ---- retained invariants: one single-band process per radio, serve-bands never 'both' -----------

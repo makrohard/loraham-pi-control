@@ -382,20 +382,19 @@ class LifecycleOpsMixin:
         if not self._paths.runtime_root_exists:
             return ActionResult(False, "Runtime root not bootstrapped.",
                                 next_commands=["lhpc bootstrap"])
-        hw_block = self.hardware_block(target, inst)
-        if hw_block:
-            return ActionResult(False, f"Cannot {op} '{target}': {hw_block}",
-                                next_commands=["lhpc hardware"])
+        if (_r := self._radio_refusal(target, op, inst)) is not None:
+            return _r
         # Two readers on one receiver fail only now and then, so a GPS source the stack cannot use is refused here.
         gps_block, gps_next = self.gps_block(target, inst)
         if gps_block:
             return ActionResult(False, f"Cannot {op} '{target}': {gps_block}",
                                 next_commands=gps_next or ["lhpc gps"])
-        rm_block = self.radio_mode_block(target, inst)
-        if rm_block:
-            return ActionResult(False, f"Cannot {op} '{target}': {rm_block}",
-                                next_commands=["lhpc hardware"])
         return None
+
+    def _radio_refusal(self, target: str, op: str, inst):
+        """The refusal of a target that the hardware list has no radio for, or None."""
+        why = self.hardware_block(target, inst) or self.radio_mode_block(target, inst)
+        return ActionResult(False, f"Cannot {op} '{target}': {why}", next_commands=["lhpc hardware"]) if why else None
 
     @invalidates_snapshot
     def start(self, target: str, apply: bool = False, stop_owners: bool = False,
@@ -1523,13 +1522,14 @@ class LifecycleOpsMixin:
         return _ri.problem(vals), _ri.reason(vals)
 
     def _identity_refusal(self, target: str, band: str, op: str, inst=None):
-        """The refusal for an unusable saved identity, or None."""
+        """The refusal for an unusable saved identity, or None. A missing radio is named first: without one the stack's
+        own value cannot be saved."""
         id_ok, id_fields, id_msg = self.enforce_identity(target, band, inst)
         if id_ok:
             return None
-        return ActionResult(False, f"Cannot {op} '{target}': {id_msg}",
-                            data={"enforce_fields": id_fields},
-                            next_commands=self._identity_config_hints(target, band, inst))
+        return self._radio_refusal(target, op, inst) or ActionResult(
+            False, f"Cannot {op} '{target}': {id_msg}", data={"enforce_fields": id_fields},
+            next_commands=self._identity_config_hints(target, band, inst))
 
     def _order_radio(self, target: str, op_band: str, inst=None):
         """`(run order, the daemon's requested radio)` for an operation on `op_band` — the radio
