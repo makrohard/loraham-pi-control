@@ -146,7 +146,8 @@ Flags: [CLI](cli.md#webserver).
    `lhpc webserver cert discard-export lhpc-laptop-<hostname> && rm ~/lhpc-laptop-<hostname>.p12`
    (the certificate stays valid).
 
-Back to loopback: `lhpc webserver disable-remote && lhpc webserver apply`, then `verify`.
+Back to loopback: `lhpc webserver disable-remote && lhpc webserver apply`, then `verify`. That is the console; an open
+stack page stays open, the answer names it, and `lhpc webserver proxy <page> --mode local` closes it.
 
 **Public, no client authentication** (a trusted test rig or LAN only): `lhpc webserver expose
 --cidr 0.0.0.0/0 --access-mode no-auth --confirm-phrase enable-remote-danger`, then `apply` and

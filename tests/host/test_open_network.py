@@ -400,6 +400,19 @@ def test_settings_that_wait_for_an_apply_refuse_the_yes(box, monkeypatch):
     assert not res.ok and "Press Apply" in res.summary and CAMP not in box.svc().config().webserver.allowed_cidrs
 
 
+# ---- other commands that open, or leave open
+
+@pytest.mark.parametrize("mode, stays", [("lan", True), ("local", False)])
+def test_a_console_back_on_loopback_names_the_pages_that_stay_open(box, mode, stays):
+    _save(box, pages={PAGE: (NO_LOGIN, HOME)})
+    config.save_stackweb_config(box.paths, PAGE, mode=mode)
+    box.apply()
+    res = box.svc().webserver_disable_remote()
+    box.apply()
+    assert _lets_in(box) == ({PAGE: [HOME]} if stays else {})
+    assert "remote access to the console off" in res.summary and (PAGE in " ".join(res.details)) is stays
+
+
 # ---- before the switch
 
 def _switches(svc, monkeypatch):

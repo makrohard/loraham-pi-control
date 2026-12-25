@@ -1532,8 +1532,9 @@ class WebserverOpsMixin:
         except _SAVE_ERRORS as exc:
             return _not_saved("webserver config", exc)
         self._invalidate_config()
-        return ActionResult(True, "saved: remote access off (bind 127.0.0.1); the console stays reachable "
-                            "as before until you apply",
+        stay = ", ".join(p.page_id for p in self._stack_web_proxies() if p.swc.remote)
+        return ActionResult(True, "saved: remote access to the console off (bind 127.0.0.1); it stays reachable as before until you apply",
+                            details=[f"  still open to their networks: {stay}. Close one: lhpc webserver proxy <page> --mode local"] * bool(stay),
                             next_commands=["lhpc webserver apply", "lhpc webserver verify"])
 
     @invalidates_snapshot
