@@ -193,6 +193,11 @@ def test_every_pairwise_frame_this_node_is_part_of_opens(tmp_path):
     path = _pair(peer, me.get_public_key(), C.PAYLOAD_TYPE_PATH, bytes([2, 0x11, 0x22]) + b"\x00" + b"ack")
     r = decode("k", _line(path))
     assert r["kind"] == "path" and r["decoded"] == "path 2 hop(s) 11 22 extra type 0x00 ack"
+    for plain, text in ((b"\x42\x11\x22\x33\x44\x00ack", "path 2 hop(s) 1122 3344 extra type 0x00 ack"),      # 2-byte hashes
+                        (b"\x82\x11\x22\x33\x44\x55\x66\x00ack", "path 2 hop(s) 112233 445566 extra type 0x00 ack"),
+                        (b"\x3f\x11\x22\x33", "path cut short")):                                    # 63 hops announced
+        path = _pair(peer, me.get_public_key(), C.PAYLOAD_TYPE_PATH, plain)
+        assert decode("k", _line(path))["decoded"] == text
     other = LocalIdentity(bytes(range(64, 96)))
     r = decode("k", _line(_pair(other, peer.get_public_key(), C.PAYLOAD_TYPE_REQ, b"\x00" * 5)))
     assert r["status"] == "undecryptable" and r["kind"] == "request"
