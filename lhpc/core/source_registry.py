@@ -200,7 +200,8 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
                           f"remote {rec.remote!r} — refusing")
         # A remote moved by the manifest or by the user (local.toml) is no drift: the origin matched the recorded remote
         # above, and the commit is checked below. An own commit (`accept_head`) does not go for the user's new address.
-        moved = bool(rec.remote and rec.resolved_commit) and not (accept_head and comp.id in config.remotes)
+        moved = bool(rec.remote and rec.resolved_commit) and (
+            accept_head in ("", rec.resolved_commit) or comp.id not in config.remotes)
         if effective and not moved and _norm_remote(actual) != _norm_remote(effective):
             return None, (f"identity drift: origin {actual or '(none)'!r} != configured "
                           f"remote {effective!r} — refusing")

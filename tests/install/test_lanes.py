@@ -3025,8 +3025,24 @@ def test_manual_names_the_commit_made_on_the_box_before_it_replaces_it(box, git,
     rc, out = _run(box, capsys, "update", "s", "--source", "manual")
     [line] = {ln for ln in out.splitlines() if "warning" in ln}
     assert f"{mine[:7]}" in line and "1 commit" in line and pull[:7] not in line, out
+    assert "nothing is fetched" not in out, out
     assert box.head() == mine
     assert box.cli("update", "s", "--source", "manual", "--yes") == 0 and box.head() == want
+
+
+def test_manual_moves_nothing_while_the_history_of_an_own_commit_cannot_be_read(box, git, capsys):
+    _manual(box, box.c[1])
+    mine = _local_commit(box, git)
+    box.fail_fetch = True
+    rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
+    assert rc != 0 and box.head() == mine and "could not check the installed commit's history" in out, out
+
+
+def test_manual_says_that_the_checkout_was_moved_to_another_published_commit(box, git, capsys):
+    _manual(box, box.c[1])
+    git(box.dest, "checkout", "-q", box.c[2])
+    out = _run(box, capsys, "update", "s", "--source", "manual")[1]
+    assert f"the checkout moved since LHPC installed it (HEAD {box.c[2][:9]}, installed {box.c[1][:9]})" in out, out
 
 
 @pytest.mark.parametrize("lane", ["pinned", "manual"])
@@ -3044,6 +3060,15 @@ def test_an_own_address_is_taken_from_an_installed_app(box, git, capsys, lane):
     box.git_calls.clear()
     rc, out = _run(box, capsys, "update", "s", "--yes")          # and the next one has nothing to fetch
     assert rc == 0 and "nothing is fetched" in out and not [c for c in box.git_calls if "clone" in c], out
+
+
+@pytest.mark.parametrize("named, at", [("pinned", 0), ("dev", 1)])
+def test_an_own_address_is_taken_also_by_an_update_that_warns(box, git, capsys, named, at):
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    _rewind(box, git, box.c[1])                      # the installed commit is on no branch any more
+    _local(box, ELSEWHERE)
+    rc, out = _run(box, capsys, "update", "s", "--source", named, "--yes")
+    assert rc == 0 and "warning" in out and box.head() == box.c[at] and _origin(box, git) == (OTHER, OTHER), out
 
 
 @pytest.mark.parametrize("what", ["edited file", "own commit", "foreign origin"])
