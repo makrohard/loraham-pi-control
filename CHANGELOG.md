@@ -29,6 +29,8 @@
   earlier no longer makes Home and the stack page fail with an error 500
 - An emptied number, port or frequency in a stack's Settings means its default again; it was saved empty, and the next
   start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
+- A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
+  traceback from `lhpc config`
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
