@@ -43,8 +43,8 @@
   "reboot the box"; logging out and in does not bring it to the running console
 - A power cut right after a prebuilt binary was installed or updated no longer leaves empty program files, with a
   stack that does not start
-- An install cut off by Ctrl-C or a dropped SSH connection is rolled back and the web console it started is stopped, so
-  the next install is no longer refused
+- An install cut off by Ctrl-C or a dropped SSH connection is rolled back, also over what an uninstall kept, and the web
+  console it started is stopped, so the next install is no longer refused
 - An uninstall cut off the same way while it removes the files finishes, instead of leaving a folder that neither
   `uninstall.sh` nor `install.sh` takes
 

@@ -565,6 +565,29 @@ def test_install_rollback_stops_the_units_it_started(tmp_path):
     assert list(ud.iterdir()) == [] and not root.exists()
 
 
+def test_install_rollback_over_a_remainder_leaves_state_as_it_found_it(tmp_path):
+    """An install over an uninstall remainder, interrupted after the console started (the fake `systemctl` makes the
+    folders a started console makes under state/, the fake `loginctl` sends SIGTERM): the rollback removes them and
+    keeps the app data, so the next install.sh run takes the folder as a remainder again."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    _remainder(root)
+    kept = sorted(p.name for p in (root / "state").iterdir())
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb)
+    (fb / "systemctl").write_text(
+        f'#!/usr/bin/env bash\n[ "$2 $3" != "enable --now" ] || mkdir -p "{root}/state/run" "{root}/state/locks"\n')
+    (fb / "loginctl").write_text('#!/usr/bin/env bash\nkill -TERM "$PPID"\n')
+    for _run_no in (1, 2):                     # the second run is the user's next try: let on, not refused
+        r = _run(INSTALL, ["--target", str(root), "--no-path"], home, fb)
+        assert r.returncode != 0 and "rollback done" in r.stderr, r.stdout + r.stderr
+        assert "refusing" not in r.stderr and "target safe" in r.stdout, r.stdout + r.stderr
+        assert sorted(p.name for p in (root / "state").iterdir()) == kept
+        assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
+        assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
+
+
 def test_install_rollback_removes_units_written_before_a_render_failure(tmp_path):
     """A unit render failing part-way rolls back the units already written AND the empty file its
     redirect created — none is left to block the next install."""
