@@ -915,12 +915,12 @@ def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc
 
 
 @pytest.mark.parametrize("mute, on, nmcli, warns", [
-    ("active", HOME, True, True), ("devices", HOME, True, True), ("profiles", HOME, True, True),
+    ("active", "a cable", True, False), ("active", HOME, True, True), ("devices", HOME, True, True), ("profiles", HOME, True, True),
     ("details", HOME, True, True), ("active", "", True, False), ("active", HOME, False, False), ("", HOME, True, False)],
-    ids=["what is on", "the devices", "the networks", "what they are", "not on Wi-Fi", "no NetworkManager", "all answers"])
+    ids=["on a cable alone", "what is on", "the devices", "the networks", "what they are", "not on Wi-Fi", "no NetworkManager", "all answers"])
 def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc, monkeypatch, mute, on, nmcli, warns):
     svc, nm, _ = pc
-    nm.on, nm.mute = on, {mute}
+    nm.on, nm.cable, nm.mute = ("", "192.168.7.2/24", {mute}) if on == "a cable" else (on, "", {mute})
     if not nmcli:
         monkeypatch.setattr(svc, "_nm_installed", lambda: False)
     _fresh(svc)
