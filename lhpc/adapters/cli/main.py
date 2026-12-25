@@ -16,7 +16,10 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
+import signal
+import stat
 import sys
+import threading
 
 from lhpc.core import commands, known_bands
 from lhpc.core.services import ActionResult, ControllerService
@@ -1262,6 +1265,26 @@ def _units_repair(svc) -> int:
     return 0 if res.ok else 1
 
 
+def _hang_up_as_ctrl_c() -> None:
+    """A lost terminal (SIGHUP: the SSH session dropped) takes Ctrl-C's way out, so the running step ends with its
+    command: an apply run's own cancel, else KeyboardInterrupt. Where the caller ignores SIGHUP (nohup), it stays
+    ignored."""
+    def hang_up(signum, frame):
+        # The shell and the kernel each send one: the second could break off the clean-up that the first one starts.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        # So could a print: each one to the lost terminal fails.
+        null = os.open(os.devnull, os.O_WRONLY)
+        for fd in (1, 2):
+            if stat.S_ISCHR(os.fstat(fd).st_mode) and not os.isatty(fd):
+                os.dup2(null, fd)
+        ctrl_c = signal.getsignal(signal.SIGINT)
+        (ctrl_c if callable(ctrl_c) else signal.default_int_handler)(signum, frame)
+
+    if (threading.current_thread() is threading.main_thread()
+            and signal.getsignal(signal.SIGHUP) is signal.SIG_DFL):
+        signal.signal(signal.SIGHUP, hang_up)
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry. Fail-closed boundary: a malformed/unreadable stored configuration surfaces as a
     clean typed failure (rc 1) with the offending file left untouched — never a traceback, and never
@@ -1269,6 +1292,7 @@ def main(argv: list[str] | None = None) -> int:
     from lhpc.core.config import ConfigError
     from lhpc.core.source_fs import arm_lease_break_handler
     arm_lease_break_handler()
+    _hang_up_as_ctrl_c()
     try:
         return _run(argv)
     except ConfigError as exc:
@@ -1710,8 +1734,6 @@ def _run(argv: list[str] | None = None) -> int:
         # Verified tracked: only NOW install COOPERATIVE cancellation (the handler does ONLY a plain flag
         # assignment; the runner polls it and terminates the build via its local session token, and THIS
         # driver then writes the truthful terminal marker).
-        import signal
-
         from lhpc.core.service_hmac import _hmac_abort
         _hmac_abort.reset()                  # reset BEFORE install — a fresh run is never pre-aborted,
         signal.signal(signal.SIGTERM, _hmac_abort.request)   # and a signal after install isn't erased
