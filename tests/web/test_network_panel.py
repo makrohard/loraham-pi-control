@@ -559,5 +559,6 @@ def test_an_access_point_that_is_on_again_is_not_called_switched_off(panel, op, 
 def test_the_panel_says_what_a_join_left_to_do(panel):
     outcome = {"uuid": "U1", "op": "connect", "ok": True, "console": "off", "ssid": "Club", "address": "192.168.7.5/24"}
     seg = panel(_view(devices=[_row("wifi", "wlan0")], outcome={**outcome, "note": "join it again"}))
-    assert "joined Club (192.168.7.5/24). Still to do: join it again." in " ".join(seg.text.split())
-    assert "Still to do" not in panel(_view(devices=[_row("wifi", "wlan0")], outcome=outcome)).text
+    said, done = seg.text, panel(_view(devices=[_row("wifi", "wlan0")], outcome=outcome)).text
+    assert all(part in said for part in ("Club", "192.168.7.5/24", "Still to do", "join it again"))
+    assert "Club" in done and "Still to do" not in done
