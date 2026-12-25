@@ -525,8 +525,8 @@
           {% else %}
             <a class="wsname" href="{{ wl }}">{{ w.name }}</a>
           {% endif %}
-          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">stopped</span>{% endif %}
-          {% if w.quiet %}<span class="pill pill-off" data-state="instance-stopped"{% if w.kind == 'stack' %} title="Its page still listens — start the stack, or disable its proxy and Apply."{% endif %}>stopped</span>{% for text in w.quiet %} <span class="pill">{{ text }}</span>{% endfor %}
+          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page ' ~ w.listens ~ ' — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">stopped</span>{% endif %}
+          {% if w.quiet %}<span class="pill pill-off" data-state="instance-stopped"{% if w.kind == 'stack' %} title="Its page {{ w.listens }} — start the stack, or disable its proxy and Apply."{% endif %}>stopped</span>{% for text in w.quiet %} <span class="pill">{{ text }}</span>{% endfor %}
           {% elif w.kind == 'port' %}{{ raw_pills(w) }}
           {% elif w.posture %}
             {# Enabled proxy: the scheme pill is a LIVE link only where the proxy actually listens
@@ -556,7 +556,7 @@
               <a class="pill wsurl" href="{{ wl }}" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it">{{ w.direct_scheme }} · local only · not proxied</a>
             {% endif %}
           {% else %}<a class="pill wsurl" href="{{ wl }}">not proxied</a>{% endif %}
-          {% if w.radio_off %}<span class="pill pill-off" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page still listens until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}</span>{% endif %}
+          {% if w.radio_off %}<span class="pill pill-off" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page ' ~ w.listens ~ ' until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}</span>{% endif %}
           {% if w.raw %}{{ raw_pills(w.raw) }}{% endif %}
         </div>
         </div>

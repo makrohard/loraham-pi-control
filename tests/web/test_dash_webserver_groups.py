@@ -4,19 +4,19 @@ import pytest
 from firewall_fixture import meshtastic_svc
 from htmlq import parse
 
-from lhpc.core import commands, config, stack_groups
+from lhpc.core import commands, config, stack_groups, webserver
 from lhpc.core.probes.backends import Listener
 
 CONSOLE = {"kind": "console", "name": "LHPC", "port": 8443, "posture": None, "in_summary": True}
 
 
 def _page_row(name, sid, rid, port, auth="remote-auth", level="ok", **over):
-    return {"kind": "stack", "name": name, "sid": sid, "rid": rid, "port": port, "in_summary": True, "live": True,
+    return {"kind": "stack", "name": name, "sid": sid, "rid": rid, "port": port, "in_summary": True, "live": True, "direct_scope": "absent",
             "posture": {"auth": auth, "auth_level": level}, **over}
 
 
 def _port_row(name, sid, rid, port, level="ok", **over):
-    return {"kind": "port", "name": name, "sid": sid, "rid": rid, "port": str(port), "in_summary": True,
+    return {"kind": "port", "name": name, "sid": sid, "rid": rid, "port": str(port), "in_summary": True, "live_scope": "exposed",
             "exposure": {"level": level, "label": ""}, **over}
 
 
@@ -61,6 +61,12 @@ def test_a_row_that_only_still_listens_is_not_shown_as_running(tmp_path, over, o
     (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad", foreign=True), [], []),       # not the stack's
     (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="warn"), [], []),                    # your networks
     (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, auth="no-auth", level="bad", in_summary=False), [], []),
+    # nobody has seen it listen: the listeners were not read, or the process does not show its port
+    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, live=False), ["page 9444 · saved with login · listener unverified"], []),
+    (_page_row("Meshtastic @r2", "meshtastic", "r2", 9444, auth="no-auth", level="bad", live=False), [],
+     ["Meshtastic @r2: port 9444 may still listen, open without a password"]),
+    (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad", live_scope="unverified"), [],
+     ["Meshtastic @r2: port 4536 may still listen, open without a password"]),
 ])
 def test_a_stopped_stacks_listener_is_red_only_without_a_password(tmp_path, row, quiet, risks):
     g = _groups(tmp_path, row)["stopped"]
@@ -137,6 +143,23 @@ def test_a_stack_that_runs_stands_under_running_while_the_hardware_list_cant_be_
     names = {g["id"]: {n.text for n in doc.within(g).find("a", class_="wsname")} for g in doc.find("details", class_="wsgrp")}
     assert any("Meshtastic" in n for n in names["wsgrp-running"]) and not any("Meshtastic" in n for n in names["wsgrp-stopped"])
     assert any("KISS" in n for n in names["wsgrp-stopped"])                           # its port listens, it isn't started
+
+
+@pytest.mark.parametrize("read", [True, False])
+def test_home_says_that_a_stopped_stacks_page_still_listens_only_when_it_was_seen(tmp_path, web, read):
+    svc = meshtastic_svc(tmp_path, running=["r1"])
+    config.save_stackweb_config(svc._paths, "meshtastic@r2", port=9450, mode="lan", access_mode="no-auth", allowed_cidrs=["10.0.0.0/8"])
+    cfg = svc.config()
+    webserver.write_evidence(svc._paths, {"effective": {}})
+    webserver.record_applied(svc._paths, svc._ws_policy(svc._stack_web_proxies(cfg), cfg))
+    svc._system.procfs.listeners[:] = [Listener("ipv4", "0.0.0.0", 9450, 5)] if read else []
+    doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    stopped = doc.within(doc.by_id("wsgrp-stopped"))
+    [red] = stopped.within(stopped.find("summary")[0]).find("span", class_="pill-bad")
+    [pill] = [e for e in stopped.find("span", **{"data-state": "instance-stopped"}) if "page" in e["title"]]
+    for text in (red.text, pill["title"]):
+        assert ("still listens" in text, "may still listen" in text) == (read, not read)
+    assert "9450" in red.text
 
 
 def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_reasons_until_a_click(tmp_path, web, monkeypatch):

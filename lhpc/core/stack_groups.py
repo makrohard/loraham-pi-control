@@ -98,7 +98,7 @@ def webserver(svc, rows, snap) -> dict:
     for w in rows:
         if w is not console:
             up = ((w["sid"], w["rid"]) in runs or w["sid"] not in listed) and not w.get("stopped") and not w.get("radio_off")
-            found["running" if up else "stopped"].append(w if up else {**w, "quiet": _stopped_page(w)})
+            found["running" if up else "stopped"].append(w if up else {**w, "quiet": _stopped_page(w), "listens": _listens(w)})
     seen = {(w["sid"], w["rid"]) for w in rows if w is not console}
     for r in groups["stopped"]:
         if r.installed and seen.isdisjoint({(r.stack.id, r.inst.rid), (r.stack.id, "")}) \
@@ -114,7 +114,7 @@ def webserver(svc, rows, snap) -> dict:
                      "radios": [(heading, list(of)) for heading, of in groupby(shown, key=lambda w: (
                          f"Radio {w['rid']}" if w["rid"] else "No radio") if several else "")],
                      "names": list(dict.fromkeys(w["name"] for w in shown)),
-                     "risks": [f"{w['name']}: port {w['port']} {'is' if name == 'running' else 'still listens,'} open without"
+                     "risks": [f"{w['name']}: port {w['port']} {'is' if name == 'running' else w['listens'] + ','} open without"
                                " a password" for w in ws if _open_without_a_password(w)]}
     return out
 
@@ -127,13 +127,20 @@ def _open_without_a_password(row) -> bool:
     return bool(row["posture"]) and (row["posture"]["auth"], row["posture"]["auth_level"]) == ("no-auth", "bad")
 
 
+def _listens(row) -> str:
+    """For a row under Stopped. A page can stand there because the listeners could not be read, a port because its
+    process does not show which one it has: then nobody has seen it listen."""
+    seen = row.get("live_scope") if row["kind"] == "port" else "exposed" if row.get("live") else row.get("direct_scope")
+    return "may still listen" if seen in ("absent", "unverified", None, "") else "still listens"
+
+
 def _stopped_page(row) -> list:
     """What a stopped stack's page that nginx still answers for says in grey: with a login nobody gets further than
-    that. [] for each other row, which keeps its own pills."""
+    that. Unseen, its login is only the saved one. [] for each other row, which keeps its own pills."""
     asks = (row.get("posture") or {}).get("auth") in ("remote-auth", "auth-everywhere")
     if row["kind"] != "stack" or not asks or row.get("radio_off") or row.get("pending_disable"):
         return []
-    return [f"page {row['port']} · login · stack stopped"]
+    return [f"page {row['port']} · " + ("login · stack stopped" if row.get("live") else "saved with login · listener unverified")]
 
 
 def _would_open(svc, row, unread) -> list:
