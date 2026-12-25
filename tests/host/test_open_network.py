@@ -237,7 +237,8 @@ def test_a_network_that_is_let_in_already_changes_no_list_and_the_certificate_na
     assert CAMP_IP in pki.server_cert_names(box.paths)[1][1]
 
 
-@pytest.mark.parametrize("console, page", [(("0.0.0.0/1",), HOME), ((HOME,), "0.0.0.0/1")], ids=["the console", "a page"])
+@pytest.mark.parametrize("console, page", [(("0.0.0.0/1",), HOME), ((HOME,), "0.0.0.0/1"), (("0.0.0.0/0",), "0.0.0.0/1")],
+                         ids=["the console", "a page", "a page beside an open console"])
 def test_two_halves_never_make_an_open_door(box, console, page):
     svc = _opened(box, console=console, pages={PAGE: (LOGIN, page)})
     before = _lets_in(box)
