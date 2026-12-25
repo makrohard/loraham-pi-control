@@ -657,7 +657,7 @@ class NetworkOpsMixin:
             if op == "ap":
                 rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
                                       made=own and rec.get("made") is True, was=card if own else "",
-                                      armed=rec.get("armed") is True)
+                                      armed=rec.get("armed") is True, own=own)
                 if rc == 0 and allow_console:
                     self._net_open_console(outcome, without_login, first=True)
                 return rc

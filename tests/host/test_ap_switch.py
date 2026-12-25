@@ -1197,6 +1197,25 @@ def test_a_start_that_networkmanager_leaves_without_an_answer_says_when_the_fire
     assert ("firewall's AP rules are still on" in said) is stay
 
 
+@pytest.mark.parametrize("silent", [("active",), ("profile",), ("active", "profiles", "profile")])
+def test_a_start_without_an_answer_keeps_the_rules_of_the_boxs_own_access_point_and_does_not_send_to_switch_them_off(
+        pc, monkeypatch, silent):
+    """`lhpc-ap` comes back at the next restart, and its devices need the rules then."""
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    _home_box(nm)
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    assert svc.network_ap_now(apply=True).ok
+    svc._net_cap_cache = None                                 # the helper is a process of its own
+    nm.mute = set(silent)
+    out = _helper(svc)
+    assert _rules(svc)[0] is True and "switch them off" not in out.get("error", "")
+    assert out["ok"] is False
+
+
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")

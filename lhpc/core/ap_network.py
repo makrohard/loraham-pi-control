@@ -627,11 +627,11 @@ def put_back(svc, uuid: str, card: str, armed: bool) -> str:
 
 
 def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: str = "",
-          armed: bool = False) -> int:
+          armed: bool = False, own: bool = True) -> int:
     """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, or puts back
     what `bind` changed (`put_back`; `was` its card, `armed` its switch), and NetworkManager joins the box's usual Wi-Fi by
-    itself. The firewall's AP rules, saved before the start, go off with it unless its switch is on. `approved`: the subnet
-    the gate let go on, from the pending record."""
+    itself. The firewall's AP rules, saved before the start, go off with it unless its switch is on; those of `lhpc-ap` (not
+    `own`) stay, it is back after a restart. `approved`: the subnet the gate let go on, from the pending record."""
     iface = _ap_interface(svc)
     rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc == 0:
@@ -643,7 +643,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
         outcome["error"] += drop_profile(svc, uuid)
     elif was or armed:
         outcome["error"] += put_back(svc, uuid, was, armed)
-    if rc:
+    if rc and own:
         outcome["error"] += rules_off_again(svc, iface, off=made)
     return rc
 
