@@ -88,11 +88,17 @@ def test_a_form_says_why_nothing_was_saved(tmp_path, client, csrf, monkeypatch, 
 @pytest.mark.parametrize("code", [errno.ENOSPC, errno.EROFS], ids=["full", "read-only"])
 def test_a_verify_answers_that_the_nginx_config_is_not_valid(client, csrf, monkeypatch, code):
     token = csrf(client)
+    monkeypatch.setattr("lhpc.core.webserver.validate_config", lambda *_a: (True, "ok"))      # valid once it is written
+
+    def verify():
+        r = client.post("/webserver/verify", data={"_csrf": token})
+        with client.session_transaction() as s:
+            return r.status_code, " ".join(str(text) for _level, text in s.pop("_flashes", []))
+    status, said = verify()
+    assert status == 302 and "nginx_present" in said and "nginx_config_valid" not in said, said
     _broken(monkeypatch, code)
-    r = client.post("/webserver/verify", data={"_csrf": token})
-    with client.session_transaction() as s:
-        said = " ".join(str(text) for _level, text in s.get("_flashes", []))
-    assert r.status_code == 302 and "nginx_config_valid" in said, said
+    status, said = verify()
+    assert status == 302 and "nginx_config_valid" in said, said
 
 
 def test_a_reset_on_a_read_only_disk_is_refused_as_under_a_busy_lock(tmp_path, client, csrf, monkeypatch):
