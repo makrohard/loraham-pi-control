@@ -317,9 +317,9 @@ exposure: [webserver.md](webserver.md).
   comes first in the first row), and **Reset layout** below the cards restores the default.
   The System box has four sections that fold, and the browser remembers each: **Health** (processor, memory, network
   traffic, disks, temperature, power supply), **Managed** (time, network, GNSS), **Autostart** and **Restart & shut
-  down**. Health and Managed ask the box every 2 s while they are open. On its folded line Health shows a yellow or red
-  value, and Managed the pills of its rows, asked once a minute; a folded System box shows the health value only, from
-  the same check, which reads files. For the pills the console also asks chrony for
+  down**. An open Health or Managed keeps its values up to date. On its folded line Health shows a yellow or red
+  value, and Managed the pills of its rows; a folded System box shows the health value only, from a check that reads
+  files. With everything folded the page asks less often. For the pills the console also asks chrony for
   its source and reads gpsd for up to 2.5 s; it never opens a GPS receiver for them, so the GNSS pill can stay plain
   until Managed is opened. A page in a background tab asks nothing.
 - **Apps** (`/stacks`) — the controller row, then every installed stack (its source or binary is on the box, or it
