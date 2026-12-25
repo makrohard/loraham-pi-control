@@ -807,6 +807,26 @@ def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
     assert _fresh(svc)["cuts"] == {"network": "HomeWiFi", "joins": False} and not svc.network_ap_now().data["cuts"]["joins"]
 
 
+@pytest.mark.parametrize("change", [{"802-11-wireless-security.psk-flags": "1"}, {"connection.permissions": "user:anna:"}],
+                         ids=["password in a keyring", "one user's network"])
+def test_a_network_that_joins_only_with_somebody_logged_in_is_named_so_and_is_no_sure_way_back(pc, change):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME] |= {"802-11-wireless-security.key-mgmt": "wpa-psk", **change}
+    view = _fresh(svc)
+    assert "unless HomeWiFi is in range and somebody is logged in at the box" in _loses_the_box(svc)
+    assert "joins HomeWiFi only while somebody is logged in at it" in ap_switch.no_way_in(view, view["ap"])
+    nm.on = HOME
+    assert _fresh(svc)["cuts"]["joins"] is True                            # somebody may be logged in, so it may come back
+    says = "the box joins HomeWiFi only while somebody is logged in at it: after a restart"
+    asked = svc.network_ap_off()
+    assert asked.data["warns"] and any(says in line for line in asked.details)
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    _fresh(svc)
+    assert any(says in line for line in svc.power_action("reboot").details)
+    assert any("it joins HomeWiFi only while somebody is logged in" in line for line in svc.network_connect(ssid="Club").details)
+
+
 def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_that_is_there(two):
     """Its profile names the stick, so NetworkManager starts it on no other card."""
     svc, nm, _ = two

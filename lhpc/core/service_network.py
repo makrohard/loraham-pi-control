@@ -369,7 +369,7 @@ class NetworkOpsMixin:
         view["stored"] = [{**c, "active": c["uuid"] in in_use, "password": "", "user": "", "card": "",
                            **details.get(c["uuid"], {})} for c in stored]
         view["cuts"] = ({} if view["mode"] == "ap" else
-                        net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in ap_switch.joins(view)}))
+                        net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in ap_switch.joins(view, logged_in=True)}))
         view["looks"] = ap_fallback.looks_for(self, conns, stored) if view["mode"] == "ap" else []
         view["hostname"] = socket.gethostname()
         view["outcome"] = self._net_outcome()

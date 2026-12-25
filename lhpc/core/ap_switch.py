@@ -32,7 +32,7 @@ def question(svc, card: str = "") -> ActionResult:
     cards = [c for c in net_devices.choice(view, for_ap=True) if card in ("", c["device"])]
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
-        view["devices"], c["device"], {n["name"] for n in joins(view)}))), {})
+        view["devices"], c["device"], {n["name"] for n in joins(view, logged_in=True)}))), {})
     details, warns = ap_network.device_notes(view), False
     for d in view["devices"]:
         if d["device"] in [c["device"] for c in cards] and net_devices.connects(d) and d["device"] != cuts.get("card"):
@@ -244,7 +244,9 @@ def join_details(svc, label: str, new: bool, find: str, act: dict, its_card: boo
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
             "  [fails] the box's own access point is not touched" if home and not its_card else
             f"  [fails] {BACK}" if own_ap_waits(svc) else
-            "  [warn] if the join fails, this box has no connection: it joins no other network by itself" if alone else
+            "  [warn] if the join fails, this box has no connection: it joins " + (
+                f"{person} only while somebody is logged in at it" if (person := _with_login(view, label)) else
+                "no other network by itself") if alone else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
 
@@ -257,13 +259,20 @@ def actions(svc) -> set:
         {"ap", "ap-on", "ap-cidr", "ap-off", "ap-remove", "look"} if view["ap"] else {"ap", "ap-on"} if view["can"] == "ok" else set())
 
 
-def joins(view: dict) -> list[dict]:
+def joins(view: dict, logged_in: bool = False) -> list[dict]:
     """The stored Wi-Fi networks the box joins by itself: with Auto-join, and bound to no card or to one that is there. A
     network joined on a USB stick is bound to it, and never comes back without it. One that asks for its password at every
-    join needs a person."""
+    join needs a person; one of a desktop user, or with its password in that user's keyring, counts only when somebody is
+    `logged_in` at the box."""
     cards = {d["device"] for d in view["devices"] if d["kind"] == "wifi"}
     return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)
-            and c["password"] != "asked"]  # noqa: S105  # where it is kept, not a password
+            and c["password"] != "asked" and (logged_in or not (c["user"] or c["password"] == "keyring"))]  # noqa: S105  # where it is kept
+
+
+def _with_login(view: dict, goes: str = "") -> str:
+    """The names of the networks that the box joins only while somebody is logged in at it, besides `goes`."""
+    alone = joins(view)
+    return " or ".join(c["name"] for c in joins(view, logged_in=True) if c not in alone and c["name"] != goes)
 
 
 def only_until_lost(view: dict) -> str:
@@ -272,8 +281,12 @@ def only_until_lost(view: dict) -> str:
     here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != view["ap"]}
     if view["home"] or not here or joins(view) or here - {c["name"] for c in view["stored"]}:
         return ""
-    return (f"the box does not join {' or '.join(sorted(here))} by itself: once that connection is lost, or after a restart, it "
-            "cannot be reached without a cable")
+    names = " or ".join(sorted(here))
+    if here <= {c["name"] for c in joins(view, logged_in=True)}:
+        return (f"the box joins {names} only while somebody is logged in at it: after a restart it cannot be reached without a "
+                "cable until then")
+    return (f"the box does not join {names} by itself: once that connection is lost, or after a restart, it cannot be reached "
+            "without a cable")
 
 
 def no_way_in(view: dict, goes: str) -> str:
@@ -284,8 +297,10 @@ def no_way_in(view: dict, goes: str) -> str:
             or (ap and ap != goes and (view["ap_auto"] or view["mode"] == "ap")) \
             or any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
         return ""
-    return ("No other network that this box can join has Auto-join on" + ("" if ap == goes else ", and the access point is off" if ap else "")
-            + ". Without a cable the box then has no connection" + (" until the next restart" if ap == goes and view["home"] else ""))
+    person = _with_login(view, goes)
+    return ((f"The box joins {person} only while somebody is logged in at it" if person else
+             "No other network that this box can join has Auto-join on") + ("" if ap == goes else ", and the access point is off" if ap else "")
+            + (". While nobody is, it has no connection without a cable" if person else ". Without a cable the box then has no connection") + (" until the next restart" if ap == goes and view["home"] else ""))
 
 
 def _comes_back(view: dict) -> list:
@@ -353,7 +368,10 @@ def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
             return ""
     else:
         back = " or ".join(_comes_back(view))
-        why = ("it is the only way to this box right now: " + (f"unless {back} is in range," if back else "from then on")
+        person = "" if back else _with_login(view)
+        why = ("it is the only way to this box right now: " + (
+            f"unless {back} is in range," if back else
+            f"unless {person} is in range and somebody is logged in at the box," if person else "from then on")
                + " this box cannot be reached over a network" + (" until you restart it" if view["home"] else ""))
     # After Remove, `--ap start` makes a new access point, and the console stays closed to that one.
     return (f"{why}. To get back in, {'use the box itself' if remove else 'run lhpc network --ap start on the box'}: over SSH "

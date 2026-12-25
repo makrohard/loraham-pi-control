@@ -86,7 +86,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   `https://<hostname>.local:8443`); on the AP, the same (default `https://10.42.0.1:8443`).
 - **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
   (`connection.autoconnect yes`). A join that worked switches it on. Switching it off asks first when the box would have no
-  way into a network then. With several in range, NetworkManager takes the highest `connection.autoconnect-priority`, then
+  way into a network then. A network of one desktop user, or with its password in that user's keyring, joins only while
+  that user is logged in at the box; the warnings say so. With several in range, NetworkManager takes the highest `connection.autoconnect-priority`, then
   the one used last.
 - **Look now.** While the AP runs on the only Wi-Fi card, the box cannot see its networks. So every 10
   minutes, and the first time right after a restart, it switches the AP off, tries to join, and is the AP again after about
