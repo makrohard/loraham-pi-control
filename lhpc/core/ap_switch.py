@@ -273,11 +273,16 @@ def joins(view: dict, logged_in: bool = False) -> list[dict]:
             and c["password"] not in ("asked", "") and (logged_in or not (c["user"] or c["password"] == "keyring"))]  # noqa: S105  # where it is kept
 
 
+def _undescribed(view: dict, goes: str = "") -> list[str]:
+    """The networks with Auto-join, besides `goes`, that NetworkManager did not describe: nobody knows whether the box joins them."""
+    return [c["name"] for c in view["stored"] if c["autoconnect"] and c["password"] == "" and c["name"] != goes]
+
+
 def cut_by(view: dict, card: str) -> dict:
     """`net_devices.only_connection` that an access point on `card` cuts; with `login` when it comes back by itself only
     while somebody is logged in at the box."""
     cut = net_devices.only_connection(view["devices"], card, {c["name"] for c in joins(view, logged_in=True)})
-    if cut and not cut["joins"] and cut["network"] in [c["name"] for c in view["stored"] if c["autoconnect"] and c["password"] == ""]:
+    if cut and not cut["joins"] and cut["network"] in _undescribed(view):
         cut["joins"] = None                                 # it was not described, so nobody knows
     login = cut.get("joins") and cut["network"] not in [c["name"] for c in joins(view)]
     return {**cut, "login": True} if login else cut
@@ -330,9 +335,11 @@ def no_way_in(view: dict, goes: str) -> str:
             ("stored", "name"), ("devices", "network"))}})
         return left[:1].upper() + left[1:]
     person, off = _with_login(view, goes), ", and the access point is off" if view["ap"] else ""
-    return (f"The box joins {person} only while somebody is logged in at it{off}. While nobody is, it has no connection "
-            "without a cable" if person else
-            f"No other network that this box can join has Auto-join on{off}. Without a cable the box then has no connection")
+    first, then = (f"The box joins {person} only while somebody is logged in at it", "While nobody is, it") if person else (
+        "NetworkManager does not tell whether the box joins another network by itself",
+        "If it does not, without a cable the box then") if _undescribed(view, goes) else (
+        "No other network that this box can join has Auto-join on", "Without a cable the box then")
+    return f"{first}{off}. {then} has no connection" + (" without a cable" if person else "")
 
 
 def _comes_back(view: dict) -> list:
@@ -415,7 +422,8 @@ def _off_warning(svc, view: dict, others: list, remove: bool) -> str:
         person = "" if back else _with_login(view)
         why = ("it is the only way to this box right now: " + (
             f"unless {back} is in range," if back else
-            f"unless {person} is in range and somebody is logged in at the box," if person else "from then on")
+            f"unless {person} is in range and somebody is logged in at the box," if person else
+            "NetworkManager does not tell whether the box joins a Wi-Fi by itself then; if not," if _undescribed(view) else "from then on")
                + " this box cannot be reached over a network" + (" until you restart it" if view["home"] else ""))
     # After Remove, `--ap start` makes a new access point, and the console stays closed to that one.
     return (f"{why}. To get back in, {'use the box itself' if remove else 'run lhpc network --ap start on the box'}: over SSH "

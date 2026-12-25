@@ -15,7 +15,7 @@ import nginx_fixture
 import pytest
 import radios_fixture
 
-from lhpc.core import ap_fallback, ap_network, config, firewall_auto
+from lhpc.core import ap_fallback, ap_network, config, firewall_auto, open_network
 from lhpc.core import deps as deps_mod
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
@@ -1091,6 +1091,19 @@ def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, mo
     assert ("is let in at the next Apply" in shown) is not bool(commands)            # the firewall's step names its own way
     box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
     assert box.has_class("depnote-warn") and page.present("network-fw-apply") is bool(commands)
+
+
+def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path, monkeypatch):
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    _open_box(svc, monkeypatch, LOGIN, LOGIN)
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(open_network, "let_in", lambda *_a, **_k: ("refused", "more is open now"))
+    _answered(svc)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
+    assert box.has_class("depnote-warn") and "Console NOT extended: more is open now" in box.text
 
 
 @pytest.mark.parametrize("console, opened", [(LOGIN, [True, False]), ("no-auth", [False, False])])

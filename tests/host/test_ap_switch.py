@@ -806,9 +806,29 @@ def test_a_stored_network_that_is_not_described_is_no_way_back(pc):
     _made(svc, nm)
     nm.mute = {"details"}
     _fresh(svc)
-    assert "from then on this box cannot be reached" in _loses_the_box(svc)
-    nm.on, nm.profiles[HOTSPOT][AUTO], nm.profiles[CLUB] = HOME, "no", {"connection.id": "Club", AUTO: "yes"}
-    assert "No other network that this box can join has Auto-join on" in ap_switch.no_way_in(_fresh(svc), "HomeWiFi")
+    said = _loses_the_box(svc)
+    assert "does not tell whether the box joins a Wi-Fi by itself then; if not, this box cannot be reached" in said and "from then on" not in said
+
+
+@pytest.mark.parametrize("camp, first", [("yes", "NetworkManager does not tell whether the box joins another network by itself"),
+                                         ("no", "No other network that this box can join has Auto-join on")])
+def test_auto_join_off_says_no_other_network_only_when_that_is_known(pc, camp, first):
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.on, nm.mute = "yes", HOME, {"details"}
+    nm.profiles["33333333-3333-3333-3333-333333333333"] = {**nm.profiles[HOME], "connection.id": "Camp", AUTO: camp}
+    _fresh(svc)
+    assert first in " ".join(svc.network_autojoin(HOME, False, ask=True).details)
+
+
+@pytest.mark.parametrize("known", [[], [HOME]], ids=["none is described", "only another one is not"])
+def test_a_network_with_auto_join_off_is_said_to_stay_away(pc, monkeypatch, known):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.on = "no", HOME
+    nm.profiles["33333333-3333-3333-3333-333333333333"] = {**nm.profiles[HOME], "connection.id": "Camp", AUTO: "yes" if known else "no"}
+    real = wifi_profiles.wifi_details
+    monkeypatch.setattr(wifi_profiles, "wifi_details", lambda s, uuids: {k: v for k, v in real(s, uuids).items() if k in known})
+    assert ap_switch.on_warning(_fresh(svc)).endswith("which does not connect again by itself")
 
 
 @pytest.mark.parametrize("change", [lambda s: s.network_autojoin(HOME, True), lambda s: s.network_password(HOME, PSK),
