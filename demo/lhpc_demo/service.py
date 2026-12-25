@@ -92,6 +92,9 @@ class _DemoProcfs:
     def socket_owners(self, budget_s):
         return {**self._inner.socket_owners(budget_s), **{li.inode: {pid} for li, pid in self._owned().items()}}
 
+    def open_sockets(self, pid):                     # asked for nginx's master only: the sockets nginx has above
+        return set(range(1, 1 + len(self._svc._nginx_listens)))
+
     def __getattr__(self, name):
         return getattr(self._inner, name)
 
@@ -190,7 +193,7 @@ class DemoService(ControllerService):
         self._nm = NetworkSim(self._system.runner, self.box_name(), self._NET_ACTIONS)
         self._system.runner = self._nm                                # ... and nmcli
         self._system.runner = _BoxCommands(self, self._system.runner)
-        self._nginx_listens = [("127.0.0.1", 8443)]                   # the console page the visitor looks at
+        self._nginx_listens = []                                      # the seed starts nginx (webserver_start_service)
         self._net_helper: list[str] = []                               # the argv of the helper a join or a switch asked for
         self._fw_built: dict | None = None
         self._demo: dict[str, dict] = {}

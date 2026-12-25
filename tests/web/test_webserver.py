@@ -23,6 +23,7 @@ from lhpc.adapters.cli.main import main
 from lhpc.core.config import ConfigError, WebserverConfig, load_config, save_webserver_config
 from lhpc.adapters.web import app as webapp
 from lhpc.adapters.web.oneshot import OneShot
+import nginx_fixture
 from htmlq import parse
 
 
@@ -77,36 +78,54 @@ def test_apply_reloads_running_master(tmp_path):
 _OTHER_PID = 4194999                # above pid_max: a program that is not nginx's master
 
 
+_MAPPED = "0000000000000000ffff0000"        # ::ffff:a.b.c.d in /proc/net/tcp6, the IPv4 address after it
+
+
 @pytest.mark.parametrize("bind, held, taken", [
-    ("127.0.0.1", ("ipv4", "127.0.0.1"), True),
-    ("127.0.0.1", ("ipv4", "0.0.0.0"), True),                   # a wildcard on either side takes the port
-    ("0.0.0.0", ("ipv4", "127.0.0.1"), True),
-    ("127.0.0.1", ("ipv4", "127.0.0.2"), False),                # another address: nginx binds beside it
-    ("127.0.0.1", ("ipv6", "::"), True),                        # may hold IPv4 too
-    ("127.0.0.1", ("ipv6", "::1"), False),
+    ("127.0.0.1", ("ipv4", "127.0.0.1"), "is"),
+    ("127.0.0.1", ("ipv4", "0.0.0.0"), "is"),                   # a wildcard on either side takes the port
+    ("0.0.0.0", ("ipv4", "127.0.0.1"), "is"),
+    ("127.0.0.1", ("ipv4", "127.0.0.2"), ""),                   # another address: nginx binds beside it
+    ("127.0.0.1", ("ipv6", "::"), "may be"),                    # IPv6 only, or IPv4 too
+    ("0.0.0.0", ("ipv6", "::"), "may be"),
+    ("127.0.0.1", ("ipv6", "0" * 24 + "01000000"), ""),         # ::1
+    ("127.0.0.1", ("ipv6", _MAPPED + "0100007f"), "is"),        # an IPv4 address through an IPv6 socket
+    ("0.0.0.0", ("ipv6", _MAPPED + "0100007f"), "is"),
+    ("127.0.0.1", ("ipv6", _MAPPED + "00000000"), "is"),
+    ("127.0.0.1", ("ipv6", _MAPPED + "0200007f"), ""),
 ])
 def test_port_taken_goes_by_address_and_a_wildcard_on_either_side(bind, held, taken):
     theirs = [Listener(*held, 8444, 2)]
-    assert webserver.port_taken(bind, 8444, theirs, {2: {_OTHER_PID}}, os.getpid()) is taken
-    assert webserver.port_taken(bind, 8445, theirs, {2: {_OTHER_PID}}, os.getpid()) is False   # another port
+    assert webserver.port_taken(bind, 8444, theirs, {1}) == taken
+    assert webserver.port_taken(bind, 8445, theirs, {1}) == ""                  # another port
+    assert webserver.port_taken(bind, 8444, theirs, {1, 2}) == ""               # nginx's own socket
 
 
-@pytest.mark.parametrize("uid, owners, nginx_pid, taken", [
-    (None, {2: {_OTHER_PID}}, "self", True),                    # held by a process that is not nginx's master
-    (None, {2: {_OTHER_PID, "self"}}, "self", False),           # nginx's own socket
-    (None, {2: {_OTHER_PID}}, None, True),                      # no nginx runs: whoever holds it is another program
-    (None, {}, "self", False),                                  # its processes were not read: left alone
-    ("other", {}, "self", True),                                # another user's socket needs no process
+@pytest.mark.parametrize("console", [False, True], ids=["shell", "console"])
+@pytest.mark.parametrize("holder, uid, known_as, taken", [
+    (_OTHER_PID, None, "", True),                       # a program of this user on a port nginx was never told
+    ("nginx", None, "config", False),                   # nginx's own socket
+    ("nginx", None, "record", False),                   # its own from the last Apply; the config file has moved on
+    (_OTHER_PID, 1, "config", True),                    # nginx's port, held by another user's program
 ])
-def test_port_taken_goes_by_who_holds_the_socket(uid, owners, nginx_pid, taken):
-    me = {"self": os.getpid(), "other": os.getuid() + 1}
-    held = [Listener("ipv4", "127.0.0.1", 8444, 2, uid=me.get(uid))]
-    owners = {ino: {me.get(p, p) for p in pids} for ino, pids in owners.items()}
-    assert webserver.port_taken("127.0.0.1", 8444, held, owners, me.get(nginx_pid)) is taken
+def test_a_port_is_another_programs_unless_nginx_holds_it(tmp_path, console, holder, uid, known_as, taken):
+    # From the console's unit nginx's sockets cannot be read; there it holds what its config or the record names.
+    paths = _svc(tmp_path)._paths
+    _live_master(paths)
+    if known_as == "config":
+        _live(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+        _live(tmp_path).write_text("    server {\n        listen 0.0.0.0:8444 ssl;\n")
+    if known_as == "record":
+        webserver.write_evidence(paths, {"applied_snapshot": {"console": {"port": 8443}, "proxies": [{"port": 8444}]}})
+    held = Listener("ipv4", "127.0.0.1", 8444, 2, uid=None if uid is None else os.getuid() + uid)
+    fake = FakeSystem(listeners=[held], owners={2: os.getpid() if holder == "nginx" else holder},
+                      owner_incomplete={2} if console else set())
+    hit = webserver.port_in_use(fake.system, paths, WebserverConfig(port=8444), (), dict)
+    assert (hit is not None) is taken
 
 
-def _apply_with_a_stack_page_on_8444(tmp_path, holder_of_8444, fake_cls=FakeSystem):
-    """Apply with a saved stack page on 0.0.0.0:8444 while a process `holder_of_8444` listens on 127.0.0.1:8444 and
+def _apply_with_a_stack_page_on_8444(tmp_path, holder_of_8444, fake_cls=FakeSystem, held=("ipv4", "127.0.0.1")):
+    """Apply with a saved stack page on 0.0.0.0:8444 while a process `holder_of_8444` listens on 8444 (`held`) and
     nginx (its master: this process) holds the console's port. Returns (result, fake, paths)."""
     svc0 = _svc(tmp_path)
     assert svc0.webserver_init(dns_sans=["pi.local"]).ok
@@ -114,7 +133,7 @@ def _apply_with_a_stack_page_on_8444(tmp_path, holder_of_8444, fake_cls=FakeSyst
     _live_master(paths)
     _seed_meshcom_public(paths)
     fake = fake_cls(commands=_apply_cmds(paths),
-                    listeners=[Listener("ipv4", "127.0.0.1", 8443, 1), Listener("ipv4", "127.0.0.1", 8444, 2)],
+                    listeners=[Listener("ipv4", "127.0.0.1", 8443, 1), Listener(*held, 8444, 2)],
                     owners={1: os.getpid(), 2: holder_of_8444})
     return ControllerService(system=fake.system, paths=paths).webserver_apply(), fake, paths
 
@@ -127,6 +146,13 @@ def test_apply_refuses_a_port_another_program_listens_on_before_it_changes_anyth
     assert "8445 is free." in r.details and any("meshcom@r1 web page" in d for d in r.details)     # what the CLI prints
     assert not Path(_conf(paths)).exists()
     assert not [c for c in fake.calls if c[:2] in (["nginx", "-s"], ["nginx", "-t"]) or c[0] == "systemctl"]
+
+
+@pytest.mark.parametrize("address, says", [("::", "may be"), (_MAPPED + "0100007f", "is")])
+def test_apply_refuses_a_port_that_an_ipv6_socket_holds(tmp_path, address, says):
+    # A `::` listener can take IPv4 too or not, which /proc does not tell: the refusal claims no more.
+    r, _fake, _paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID, held=("ipv6", address))
+    assert not r.ok and f"Port 8444 {says} in use by another program" in r.summary
 
 
 def test_apply_moves_a_port_that_nginx_itself_holds_on_the_other_side(tmp_path):
@@ -194,7 +220,7 @@ def test_apply_keeps_the_reload_when_no_held_listener_is_proven(tmp_path, case):
     if case != "no snapshot":
         _seed_applied(paths)                    # the console WAS ours on loopback:8443
     if case == "no master":
-        fake = FakeSystem(commands=_apply_cmds(paths), listeners=held)
+        fake = nginx_fixture.NotStarted(commands=_apply_cmds(paths), listeners=held)
     else:
         _live_master(paths)
         fake = (FakeSystem(commands=_apply_cmds(paths)) if case == "no listener yet"
@@ -2105,11 +2131,11 @@ def test_start_service_enables_and_starts(monkeypatch, tmp_path):
     monkeypatch.delenv("INVOCATION_ID", raising=False)
     svc0 = _svc_webserver_corrections(tmp_path); assert svc0.webserver_init(dns_sans=["pi.local"]).ok
     paths = svc0._paths
-    fake = FakeSystem(commands={
+    fake = nginx_fixture.NotStarted(commands={
         ("nginx", "-v"): CR(0, "", ""),
         ("nginx", "-t", "-c", _staged_webserver_corrections(paths)): CR(0, "", "ok"),
         ("systemctl", "--user", "enable", "--now", "lhpc-nginx.service"): CR(0, "", ""),
-    }, listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8443, inode=1)])  # the started console
+    }, listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8443, inode=1)])
     svc = ControllerService(system=fake.system, paths=paths)
     r = svc.webserver_start_service()
     assert r.ok and "https://" in r.summary
@@ -2149,7 +2175,7 @@ def test_starting_lhpc_nginx_is_bounded_generously(monkeypatch, tmp_path, site):
     paths = svc0._paths
     argv = (["systemctl", "--user", "enable", "--now", "lhpc-nginx.service"] if site != "restart"
             else ["systemctl", "--user", "restart", "lhpc-nginx.service"])
-    fake = FakeSystem(commands={
+    fake = nginx_fixture.NotStarted(commands={
         ("nginx", "-v"): CR(0, "", ""),
         ("nginx", "-t", "-c", _staged_webserver_corrections(paths)): CR(0, "", "ok"),
         tuple(argv): CR(0, "", ""),

@@ -20,6 +20,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener, CommandResult as CR
 from lhpc.core.services import ControllerService
 
+import nginx_fixture
 import radios_fixture
 from lhpc.core import radios
 import repo_paths
@@ -1332,7 +1333,7 @@ def _start_svc(tmp_path, monkeypatch, listeners=_LOOPBACK_8443, fake_out=None):
             ("nginx", "-t", "-c", staged): CR(0, "", "ok"),
             ("systemctl", "--user", "enable", "--now", "lhpc-nginx.service"): CR(0, "", ""),
             ("systemctl", "--user", "restart", "lhpc-nginx.service"): CR(0, "", "")}
-    fake = FakeSystem(commands=cmds, listeners=[Listener(**l) for l in listeners])
+    fake = nginx_fixture.NotStarted(commands=cmds, listeners=[Listener(**l) for l in listeners])
     if fake_out is not None:
         fake_out.append(fake)
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)

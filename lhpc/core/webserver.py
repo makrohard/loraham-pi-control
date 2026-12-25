@@ -11,6 +11,7 @@ import datetime as _dt
 import ipaddress
 import json
 import os
+import re
 from dataclasses import dataclass
 
 from . import commands, exposure_hints, pki
@@ -628,21 +629,43 @@ def wanted_listeners(cfg: WebserverConfig, stack_webs) -> list:
          plan_stack_exposure(s.swc, int(cfg.port))["danger"]) for s in stack_webs if s.swc.enabled]
 
 
-def port_taken(bind: str, port: int, listeners, owners: dict, nginx_pid) -> bool:
-    """Whether a program other than this box's nginx listens where nginx would have to bind `bind`:`port`: on that
-    address, or with a wildcard address on either side (an IPv6 `::` socket can take IPv4 too; /proc does not tell).
-    A socket of another user is another program's. One of this user's is judged by the processes that have it open
-    (`owners`, `ProcFs.socket_owners`): another program's when nginx's master (`nginx_pid`; None: none runs) is not
-    among them. With no process read for it, it is left alone."""
+def _nginx_sockets(system, paths: Paths, listeners) -> set[int]:
+    """The inodes of the `listeners` that this box's nginx holds, read from its master process; none without a master.
+    Where they cannot be read (from the console's unit), nginx can hold only a port that its config or the record of the
+    last Apply names: each socket of this user on such a port counts as nginx's."""
+    if not nginx_master_active(paths):
+        return set()
+    if (own := system.procfs.open_sockets(_read_pid(paths))) is not None:
+        return own
+    try:
+        told = {int(p) for p in re.findall(r"^\s*listen \S+:(\d+)", live_config(paths), re.MULTILINE)}
+    except OSError:
+        told = set()
+    applied = read_applied(paths)
+    told |= {p.get("port") for p in [applied.get("console") or {}, *applied.get("proxies", [])]}
+    return {ln.inode for ln in listeners if ln.port in told and ln.uid in (None, os.getuid())}
+
+
+# ::ffff:a.b.c.d as /proc/net/tcp6 writes it: an IPv6 socket bound to that IPv4 address, which it takes.
+_MAPPED_V4 = "0000000000000000ffff0000"
+
+
+def port_taken(bind: str, port: int, listeners, nginx: set) -> str:
+    """Whether a program other than nginx listens where nginx would have to bind `bind`:`port`: on that address, or with
+    a wildcard address on either side. "is"; "may be" for an IPv6 `::` socket, which can take IPv4 too (/proc does not
+    tell); "" for a free port. `nginx`: the inodes that nginx holds (`_nginx_sockets`)."""
+    from .probes.backends import _decode_hex_ip
+    found = ""
     for ln in listeners:
-        if ln.port != int(port):
+        if ln.port != int(port) or ln.inode in nginx:
             continue
-        if not (ln.ip == "::" if ln.family == "ipv6" else ln.ip == bind or "0.0.0.0" in (ln.ip, bind)):
-            continue
-        holders = owners.get(ln.inode)
-        if ln.uid not in (None, os.getuid()) or (holders and nginx_pid not in holders):
-            return True
-    return False
+        mapped = ln.family == "ipv6" and ln.ip.startswith(_MAPPED_V4)
+        ip = _decode_hex_ip(ln.ip[len(_MAPPED_V4):]) if mapped else ln.ip
+        if (ln.family != "ipv6" or mapped) and (ip == bind or "0.0.0.0" in (ip, bind)):
+            return "is"
+        if ip == "::":
+            found = "may be"
+    return found
 
 
 def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_map) -> dict | None:
@@ -650,21 +673,22 @@ def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_ma
     (`port_taken`), else None; None too when the listeners cannot be read. nginx cannot bind such a port, and a reload
     then keeps its whole old config and still reports success.
 
-    port; page: its page id, "" for the console; phrase: what the forms want typed to save another port for it, "" for a
-    listener on this box only; free: the port to offer (`listeners.free_port_near`), else None; whose, search: the
-    sentences that say whose port it is and which one is free; command: the command that saves the free port, or ""."""
+    port; held: "is" or "may be" (in use); page: its page id, "" for the console; phrase: what the forms want typed to
+    save another port for it, "" for a listener on this box only; free: the port to offer (`listeners.free_port_near`),
+    else None; whose, search: the sentences that say whose port it is and which one is free; command: the command that
+    saves the free port, or ""."""
     from . import listeners as _listeners
     from .config import ConfigError
     try:
         live = system.procfs.tcp_listeners()
     except Exception:
         return None
-    owners = system.procfs.socket_owners(_listeners.OWNER_BUDGET_S)
-    master = _read_pid(paths) if nginx_master_active(paths) else None
-    hit = next((w for w in wanted_listeners(cfg, stack_webs) if port_taken(*w[:2], live, owners, master)), None)
+    nginx = _nginx_sockets(system, paths, live)
+    hit = next(((held, *w) for w in wanted_listeners(cfg, stack_webs)
+                if (held := port_taken(*w[:2], live, nginx))), None)
     if hit is None:
         return None
-    _bind, port, page, danger = hit
+    held, _bind, port, page, danger = hit
     phrase = {"none": "", "normal": "enable-remote", "elevated": "enable-remote-danger"}[danger]
     try:
         first, last, free = _listeners.free_port_near(owner_map(), port, live)
@@ -673,8 +697,8 @@ def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_ma
         free, search = None, f"Which port is free is not known: {exc}."
     command = (f"lhpc webserver proxy {page} --port {free}" + (f" --confirm-phrase {phrase}" if phrase else "")
                if page else f"lhpc webserver configure --port {free}") if free else ""
-    return {"port": port, "page": page, "phrase": phrase, "free": free, "search": search, "command": command,
-            "whose": f"{port} is set for {f'the {page} web page' if page else 'the console'}."}
+    return {"port": port, "held": held, "page": page, "phrase": phrase, "free": free, "search": search,
+            "command": command, "whose": f"{port} is set for {f'the {page} web page' if page else 'the console'}."}
 
 
 def _need_auth_map(cfg: WebserverConfig) -> str:

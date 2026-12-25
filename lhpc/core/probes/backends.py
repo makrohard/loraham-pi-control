@@ -84,6 +84,7 @@ class ProcFs(Protocol):
     def tcp_listeners(self) -> list[Listener]: ...
     def owner_pid(self, inode: int, budget_s: float) -> tuple[int | None, bool]: ...
     def socket_owners(self, budget_s: float) -> dict[int, set[int]]: ...
+    def open_sockets(self, pid: int) -> set[int] | None: ...
 
 
 class FileSystem(Protocol):
@@ -621,6 +622,22 @@ class RealProcFs:
             return {}
         return owners
 
+    def open_sockets(self, pid: int) -> set[int] | None:
+        """The inodes of the sockets that process `pid` has open. None: not read. The console's unit lists the files of a
+        process outside it but may not read what they are: its sandbox is a user namespace of its own."""
+        out: set[int] = set()
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/fd/{fd}")
+                except FileNotFoundError:
+                    continue                            # closed since the list was read
+                if target.startswith("socket:["):
+                    out.add(int(target[8:-1]))
+        except OSError:
+            return None
+        return out
+
 
 def _open_sockets(budget_s: float):
     """(inode, pid) of each socket a readable process has open. TimeoutError (an OSError) past the budget."""
@@ -1020,6 +1037,12 @@ class FakeSystem:
 
     def socket_owners(self, budget_s: float) -> dict[int, set[int]]:
         return {} if self.owner_incomplete else {inode: {pid} for inode, pid in self.owners.items()}
+
+    def open_sockets(self, pid: int) -> set[int] | None:
+        # A listener that a test gives no owner is the asked process's own.
+        return None if self.owner_incomplete else {
+            li.inode for li in self.tcp_listeners()
+            if li.uid in (None, os.getuid()) and self.owners.get(li.inode, pid) == pid}
 
     # FileSystem
     def exists(self, path: str) -> bool:

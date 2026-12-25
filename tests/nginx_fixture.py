@@ -15,6 +15,13 @@ PUBLIC = ("0.0.0.0/0",)
 MODES = {LAN: "lan", PUBLIC: "public"}
 
 
+class NotStarted(FakeSystem):
+    """nginx does not run yet: `listeners` are its own, there from the first start of its unit on."""
+
+    def tcp_listeners(self):
+        return super().tcp_listeners() if any(c[-1:] == ["lhpc-nginx.service"] for c in self.calls) else []
+
+
 class Nginx(FakeSystem):
     """`on_reload`: called once, while nginx loads its config. `nginx_t`: the answer of `nginx -t`."""
 

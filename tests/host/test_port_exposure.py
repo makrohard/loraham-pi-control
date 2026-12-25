@@ -592,6 +592,26 @@ def test_home_looks_up_the_sockets_owners_once_for_all_ports(web, tmp_path, monk
     assert all("another process" in s[1] for s in shown) and len(walks) == 1
 
 
+def test_one_process_open_sockets_are_read_or_told_as_not_read(monkeypatch):
+    import errno
+    import socket
+    with socket.socket() as s:
+        assert os.fstat(s.fileno()).st_ino in RealProcFs().open_sockets(os.getpid())
+        assert RealProcFs().open_sockets(4194999) is None                       # no such process: above pid_max
+        gone, denied = OSError(errno.ENOENT, "closed since"), OSError(errno.EACCES, "another user namespace")
+
+        def readlink(path):
+            if path.endswith("/3"):
+                raise fault
+            return "socket:[7]"
+        monkeypatch.setattr(os, "listdir", lambda path: ["3", "4"])
+        monkeypatch.setattr(os, "readlink", readlink)
+        fault = gone
+        assert RealProcFs().open_sockets(777) == {7}
+        fault = denied                                                          # as the console's unit reads nginx
+        assert RealProcFs().open_sockets(777) is None
+
+
 def test_the_socket_table_names_each_sockets_user_and_one_walk_its_processes(monkeypatch):
     import socket
     from lhpc.core.probes import backends

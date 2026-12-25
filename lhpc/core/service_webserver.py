@@ -1972,7 +1972,7 @@ class WebserverOpsMixin:
         (`webserver.port_in_use`), else None. It comes before the config is promoted."""
         if (hit := _ws.port_in_use(self._system, self._paths, cfg, proxies, self._owner_map)) is None:
             return None
-        return ActionResult(False, f"Port {hit['port']} is in use by another program — nothing was applied",
+        return ActionResult(False, f"Port {hit['port']} {hit['held']} in use by another program — nothing was applied",
                             details=[hit["whose"], hit["search"],
                                      "Stop that program or save another port, then try again."],
                             next_commands=[c for c in [hit["command"]] if c], data={"reason": "port-in-use", **hit})
