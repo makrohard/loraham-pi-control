@@ -1738,6 +1738,8 @@ def test_a_new_subnet_reaches_an_access_point_that_networkmanager_starts_by_itse
                 "switch the access point on") in res.summary
     live[:] = [svc.config().firewall.ap_cidr]               # the firewall is applied: the minute watch brings the subnet
     assert nm.on == HOME and svc._network_watch_tick()[0] and nm.profiles[HOTSPOT]["ipv4.addresses"] == later
+    nm.calls.clear()
+    assert svc._network_watch_tick()[0] and nm.did("modify") == []                          # nothing is written again each minute
 
 
 @pytest.mark.parametrize("state", ["runs", "waits", "off"])

@@ -316,8 +316,8 @@ without the question. It goes on in the background and leaves the console's sett
 
 `--ap-cidr` stores the access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP
 profile's address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. The box's Wi-Fi
-takes it at the next AP start (`lhpc network --ap start`, or **Restart the AP** in the panel). It is refused while the
-console lets the old subnet in but not the new one.
+takes it at the next AP start (`lhpc network --ap start`, or **Restart the AP** in the panel). The change is refused while
+the console lets the old subnet in but not the new one.
 
 ```
 lhpc network --ap-cidr 10.43.0.0/24 --confirm-phrase change-ap-subnet   # a private /16 to /28 subnet

@@ -20,8 +20,8 @@
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
-- Changing the AP subnet while the box's own Wi-Fi is on: the Network panel restarts it on the new one, and tries to go
-  back to the old one if that fails
+- Changing the AP subnet is refused while the console would not answer on the new one. While the box's own Wi-Fi is on,
+  the Network panel restarts it there, and tries to go back to the old one if that fails
 - An install or update tries a source download again when it breaks off or no data comes for a while; a build does so
   for Graywolf and the Meshtastic web page
 - The installer says when the web console did not start, and what to do, instead of calling it running
