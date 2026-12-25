@@ -6,6 +6,7 @@ import os
 import select
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -442,6 +443,24 @@ def test_ctrl_c_ends_a_streamed_step(tmp_path, monkeypatch, controlled, moment):
         RealCommandRunner().run_streaming(["sleep", "30"], timeout=30, log_fh=fh, **kw)
     _wait_ended(steps[0])
     assert _dead_or_zombie(steps[0])
+
+
+@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
+@pytest.mark.wallclock("the call's own bounded waits for a real escapee that holds the output")
+def test_an_interrupted_step_no_longer_writes_into_its_log(tmp_path):
+    """The log is the caller's again once the call is over, also when an exception ended it."""
+    log, before = tmp_path / "job.log", set(threading.enumerate())
+
+    def ctrl_c():
+        if log.read_text().strip():                 # the escapee holds the output now
+            raise KeyboardInterrupt
+    try:
+        with open(log, "wb") as fh, pytest.raises(KeyboardInterrupt):
+            RealCommandRunner().run_streaming(["sh", "-c", "setsid sleep 8 & echo $!; sleep 30"], timeout=30, log_fh=fh,
+                                              should_cancel=ctrl_c)
+        assert set(threading.enumerate()) <= before
+    finally:
+        _kill(log.read_text())
 
 
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
