@@ -1421,7 +1421,7 @@ def test_a_backup_refused_by_a_held_lock_says_why(tmp_path, monkeypatch, held):
     r = svc.secrets_backup(str(tmp_path / "b.tar"))
     lead = "Another operation holds the controller's locks; nothing was backed up or restored"
     if held == "config lock":
-        assert (r.ok, r.summary) == (False, f"{lead} (held by another save).")
+        assert (r.ok, r.summary) == (False, "held by another save; nothing was backed up or restored.")
     else:
         assert (r.ok, r.summary) == (False, f"{lead}. Try again shortly.")
 
@@ -1559,3 +1559,17 @@ def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_co
         assert fd.isdigit() and runs[i] == ["gpg", "--homedir", home, "--batch", "--quiet", "--pinentry-mode",
                                             "loopback", "--no-symkey-cache", "--passphrase-fd", fd, *tail], runs[i]
         assert runs[i + 1] == ["gpgconf", "--homedir", home, "--kill", "gpg-agent"], runs
+
+
+@pytest.mark.needs_nonroot
+def test_a_settings_lock_that_does_not_open_is_named_not_reported_busy(tmp_path):
+    root = _root(tmp_path, "a")
+    svc = _seed(root)
+    lock = root / "config" / ".lock"
+    lock.touch()
+    lock.chmod(0)
+    try:
+        r = svc.secrets_backup(str(tmp_path / "b.tar"))
+    finally:
+        lock.chmod(0o600)
+    assert not r.ok and "Permission denied" in r.summary and "Another operation" not in r.summary, r.summary

@@ -168,7 +168,10 @@ def _config_flock(paths: Paths, timeout: float = CONFIG_LOCK_TIMEOUT_S):
         raise ConfigLockHeld(_caller_id())
     # Single safe API: contained path + O_NOFOLLOW open (a symlinked .lock leaf or an
     # escaping parent raises here, blocking mutation rather than being bypassed).
-    fh = runtime_fs.open_lock(paths, lock_path)
+    try:
+        fh = runtime_fs.open_lock(paths, lock_path)
+    except OSError as exc:                  # e.g. a read-only disk: refused as a busy lock is, with the reason
+        raise ConfigLockBusy(f"the settings cannot be written ({exc.strerror or exc})") from exc
     deadline = _time.monotonic() + max(0.0, timeout)
     try:
         while True:

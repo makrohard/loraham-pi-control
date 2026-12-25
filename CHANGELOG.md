@@ -35,6 +35,8 @@
   start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
 - A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
   traceback from `lhpc config`
+- The same for the forms of the web server, its certificates, the web proxies, the firewall, the hardware list and the
+  daemon's values, and for a backup's download
 - A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it; before,
   only after a restart of the stack
 - A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too

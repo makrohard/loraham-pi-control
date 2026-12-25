@@ -43,7 +43,7 @@ from .config import (
 )
 from .model import UP_STATES, web_pages
 from .paths import PathContainmentError
-from .reslock import ResourceBusy
+from .reslock import LockOpenError, ResourceBusy
 from .service_base import ActionResult
 from .service_system import clock_refusal, clock_verified
 from .snapshot_memo import invalidates_snapshot
@@ -63,6 +63,16 @@ PAGE_KINDS = ("graywolf", "meshcom", "meshcore", "meshtastic", "reticulum", "mes
 
 CERT_UNREADABLE = "installed certificate unreadable; not replaced"
 KEY_UNREADABLE = "server key unreadable; not replaced (the way out: lhpc webserver tls-renew)"
+
+_SAVE_ERRORS = (ValidationError, _config.ConfigError, PathContainmentError, OSError)
+
+
+def _not_saved(what: str, exc: Exception) -> ActionResult:
+    """The answer to a save that raised one of `_SAVE_ERRORS`: wrong settings, or settings that cannot be written now
+    (a busy lock, a full or read-only disk)."""
+    if isinstance(exc, (_config.ConfigLockBusy, PathContainmentError, OSError)):
+        return ActionResult(False, f"{what} not saved — {exc}")
+    return ActionResult(False, f"invalid {what}: {exc}")
 
 
 def _san_names(dns, ips) -> tuple:
@@ -370,7 +380,7 @@ class WebserverOpsMixin:
                     _pki.clear_provisional(self._paths)   # a verified re-init supersedes a marker
         except ResourceBusy as exc:
             return self._pki_busy(exc)
-        except _pki.PKIError as exc:
+        except (_pki.PKIError, PathContainmentError, OSError) as exc:
             return ActionResult(False, f"webserver init failed: {exc}")
         if not clock_ok:
             return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL) "
@@ -481,8 +491,8 @@ class WebserverOpsMixin:
                     return ActionResult(False, "cannot open the console without client authentication — unmet "
                                         "requirement(s):", details=[f"  - {m}" for m in missing])
                 _config.save_webserver_config(self._paths, hold_lock=False, **fields)
-        except (ValidationError, _config.ConfigError) as exc:
-            return ActionResult(False, f"invalid webserver config: {exc}")
+        except _SAVE_ERRORS as exc:
+            return _not_saved("webserver config", exc)
         self._invalidate_config()
         return ActionResult(True, "webserver configuration saved (desired; run apply, then verify)",
                             next_commands=["lhpc webserver apply", "lhpc webserver verify"])
@@ -552,8 +562,8 @@ class WebserverOpsMixin:
         else:
             try:
                 _config.save_webserver_config(self._paths, **fields)
-            except (ValidationError, _config.ConfigError) as exc:
-                return ActionResult(False, f"invalid webserver config: {exc}")
+            except _SAVE_ERRORS as exc:
+                return _not_saved("webserver config", exc)
             self._invalidate_config()
             san_notes = (self._expose_add_san_and_reissue(lan_ip, accept_unverified,
                                                           submitted=(e_dns, e_ip))[1]
@@ -1225,8 +1235,8 @@ class WebserverOpsMixin:
                                         "requirement(s):", details=[f"  - {m}" for m in missing])
                 _config.save_stackweb_config(self._paths, key, mode=mode, port=port, scheme=scheme, hold_lock=False,
                                              access_mode=access_mode, allowed_cidrs=cidrs, drop=others)
-        except (ValidationError, _config.ConfigError) as exc:
-            return ActionResult(False, f"invalid web-UI config: {exc}")
+        except _SAVE_ERRORS as exc:
+            return _not_saved("web-UI config", exc)
         self._invalidate_config()
         details = self._stack_web_saved_details(page_id, probe)
         details.append("lhpc webserver apply           # render + validate + reload nginx")
@@ -1347,18 +1357,13 @@ class WebserverOpsMixin:
                                         "requirement(s):",
                                         details=[f"  - {m}"
                                                  for m in dict.fromkeys(missing_all)])
-                try:
-                    _config.save_stackweb_configs(self._paths, {
-                        keys[sid][0]: {"mode": mode, "port": c.port, "scheme": scheme,
-                                       "access_mode": access_mode, "allowed_cidrs": cidrs}
-                        for sid, c in candidates.items()}, hold_lock=False,
-                        drop=[k for ks in keys.values() for k in ks[1:]])
-                except (ValidationError, _config.ConfigError) as exc:
-                    return ActionResult(False, f"invalid web-UI config: {exc}")
-        except _config.ConfigRecoveryRequired as exc:
-            return ActionResult(False, f"web-UI config not saved — {exc}")
-        except _config.ConfigLockBusy as exc:
-            return ActionResult(False, f"web-UI config not saved — {exc}")
+                _config.save_stackweb_configs(self._paths, {
+                    keys[sid][0]: {"mode": mode, "port": c.port, "scheme": scheme,
+                                   "access_mode": access_mode, "allowed_cidrs": cidrs}
+                    for sid, c in candidates.items()}, hold_lock=False,
+                    drop=[k for ks in keys.values() for k in ks[1:]])
+        except _SAVE_ERRORS as exc:
+            return _not_saved("web-UI config", exc)
         self._invalidate_config()
         details = [f"  {sid}: port {c.port}" + ("" if keeps_port[sid]
                                                 else " (assigned default)")
@@ -1415,8 +1420,8 @@ class WebserverOpsMixin:
         else:
             try:
                 _config.save_webserver_config(self._paths, **fields)
-            except (ValidationError, _config.ConfigError) as exc:
-                return ActionResult(False, f"invalid exposure config: {exc}")
+            except _SAVE_ERRORS as exc:
+                return _not_saved("exposure config", exc)
             self._invalidate_config()
             # The LAN address must be in the trusted hosts and in the certificate, or a remote browser gets a 400 and a
             # certificate name mismatch. The call below reads the config afresh: a `cfg` from before the save could drop
@@ -1509,6 +1514,8 @@ class WebserverOpsMixin:
                 return False, ["  PKI operation busy — retry shortly; nothing was saved"]
             return False, [f"  SAN: {ip} could not be added — another PKI operation is in progress; "
                            "run: lhpc webserver tls-renew"]
+        except LockOpenError as exc:                    # e.g. a full disk
+            return False, [f"  the certificate was not changed ({exc})" + ("; nothing was saved" if save else "")]
         lines = [f"  SAN: {ip} added to ip_sans and the server certificate was reissued for it"
                  + (" (fixed provisional window)"
                     if validity is not None else "")]
@@ -1520,7 +1527,10 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_disable_remote(self) -> ActionResult:
-        _config.save_webserver_config(self._paths, bind="127.0.0.1", remote_exposed=False)
+        try:
+            _config.save_webserver_config(self._paths, bind="127.0.0.1", remote_exposed=False)
+        except _SAVE_ERRORS as exc:
+            return _not_saved("webserver config", exc)
         self._invalidate_config()
         return ActionResult(True, "saved: remote access off (bind 127.0.0.1); the console stays reachable "
                             "as before until you apply",
@@ -1542,19 +1552,23 @@ class WebserverOpsMixin:
         if (hit := _ws.port_in_use(self._system, self._paths, _config.WebserverConfig(), (), self._owner_map)) is not None:
             port = console_ports[-1]
             kept = f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
-        # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
-        # console on http could not be reset.
-        _config.save_webserver_config(self._paths, bind="127.0.0.1", port=port, scheme="https",
-                                      access_mode="local-open-remote-auth",
-                                      remote_exposed=False, allowed_cidrs=[])
-        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
-        # block; mode and CIDRs stay for a later enable.
         disabled = []
-        for sid, swc in config.stackweb.items():
-            if swc.enabled:
-                old_ports.setdefault(swc.port, sid)      # nginx may still serve the applied proxy there
-                _config.save_stackweb_config(self._paths, sid, port=0)
-                disabled.append(sid)
+        try:
+            # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
+            # console on http could not be reset.
+            _config.save_webserver_config(self._paths, bind="127.0.0.1", port=port, scheme="https",
+                                          access_mode="local-open-remote-auth",
+                                          remote_exposed=False, allowed_cidrs=[])
+            # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
+            # block; mode and CIDRs stay for a later enable.
+            for sid, swc in config.stackweb.items():
+                if swc.enabled:
+                    old_ports.setdefault(swc.port, sid)      # nginx may still serve the applied proxy there
+                    _config.save_stackweb_config(self._paths, sid, port=0)
+                    disabled.append(sid)
+        except (PathContainmentError, OSError) as exc:      # the settings may be reset in part, nginx has none of it
+            self._invalidate_config()
+            return ActionResult(False, f"reset not finished — {exc}; remote access is not proven off")
         self._invalidate_config()
         config = self.config()
         cfg = config.webserver
@@ -1670,7 +1684,7 @@ class WebserverOpsMixin:
                                               ip_sans=list(cfg.ip_sans), days=cfg.server_cert_days)
         except ResourceBusy as exc:
             return self._pki_busy(exc)
-        except _pki.PKIError as exc:
+        except (_pki.PKIError, PathContainmentError, OSError) as exc:
             return ActionResult(False, f"server certificate renewal failed: {exc}")
         done = f"server certificate renewed (serial {summ['serial']})"
         if serve:
@@ -1785,6 +1799,8 @@ class WebserverOpsMixin:
                 removed = _pki.discard_export(self._paths, label)
         except ResourceBusy as exc:
             return self._pki_busy(exc)
+        except (_pki.PKIError, PathContainmentError, OSError) as exc:
+            return ActionResult(False, f"export not discarded for '{label}': {exc}")
         return ActionResult(True, f"export {'discarded' if removed else 'already absent'} for '{label}'")
 
     def webserver_server_ca_bytes(self) -> bytes | None:

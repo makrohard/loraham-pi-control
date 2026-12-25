@@ -28,7 +28,8 @@ _KEY_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 class LockOpenError(OSError):
-    """A lock file could not be opened or created (e.g. an unwritable lock folder or lock file).
+    """A lock file could not be opened or created (e.g. an unwritable lock folder or lock file), or its owner record
+    not written (a full disk).
     A failure to open the lock does not establish that anyone holds it, so it is not reported as
     "busy". An OSError, so `except OSError` handlers catch it."""
 
@@ -167,11 +168,11 @@ def _publish_owner(paths: Paths, key: str, operation: str, owner: str) -> None:
     operation is one of `_RUNS_WITHOUT_RECORD`."""
     try:
         runtime_fs.write_marker(paths, _owner_path(paths, key), owner)
-    except OSError:
+    except OSError as exc:
         with suppress(OSError):
             runtime_fs.unlink(paths, _owner_path(paths, key))
         if operation not in _RUNS_WITHOUT_RECORD:
-            raise
+            raise LockOpenError(exc.errno, f"lock {key!r}: {exc.strerror or exc}") from exc
 
 
 @contextmanager

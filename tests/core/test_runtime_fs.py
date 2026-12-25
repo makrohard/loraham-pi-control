@@ -959,13 +959,13 @@ def test_config_atomic_write_rejects_symlink_leaf(tmp_path):
 
 def test_config_lock_rejects_symlink_leaf(tmp_path):
     import os, pytest as _pt
-    from lhpc.core.config import config_lock
+    from lhpc.core.config import ConfigLockBusy, config_lock
     from lhpc.core.paths import Paths
     (tmp_path / "config").mkdir()
     outside = tmp_path / "outside.lock"
     outside.write_text("")
     os.symlink(outside, tmp_path / "config" / ".lock")     # symlinked lock leaf
-    with _pt.raises(OSError):
+    with _pt.raises(ConfigLockBusy):                       # refused as a busy lock is
         with config_lock(Paths(runtime_root=tmp_path)):
             pass
 

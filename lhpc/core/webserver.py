@@ -7,6 +7,7 @@ something is active: that comes from the evidence file and from /proc. `service_
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import ipaddress
 import json
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 
 from . import commands, exposure_hints, pki
 from .config import WebserverConfig
-from .paths import Paths
+from .paths import PathContainmentError, Paths
 
 # Fixed runtime-owned locations (never user-controlled).
 WAITRESS_SOCK = ("state", "run", "lhpc-web.sock")
@@ -1053,17 +1054,21 @@ def validate_config(system, conf_path: str) -> tuple:
 
 
 def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()) -> tuple:
-    """Render the config to the staged path and check it with `nginx -t`: (ok, message, staged path). The live config is
-    not touched: the caller puts the staged one in its place with `promote_config`."""
+    """Render the config to the staged path and check it with `nginx -t`: (ok, message, staged path). A config that
+    cannot be written is not ok. The live config is not touched: the caller puts the staged one in its place with
+    `promote_config`."""
     from . import runtime_fs
-    # nginx makes each `*_temp_path` with a single-level mkdir and writes its pid and logs under the runtime root.
-    # Without the parents `nginx -t` fails: `[emerg] mkdir() ".../state/run/nginx/body" failed`.
-    runtime_fs.mkdir(paths, "state", "run", "nginx")
-    runtime_fs.mkdir(paths, "logs")
-    # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
-    runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
     staged = paths.under(*NGINX_CONF_STAGED)
-    runtime_fs.atomic_write(paths, staged, render_nginx_config(paths, cfg, stack_webs), mode=0o644)
+    try:
+        # nginx makes each `*_temp_path` with a single-level mkdir and writes its pid and logs under the runtime root.
+        # Without the parents `nginx -t` fails: `[emerg] mkdir() ".../state/run/nginx/body" failed`.
+        runtime_fs.mkdir(paths, "state", "run", "nginx")
+        runtime_fs.mkdir(paths, "logs")
+        # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
+        runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
+        runtime_fs.atomic_write(paths, staged, render_nginx_config(paths, cfg, stack_webs), mode=0o644)
+    except (OSError, PathContainmentError) as exc:                  # e.g. a full disk
+        return False, f"the nginx config could not be written: {exc}", staged
     ok, msg = validate_config(system, str(staged))
     return ok, msg, staged
 
@@ -1231,10 +1236,11 @@ def write_evidence(paths: Paths, evidence: dict) -> None:
 
 
 def store_checks(paths: Paths, evidence: dict) -> dict:
-    """Store what a verify found. The applied record in the file stays, also one that is newer than `evidence`."""
-    with live_lock(paths):
+    """Store what a verify found. The applied record in the file stays, also one that is newer than `evidence`. On a
+    full or read-only disk nothing is stored and the caller still gets its answer."""
+    kept = {k: v for k, v in evidence.items() if k != "applied_snapshot"}
+    with contextlib.suppress(OSError), live_lock(paths):
         applied = read_evidence(paths).get("applied_snapshot")
-        kept = {k: v for k, v in evidence.items() if k != "applied_snapshot"}
         if applied is not None:
             kept["applied_snapshot"] = applied
         write_evidence(paths, kept)
