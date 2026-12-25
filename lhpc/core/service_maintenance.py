@@ -1355,6 +1355,8 @@ class MaintenanceOpsMixin:
             return _r
         if target == web_client.COMPONENT:     # a fetched release by selector
             return web_client.install(self, source, apply=apply)
+        if target == version_pin.TOOL:
+            return version_pin.update_tool(self, source, apply)
         if target and self.graywolf_upstream_state(target):
             return version_pin.update_release(self, target, source, apply, build)
         # ---- BINARY channel dispatch ----------------------------------------------------
@@ -2007,6 +2009,7 @@ class MaintenanceOpsMixin:
                 # The kept shared paths: without this stack in the record the last user's uninstall can remove the
                 # source.
                 ok = self._depart_kept_paths(kept, target_ids, out) and ok
+                version_pin.forget_removed(self)
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except SourceTxnBlocked as blocked:

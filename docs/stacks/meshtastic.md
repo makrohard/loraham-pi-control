@@ -11,7 +11,7 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | Run | `build/tools/meshtasticd/meshtasticd -c <runtime>/config/files/<rid>/meshtasticd.yaml -d <runtime>/state/<rid>/meshtasticd` |
 | Endpoints | TCP API `:4403` · web UI `:9443` on r1, each + 133 per further radio (r2: 4536 / 9576), written into the instance's config (`General.APIPort`, `Webserver.Port`) (HTTPS; rootless cannot bind 443) — both bind all interfaces with no auth; containment: [firewall](../firewall.md#what-actually-listens) |
 | Config | `<runtime>/config/files/<rid>/meshtasticd.yaml`, one per instance, regenerated from `lhpc/data/bases/meshtasticd.yaml` at every start (LoRa pins from the radio's board preset, else its band; web root, TLS paths, log level) |
-| Artifacts | `build/tools/meshtasticd/meshtasticd`, the web UI at `build/tools/meshtastic-web/web`, the managed CLI venv `build/tools/meshtastic-cli/.venv` (`meshtastic`, and `pycryptodomex` for the RF-log decoder, each at the version the manifest pins) |
+| Artifacts | `build/tools/meshtasticd/meshtasticd`, the web UI at `build/tools/meshtastic-web/web`, the managed CLI venv `build/tools/meshtastic-cli/.venv` (`meshtastic`, and `pycryptodomex` for the RF-log decoder, each at the version the manifest pins, `meshtastic` also at [your own](#command-line-lhpc-meshtastic)) |
 | Resources | backend `spi`: `loraham.radio.{radio:868}` + `{radio:433}` exclusive · `spi.bus.0.unlocked` exclusive; backend `daemon`: `loraham.daemon-socket.{radio:868}` + `{radio:433}` consumer, the bridge's `tcp.port.<bridge>` exclusive (24380 on r1, + 133 per further radio) · both: `tcp.port.<api>` + `.<web>` exclusive (4403 / 9443 on r1) |
 | System | both backends: the packaged root `meshtasticd.service` must be disabled (`sudo systemctl disable --now meshtasticd`) · backend `spi`: the SPI device of the [SPI policy](../architecture.md#radios-bands-and-resource-claims) ([deps](../cli.md#deps)), `spi` + `gpio` group membership |
 | Install channel | **binary** by default (then the web client, `binary`, in the same run); `--source pinned\|dev\|stable` builds natively. Policy: [provenance](../provenance.md#the-binary-channel) |
@@ -138,6 +138,11 @@ Position comes from the global setting ([GPS](../gps.md)); `use_gps` only opts t
 passthrough (`lhpc meshtastic --help` shows the upstream reference). With two instances running, name one:
 `lhpc meshtastic@r2 --info` talks to meshtastic@r2's node. Home lists it as the
 on-demand component *Meshtastic CLI*; it is never auto-started.
+
+It comes with Meshtastic, at the version LHPC pins. `lhpc update meshtastic-cli --source manual --yes` installs the version
+you pinned instead, `--source pinned` brings LHPC's back; a bare `lhpc update meshtastic-cli` and an update of Meshtastic
+keep the choice. Meshtastic must be stopped; it is not built or downloaded again. pip checks the download against PyPI's
+own checksum. LHPC's refusals below are written for the version it pins.
 
 ```text
 lhpc meshtastic --info

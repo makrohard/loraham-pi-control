@@ -12,10 +12,18 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import secrets
 
-from . import reslock, runtime_fs, stable_lane, validators
+from . import instances, reslock, runtime_fs, stable_lane, validators
 from .paths import PathContainmentError
-from .service_base import ActionResult
+from .service_base import (
+    TXN_BLOCKED_REMEDY,
+    ActionResult,
+    AdmissionRefused,
+    SourceTxnBlocked,
+    admission_refusal,
+    busy_remedy,
+)
 
 LANE = "manual"
 GRAYWOLF, WEB, TOOL, SIDEBAND = "graywolf", "meshtastic-web", "meshtastic-cli", "sideband"
@@ -125,6 +133,14 @@ def leave(paths, cid: str) -> None:
         _write(paths, cid, None)
 
 
+def forget_removed(svc) -> None:
+    """After an uninstall: a part that went with it is installed again on its usual lane. The web client and Graywolf stay on
+    the box, and on their lane; `clean` removes them."""
+    here = {TOOL: tool_version(svc._paths), SIDEBAND: svc._source_present(manifest_part(svc, SIDEBAND))}
+    for cid in (cid for cid, installed in here.items() if not installed):
+        leave(svc._paths, cid)
+
+
 def _write(paths, cid: str, entry) -> None:
     with reslock.operation_lock(paths, "version-pins", "write", cid, blocking=True):
         rec = {**in_effect(paths), cid: entry}
@@ -207,10 +223,9 @@ def _at(comp, cid: str, entry: dict):
 
 def wanted(svc, cid: str) -> tuple[str, str]:
     """(the number that the lane Manual installs for `cid`, where it is from): the saved pin, else Known working's."""
-    comp = manifest_part(svc, cid)
-    if own := number_of(svc.config(), comp):
+    if own := number_of(svc.config(), manifest_part(svc, cid)):
         return own, "your pin"
-    return known_working(comp, cid), "no pin set: Known working"
+    return known_working(manifest_part(svc, _CARRIER.get(cid, cid)), cid), "no pin set: Known working"
 
 
 def behind(svc, cid: str, installed: str) -> bool | None:
@@ -272,3 +287,76 @@ def update_release(svc, target: str, source: str, apply: bool, build: bool) -> A
         details=["  the pinned release: --source binary; the newest upstream release: --source stable; your own pin: "
                  "--source manual"],
         next_commands=[f"lhpc update {target} --source {s} --yes" for s in (svc.BINARY_CHANNEL, "stable")])
+
+
+# ---- the Meshtastic command line tool alone -----------------------------------------------------
+
+def tool_version(paths) -> str:
+    """The version of the managed command line tool, from its package record; "" when it is not installed."""
+    site = paths.under("build", "tools", "meshtastic-cli", ".venv", "lib")
+    return next((d.name[len("meshtastic-"):-len(".dist-info")]
+                 for d in sorted(site.glob("python3*/site-packages/meshtastic-*.dist-info"))), "")
+
+
+def update_tool(svc, source: str, apply: bool) -> ActionResult:
+    """`lhpc update meshtastic-cli`: the tool goes to the user's pin on `manual`, else to Known working. Meshtastic itself,
+    installed from Binary or built, stays as it is."""
+    from .binary_install import read_journal
+    source = source or (LANE if TOOL in in_effect(svc._paths) else "pinned")
+    cmd = f"lhpc update {TOOL} --source {source} --yes"
+    comp = manifest_part(svc, TOOL)
+    if source not in (LANE, "pinned", svc.BINARY_CHANNEL):
+        return ActionResult(False, f"{comp.name} has no '{source}' version: it is Known working (pinned) or your own pin "
+                                   "(manual).", next_commands=[f"lhpc update {TOOL} --source {s} --yes" for s in ("pinned", LANE)])
+    if not svc.is_installed(_CARRIER[TOOL]) and read_journal(svc._paths)[1] == "absent":     # else: undone first, below
+        return _no_meshtastic(comp)
+    if source == LANE:
+        return install(svc, TOOL, apply, lambda: _reinstall_tool(svc, cmd))
+    if not apply:
+        carrier = manifest_part(svc, _CARRIER[TOOL])
+        return ActionResult(True, f"Plan: install {comp.name} {known_working(carrier, TOOL)} (Known working).",
+                            next_commands=[cmd], data={"changes": 1})
+    return build_at(svc, TOOL, None, lambda: _reinstall_tool(svc, cmd))
+
+
+def _no_meshtastic(comp) -> ActionResult:
+    return ActionResult(False, f"{comp.name} comes with Meshtastic, which is not installed.",
+                        next_commands=[f"lhpc install {_CARRIER[TOOL]} --yes"])
+
+
+def _reinstall_tool(svc, cmd: str) -> ActionResult:
+    """The tool's own build steps, inside the transaction of a binary install (binary_install.py): the previous folder is
+    put back when a step fails, and by the next run after a stop in the middle."""
+    from . import binary_install as bi
+    stack, name = _CARRIER[TOOL], manifest_part(svc, TOOL).name
+    sources = sorted({manifest_part(svc, stack).source.path, *svc._binary_source_paths(stack)})
+    try:
+        with (svc._admission_guard("update", TOOL), svc._config_stable(exclusive=True),
+              svc._source_operation_guard(sources, op="update")):
+            if running := svc._binary_running_components(stack):
+                return ActionResult(False, f"{name} was not changed: Meshtastic is running and uses it.",
+                                    details=[f"  running: {', '.join(running)} — stop them first"],
+                                    next_commands=[f"lhpc stack stop {k} --yes" for k in instances.stop_keys(svc, stack)])
+            ok, why = svc.binary_recover(sources_locked=True)
+            receipt, unread = svc._receipt_backup(stack) if ok else (None, "")
+            if why := unread or ("" if ok else why):
+                return svc._binary_blocked(stack, why)
+            if not svc.is_installed(stack):
+                return _no_meshtastic(manifest_part(svc, TOOL))
+            txn = secrets.token_hex(8)
+            bi.open_txn(svc._paths, stack, txn, old_receipt=receipt)
+            try:
+                svc._binary_provision(stack, None, (), txn)
+                if not bi.commit(svc._paths):
+                    raise bi.BinaryInstallError("could not finish the install — check state/binary/install.journal.json")
+            except BaseException:
+                svc.binary_recover(sources_locked=True)
+                raise
+    except AdmissionRefused as refused_:
+        return admission_refusal(refused_)
+    except (reslock.ResourceBusy, SourceTxnBlocked) as busy:
+        return ActionResult(False, f"{name} was not changed: {busy}", next_commands=[cmd],
+                            details=[TXN_BLOCKED_REMEDY if isinstance(busy, SourceTxnBlocked) else busy_remedy(busy)])
+    except (bi.BinaryInstallError, OSError, PathContainmentError) as exc:
+        return ActionResult(False, f"{name} was not changed: {exc}", next_commands=[cmd])
+    return ActionResult(True, f"Installed {name} {tool_version(svc._paths)}.", next_commands=[f"lhpc status {stack}"])

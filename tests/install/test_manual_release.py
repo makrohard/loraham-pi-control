@@ -1,14 +1,16 @@
-"""Graywolf and the Meshtastic web client on the lane Manual, through `lhpc update <part> --source <lane> --yes`.
+"""Graywolf, the Meshtastic web client and the Meshtastic command line tool on the lane Manual, through `lhpc update <part> --source <lane> --yes`.
 
-The fetch scripts are replaced by what they leave on the box, the answers of GitHub by recorded ones; the build around them
-is the real one."""
+The fetch scripts and pip are replaced by what they leave on the box, the answers of GitHub and PyPI by recorded ones; the
+build around them is the real one."""
+import dataclasses
 import json
 import shutil
 
 import pytest
 
 from lhpc.adapters.cli import main as cli_main
-from lhpc.core import stackupdates, version_pin, web_client
+from lhpc.core import binary_receipt as binary_receipt_mod
+from lhpc.core import binary_install, stackupdates, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -16,17 +18,18 @@ from lhpc.core.services import ControllerService
 
 SHA = "c" * 64
 OWN, OTHER, GONE = "9.1.1", "9.2.0", "9.9.9"        # versions no manifest names
-PARTS = ["graywolf", "meshtastic-web"]
+PARTS = ["graywolf", "meshtastic-web", "meshtastic-cli"]
+VENV = "build/tools/meshtastic-cli/.venv"
 
 
 @pytest.fixture
-def box(tmp_path, monkeypatch, capsys):
+def box(tmp_path, monkeypatch, capsys, binary_receipt):
     (tmp_path / "config").mkdir()
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
 
     class Box:
         def __init__(self):
-            self.fetched, self.fails, self.asked = [], False, []
+            self.fetched, self.fails, self.asked, self.in_the_middle = [], False, [], lambda: None
             self.svc = ControllerService(system=RealSystem(), paths=Paths(runtime_root=tmp_path))
 
         def pin(self, part, number):
@@ -41,21 +44,28 @@ def box(tmp_path, monkeypatch, capsys):
             return rc == 0
 
         def known(self, part):
-            return version_pin.known_working(version_pin.manifest_part(self.svc, part), part)
+            carrier = "meshtastic" if part == "meshtastic-cli" else part
+            return version_pin.known_working(version_pin.manifest_part(self.svc, carrier), part)
 
         def installed(self, part):
             if part == "graywolf":
                 return self.svc.fetched_version_state(part)["installed"]
+            if part == "meshtastic-cli":
+                return version_pin.tool_version(self.svc._paths)
             return web_client.read_provenance(self.svc._paths).get("web_version", "")
 
         def built(self, part):
+            if part == "meshtastic-cli":                       # its app stays the same intact, built binary install
+                return (self.svc.binary_receipt_state("meshtastic")[0] == "valid"
+                        and "meshtastic" not in self.svc.unbuilt_components("meshtastic"))
             return self.svc.is_built(self.svc.stack(self.svc.stack_of(part)).component(part))
 
         def lane(self, part):
-            if part == "graywolf":
+            if part != "meshtastic-web":
                 return self.svc.stack_lane(part)
             return web_client.selector(web_client.read_provenance(self.svc._paths))
     b = Box()
+    binary_receipt(b.svc, "meshtastic", commits=dict.fromkeys(b.svc.binary_spec("meshtastic").covers, "a" * 40))
     monkeypatch.setattr(cli_main, "ControllerService", lambda *a, **k: b.svc)
 
     def run(self, argv, timeout, cwd=None, env=None):
@@ -66,12 +76,28 @@ def box(tmp_path, monkeypatch, capsys):
         if argv[0] != "curl":
             return CommandResult(1, "", "")
         b.asked.append(argv[-1])
-        number = next((n for n in (OWN, OTHER) if f"/v{n}" in argv[-1]), "")
-        body = (json.dumps({"assets": [{"name": "build.tar", "digest": f"sha256:{SHA}"}]}) if "/meshtastic/web/" in argv[-1]
+        number = next((n for n in (OWN, OTHER) if f"/v{n}" in argv[-1] or argv[-1].endswith(f"/meshtastic/{n}/json")), "")
+        body = ('{"urls": [{}]}' if "pypi.org" in argv[-1] else json.dumps({"assets": [{"name": "build.tar", "digest": f"sha256:{SHA}"}]}) if "/meshtastic/web/" in argv[-1]
                 else f"{SHA}  graywolf_{number}_arm64.deb\n")
         return CommandResult(0, f"{body}\n200" if number else "\n404", "")
 
+    def pip(argv):
+        venv = tmp_path / VENV
+        if argv[1:3] == ["-m", "venv"]:
+            (venv / "bin").mkdir(parents=True)
+            return CommandResult(0, "", "")
+        b.fetched.append(tuple(argv[-2:]))
+        b.in_the_middle()
+        if b.fails:
+            return CommandResult(1, "", "could not find a version")
+        (venv / "lib/python3.13/site-packages" / f"meshtastic-{argv[-2].partition('==')[2]}.dist-info").mkdir(parents=True)
+        (venv / "bin/meshtastic").write_text("#!/bin/sh\necho ok\n")
+        (venv / "bin/meshtastic").chmod(0o755)
+        return CommandResult(0, "", "")
+
     def fetch(argv, env):
+        if VENV in " ".join(argv):
+            return pip(argv)
         b.fetched.append((*argv[3:], (env or {}).get("GRAYWOLF_BASE_URL")) if "graywolf" in argv[1] else tuple(argv[3:]))
         if b.fails:
             return CommandResult(1, "", "curl: (6) could not resolve host")
@@ -99,7 +125,8 @@ def test_the_lane_manual_installs_the_pin_and_known_working_without_one(box, par
     assert box.update(part) and box.installed(part) == known                  # saved, but the lane was not chosen
     assert box.update(part, "manual"), box.said
     assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
-    assert box.fetched == [(OWN, "--from-upstream", "") if part == "graywolf" else (OWN, SHA)]
+    assert box.fetched == [{"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
+                            "meshtastic-cli": (f"meshtastic=={OWN}", "pycryptodomex==3.24.2")}[part]]
     assert f"{OWN} (your pin)" in box.said
     box.pin(part, OTHER)
     assert box.update(part) and (box.installed(part), box.lane(part)) == (OTHER, "manual")        # a plain update: the pin
@@ -127,7 +154,7 @@ def test_a_failed_update_leaves_the_part_its_lane_and_its_number(box, part, lane
     assert (box.installed(part), box.lane(part), version_pin.in_effect(box.svc._paths)) == before
     if lane == "manual" and fails == "gone":
         assert f"has no version {GONE}" in box.said and box.fetched == [] and box.built(part)
-    if part == "graywolf":
+    if part != "meshtastic-web":
         assert box.built(part)                    # the web client's one marker goes with the first step of any build
 
 
@@ -190,9 +217,7 @@ def test_the_web_client_row_shows_the_pin_of_its_line(box):
     assert f"web client {OWN} (manual, behind; pin {OTHER})" in web_client.status(box.svc)
 
 
-def test_an_update_of_meshtastics_binary_brings_the_web_client_to_its_pin(box, binary_receipt):
-    commits = dict.fromkeys(box.svc.binary_spec("meshtastic").covers, "a" * 40)
-    binary_receipt(box.svc, "meshtastic", commits=commits)
+def test_an_update_of_meshtastics_binary_brings_the_web_client_to_its_pin(box):
     box.pin("meshtastic-web", OWN)
     assert box.update("meshtastic-web", "manual")
     box.pin("meshtastic-web", OTHER)
@@ -210,3 +235,60 @@ def test_a_cleaned_app_is_installed_again_on_its_usual_lane(box, part):
     assert box.svc.clean(box.svc.stack_of(part), apply=True, purge=True).ok
     assert version_pin.in_effect(box.svc._paths) == {}
     assert box.svc.config().pins[part] == OWN                                 # the saved pin stays
+
+
+def _stopped_in_the_middle(box, tmp_path, monkeypatch):
+    """A copy of the box as it stands while pip runs: what a power cut leaves."""
+    copy = tmp_path.with_name(tmp_path.name + "-cut")
+    box.in_the_middle = lambda: shutil.copytree(tmp_path, copy, symlinks=True)
+    assert box.update("meshtastic-cli", "manual")
+    shutil.rmtree(tmp_path)
+    copy.rename(tmp_path)
+    box.in_the_middle = lambda: None
+    box.svc = ControllerService(system=RealSystem(), paths=Paths(runtime_root=tmp_path))
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_an_update_of_the_tool_that_was_stopped_is_finished_or_undone_by_the_next_one(box, tmp_path, monkeypatch, fails):
+    assert box.update("meshtastic-cli")
+    known = box.installed("meshtastic-cli")
+    box.pin("meshtastic-cli", OWN)
+    _stopped_in_the_middle(box, tmp_path, monkeypatch)
+    assert box.installed("meshtastic-cli") == ""
+    box.fails = fails
+    assert box.update("meshtastic-cli") is not fails, box.said
+    assert box.installed("meshtastic-cli") == (known if fails else OWN) and box.built("meshtastic-cli")
+    assert not (tmp_path / "state/binary/install.journal.json").exists()
+
+
+def test_the_tool_waits_while_meshtastic_runs_and_has_two_versions_only(box, monkeypatch):
+    assert box.update("meshtastic-cli")
+    monkeypatch.setattr(ControllerService, "_binary_running_components", lambda self, sid: ["meshtastic"])
+    assert not box.update("meshtastic-cli") and "stop them first" in box.said and box.fetched == []
+    for lane in ("dev", "stable"):
+        assert not box.update("meshtastic-cli", lane) and "your own pin" in box.said
+
+
+def test_the_tool_is_not_installed_without_meshtastic(box, monkeypatch):
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, sid: False)
+    assert not box.update("meshtastic-cli") and "lhpc install meshtastic --yes" in box.said and box.fetched == []
+
+
+def test_the_tool_is_not_installed_after_a_first_install_of_meshtastic_that_was_stopped(box):
+    binary_install.open_txn(box.svc._paths, "meshtastic", "ab" * 8)           # no earlier receipt: there was no Meshtastic
+    assert not box.update("meshtastic-cli") and "lhpc install meshtastic --yes" in box.said and box.fetched == []
+    assert binary_install.read_journal(box.svc._paths)[1] == "absent"
+
+
+def test_an_uninstalled_app_takes_the_lane_of_its_tool_with_it(box):
+    for part in PARTS:
+        box.pin(part, OWN)
+        assert box.update(part, "manual")
+    receipt = box.svc.binary_receipt_state("meshtastic")[1]          # a real install owns the tool's folder
+    binary_receipt_mod.write_receipt(box.svc._paths, dataclasses.replace(receipt, owned_dirs=("build/tools/meshtastic-cli",)))
+    version_pin.forget_removed(box.svc)                              # the last step of every uninstall, here of another app
+    assert box.lane("meshtastic-cli") == "manual"
+    res = box.svc.uninstall("meshtastic", apply=True)
+    assert res.ok, res.details
+    assert box.installed("meshtastic-cli") == ""
+    assert sorted(version_pin.in_effect(box.svc._paths)) == ["graywolf", "meshtastic-web"]     # both are still there

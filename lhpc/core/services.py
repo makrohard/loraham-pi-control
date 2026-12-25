@@ -1832,8 +1832,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         # A component id: say which stack owns it, as `install` takes a whole stack.
         owner = self.stack_of(stack_id)
         if owner and owner != stack_id:
-            # updates on its own: a managed source, or the web client's selector
-            updatable = self.stack(owner).component(stack_id).source is not None or stack_id == web_client.COMPONENT
+            # updates on its own: a managed source or a downloaded release
+            updatable = self.stack(owner).component(stack_id).source is not None or version_pin.is_numbered(stack_id)
             details, nxt = build_plan.component_pointers(owner, stack_id, updatable)
             return ActionResult(False, f"'{stack_id}' is a component of the '{owner}' stack, not a stack.",
                                 details=details, next_commands=nxt)
