@@ -31,6 +31,8 @@
   saying "applied" while nginx kept its old settings, or taking nginx and the console down
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
+- Home's network row shows the Wi-Fi in use beside a cable without an address or a phone on USB, instead of
+  "Wired connection 1 ()"; a phone alone shows as USB, not Eth
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
 - Changing the AP subnet is refused while the console would not answer on the new one. While the box's own Wi-Fi is on,
   the Network panel restarts it there, and tries to go back to the old one if that fails

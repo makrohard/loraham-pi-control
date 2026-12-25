@@ -854,31 +854,30 @@ _UNMANAGED_CABLE = {"kind": "cable", "device": "eth0", "network": "", "address":
 
 @pytest.mark.parametrize("view, pill, pill_class, text", [
     # wired uplink wins over Wi-Fi (and over the own AP)
-    ({"mode": "client", "active": _CLIENT,
-      "ethernet": {"name": "Wired", "device": "eth0", "address": "192.168.1.9/24"}},
-     "Eth", "pill pill-ok", "Wired (192.168.1.9/24)"),
-    ({"mode": "client", "active": _CLIENT, "ethernet": {}},
+    ({"mode": "client", "active": _CLIENT, "uplink": {**_UNMANAGED_CABLE, "network": "Wired"}},
+     "Eth", "pill pill-ok", "Wired (192.0.2.9/24)"),
+    ({"mode": "client", "active": _CLIENT},
      "Wi-Fi", "pill", "Suche... (192.168.178.106/24)"),
-    ({"mode": "ap", "ap_ssid": "zero2w-ref", "ethernet": {},
+    ({"mode": "ap", "ap_ssid": "zero2w-ref",
       "active": {"name": "lhpc-ap", "address": "10.42.0.1/24", "device": "wlan0"}},
      "AP", "pill pill-ok", "zero2w-ref (10.42.0.1/24)"),
-    ({"mode": "off", "active": {}, "ethernet": {}},
+    ({"mode": "off", "active": {}},
      "none", "pill", "no active network"),
     # neither a cable nor Wi-Fi that NetworkManager knows: the devices themselves (net_devices.py)
-    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": {"kind": "cable", "device": "eth0", "network": "", "address": "192.0.2.9/24"}},
+    ({"mode": "off", "active": {}, "uplink": {"kind": "cable", "device": "eth0", "network": "", "address": "192.0.2.9/24"}},
      "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
-    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": {"kind": "modem", "device": "wwan0", "network": "", "address": "10.64.3.7/30"}},
+    ({"mode": "off", "active": {}, "uplink": {"kind": "modem", "device": "wwan0", "network": "", "address": "10.64.3.7/30"}},
      "Modem", "pill pill-ok", "wwan0 (10.64.3.7/30)"),
-    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": None,
+    ({"mode": "off", "active": {}, "uplink": None,
       "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
      "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
     # the order holds for the ones NetworkManager does not manage too
-    ({"mode": "client", "active": _CLIENT, "ethernet": {}, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
-    ({"mode": "ap", "active": _CLIENT, "ethernet": {}, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
-    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "modem", "device": "wwan0"},
+    ({"mode": "client", "active": _CLIENT, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "ap", "active": _CLIENT, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "off", "active": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "modem", "device": "wwan0"},
       "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
      "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
-    ({"mode": "off", "active": {}, "ethernet": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "bluetooth", "device": "bnep0"}},
+    ({"mode": "off", "active": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "bluetooth", "device": "bnep0"}},
      "Bluetooth", "pill pill-ok", "bnep0 (192.0.2.9/24)"),
 ])
 def test_dashboard_network_row_pill_and_text(tmp_path, web, monkeypatch, view, pill, pill_class, text):

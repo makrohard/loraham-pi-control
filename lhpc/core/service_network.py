@@ -114,7 +114,7 @@ class NetworkOpsMixin:
     def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "") -> dict:
         """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
         when it is on, or the one with the uuid or on the card `only`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
-        so the Wi-Fi and the wired row come from one answer. {} and an empty address can also mean that NetworkManager
+        when it needs that answer too. {} and an empty address can also mean that NetworkManager
         gave no answer: `ap_network.active` tells the two apart."""
         rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
         rows = [p for p in map(self._nm_split, out.splitlines() if rc == 0 else ())
@@ -126,22 +126,6 @@ class NetworkOpsMixin:
             act["address"] = self._nm_values(out)[0] if rc == 0 else ""
             act["address_read"] = rc == 0
         return act
-
-    def _nm_ethernet(self, listed=None) -> dict:
-        """The active wired connection as {name, device, address}, or {} (the dashboard's
-        Network row: a wired uplink is shown in preference to Wi-Fi). `listed`: as `_nm_active`."""
-        rc, out = listed or self._nmcli(self._NM_ACTIVE)[:2]
-        eth: dict = {}
-        if rc == 0:
-            for line in out.splitlines():
-                parts = self._nm_split(line)
-                if len(parts) >= 4 and parts[2] == "802-3-ethernet":
-                    eth = {"name": parts[1], "device": parts[3]}
-                    break
-        if eth:
-            rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show", eth["device"]])
-            eth["address"] = self._nm_values(out)[0] if rc == 0 else ""
-        return eth
 
     # ---- gates -----------------------------------------------------------------------
 
@@ -345,14 +329,13 @@ class NetworkOpsMixin:
 
             from . import deps as deps_mod
             view["install"] = deps_mod.network_rule_install_cmd(getpass.getuser())
-        act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2])   # one answer, both rows
+        act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2])   # one answer, also for in_use
         view["mode"] = "ap" if name and act.get("name") == name else "client" if act else "off"
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view |= {"ap_cidr": ap_network.effective(self), "ap_cidr_confirm": ap_network.AP_CIDR_CONFIRM,     # the panel's fields
                  "same_range": ap_network.same_range(self, view)}
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
-        view["ethernet"] = self._nm_ethernet(listed)
         view["ap_ssid"] = ""
         if name:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", name])

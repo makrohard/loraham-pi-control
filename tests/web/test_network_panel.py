@@ -19,7 +19,7 @@ def _row(kind, device, address="", link="1", network="", label=""):
 
 
 def _view(**over):
-    return {"home": False, "read": True, "authorized": True, "mode": "off", "active": {}, "ethernet": {}, "stored": [],
+    return {"home": False, "read": True, "authorized": True, "mode": "off", "active": {}, "stored": [],
             "hostname": "shack-pc", "ap": "lhpc-ap" if over.get("home") else "", "cuts": {}, "outcome": {}, "scan": [], "pending": False, "devices": [], "card": "wlan0", "can": "ok",
             "uplink": None, "ap_ssid": "", "ap_cidr": "10.42.0.0/24", "ap_cidr_confirm": "change-ap-subnet",
             "looks": [c for c in over.get("stored", []) if c.get("autoconnect") and not c.get("active")], **over}

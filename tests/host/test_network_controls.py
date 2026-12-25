@@ -1321,40 +1321,35 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
         assert order == [] and not svc._net_outcome_path().exists(), bad
 
 
-def test_network_view_reports_the_wired_link_and_the_ap_ssid(tmp_path):
-    # The dashboard's Network row: an active 802-3-ethernet connection (with its address) and,
-    # on the own AP, the AP's SSID (the profile name "lhpc-ap" is not what a phone sees).
+def test_network_view_reports_the_ap_ssid(tmp_path):
+    # On the own AP the dashboard's Network row shows its SSID: the profile name "lhpc-ap" is not what a phone sees.
     svc = _svc(tmp_path)
     _fake_nmcli(svc, {**_std_replies(active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n"
                                             "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n"),
                       "802-11-wireless.ssid connection show lhpc-ap": (0, "zero2w-ref\n", "")})
     nv = svc.network_view()
     assert nv["mode"] == "ap" and nv["ap_ssid"] == "zero2w-ref"
-    assert nv["ethernet"] == {"name": "Wired connection 1", "device": "eth0",
-                              "address": "10.42.0.1/24"}      # the fake answers one address
 
 
-def test_network_view_shows_the_first_address_of_each_link(tmp_path):
-    # `nmcli -g IP4.ADDRESS` joins a link's addresses with " | " on one line: each row shows the first.
+def test_network_view_shows_the_first_address_of_the_wifi(tmp_path):
+    # `nmcli -g IP4.ADDRESS` joins a link's addresses with " | " on one line.
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
                                          "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n",
                                   addr="192.0.2.66/24 | 198.51.100.7/24\n"))
     nv = svc.network_view()
     assert nv["active"]["address"] == "192.0.2.66/24"
-    assert nv["ethernet"]["address"] == "192.0.2.66/24"
 
 
-def test_network_view_without_a_wired_link(tmp_path):
+def test_network_view_on_another_network_has_no_ap_ssid(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"))
     nv = svc.network_view()
-    assert nv["mode"] == "client" and nv["ethernet"] == {} and nv["ap_ssid"] == ""
+    assert nv["mode"] == "client" and nv["ap_ssid"] == ""
 
 
 def test_the_network_view_lists_the_active_connections_once(tmp_path):
-    # The Wi-Fi row and the wired row each ran `nmcli connection show --active`: the view now asks
-    # once and both rows come from that one answer (one moment instead of two).
+    # The Wi-Fi in use and the stored networks in use come from one answer: one moment instead of two.
     svc = _svc(tmp_path)
     active = ("AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n"
               "ETH-UUID-3:Wired connection 1:802-3-ethernet:eth0\n")
@@ -1363,8 +1358,6 @@ def test_the_network_view_lists_the_active_connections_once(tmp_path):
     assert sum("--active" in c for c in calls) == 1
     assert (view["mode"], view["active"]["name"], view["active"]["address"]) == \
         ("ap", "lhpc-ap", "10.42.0.1/24")
-    assert view["ethernet"] == {"name": "Wired connection 1", "device": "eth0",
-                                "address": "10.42.0.1/24"}
 
 
 # --- CO-16: an AP whose clients the firewall drops --------------------------------------------------

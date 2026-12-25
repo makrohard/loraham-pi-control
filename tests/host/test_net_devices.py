@@ -3,6 +3,7 @@ stands in the way of an access point on it. /sys and the commands are fakes; the
 
 from __future__ import annotations
 
+import htmlq
 import pytest
 
 from lhpc.core import net_devices
@@ -95,6 +96,25 @@ def test_a_port_that_keeps_its_address_without_its_cable_is_no_connection(tmp_pa
 def test_the_uplink_is_the_connection_besides_wifi(tmp_path, devices, addresses, uplink):
     got = net_devices.read(_box(tmp_path, devices, addresses)[0])["uplink"]
     assert (got and got["device"]) == uplink
+
+
+@pytest.mark.parametrize("dev, address, wifi, pill, text", [
+    ("eth0", "192.168.7.2/24", True, "Eth", "Wired connection 1 (192.168.7.2/24)"), ("eth0", "", True, "Wi-Fi", "HomeNet (192.168.1.5/24)"),
+    ("enx02", "192.168.42.7/24", True, "Wi-Fi", "HomeNet (192.168.1.5/24)"),
+    ("enx02", "192.168.42.7/24", False, "USB", "Wired connection 1 (192.168.42.7/24)"),
+], ids=["cable", "a cable without an address", "a phone on USB beside the Wi-Fi", "a phone on USB alone"])
+def test_home_shows_the_connection_in_use(tmp_path, web, dev, address, wifi, pill, text):
+    """NetworkManager calls a cable without an address active, and a phone's USB network wired."""
+    svc, fake = _box(tmp_path, {dev: {**PORT, "carrier": "1"}, "wlan0": WLAN}, links={"enx02/device/driver": "../rndis_host"},
+                     addresses=[(dev, address)] * bool(address) + [("wlan0", "192.168.1.5/24")] * wifi,
+                     nm=_nm((dev, "100 (connected)", "Wired connection 1", "no"), ("wlan0", "100 (connected)", "HomeNet" * wifi, "yes")))
+    active = f"U9:Wired connection 1:802-3-ethernet:{dev}\n" + "U1:HomeNet:802-11-wireless:wlan0\n" * wifi
+    fake.commands[("nmcli", *svc._NM_ACTIVE)] = CommandResult(0, active, "")
+    for card, ip in ((dev, address), ("wlan0", "192.168.1.5/24")):
+        fake.commands["nmcli", "-g", "IP4.ADDRESS", "device", "show", card] = CommandResult(0, f"{ip}\n", "")
+    doc = htmlq.parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    row = doc.within(doc.by_id("sys-link-row"))
+    assert [p.text for p in row.find("span", class_="pill")] == [pill] and doc.by_id("sys-link-val").text == text
 
 
 FREE = "30 (disconnected)"

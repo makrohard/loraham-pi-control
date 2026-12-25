@@ -1588,11 +1588,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         dashboard over the network."""
         try:
             nv = svc.network_view()
-            eth, act, up = nv.get("ethernet") or {}, nv.get("active") or {}, nv.get("uplink") or {}
+            act, up = nv.get("active") or {}, nv.get("uplink") or {}
             cable = up.get("kind") == "cable"
-            if eth:
-                return {"kind": "eth", "pill": "Eth",
-                        "text": f"{eth.get('name', '?')} ({eth.get('address', '?')})"}
             if nv.get("mode") == "client" and not cable:
                 return {"kind": "wifi", "pill": "Wi-Fi", "dev": act.get("device", ""),
                         "text": f"{act.get('name', '?')} ({act.get('address', '?')})"}
