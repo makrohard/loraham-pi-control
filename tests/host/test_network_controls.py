@@ -82,11 +82,11 @@ def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireles
 
 
 def _pend(svc, op_id="tok1", boot="boot-1", uptime0=100.0, uuid="CL-UUID-2",
-          allow_console=False, pwfile=""):
+          allow_console=False, pwfile="", made=False):
     svc._net_pending_path().write_text(json.dumps(
         {"op": "connect", "uuid": uuid, "ssid": "HomeNet", "boot_id": boot,
          "requested_uptime": uptime0, "op_id": op_id,
-         "allow_console": allow_console, "pwfile": pwfile}))
+         "allow_console": allow_console, "pwfile": pwfile, "made": made}))
 
 
 # --- gates ----------------------------------------------------------------------------------------
@@ -359,6 +359,9 @@ def _finalize_svc(tmp_path, *, up_rc=0):
                 R.returncode = up_rc
                 R.stdout = "activated\n"
                 R.stderr = "" if up_rc == 0 else "no secrets"
+            elif "connection delete" in key:
+                order.append(("delete", argv[-1]))
+                R.stdout = ""
             elif "--active" in key:
                 R.stdout = "CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
             elif "IP4.ADDRESS" in key:
@@ -415,6 +418,16 @@ def test_finalize_activation_failure_still_unlinks_and_cleans(tmp_path, monkeypa
     assert not out["ok"] and "activation failed" in out["error"]
     assert "s3c" not in json.dumps(out)                   # PSK never in state
     assert not svc._net_pending_path().exists()
+
+
+@pytest.mark.parametrize("made, kept", [(True, False), (False, True)], ids=["a new one", "a stored one"])
+def test_a_failed_join_on_the_boxs_own_access_point_leaves_no_new_network_behind(tmp_path, monkeypatch, made, kept):
+    monkeypatch.setattr(ap_fallback, "SETTLE_S", 0)
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    svc, order, _pw = _finalize_svc(tmp_path, up_rc=1)
+    _pend(svc, made=made)
+    assert svc.network_supported() and svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1
+    assert (("delete", "CL-UUID-2") not in order) is kept
 
 
 def test_finalize_wrong_token_touches_nothing(tmp_path, monkeypatch):

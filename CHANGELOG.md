@@ -31,6 +31,8 @@
   saying "applied" while nginx kept its old settings, or taking nginx and the console down
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
+- A new Wi-Fi whose join fails, for example with a wrong password, leaves no entry behind on a headless Pi either;
+  before, each try added one to its list of known networks
 - Home's network row shows the Wi-Fi in use beside a cable without an address or a phone on USB, instead of
   "Wired connection 1 ()"; a phone alone shows as USB, not Eth
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised

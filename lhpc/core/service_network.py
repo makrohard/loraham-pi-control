@@ -652,8 +652,7 @@ class NetworkOpsMixin:
                 return ap_fallback.finish_look(self, outcome)
             if op in ("off", "remove"):
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
-            home = self.network_supported()
-            made = rec.get("made") is True and not home
+            made = rec.get("made") is True
             card = card or net_devices.wifi_card(self)
             back = (ap_switch.way_back(self, card) or
                     "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range")
