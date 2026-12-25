@@ -34,6 +34,17 @@ def test_manifest_loads_from_package_data():
     assert any(s.id == "daemon" for s in stacks)
 
 
+def test_every_package_folder_is_in_the_package_list():
+    """`packages` is a list kept by hand: a package folder nobody adds to it imports in a source checkout and is
+    missing from a built wheel (the online demo runs one). lhpc/data holds package data, not packages."""
+    root = repo_paths.REPO
+    listed = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["setuptools"]["packages"]
+    on_disk = sorted(".".join(p.parent.relative_to(root).parts) for p in (root / "lhpc").rglob("__init__.py")
+                     if "data" not in p.parent.relative_to(root).parts)
+    assert "lhpc.core.probes" in on_disk                              # something is checked
+    assert sorted(listed) == on_disk
+
+
 def test_every_shipped_asset_tree_is_in_the_package_data_allow_list():
     """`package-data` is an explicit allow-list, so a new asset tree that nobody adds to it ships
     in a SOURCE CHECKOUT and vanishes from the BUILT WHEEL — the frontend is simply absent and the

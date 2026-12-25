@@ -60,6 +60,7 @@ packages = [
     "lhpc",
     "lhpc.core",
     "lhpc.core.probes",
+    "lhpc.core.radio_detect",
     "lhpc.adapters",
     "lhpc.adapters.cli",
     "lhpc.adapters.web",
