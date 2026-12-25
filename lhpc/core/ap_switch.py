@@ -277,6 +277,8 @@ def cut_by(view: dict, card: str) -> dict:
     """`net_devices.only_connection` that an access point on `card` cuts; with `login` when it comes back by itself only
     while somebody is logged in at the box."""
     cut = net_devices.only_connection(view["devices"], card, {c["name"] for c in joins(view, logged_in=True)})
+    if cut and not cut["joins"] and cut["network"] in [c["name"] for c in view["stored"] if c["autoconnect"] and c["password"] == ""]:
+        cut["joins"] = None                                 # it was not described, so nobody knows
     login = cut.get("joins") and cut["network"] not in [c["name"] for c in joins(view)]
     return {**cut, "login": True} if login else cut
 
@@ -287,6 +289,9 @@ def _with_login(view: dict, goes: str = "") -> str:
     return " or ".join(c["name"] for c in joins(view, logged_in=True) if c not in alone and c["name"] != goes)
 
 
+NOT_TOLD = "NetworkManager does not answer, so LHPC cannot say whether the box connects by itself after a restart"
+
+
 def only_until_lost(view: dict) -> str:
     """The warning that the box is connected only by Wi-Fi networks it does not join by itself, and joins no other: gone
     after a restart. "" otherwise, and with `lhpc-ap`, which is back then. A cable that NetworkManager does not manage has
@@ -294,6 +299,8 @@ def only_until_lost(view: dict) -> str:
     here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != (view["ap"] or None)}
     if view["home"] or not here or joins(view) or here - {c["name"] for c in view["stored"]}:
         return ""
+    if any(c["password"] == "" for c in view["stored"]):    # it was not described
+        return NOT_TOLD
     names = " or ".join(sorted(here))
     if here <= {c["name"] for c in joins(view, logged_in=True)}:
         return (f"the box joins {names} only while somebody is logged in at it: after a restart it cannot be reached without a "
@@ -308,11 +315,9 @@ def after_restart(svc) -> str:
     view = svc.network_view()
     if view["ap_auto"]:
         return ""
-    gone = only_until_lost(view)
-    told = view["read"] and not (gone and any(c["password"] == "" for c in view["stored"]))     # "": it was not described
-    if not told and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
-        return "NetworkManager does not answer, so LHPC cannot say whether the box connects by itself after a restart"
-    return gone
+    if not view["read"] and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
+        return NOT_TOLD
+    return only_until_lost(view)
 
 
 def no_way_in(view: dict, goes: str) -> str:
@@ -363,7 +368,7 @@ def on_warning(view: dict) -> str:
     if not (cut := view["cuts"]):
         return ""
     return f"this cuts {cut['network']}, the only connection of this box" + (
-        "" if cut["joins"] else ", which does not connect again by itself")
+        "" if cut["joins"] is not False else ", which does not connect again by itself")
 
 
 def _last_let_in(svc, view: dict, card: str) -> str:

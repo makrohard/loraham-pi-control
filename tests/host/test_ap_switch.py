@@ -27,6 +27,7 @@ from lhpc.core import (
     runtime_fs,
     service_network,
     webserver,
+    wifi_profiles,
 )
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
@@ -822,6 +823,31 @@ def test_a_join_does_not_call_a_network_gone_that_networkmanager_listed_a_moment
     lock = svc._net_op_lock
     monkeypatch.setattr(svc, "_net_op_lock", lambda *a: nm.mute.add("profiles") or lock(*a))
     assert "no stored network" not in svc.network_connect(uuid=HOME, apply=True, allow_console=False).summary
+
+
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+def test_a_network_that_is_not_described_is_not_said_to_stay_away(pc, web, csrf, home):
+    """The page before Start it now, the command's question and Off."""
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.on, nm.mute = "yes", HOME, {"details"}
+    view, c = _fresh(svc), web(service_factory=lambda: svc)
+    page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
+    said, never = " ".join(page.text.split()), "does not join HomeWiFi by itself"
+    assert "this cuts HomeWiFi" in said and never not in said and "returns to HomeWiFi" not in said
+    assert ap_switch.on_warning(view) == "this cuts HomeWiFi, the only connection of this box"
+    off = " ".join(svc.network_ap_off().details)
+    assert never not in off and ("cannot say whether the box connects by itself" in off) is not home
+
+
+def test_the_question_before_reboot_is_quiet_when_only_another_network_is_not_described(pc, monkeypatch):
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.on = "yes", HOME
+    nm.profiles["33333333-3333-3333-3333-333333333333"] = {**nm.profiles[HOME], "connection.id": "Camp"}
+    real = wifi_profiles.wifi_details
+    monkeypatch.setattr(wifi_profiles, "wifi_details", lambda s, uuids: {k: v for k, v in real(s, uuids).items() if k == HOME})
+    assert {c["name"]: bool(c["password"]) for c in _fresh(svc)["stored"]} == {"HomeWiFi": True, "Camp": False}
+    assert not [line for line in svc.power_action("reboot").details if "[warn]" in line]
 
 
 @pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
