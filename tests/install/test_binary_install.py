@@ -1250,11 +1250,11 @@ def _names_its_stack(summary: str, stack: str) -> bool:
     return "no binary of its own" in summary and f"with the '{stack}' stack" in summary
 
 
-@pytest.mark.parametrize("comp, stack", [("meshtastic-cli", "meshtastic"), ("meshtastic-gps", "meshtastic"),
-                                         ("meshcom-gps", "meshcom"), ("meshcom-gps-relay", "meshcom")])
+@pytest.mark.parametrize("comp, stack", [("meshtastic-gps", "meshtastic"), ("meshcom-gps", "meshcom"),
+                                         ("meshcom-gps-relay", "meshcom")])
 def test_update_of_an_uncovered_component_of_a_binary_stack_names_its_stack(tmp_path, monkeypatch, binary_receipt,
                                                                              comp, stack):
-    """A bare `lhpc update <component>` of a component the stack's binary does not ship (its CLI, lhpc's own GPS
+    """A bare `lhpc update <component>` of a component the stack's binary does not ship (lhpc's own GPS
     bridges, a part on the shipped component's checkout): the CLI's lane is `binary` (stack_lane), and nothing of its
     own updates there, so the refusal names the stack's binary update and lhpc's own update."""
     svc = _svc(tmp_path, monkeypatch)

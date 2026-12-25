@@ -120,8 +120,8 @@ def test_a_component_id_is_told_which_stack_owns_it(tmp_path):
     assert "Unknown stack" in typo.summary and "lhpc list" in typo.next_commands
 
 
-@pytest.mark.parametrize("comp, stack", [("meshtastic-gps", "meshtastic"), ("meshtastic-cli", "meshtastic"),
-                                         ("meshcom-gps", "meshcom"), ("meshcore-gps", "meshcore")])
+@pytest.mark.parametrize("comp, stack", [("meshtastic-gps", "meshtastic"), ("meshcom-gps", "meshcom"),
+                                         ("meshcore-gps", "meshcore")])
 def test_a_component_without_a_source_points_at_its_stack_and_lhpc_never_at_itself(tmp_path, comp, stack):
     """`lhpc update <component>` of a component with no source of its own (on the CLI's lane): the refusal names its
     stack's update and lhpc's own, never `lhpc update <component>` (that comes straight back here)."""
