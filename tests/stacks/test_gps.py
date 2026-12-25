@@ -2249,6 +2249,24 @@ def test_an_unreadable_running_state_blocks_a_global_source_change(tmp_path):
     assert svc.gps_settings()["source"] == "auto", "nothing may have been written"
 
 
+@pytest.mark.parametrize(("live", "stops"), [
+    ({"meshcom-qemu": "RUNNING", "meshcom-gps": "RUNNING"}, ["meshcom@r1"]),
+    ({"meshcom-qemu": "UNKNOWN"}, ["meshcom@r1"]),
+    ({"meshcore-node": "RUNNING", "meshcom-qemu": "RUNNING"}, ["meshcom@r1", "meshcore@r2"])])
+def test_a_refused_source_change_names_the_stop_of_each_stack_in_the_way(tmp_path, monkeypatch, live, stops):
+    """Each instance once, by the name `lhpc stack stop` takes, not by its component's."""
+    from lhpc.core import instances
+    from lhpc.core.model import RunState
+    svc = _svc(tmp_path)
+    _enable(svc, "meshcom", "meshcore")
+    _snap_with(svc, {cid: getattr(RunState, state) for cid, state in live.items()})
+    running = {"meshcom": ["meshcom@r1"], "meshcore": ["meshcore@r2"]}
+    monkeypatch.setattr(instances, "running_keys", lambda _svc, sid: running.get(sid, []))
+    res = svc.set_gps(source="off")
+    assert not res.ok
+    assert [d.rpartition(" ")[2] for d in res.details if "lhpc stack stop" in d] == stops
+
+
 def test_a_feed_running_on_its_own_blocks_a_global_source_change(tmp_path):
     """It holds the receiver claim and an endpoint built from the CURRENT source while its stack
     reads as stopped, so probing stacks alone missed it."""
