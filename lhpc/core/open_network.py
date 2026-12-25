@@ -250,15 +250,19 @@ def open_to(svc, cidr: str, approved=(), restart_later: bool = False) -> ActionR
         return ActionResult(False, f"This box is not in the network {cidr} now. Nothing was opened.")
     if unseen := [name for key, name in here["without_login"].items() if key not in approved]:
         return ActionResult(False, f"Nothing was opened: everybody in {cidr} could open {', '.join(unseen)} without a login.")
-    host = socket.gethostname()
+    host, shut = socket.gethostname(), closed(counted(svc), cidr)
     why, note = let_in(svc, cidr, here["ip"], (host, f"{host}.local"), approved, False)
     if why:
         return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
+    did = came_of(svc, shut, cidr, approved, False)
+    says = [f"Opened to {cidr}: {did['opened']}."] if did["opened"] else [] if did["left_out"] else [ALREADY.format(cidr)]
+    if did["left_out"]:
+        says.append(f"Not opened: {', '.join(did['left_out'])} (no login, which the question did not say).")
 
     def result(ar):
         more = [note] if note else []
         if ar.ok:
-            return ActionResult(True, f"Opened to {cidr}: {here['opens']}." if here["closed"] else ALREADY.format(cidr), details=more)
+            return ActionResult(True, " ".join(says), details=more)
         return ActionResult(False, f"Saved, but {cidr} is not let in yet: {ar.summary}", details=[*ar.details, *more],
                             next_commands=ar.next_commands)
     return svc._apply_saved(result, restart_later)

@@ -352,8 +352,9 @@ def test_what_has_no_login_opens_only_under_its_own_name(box, monkeypatch, appro
     assert _lets_in(box) == dict.fromkeys(["console", PAGE], [HOME, CAMP] if opens else [HOME])
 
 
-def test_what_loses_its_login_after_the_check_stays_closed(box, monkeypatch):
-    svc, look = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch), open_network.networks
+@pytest.mark.parametrize("console, opened", [((HOME,), f"Opened to {CAMP}: LHPC. "), ((HOME, CAMP), "")])
+def test_what_loses_its_login_after_the_check_stays_closed_and_the_answer_says_so(box, monkeypatch, console, opened):
+    svc, look = _camped(_opened(box, console=console, pages={PAGE: (LOGIN, HOME)}), monkeypatch), open_network.networks
 
     def changed_right_after(svc, view):
         found = look(svc, view)
@@ -361,8 +362,9 @@ def test_what_loses_its_login_after_the_check_stays_closed(box, monkeypatch):
         box.apply()
         return found
     monkeypatch.setattr(open_network, "networks", changed_right_after)
-    open_network.open_to(svc, CAMP)
+    res = open_network.open_to(svc, CAMP)
     assert _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME]}
+    assert res.ok and res.summary.startswith(f"{opened}Not opened: Graywolf APRS @r1 (no login")
 
 
 def test_a_yes_leaves_a_console_closed_that_was_never_opened(box, monkeypatch):
