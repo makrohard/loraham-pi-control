@@ -16,7 +16,14 @@ from interrupts import FAILURES, durable_writes, run_interrupted
 from radios_fixture import NO_PID
 
 from lhpc.adapters.cli import main as cli_main
-from lhpc.core import ap_network, config, net_devices, service_network, webserver
+from lhpc.core import (
+    ap_network,
+    config,
+    net_devices,
+    runtime_fs,
+    service_network,
+    webserver,
+)
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
@@ -30,7 +37,7 @@ ACTIONS = ControllerService._NET_ACTIONS
 class _Pc:
     """The NetworkManager of a PC on HomeWiFi, one Wi-Fi card; `where` = the profile on each card, `on` the first card's.
     `ups`: what the next starts of the access point do ("ok" when it is empty); `secrets`: the passwords it stores, without
-    which a protected network does not start; `mute`: whether it answers for its lists, "profiles" and "active", and for one "profile"."""
+    which a protected network does not start; `kept`: what the disk has while a change is only temporary; `mute`: whether it answers for its lists, "profiles" and "active", and for one "profile"."""
 
     @property
     def on(self):
@@ -44,6 +51,7 @@ class _Pc:
         self.profiles = {HOME: {"connection.id": "HomeWiFi", "connection.autoconnect": "yes"}}
         self.where, self.calls, self.ups, self.address = {CARD: HOME}, [], [], True
         self.secrets, self.mute, self.adds = {}, set(), "says its uuid"
+        self.kept, self.typed = {}, ""
         self.stuck = False
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
@@ -61,6 +69,7 @@ class _Pc:
         if argv[0] != "nmcli":
             return self._res(1, "")
         self.calls.append(list(argv[1:]))
+        self.typed = _kw.get("stdin_text") or ""
         return self._res(*self._answer(list(argv[1:])))
 
     @staticmethod
@@ -70,6 +79,15 @@ class _Pc:
     def _name(self, key):
         return next((u for u, p in self.profiles.items() if key in (u, p["connection.id"])), "")
 
+    def restart(self):
+        """After a restart of the box a profile is what the disk has; a changed rank or address wrote all of it there."""
+        for uuid, was in self.kept.items():
+            self.profiles[uuid].update(was)
+        self.kept = {}
+
+    def _rank(self, uuid):
+        return int(self.profiles[uuid].get("connection.autoconnect-priority", "0"))
+
     def _answer(self, args):
         match args:
             case ["-t", "-f", _, "connection", "show"] if "profiles" in self.mute:
@@ -77,11 +95,16 @@ class _Pc:
             case ["-t", "-f", _, "connection", "show", "--active"] if "active" in self.mute:
                 return 8, ""
             case ["-t", "-f", _, "connection", "show"]:
-                return 0, "".join(f"{u}:{p['connection.id']}:802-11-wireless:{p['connection.autoconnect']}:0\n"
+                return 0, "".join(f"{u}:{p['connection.id']}:802-11-wireless:{p['connection.autoconnect']}:{self._rank(u)}\n"
                                   for u, p in self.profiles.items())
             case ["-t", "-f", _, "connection", "show", "--active"]:
                 return 0, "".join(f"{u}:{self.profiles[u]['connection.id']}:802-11-wireless:{c}\n"
                                   for c, u in self.where.items() if u)
+            case ["-t", "-f", "connection.uuid,connection.interface-name", "connection", "show", *uuids]:
+                gone = self.silent in uuids or any(u not in self.profiles for u in uuids)
+                return 10 if gone else 0, "\n".join(f"connection.uuid:{u}\nconnection.interface-name:"
+                                                    f"{self.profiles[u].get('connection.interface-name', '')}\n"
+                                                    for u in uuids if u in self.profiles)
             case ["-g", "connection.interface-name", "connection", "show", key] if self.silent and self._name(key) == self.silent:
                 return 1, ""
             case ["-g", _, "connection", "show", _] if "profile" in self.mute:
@@ -117,8 +140,8 @@ class _Pc:
                 how = self.ups.pop(0) if self.ups else "ok"
                 if how == "fails":                       # NetworkManager starts what connects automatically, on this card
                     elsewhere = {u for c, u in self.where.items() if c != card}
-                    self.where[card] = next((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
-                                             and u not in elsewhere | {uuid}), "")
+                    self.where[card] = max((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
+                                            and u not in elsewhere | {uuid}), key=self._rank, default="")
                     return 4, ""
                 self.where = {c: "" if u == uuid else u for c, u in self.where.items()} | {card: uuid}
                 self.address = how != "no address"
@@ -141,9 +164,24 @@ class _Pc:
                 return 0, "shack-pc:90:WPA2\n" + ("" if self.on == HOTSPOT else "Club:70:WPA2\n")
             case ["connection", "modify", *_] if self.stuck:
                 return 4, ""
-            case ["connection", "modify", key, *pairs]:
-                self.profiles[self._name(key)].update(zip(pairs[::2], pairs[1::2], strict=True))
+            case ["connection", "modify", "--temporary", key, name, value]:
+                p = self.profiles[uuid := self._name(key)]
+                self.kept.setdefault(uuid, {name: p[name]})
+                p[name] = value
                 return 0, ""
+            case ["connection", "modify", key, *pairs]:
+                p = self.profiles[uuid := self._name(key)]
+                p.update(zip(pairs[::2], pairs[1::2], strict=True))
+                self.kept.pop(uuid, None)
+                card = p.get("connection.interface-name")
+                if p["connection.autoconnect"] == "yes" and self.where.get(card) == "":      # its card is free: it starts
+                    self.where[card] = uuid
+                return 0, ""
+            case ["connection", "edit", key]:
+                if self.stuck:
+                    return 0, "Error: Failed to save"
+                self.secrets[uuid := self._name(key)] = self.typed
+                return 0, f"Connection 'x' ({uuid}) successfully updated.\n"
         return 2, ""
 
     def did(self, *verbs):
@@ -203,14 +241,15 @@ def test_the_panel_makes_an_access_point_and_keeps_its_password_out_of_every_com
         "cidr": "10.42.0.0/24", "finished_uptime": 0}
     made = nm.profiles[HOTSPOT]
     assert made == {
-        "connection.id": "lhpc-hotspot", "connection.interface-name": CARD, "connection.autoconnect": "no",
+        "connection.id": "lhpc-hotspot", "connection.interface-name": CARD, "connection.autoconnect": "yes",
+        "connection.autoconnect-priority": "-999",
         "802-11-wireless.ssid": "shack-pc", "802-11-wireless.mode": "ap", "802-11-wireless.band": "bg",
         "ipv4.method": "shared", "ipv4.addresses": "10.42.0.1/24", "802-11-wireless-security.key-mgmt": "wpa-psk",
         "802-11-wireless-security.proto": "rsn", "802-11-wireless-security.pairwise": "ccmp",
         "802-11-wireless-security.group": "ccmp", "802-11-wireless-security.pmf": "disable"}
     assert nm.secrets[HOTSPOT] == f"802-11-wireless-security.psk:{PSK}\n" and not os.path.exists(pwfile)
     assert PSK not in json.dumps([nm.calls, spawned, made]) and PSK not in res.summary
-    assert nm.did("modify") == []                                          # HomeWiFi still joins by itself
+    assert [c[2] for c in nm.did("modify")] == [HOTSPOT]                   # HomeWiFi still joins by itself
 
 
 def test_an_access_point_that_is_there_starts_again_without_a_password(pc):
@@ -355,13 +394,15 @@ def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, m
     assert json.loads(svc._net_outcome_path().read_text())["console"] == "applied"
 
 
-def test_the_doctor_speaks_of_the_firewall_only_while_the_access_point_is_on(pc, monkeypatch):
+def test_the_doctor_speaks_of_the_firewall_only_while_the_access_point_is_switched_on(pc, monkeypatch):
     svc, nm, _ = pc
     _made(svc, nm)
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: False)
     assert svc.ap_firewall_gap()["interface"] == CARD
-    nm.on = HOME
+    nm.on = HOME                                                            # it waits for its turn: still on
+    assert svc.ap_firewall_gap()["interface"] == CARD
+    nm.profiles[HOTSPOT]["connection.autoconnect"] = "no"
     assert svc.ap_firewall_gap() is None
 
 
@@ -499,6 +540,9 @@ def test_an_access_point_that_is_on_is_not_made_anew_whatever_the_mark_says(pc):
     _made(svc, nm)
     ap_network.unfinished(svc).write_text("")
     assert not svc.network_ap_now().data.get("make")
+    nm.mute = {"active"}                                                   # no answer is not "it is off"
+    assert not svc.network_ap_now().data.get("make")
+    nm.mute = set()
     assert svc.network_ap_now(apply=True, allow_console=False).ok and nm.did("delete", "add") == []      # a restart
 
 
@@ -585,7 +629,8 @@ def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):
     assert svc.network_ap_off(apply=True).ok
     out = _helper(svc)
     assert out["ok"] and out["op"] == "off" and nm.on == HOME
-    assert nm.did("down", "modify", "delete", "add", "up") == [["connection", "down", HOTSPOT]]
+    assert nm.did("down", "modify", "delete", "add", "up") == [
+        ["connection", "modify", HOTSPOT, "connection.autoconnect", "no"], ["connection", "down", HOTSPOT]]
     assert svc.network_view()["ap"] == "lhpc-hotspot"
     again = svc.network_ap_off(apply=True)
     assert again.ok and again.data["done"] and "off already" in again.summary
@@ -1002,7 +1047,7 @@ def test_a_start_that_fails_puts_the_access_point_back_on_its_card(two, monkeypa
     assert res.ok is (fault == "activation")
     if res.ok:
         assert nm.profiles[HOTSPOT]["connection.interface-name"] == CARD and not _helper(svc)["ok"]
-    assert nm.profiles[HOTSPOT]["connection.interface-name"] == STICK and nm.where == {CARD: HOME, STICK: ""}
+    assert nm.profiles[HOTSPOT]["connection.interface-name"] == STICK and nm.where == {CARD: HOME, STICK: HOTSPOT}      # on again, its card is free
 
 
 def test_an_access_point_that_names_no_card_takes_the_picked_one(two):
@@ -1069,7 +1114,7 @@ def test_a_network_whose_card_changed_after_the_question_is_not_joined(two):
     svc, nm, spawned = two
     _home_box(nm)
     asked = svc.network_connect(uuid=HOME, allow_console=False)
-    assert asked.data == {"own_ap": False, "card": STICK}
+    assert asked.data == {"own_ap": False, "card": STICK, "without_login": []}
     nm.profiles[HOME]["connection.interface-name"] = CARD                      # joining there ends the access point
     res = svc.network_connect(uuid=HOME, card=asked.data["card"], allow_console=False, apply=True)
     assert not res.ok and f"on the Wi-Fi card {CARD} now" in res.summary and not spawned
@@ -1324,11 +1369,11 @@ def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
     assert "A change is running" in cli.run()[1]
     _helper(cli.svc)
     out = cli.run()[1]
-    assert "Access point: off · name shack-pc" in out and "The last change failed: " in out
+    assert "Access point: on · name shack-pc · waiting" in out and "The last change failed: " in out
     outcome = json.loads(cli.svc._net_outcome_path().read_text())
     cli.svc._net_outcome_path().write_text(json.dumps({k: v for k, v in outcome.items() if k != "ok"}))
     rc, out = cli.run()                                                         # a record that does not say how it ended
-    assert rc == 0 and "Access point: off" in out and "last change" not in out
+    assert rc == 0 and "last change" not in out
 
 
 def test_the_command_says_what_stands_in_the_way(cli):
@@ -1352,12 +1397,14 @@ def test_the_command_says_a_running_access_point_is_on_whatever_its_card_reports
     assert rc == 0 and "on already" in out
 
 
-def _put(cli, *, made=True, runs=True, cable="192.168.7.2/24", joins="yes", can_ap="yes", allowed="yes"):
+def _put(cli, *, made=True, on=True, runs=True, cable="192.168.7.2/24", joins="yes", can_ap="yes", allowed="yes"):
     """The box of a `network_actions.STATES` row."""
     if made:
         _made(cli.svc, cli.nm)
     if made and not runs:
         cli.nm.on = HOME
+    if made and not on:
+        cli.nm.profiles[HOTSPOT][AUTO] = "no"
     _console(cli.svc, "192.168.7.0/24")
     cli.nm.cable, cli.nm.can_ap, cli.nm.allowed = cable, can_ap, allowed
     cli.nm.profiles[HOME]["connection.autoconnect"], cli.svc._net_auth_cache = joins, None
@@ -1384,14 +1431,16 @@ def test_the_command_does_not_set_up_an_access_point_without_a_terminal(cli):
 
 
 @pytest.mark.parametrize("open_to, note", [(("192.168.7.0/24",), True), (("10.42.0.0/24",), False)], ids=["closed", "open"])
-def test_the_first_switch_on_asks_for_name_and_password_and_says_that_the_console_stays_closed(cli, monkeypatch, open_to, note):
+@pytest.mark.parametrize("action", ["on", "start"])
+def test_the_first_switch_on_asks_for_name_and_password_and_says_that_the_console_stays_closed(cli, action, open_to, note):
     cli.nm.cable = "192.168.7.2/24"
     _console(cli.svc, *open_to)
     cli.terminal("correct horse", "correct horse")
-    rc, out = cli.run("--ap", "on", answer="shack")
+    rc, out = cli.run("--ap", action, answer="shack")
     assert rc == 0 and "correct horse" not in out and ("the console stays closed" in out) is note
-    assert _helper(cli.svc)["ok"] and cli.nm.on == HOTSPOT and cli.nm.profiles[HOTSPOT]["802-11-wireless.ssid"] == "shack"
-    assert "correct horse" in cli.nm.secrets[HOTSPOT]
+    assert cli.asked() is (action == "start") and (action == "on" or _helper(cli.svc)["ok"])
+    assert cli.nm.on == (HOTSPOT if action == "start" else HOME) and cli.nm.profiles[HOTSPOT][AUTO] == "yes"
+    assert cli.nm.profiles[HOTSPOT]["802-11-wireless.ssid"] == "shack" and "correct horse" in cli.nm.secrets[HOTSPOT]
 
 
 @pytest.mark.parametrize("typed, name, words", [
@@ -1429,6 +1478,13 @@ def test_switching_off_the_access_point_the_ssh_session_came_in_on_asks_first(cl
     assert cli.run("--ap", action)[0] == 0 and cli.asked()
 
 
+def test_switching_on_the_access_point_that_runs_ends_no_ssh_session(cli, monkeypatch):
+    _put(cli, on=False)
+    monkeypatch.setenv("SSH_CONNECTION", "10.42.0.20 50000 10.42.0.1 22")
+    rc, out = cli.run("--ap", "on", answer="n")
+    assert rc == 0 and "SSH session" not in out and cli.nm.profiles[HOTSPOT][AUTO] == "yes" and cli.nm.on == HOTSPOT
+
+
 def test_removing_an_access_point_that_is_off_ends_no_ssh_session(cli, monkeypatch):
     _put(cli, runs=False)                                                       # the session came in on the card it would use
     monkeypatch.setenv("SSH_CONNECTION", "192.168.1.9 50000 192.168.1.40 22")
@@ -1441,13 +1497,13 @@ def test_the_command_switches_on_and_asks_only_when_it_cuts_the_only_connection(
     _made(cli.svc, cli.nm)
     cli.nm.on, cli.nm.cable, cli.nm.profiles[HOME]["connection.autoconnect"] = HOME, cable, joins
     if not cable:
-        rc, out = cli.run("--ap", "on")
+        rc, out = cli.run("--ap", "start")
         assert rc == 1 and "cuts HomeWiFi, the only connection" in out and "--yes" in out and not cli.asked()
         assert ("does not connect again by itself" in out) is (joins == "no")
-    rc, out = cli.run("--ap", "on", *([] if cable else ["--yes"]))
+    rc, out = cli.run("--ap", "start", *([] if cable else ["--yes"]))
     assert rc == 0 and ("only connection" in out) == (not cable) and _helper(cli.svc)["console"] == "off" and cli.nm.on == HOTSPOT
-    rc, out = cli.run("--ap", "on")
-    assert rc == 0 and "on already" in out and not cli.asked()
+    rc, out = cli.run("--ap", "start")
+    assert rc == 0 and "runs already" in out and not cli.asked()
 
 
 @pytest.mark.parametrize("lets_in, asks", [((), True), (("192.168.1.0/24",), True), (("192.168.1.0/24", "192.168.7.0/24"), False)],
@@ -1456,7 +1512,7 @@ def test_the_command_asks_before_the_only_network_the_console_lets_in_ends(cli, 
     _made(cli.svc, cli.nm)
     cli.nm.on, cli.nm.cable = HOME, "192.168.7.2/24"
     _console(cli.svc, *lets_in)
-    rc, out = cli.run("--ap", "on")
+    rc, out = cli.run("--ap", "start")
     asks = asks and bool(lets_in)                                               # nothing is lost where nothing was open
     assert (rc, "this cuts HomeWiFi, the only network the console lets in" in out, cli.asked()) == (int(asks), asks, not asks)
 
@@ -1507,7 +1563,213 @@ def test_the_command_has_nothing_to_switch_off_on_a_box_without_an_access_point(
 
 def test_the_command_restarts_a_running_access_point_only_for_a_new_subnet(cli):
     _home_box(cli.nm)
-    assert "on already" in cli.run("--ap", "on")[1] and not cli.asked()
+    assert "runs already" in cli.run("--ap", "start")[1] and not cli.asked()
     config.set_network(cli.svc._paths, ap_cidr="10.43.0.0/24")
-    rc, out = cli.run("--ap", "on")
+    rc, out = cli.run("--ap", "start")
     assert rc == 0 and "10.43.0.1" in out and "only way" not in out and cli.asked()
+
+
+# --- the switch: on lets NetworkManager start the access point by itself ---
+
+RANK, AUTO = "connection.autoconnect-priority", "connection.autoconnect"
+
+
+def _switch(svc, **over):
+    return svc.network_ap_on(apply=True, **{"ssid": "", "psk": "", **over})
+
+
+def _next_boot(svc, nm, monkeypatch):
+    nm.restart()
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-2")
+
+
+def test_on_cuts_nothing_and_leaves_the_start_to_networkmanager(pc):
+    svc, nm, spawned = pc
+    asked = svc.network_ap_on()
+    assert asked.ok and asked.data["make"] and asked.data["cuts"] == {} and "stays connected" in asked.details[0]
+    res = _switch(svc, ssid="shack-pc", psk=PSK)
+    assert res.ok and "when no network with Auto-join can be joined" in res.summary
+    made = nm.profiles[HOTSPOT]
+    assert (nm.on, made[AUTO], made[RANK], made["ipv4.addresses"]) == (HOME, "yes", "-999", "10.42.0.1/24")
+    assert f"psk {PSK}\nsave persistent" in nm.secrets[HOTSPOT] and PSK not in json.dumps([nm.calls, res.summary])
+    assert nm.did("up", "down") == [] and spawned == [] and not ap_network.unfinished(svc).exists()
+
+
+def test_on_starts_at_once_on_a_card_without_a_network(pc):
+    svc, nm, _ = pc
+    nm.on = ""
+    assert _switch(svc, ssid="shack-pc", psk=PSK).ok and nm.on == HOTSPOT and nm.did("up") == []
+
+
+def test_on_stores_the_set_subnets_address_for_the_next_start(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.profiles[HOTSPOT][AUTO] = HOME, "no"
+    _subnet(svc, "10.43.0.0/24")
+    assert _switch(svc).ok and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.43.0.1/24"
+
+
+@pytest.mark.parametrize("fault", ["the firewall", "the password", "its settings"])
+@pytest.mark.parametrize("there", [False, True], ids=["new", "there already"])
+def test_a_refused_on_leaves_it_off(two, monkeypatch, there, fault):
+    svc, nm, _ = two
+    if there:
+        _made(svc, nm)
+        nm.where = {CARD: HOME, STICK: ""}
+        nm.profiles[HOTSPOT] |= {AUTO: "no", "connection.interface-name": CARD}
+    if fault == "the firewall":
+        monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
+    else:
+        broken, answer = {"the password": "edit", "its settings": "modify"}[fault], nm._answer
+        monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if args[:2] == ["connection", broken] and AUTO in args + [AUTO] * (
+            broken == "edit") else answer(args))
+    res = _switch(svc, card=STICK, **({} if there else {"ssid": "shack-pc", "psk": PSK}))
+    if there and fault == "the password":                                  # one that is there already has it
+        assert res.ok
+        return
+    assert not res.ok
+    assert nm.profiles.get(HOTSPOT, {AUTO: "no", "connection.interface-name": CARD}).items() >= {
+        AUTO: "no", "connection.interface-name": CARD}.items()
+    assert (HOTSPOT in nm.profiles) is there and nm.where[CARD] == HOME
+
+
+@pytest.mark.parametrize("without_login", [True, False])
+def test_on_opens_the_console_through_the_helper(pc, monkeypatch, without_login):
+    svc, nm, _ = pc
+    opened = []
+    monkeypatch.setattr(svc, "_network_extend_console", lambda cidr, ip="", extra_dns=(), without_login=False:
+                        opened.append((cidr, ip, without_login)) or ("applied", "", ""))
+    assert _switch(svc, ssid="shack-pc", psk=PSK, allow_console=True, without_login=without_login).ok
+    assert opened == []                                                                         # nginx may restart for it
+    out = _helper(svc)
+    assert (out["ok"], out["op"], out["console"]) == (True, "console", "applied") and opened == [("10.42.0.0/24", "10.42.0.1", without_login)]
+    assert nm.on == HOME and nm.did("up") == []
+
+
+def test_a_console_that_no_helper_opens_is_said_and_the_switch_stays_on(pc, monkeypatch):
+    svc, nm, _ = pc
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda *a, **kw: None)
+    res = _switch(svc, ssid="shack-pc", psk=PSK, allow_console=True)
+    assert res.ok and "The console was not opened" in res.summary and nm.profiles[HOTSPOT][AUTO] == "yes"
+
+
+@pytest.mark.parametrize("stick, bound, joins, rank", [
+    (None, "", "yes", "-999"), (None, CARD, "yes", "-999"), (None, "", "no", "999"), (None, STICK, "yes", "999"),
+    ({}, "", "yes", "999"), ({}, CARD, "yes", "-999"), ({}, STICK, "yes", "999"), ({}, CARD, "no", "999"),
+    ({"state": "10 (unmanaged)"}, "", "yes", "-999")], ids=[
+    "one card", "bound to it", "joined by hand", "its stick is pulled out", "a card for each", "two cards, both on one", "on the stick",
+    "two cards, joined by hand", "a stick that is not managed"])
+def test_the_access_point_gives_way_only_to_a_network_that_needs_its_card(pc, stick, bound, joins, rank):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    if stick is not None:
+        svc._system.fs.dirs["/sys/class/net"].append(STICK)
+        svc._system.fs.files[f"/sys/class/net/{STICK}/phy80211"] = ""
+        nm.where[STICK], nm.stick = "", stick
+    nm.profiles[HOTSPOT][RANK] = "0"
+    nm.profiles[HOME] |= {"connection.interface-name": bound, AUTO: joins}
+    assert svc._network_watch_tick()[0] and nm.profiles[HOTSPOT][RANK] == rank
+    assert [c[2:] for c in nm.did("modify")] == [[HOTSPOT, RANK, rank]] and nm.profiles[HOME][AUTO] == joins
+    nm.calls.clear()
+    assert svc._network_watch_tick()[0] and nm.did("modify") == [], "nothing is written while nothing changed"
+
+
+def test_the_rank_stays_while_networkmanager_does_not_say_who_needs_the_card(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT][RANK], nm.silent = "0", HOME
+    assert svc._network_watch_tick()[0] and nm.did("modify") == []
+    nm.profiles[HOTSPOT][AUTO] = "no"
+    assert _switch(svc).ok and nm.profiles[HOTSPOT][RANK] == "-999", "switched on now: never in the way of a network"
+
+
+def test_a_start_that_cannot_stay_on_says_so(pc, monkeypatch):
+    svc, nm, _ = pc
+    assert _on(svc).ok
+    monkeypatch.setattr(ap_network.ap_fallback, "arm", lambda svc, uuid: "NetworkManager did not store it")
+    out = _helper(svc)
+    assert out["ok"] and "does not start by itself: NetworkManager did not store it" in out["note"]
+
+
+def test_off_while_it_waits_cuts_nothing_and_its_firewall_rules_follow_the_switch(pc, monkeypatch):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on = HOME
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    asked = svc.network_ap_off()
+    assert not asked.data.get("done") and "cut off" not in "\n".join(asked.details)
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    assert nm.did("down") == [] and nm.profiles[HOTSPOT][AUTO] == "no" and nm.on == HOME
+    assert not svc.config().firewall.ap_enabled
+    assert svc._network_watch_tick()[0] and nm.profiles[HOTSPOT][AUTO] == "no"
+    assert svc.network_ap_off(apply=True).data["done"]
+    svc._safe_unlink(svc._net_pending_path())
+    monkeypatch.setattr(svc, "_fw_integration_present", lambda: True)
+    assert _switch(svc).ok and svc.config().firewall.ap_enabled and nm.on == HOME       # before NetworkManager may start it
+
+
+@pytest.mark.parametrize("saved_meanwhile", [False, True])
+@pytest.mark.parametrize("runs", [True, False], ids=["running", "waiting"])
+def test_the_boxs_own_access_point_is_off_until_the_next_restart(pc, monkeypatch, runs, saved_meanwhile):
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.profiles[HOTSPOT][AUTO] = "yes"
+    nm.on = HOTSPOT if runs else HOME
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+    assert nm.profiles[HOTSPOT][AUTO] == "no" and nm.on != HOTSPOT and svc.config().firewall.ap_enabled
+    if saved_meanwhile:                                                    # writes the whole profile to the disk, "no" too
+        nm.run(["nmcli", "connection", "modify", HOTSPOT, "ipv4.addresses", "10.43.0.1/24"])
+    again = ControllerService(system=svc._system, paths=svc._paths)        # LHPC restarts, by an update for example
+    assert again._network_watch_tick()[0] and nm.profiles[HOTSPOT][AUTO] == "no"
+    _next_boot(svc, nm, monkeypatch)
+    assert nm.profiles[HOTSPOT][AUTO] == ("no" if saved_meanwhile else "yes")
+    assert again._network_watch_tick()[0] and nm.profiles[HOTSPOT][AUTO] == "yes"
+
+
+@pytest.mark.parametrize("fault", ["not recorded", "not stored", "not stopped"])
+def test_an_off_that_did_not_work_says_so(pc, monkeypatch, fault):
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.profiles[HOTSPOT][AUTO] = "yes"
+    assert svc.network_ap_off(apply=True, at_box=True).ok
+    if fault == "not recorded":
+        write, mark = runtime_fs.atomic_write, svc._paths.under("state", "network-ap-off")
+
+        def full(paths, path, *args):
+            if path == mark:
+                raise OSError("no space left")
+            return write(paths, path, *args)
+        monkeypatch.setattr(runtime_fs, "atomic_write", full)
+    elif fault == "not stored":
+        nm.stuck = True
+    else:
+        answer = nm._answer
+        monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if "down" in args else answer(args))
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == HOTSPOT
+    assert ("could not be switched off" if fault == "not stopped" else "was not switched off") in out["error"]
+
+
+def test_the_command_switches_on_without_a_question_and_starts_only_when_told(cli):
+    _made(cli.svc, cli.nm)
+    cli.nm.on, cli.nm.profiles[HOTSPOT][AUTO] = HOME, "no"
+    assert "Access point: off" in cli.run()[1]
+    rc, out = cli.run("--ap", "on")
+    assert rc == 0 and "starts by itself when no network" in out and cli.nm.on == HOME and not cli.asked()
+    assert "waiting: it starts when no network" in cli.run()[1]
+    rc, out = cli.run("--ap", "on")
+    assert rc == 0 and "on already and waits" in out and "--ap start" in out
+    rc, out = cli.run("--ap", "off")
+    assert rc == 0 and cli.asked() and _helper(cli.svc)["ok"] and cli.nm.profiles[HOTSPOT][AUTO] == "no"
+
+
+@pytest.mark.parametrize("change", [_switch, _again], ids=["on", "start"])
+def test_a_refused_move_to_a_free_card_never_starts_there(two, monkeypatch, change):
+    """NetworkManager starts what is switched on as soon as its card is free, so before the gates have let it."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = CARD, {CARD: HOME, STICK: ""}
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
+    assert not change(svc, card=STICK).ok and nm.where == {CARD: HOME, STICK: ""}
+    assert (nm.profiles[HOTSPOT]["connection.interface-name"], nm.profiles[HOTSPOT][AUTO]) == (CARD, "yes")

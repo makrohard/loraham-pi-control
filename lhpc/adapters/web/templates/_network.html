@@ -65,7 +65,9 @@
         {% if nv.outcome.ok and ended %}
           {{ ended }}.{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
         {% elif nv.outcome.ok and ap_start %}
-          the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).
+          the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
+        {% elif nv.outcome.ok and nv.outcome.op == 'console' %}
+          the access point is on ({{ nv.outcome.address }}).
         {% elif nv.outcome.ok %}
           joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
           {% if nv.outcome.fqdn %}
@@ -107,9 +109,8 @@
       <h3>Access point</h3>
       {% if nv.home %}
         <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.active.address %} · {{ nv.active.address }}{% endif %}
-          {% else %}Off{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}<br>
-          <span class="muted">{% if nv.preferred %}After a restart the box joins {{ nv.preferred.ssid }}; the access point comes back
-            {{ 'too, unless that network joins on its card' if join_cards|length > 1 else 'while that network is away' }}.{% else %}Comes back after a restart, and when the joined network is lost.{% endif %}</span>{% endif %}</p>
+          {% else %}{{ 'On' if nv.ap_auto else 'Off' }}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}<br>
+          <span class="muted">{% if nv.ap_auto %}Waits: it starts when no network with Auto-join can be joined.{% else %}On again after the next restart.{% endif %}</span>{% endif %}</p>
       {% elif nv.can == 'none' %}
         <p>Not possible without a Wi-Fi card.<br>
           <span class="muted">Plug in a USB Wi-Fi stick and its settings appear here.</span></p>
@@ -121,9 +122,9 @@
       {% elif nv.can == 'no-ap' %}
         <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
       {% elif nv.ap %}
-        <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% else %}Off{% endif %}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{% endif %}<br>
-          <span class="muted">{% if nv.mode == 'ap' %}Off after a restart.{% if not wifi_on and nv.stored|selectattr('autoconnect')|list %} After switching
-            off, this box joins its usual Wi-Fi if it is in range.{% endif %}{% else %}Stays off until you switch it on.{% endif %}</span></p>
+        <p>{% if nv.mode == 'ap' %}<strong>On</strong>{% else %}{{ 'On' if nv.ap_auto else 'Off' }}{% endif %}{% if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}{% if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{% endif %}<br>
+          <span class="muted">{% if nv.mode == 'ap' %}{{ 'After a restart it starts when no network with Auto-join can be joined.' if nv.ap_auto else 'Off after a restart.' }}{% if not wifi_on and nv.stored|selectattr('autoconnect')|list %} After switching
+            off, this box joins its usual Wi-Fi if it is in range.{% endif %}{% elif nv.ap_auto %}Waits: it starts when no network with Auto-join can be joined.{% else %}Stays off until you switch it on.{% endif %}</span></p>
       {% else %}
         <p>Off · not set up yet</p>
       {% endif %}

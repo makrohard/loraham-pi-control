@@ -116,12 +116,14 @@ def _ops(seg):
 
 @pytest.mark.parametrize("over, says, forms, button", [
     ({}, "not set up yet", ["ap", "connect", "scan"], "Switch access point on…"),
+    ({**HOTSPOT, "ap_auto": True}, "On · name shack-pc Waits: it starts when no network", ["ap", "ap-cidr", "ap-off", "connect", "scan", "ap-remove"],
+     "Switch access point on…"),
     ({**HOTSPOT}, "Off · name shack-pc", ["ap", "ap-cidr", "ap-off", "connect", "scan", "ap-remove"], "Switch access point on…"),
     ({**HOTSPOT, "mode": "ap", "active": {"name": "lhpc-hotspot", "device": "wlan0", "address": "10.42.0.1/24"}},
      "On · name shack-pc · 10.42.0.1/24", ["ap-cidr", "ap-off", "connect", "ap-remove"], None),
     ({**HOTSPOT, "mode": "ap", "ap_restart": {"old": "10.42.0.0/24", "new": "10.43.0.0/24"}},
      "still runs on 10.42.0.0/24", ["ap", "ap-cidr", "ap-off", "connect", "ap-remove"], "Restart the AP on 10.43.0.0/24…"),
-], ids=["not made yet", "off", "on", "on another subnet"])
+], ids=["not made yet", "waits", "off", "on", "on another subnet"])
 def test_a_pc_whose_card_can_be_an_access_point_offers_it(panel, csrf, over, says, forms, button):
     seg = panel(_view(devices=[_row("wifi", "wlan0")], **over))
     assert says in " ".join(seg.within(seg.by_id("network-ap")).text.split())
@@ -238,18 +240,18 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     assert "Scan for networks" in texts and not [t for t in texts if t.startswith("Retry")]
     assert [p.text for p in seg.find("span", class_="pill-ok")][:2] == ["Club", "AP on"]
     assert _options(seg, "network-join-card")[0] == ("wlan1", "wlan1 (free)")
-    assert "connected now" in seg.text and "comes back too, unless" not in " ".join(seg.text.split())
+    assert "connected now" in seg.text and "Waits" not in " ".join(seg.text.split())
     off = panel(_view(**{**on, "mode": "client", "active": {**on["active"], "uuid": "U2", "name": "Club", "device": "wlan1"}}, **preferred,
                       devices=devices, join_cards=CARDS, scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
-    assert "the access point comes back too, unless that network joins on its card" in " ".join(off.text.split())
+    assert "On again after the next restart" in off.text
     asks = [[e["name"] for e in off.within(f).find("select")] for f in off.find("form") if f["action"].endswith("/connect")]
     assert asks == [[], ["card"], ["card"]], "a stored network keeps its card; a typed and a scanned one ask for it"
     assert [s["aria-label"] for s in off.find("select")] == ["Wi-Fi card", "Wi-Fi card for Club"]
     own = {**on, "home": False, "ap": "lhpc-hotspot", "stored": [{**NET, "uuid": "U2", "name": "Club", "autoconnect": True}]}
     assert ["After switching off" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
     one = panel(_view(**on, **preferred, devices=devices[:1], join_cards=CARDS[1:]))
-    alone = panel(_view(home=True, mode="client", **preferred, devices=devices[:1], join_cards=CARDS[1:], scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
-    assert not alone.find("select") and "comes back while that network is away" in " ".join(alone.text.split())
+    alone = panel(_view(home=True, mode="client", ap_auto=True, **preferred, devices=devices[:1], join_cards=CARDS[1:], scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
+    assert not alone.find("select") and "Waits: it starts when no network" in " ".join(alone.text.split())
     assert one.by_id("network-join-card") is None and "Scan for networks" not in [b.text for b in one.find("button")]
     form = {"_csrf": csrf(panel.client), "ssid": "Club"}
     page = panel.client.post("/network/connect", data={**form, "card": "wlan1"}).get_data(as_text=True)

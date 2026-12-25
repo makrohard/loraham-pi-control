@@ -322,6 +322,26 @@ def wifi_profiles():
     reset()
     return did
 
+def ap_switch():
+    # The access point on without a start, and off, on a PC's box with a network and on a Pi's own one with a cable.
+    global svc
+    did = {}
+    for name in ("pc", "pi-cable"):
+        assert bridge.set_box(name) == "ok"
+        svc, steps = bridge._svc, []
+        def step(res):
+            svc._net_view_invalidate()
+            view = svc.network_view()
+            steps.append([res.ok, res.summary, view["mode"], view["ap_auto"], (view["outcome"] or {}).get("ok")])
+        if name == "pc":
+            step(svc.network_ap_on(apply=True, ssid="demo-pc", psk="a-demo-wifi-key", allow_console=True))
+        step(svc.network_ap_off(apply=True, at_box=True))
+        svc._network_watch_tick()
+        step(svc.network_ap_on(apply=True))
+        did[name] = steps
+    reset()
+    return did
+
 def gates():
     # What lhpc itself checks and changes around a switch: the firewall before the AP, the console's access on a join.
     did = {}
@@ -425,6 +445,7 @@ part(forms)
 part(network)
 part(boxes)
 part(wifi_profiles)
+part(ap_switch)
 part(gates)
 # With a gpsd set that nobody reaches, lhpc's own monitor has all its fields.
 assert svc.set_gps(source="gpsd", host="127.0.0.1", port=2947).ok
@@ -506,6 +527,15 @@ def test_the_demos_stored_networks_take_a_new_password_and_auto_join(views):
     assert got["kept"] == ["system", "system"] and got["password"][0] is True
     assert got["ask"][0] and got["ask"][2] == {"ask": True} and "Without a cable" in got["ask"][3][0]
     assert got["joins"] == [False, False]
+
+
+def test_the_demos_access_point_goes_on_without_a_start_and_off(views):
+    waits, off, on = views["ap_switch"]["pc"]
+    assert (waits[0], waits[2:]) == (True, ["client", True, True]) and "starts by itself" in waits[1]     # demo-wifi stays
+    assert (off[0], off[2:]) == (True, ["client", False, True]) and (on[0], on[2:4]) == (True, ["client", True])
+    off, on = views["ap_switch"]["pi-cable"]
+    assert (off[0], off[2:]) == (True, ["off", False, True])
+    assert (on[0], on[2:4]) == (True, ["ap", True])                                          # its card is free
 
 
 def test_every_box_of_the_demo_shows_its_network_panel(views):

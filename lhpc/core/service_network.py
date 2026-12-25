@@ -40,7 +40,7 @@ import socket
 import time
 from typing import ClassVar
 
-from . import ap_network, ap_switch, net_devices, runtime_fs, wifi_profiles
+from . import ap_fallback, ap_network, ap_switch, net_devices, runtime_fs, wifi_profiles
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -182,11 +182,12 @@ class NetworkOpsMixin:
         lhpc-ap profile, or with AP rules for its interface and the `firewall_subnet` saved and live, unless the AP still
         runs on another subnet (`restart_gap`). Else {interface, cidr, saved, live, line, commands}; what the profile does
         not name stays "". What proves nothing is a gap too: a firewall only partly installed or with an unfinished change, a
-        profile whose details cannot be read. The panel's own `lhpc-hotspot` counts only while it is on."""
+        profile whose details cannot be read. The panel's own `lhpc-hotspot` counts only while its switch is on."""
         state = self._fw_integration_state()
         if state == "absent" or not (name := self._ap_profile()):
             return None
-        if name != self.AP_PROFILE and self._nm_active().get("name") != name:
+        if name != self.AP_PROFILE and self._nm_active().get("name") != name and not net_devices.ap_profile(
+                self, self._nm_connections()).get("autoconnect"):
             return None
         if state == "present" and (self._fw_applied_candidate() or {}).get("off"):
             return None                             # switched off: nothing is dropped
@@ -661,10 +662,10 @@ class NetworkOpsMixin:
         allow_console, without_login = rec.get("allow_console"), rec.get("without_login", False)
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
-        if (op not in ("connect", "ap", "off", "remove") or not isinstance(allow_console, bool)
+        if (op not in ("connect", "ap", "console", "off", "remove") or not isinstance(allow_console, bool)
                 or not isinstance(without_login, bool) or (without_login and not allow_console)
                 or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
-                or (op in ("off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
+                or (op in ("off", "remove") and (allow_console or pwfile)) or (op == "console" and (pwfile or not allow_console)) or (op == "remove" and not own)
                 or (op == "ap" and not own and (allow_console or pwfile))):
             return 1                                    # malformed record: never act
         # Hold the network-op lock for the WHOLE finalize (others are already refused by
@@ -683,10 +684,15 @@ class NetworkOpsMixin:
         try:
             if op == "ap":
                 rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
-                                      made=own and rec.get("made") is True, was=card if own else "")
+                                      made=own and rec.get("made") is True, was=card if own else "",
+                                      armed=rec.get("armed") is True)
                 if rc == 0 and allow_console:
                     self._net_open_console(outcome, without_login)
                 return rc
+            if op == "console":                    # to an access point that was switched on without a start
+                outcome.update(ok=True, address=ap_network.set_address(self), cidr=ap_network.effective(self))
+                self._net_open_console(outcome, without_login)
+                return 0
             if op in ("off", "remove"):
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
             home = self.network_supported()
@@ -923,6 +929,12 @@ class NetworkOpsMixin:
         return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self)
 
     @invalidates_snapshot
+    def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
+                      without_login: bool = False, card: str = "") -> ActionResult:
+        """Switch the access point on: it starts when no network can be joined, and what is connected stays connected."""
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self)
+
+    @invalidates_snapshot
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False) -> ActionResult:
         """Switch the access point off, or remove the one the panel made. `at_box`: asked at the box itself."""
         return ap_switch.switch_off(self, remove=remove, apply=apply, at_box=at_box)
@@ -968,23 +980,9 @@ class NetworkOpsMixin:
     def _net_apply_preference(self, conns: list, preferred_uuid: str) -> list:
         """Drive NM to the one-preferred invariant; returns human-readable problems. A home rule: without the `lhpc-ap`
         profile no network of the box is changed."""
-        if not any(c["name"] == self.AP_PROFILE for c in conns):
-            return []
         problems = []
-        for c in conns:
-            if not c["type"].startswith("802-11-wireless"):
-                continue
-            if c["name"] == self.AP_PROFILE:
-                # The AP is the way home: keep it armed (autoconnect=yes, priority 0) so a
-                # disarmed profile — however it got that way — is repaired on every pass
-                # instead of leaving the box unreachable after its next power cycle.
-                if c["autoconnect"] and c.get("priority") == "0":
-                    continue
-                rc, _out, err = self._nmcli(
-                    ["connection", "modify", c["uuid"],
-                     "connection.autoconnect", "yes", "connection.autoconnect-priority", "0"])
-                if rc != 0:
-                    problems.append(f"{c['name']}: {err.strip()[:120]}")
+        for c in conns if any(c["name"] == self.AP_PROFILE for c in conns) else ():
+            if not c["type"].startswith("802-11-wireless") or c["name"] == self.AP_PROFILE:
                 continue
             want_on = bool(preferred_uuid) and c["uuid"] == preferred_uuid
             in_shape = (c["autoconnect"] and c.get("priority") == "10") if want_on \
@@ -1154,6 +1152,7 @@ class NetworkOpsMixin:
                     self._safe_unlink(self._net_preferred_path())   # profile vanished
                     pref = {}
                 problems = self._net_apply_preference(conns, pref.get("uuid", ""))
+                problems += filter(None, [ap_fallback.follow(self, self._nm_connections())])
                 if not force and problems:
                     # An unarmed AP must never be torn down by a retry: without the way home
                     # a failed attempt strands the box.

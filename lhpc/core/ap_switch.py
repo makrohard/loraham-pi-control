@@ -1,8 +1,8 @@
 """Switching the box's access point on and off, and the access point the Network panel makes on a box without its own.
 
 `lhpc-ap` is a box's own access point, with the home rules of service_network.py. `lhpc-hotspot` is made here from a name
-and a password: it is on only after somebody switched it on and off again after a restart, and no other network profile of
-the box is changed for it. Both start through the same gate (ap_network.py) and the same detached helper."""
+and a password, and no other network profile of the box is changed for it. On lets NetworkManager start it by itself when no
+network can be joined (ap_fallback.py); "start now" starts it at once. Both pass the same gate (ap_network.py)."""
 from __future__ import annotations
 
 import ipaddress
@@ -10,7 +10,7 @@ import re
 import socket
 import time
 
-from . import ap_network, net_devices, runtime_fs
+from . import ap_fallback, ap_network, net_devices, runtime_fs
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
@@ -36,10 +36,18 @@ def question(svc) -> ActionResult:
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
 
-def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login: bool) -> ActionResult:
-    """Start the access point through the detached helper; `ssid` and `psk` make the panel's own when the box has none,
-    `card` is its Wi-Fi card ("" = the best one), `without_login` as in `network_connect`. A refusal removes the profile
-    this call made."""
+def on_question(svc) -> ActionResult:
+    """What switching on without a start would do: `question` without what a start cuts."""
+    asked = question(svc)
+    return ActionResult(True, asked.summary, data={"make": False, **asked.data, "cuts": {}}, details=[
+        "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined"])
+
+
+def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login: bool,
+              now: bool = True) -> ActionResult:
+    """Switch the access point on; `now`: start it at once through the detached helper. `ssid` and `psk` make the panel's
+    own when the box has none, `card` is its Wi-Fi card ("" = the best one), `without_login` as in `network_connect`. A
+    refusal removes the profile this call made."""
     if not svc._network_authorized():
         return ActionResult(False, "network controls are not available on this box")
     stack, err = svc._net_op_lock("network-ap", "access point")
@@ -63,16 +71,17 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
                 return refused
         if ap and not half_made:
             if home:
-                return _start(svc, name, ap["uuid"])
+                return _start(svc, name, ap["uuid"], now=now)
             # The gates read the card from the profile, so it moves first and goes back when the start is refused.
             was = (ap_network.profile(svc) or ("", ""))[0]
             if was == card:
                 was = ""
             elif why := ap_network.bind(svc, ap["uuid"], card):
                 return ActionResult(False, f"Cannot switch the access point on: {why}")
-            res = _start(svc, name, ap["uuid"], allow_console=allow_console, without_login=without_login, was=was)
-            if was and not res.ok and (why := ap_network.bind(svc, ap["uuid"], was)):
-                res.summary += f"; {why}"
+            res = _start(svc, name, ap["uuid"], allow_console=allow_console, without_login=without_login, was=was,
+                         armed=ap["autoconnect"], now=now)
+            if was and not res.ok:
+                res.summary += ap_network.put_back(svc, ap["uuid"], was, ap["autoconnect"])
             return res
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
@@ -81,16 +90,17 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
         uuid, why = _create(svc, ssid, card)
         if not uuid:
             return ActionResult(False, f"Cannot create the access point: {why}{ap_network.drop_profile(svc, name)}")
-        res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True)
+        res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True, now=now)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
         return res
 
 
 def _half_made(svc, name: str) -> bool:
-    """Whether the panel's profile was left behind before its first start worked: it is made anew then."""
+    """Whether the panel's profile was left behind before it was switched on for the first time: it is made
+    anew then, unless it runs or NetworkManager does not say."""
     return (name == svc.HOTSPOT_PROFILE and ap_network.unfinished(svc).exists()
-            and svc._nm_active().get("name") != name)
+            and (act := ap_network.active(svc)) is not None and act.get("name") != name)
 
 
 def form_problem(ssid: str, psk: str) -> str:
@@ -142,9 +152,10 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
 
 
 def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login: bool = False,
-           made: bool = False, was: str = "") -> ActionResult:
-    """The gates, then the hand-over to the detached helper, which also writes the subnet's address into the profile. It
-    starts 1.5 s later and gives up while this call still holds the network lock: nothing is asked after the hand-over."""
+           made: bool = False, was: str = "", armed: bool = False, now: bool = True) -> ActionResult:
+    """The gates, then `_stand_by`, or for `now` the hand-over to the detached helper, which also writes the subnet's address
+    into the profile. It starts 1.5 s later and gives up while this call still holds the network lock: nothing is asked
+    after the hand-over."""
     cidr = ap_network.effective(svc)                        # the subnet that the checks approve, for the helper
     refused = ap_network.ap_start_gate(svc)                 # the candidate subnet first
     if refused is None:                                     # a firewall change may have begun since: an AP its clients
@@ -158,6 +169,8 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         return refused
     if (act := ap_network.active(svc)) is None:             # no answer is not "the AP is off"
         return ap_network.unread_refusal()
+    if not now:
+        return _stand_by(svc, uuid, psk, allow_console, without_login, act.get("name") == name)
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
     preferred = svc._net_preferred().get("uuid")
     url, joins = svc._console_url(ap_network.first_host(svc)), ap_network.ssid(svc) if home or restart else ""
@@ -168,7 +181,8 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         svc._safe_unlink(svc._net_preferred_path())
         svc._net_apply_preference(svc._nm_connections(), "")
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
-                              "without_login": allow_console and without_login, "made": made, "cidr": cidr, "card": was}, psk)
+                              "without_login": allow_console and without_login, "made": made, "cidr": cidr, "card": was,
+                              "armed": armed}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
                                    + ("; the preferred-network flag was already cleared" if clears else ""))
@@ -177,6 +191,22 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
                                   + f" NOW — reconnect your device to '{joins}' and open {url}")
     return ActionResult(True, "Switching the access point on NOW — join its Wi-Fi"
                               + (f" and open {url}" if allow_console else ""))
+
+
+def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login: bool, runs: bool) -> ActionResult:
+    """On without a start: the address and the password into the profile, then NetworkManager may start it by itself, at
+    once when its card is free. The console is opened by the detached helper: nginx may restart for it."""
+    why = ("" if runs else ap_network._set_address(svc, ap_network.set_address(svc))) or (
+        "NetworkManager did not store its password" if psk and not ap_network.store_password(svc, uuid, psk) else
+        ap_fallback.arm(svc, uuid))
+    if why:
+        return ActionResult(False, f"Cannot switch the access point on: {why}")
+    svc._safe_unlink(ap_network.unfinished(svc))
+    left = svc._net_hand_over({"op": "console", "uuid": uuid, "ssid": svc._ap_profile(), "allow_console": True,
+                               "without_login": without_login}, "") if allow_console else ""
+    return ActionResult(True, "The access point is on" + (
+        "" if runs else ". It starts by itself when no network with Auto-join can be joined") + (
+        f". The console was not opened to it: {left}" if left else ""))
 
 
 def join_details(svc, label: str, new: bool, find: str, allow_console: bool, named: list, card: str) -> list:
@@ -262,7 +292,7 @@ def switch_off(svc, *, remove: bool, apply: bool, at_box: bool) -> ActionResult:
     svc._net_view_invalidate()
     view = svc.network_view()
     on = view["mode"] == "ap"
-    if not (on or remove):
+    if not (on or view["ap_auto"] or remove):
         return ActionResult(True, "The access point is off already", data={"done": True})
     if on and not at_box and (why := off_refusal(svc, view)):
         return ActionResult(False, f"Cannot switch the access point off from here: {why}")
@@ -299,26 +329,37 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
     else:
         kept = view["preferred"].get("ssid")
         details.append(("  [note] it comes back after a restart" + (f", unless '{kept}' is in range" if kept else "")) if view["home"] else
-                       "  [note] it stays off until you switch it on again, also after a restart")
+                       "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details)
 
 
 def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
     """The detached helper's part of `switch_off`, under its network lock."""
-    if remove:                                              # what the clean-up needs is gone with the profile
-        read = ap_network.profile(svc)
-        try:
-            iface, own = (read or ("", ""))[0], ipaddress.ip_interface((read or ("", ""))[1].split(",")[0])
-        except ValueError:
-            outcome["error"] = "the access point was not removed: NetworkManager does not say its network; try again"
+    done, home = "removed" if remove else "switched off", svc.network_supported()
+    read, act = ap_network.profile(svc), ap_network.active(svc)
+    try:                                                    # what the clean-up needs is gone with the profile
+        iface, own = (read or ("", ""))[0], ipaddress.ip_interface((read or ("", ""))[1].split(",")[0])
+    except ValueError:
+        if not home:
+            outcome["error"] = f"the access point was not {done}: NetworkManager does not say its network; try again"
             return 1
-    rc, _out, err = svc._nmcli(["connection", "delete" if remove else "down", uuid], timeout=30.0)
+    if not remove and (why := ap_fallback.disarm(svc, uuid, home)):
+        outcome["error"] = f"the access point was not switched off: {why}"
+        return 1
+    rc, err = 0, ""
+    if remove or act is None or act.get("uuid") == uuid:
+        rc, _out, err = svc._nmcli(["connection", "delete" if remove else "down", uuid], timeout=30.0)
     svc._net_cap_cache = None
     if rc != 0:
-        outcome["error"] = f"the access point could not be {'removed' if remove else 'switched off'}: {err.strip()[:300]}"
+        outcome["error"] = f"the access point could not be {done}: {err.strip()[:300]}"
         return 1
     outcome["ok"] = True
-    if remove and (left := _close_to(svc, iface, own)):
+    if remove:
+        left = _close_to(svc, iface, own)
+    else:                                                   # `lhpc-ap` is back after a restart and needs its rules then
+        still = None if home else ap_network.ap_rules_follow(svc, False, iface, str(own.network))
+        left = still.summary if still else ""
+    if left:
         outcome["note"] = left
     return 0
 

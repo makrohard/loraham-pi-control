@@ -71,6 +71,8 @@ def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireles
     return {
         "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show": (0, conns, ""),
         "connection show --active": (0, active, ""),
+        "connection.uuid,connection.interface-name connection show": (0, "connection.uuid:AP-UUID-1\nconnection.interface-name:"
+                                                                      "wlan0\n\nconnection.uuid:CL-UUID-2\nconnection.interface-name:\n", ""),
         "general permissions": (0, perms, ""),
         "IP4.ADDRESS device show": (0, addr, ""),
         "station dump": (0, "", ""),                   # idle AP: no associated station
@@ -800,7 +802,7 @@ def test_watchdog_rearms_a_disarmed_ap_profile(tmp_path, monkeypatch):
     rearm = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]
              and "AP-UUID-1" in c]
     assert rearm == [["nmcli", "connection", "modify", "AP-UUID-1",
-                      "connection.autoconnect", "yes", "connection.autoconnect-priority", "0"]]
+                      "connection.autoconnect", "yes", "connection.autoconnect-priority", "999"]]
     # already armed: no modify of the AP
     calls2 = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", "")})
     svc._net_apply_preference(svc._nm_connections(), "CL-UUID-2")
@@ -1684,12 +1686,12 @@ def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path,
     assert spawned == [] and not svc._net_pending_path().exists()
 
 
-@pytest.mark.parametrize("ap_enabled, interface, named", [(False, "wlan0", True), (True, "wlan9", True),
+@pytest.mark.parametrize("ap_enabled, interface, named", [(False, "wlan0", False), (True, "wlan9", True),
                                                           (True, "wlan0", False)])
 def test_a_refused_switch_names_the_command_that_brings_the_ap_rules(tmp_path, monkeypatch, ap_enabled, interface,
                                                                      named):
-    """Rules switched off, or saved for another interface, keep their subnet: the refused switch saves nothing, and
-    an apply alone would leave it refused. Rules that are saved need the apply only."""
+    """Rules that are on for another interface stay: the refused switch saves nothing, and an apply alone would leave it
+    refused. Rules that are saved need the apply only, also those that the switch saved now."""
     from lhpc.core import config as cfgmod
     svc, _ = _ap_fw_svc(tmp_path, monkeypatch)
     cfgmod.save_firewall_config(svc._paths, ap_enabled=ap_enabled, ap_interface=interface, ap_cidr="10.42.0.0/24")
@@ -1699,7 +1701,7 @@ def test_a_refused_switch_names_the_command_that_brings_the_ap_rules(tmp_path, m
     assert not res.ok and res.next_commands == [command] * named + svc._fw_apply_lines()
     assert [d.strip() for d in res.details[1:]] == res.next_commands
     fw = svc.config().firewall
-    assert (fw.ap_enabled, fw.ap_interface) == (ap_enabled, interface)
+    assert (fw.ap_enabled, fw.ap_interface) == (True, interface)
 
 
 def test_live_ap_rules_for_the_profile_let_the_switch_go_on(tmp_path, monkeypatch):

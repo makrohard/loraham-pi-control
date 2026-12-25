@@ -650,6 +650,11 @@ class DemoService(ControllerService):
         return self._net_finish(super().network_ap_now(apply, ssid=ssid, psk=psk, allow_console=allow_console,
                                                        without_login=without_login, card=card))
 
+    def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
+                      without_login: bool = False, card: str = ""):
+        return self._net_finish(super().network_ap_on(apply, ssid=ssid, psk=psk, allow_console=allow_console,
+                                                      without_login=without_login, card=card))
+
     def _source_folders(self) -> dict:
         """{path: the components whose source is there}, fixed by the manifest."""
         if self._sources is None:

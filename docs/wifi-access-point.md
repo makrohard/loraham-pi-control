@@ -22,7 +22,9 @@ On the Lite image, first boot creates `lhpc-ap`: `802-11-wireless.mode ap`, band
 `ipv4.method shared` (the box is `10.42.0.1/24` and runs DHCP + DNS for its clients), WPA2-PSK,
 `autoconnect yes`. Its SSID defaults to the hostname's `lhpc-<suffix>`; the passphrase comes with
 the image's first steps. It is the **recovery** network: up after every boot unless a preferred
-WLAN is visible, back within seconds of losing a WLAN, and never deletable from the panel.
+WLAN is visible, back about a minute after losing a WLAN, and never deletable from the panel. Its rank in
+NetworkManager (`connection.autoconnect-priority`, kept by LHPC) is -999 while a network that joins by itself needs its
+card, so the network wins, and 999 while none does.
 
 By hand: `sudo nmcli connection up lhpc-ap` / `down lhpc-ap`. Set the Wi-Fi country first
 (`sudo raspi-config` → *Localisation Options* → *WLAN Country*): an AP does not start without
@@ -78,9 +80,9 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
 ## An access point on a PC or a Desktop box
 
 On a box without `lhpc-ap`, **Switch access point on** in the panel makes one (profile `lhpc-hotspot`). It asks for a
-name (up to 32 bytes; a letter with an accent takes two) and a password of 8 to 63 printable ASCII characters. It is off
-after a restart, and the box's own networks keep their settings: a network that connects automatically still does. If the
-first start fails, the profile is removed again.
+name (up to 32 bytes; a letter with an accent takes two) and a password of 8 to 63 printable ASCII characters. From then on
+it is switched on: it starts by itself, also after a restart, while no network that connects automatically can be joined.
+The box's own networks keep their settings. If the first start fails, the profile is removed again.
 
 - It needs a Wi-Fi card that NetworkManager manages and that can be an access point, the package `dnsmasq-base` and the
   polkit rule. The panel says what is missing.
@@ -90,7 +92,8 @@ first start fails, the profile is removed again.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
   the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
   names it, as for a **Join**; here the tick is on at first.
-- **Switch access point off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range.
+- **Switch access point off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
+  stays off until you switch it on again, and the firewall's AP rules for it go off too.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
   and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
   network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box

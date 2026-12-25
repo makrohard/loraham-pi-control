@@ -1,6 +1,6 @@
 """A simulated NetworkManager for the demo's Network panel: the boxes a visitor can choose (`BOXES`), each with its network
 devices, its stored profiles and the networks in range, and the answers of the `nmcli` and `ip` commands lhpc sends
-(core/service_network.py, core/net_devices.py, core/ap_network.py, core/ap_switch.py, core/wifi_profiles.py). The view and every button are the
+(core/service_network.py, core/net_devices.py, core/ap_network.py, core/ap_switch.py, core/ap_fallback.py, core/wifi_profiles.py). The view and every button are the
 real console's, on these answers. A command it does not know is an error, as nmcli's own usage error."""
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ class NetworkSim:
         own_ap = spec.get("own_ap", False)
         self._cable, self._allowed = spec["cable"], spec.get("allowed", True)
         self._profiles = [_profile(_AP, self._hostname, "yes", _DEVICE, **{"ipv4.method": "shared",
-                                   "ipv4.addresses": "10.42.0.1/24"})] if own_ap else []
+                                   "ipv4.addresses": "10.42.0.1/24", "connection.autoconnect-priority": "999"})] if own_ap else []
         if spec["cards"]:
             self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not own_ap else "no",
                                         **{_KEY: "wpa-psk"}) for name in ("demo-wifi", "demo-workshop")]
@@ -153,10 +153,14 @@ class NetworkSim:
                 hosting = [p for c in cards if (p := self.find(self._on[c])) and p["ipv4.method"] == "shared"]
                 rows = [(p["802-11-wireless.ssid"], 100, "WPA2") for p in hosting] if len(hosting) == len(cards) else _IN_RANGE
                 return 0, "".join(_terse(r) + "\n" for r in rows)
+            case ["connection", "modify", "--temporary", *change]:                     # the demo's box never restarts
+                return self._answer(["connection", "modify", *change], typed)
             case ["connection", "modify", key, *pairs] if len(pairs) % 2 == 0:
                 if (p := self.find(key)) is None:
                     return 10, ""
-                p.update(zip(pairs[::2], pairs[1::2], strict=True))
+                p.update(change := dict(zip(pairs[::2], pairs[1::2], strict=True)))
+                if change.get("connection.autoconnect") == "yes":
+                    self._settle()
                 return 0, ""
             case ["connection", "edit", key] if typed:        # a new password: the demo keeps none
                 if (p := self.find(key)) is None:

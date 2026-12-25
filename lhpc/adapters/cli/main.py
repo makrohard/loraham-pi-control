@@ -363,7 +363,9 @@ def _network_status(svc) -> int:
         print(f"  {d['label']:<13} {d['device']:<16} {what}")
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (
-        f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else f"off{named}" if view["ap"] else
+        f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
+        f"on{named} · waiting: it starts when no network with Auto-join can be joined" if view["ap_auto"] else
+        f"off{named}" if view["ap"] else
         f"not possible: {NOT_POSSIBLE[view['can']]}" if view["can"] in NOT_POSSIBLE else
         "off, not set up yet: the Network panel asks for its name and password"))
     if view["pending"]:
@@ -407,26 +409,30 @@ def _new_access_point(name: str):
 
 
 def _network_ap(svc, act: str, yes: bool) -> int:
-    """`lhpc network --ap on|off|start|remove`: the Network panel's buttons. One that ends the SSH session it runs in, or
-    the last way to the box, says so and asks first."""
+    """`lhpc network --ap on|off|start|remove`: the Network panel's buttons. `on` ends no connection; one that
+    ends the SSH session it runs in, or the last way to the box, says so and asks first."""
     from lhpc.core.ap_network import console_open_to, first_host
     from lhpc.core.ap_switch import NOT_POSSIBLE, off_refusal, on_warning
     view = svc.network_view()
-    on, runs = act in ("on", "start"), view["mode"] == "ap"
+    on, start, runs = act in ("on", "start"), act == "start", view["mode"] == "ap"
     if on and not view["ap"] and view["can"] in NOT_POSSIBLE:
         return _render(ActionResult(False, f"Cannot switch the access point on: {NOT_POSSIBLE[view['can']]}"))
     if not view["authorized"]:
         return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
-    if on and runs and not view["ap_restart"]:
-        return _render(ActionResult(True, "The access point is on already"))
-    asked = svc.network_ap_now() if on else svc.network_ap_off(remove=act == "remove", at_box=True)
+    if start and runs and not view["ap_restart"]:
+        return _render(ActionResult(True, "The access point runs already"))
+    if act == "on" and view["ap_auto"]:
+        return _render(ActionResult(True, "The access point is on already" + (
+            "" if runs else " and waits; `lhpc network --ap start` starts it now")))
+    turn_on = svc.network_ap_now if start else svc.network_ap_on
+    asked = turn_on() if on else svc.network_ap_off(remove=act == "remove", at_box=True)
     if not asked.ok or asked.data.get("done"):
         return _render(asked)
     new = None
     if asked.data.get("make") and (new := _new_access_point(asked.data["ssid"])) is None:
         return 1
-    warn = on_warning(svc, view) if on else off_refusal(svc, view, now=True) if runs else ""
-    goes = view["active"].get("device") if runs else view["card"] if on else ""       # the card whose connection ends
+    warn = on_warning(svc, view) if start else off_refusal(svc, view, now=True) if runs and not on else ""
+    goes = "" if act == "on" else view["active"].get("device") if runs else view["card"] if start else ""      # its card
     ssh = "this ends the SSH session you are in" if goes and _ssh_device(view) == goes else ""
     for line in [*asked.details, *(f"  [warn] {w}" for w in (ssh, warn) if w)]:
         print(line)
@@ -435,7 +441,7 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
     if not on:                                              # not asked about the last way: the service checks it again
         return _render(svc.network_ap_off(remove=act == "remove", apply=True, at_box=bool(warn or yes)))
-    res = svc.network_ap_now(apply=True, allow_console=False, **({"ssid": new[0], "psk": new[1]} if new else {}))
+    res = turn_on(apply=True, allow_console=False, **({"ssid": new[0], "psk": new[1]} if new else {}))
     if new and res.ok and not console_open_to(svc, f"{first_host(svc)}/{ipaddress.ip_network(view['ap_cidr']).prefixlen}"):
         res.details.append(f"  [note] the console stays closed to its devices. To open it, add {view['ap_cidr']} to the Allowed "
                            "CIDRs on the Webserver page and press Apply")
@@ -1100,8 +1106,8 @@ def build_parser() -> argparse.ArgumentParser:
                                        "Auto-join are the system's own Wi-Fi settings: use nmcli or nmtui.")
     net_do = p_net.add_mutually_exclusive_group()
     net_do.add_argument("--ap", choices=("on", "off", "start", "remove"),
-                        help="Switch the access point on or off, start it now, or remove it; the first time, on and start "
-                             "ask for its name and password")
+                        help="on: the access point starts when no network can be joined; off; start: now; remove. The first "
+                             "time, on and start ask for its name and password")
     net_do.add_argument("--ap-cidr", metavar="CIDR|default",
                         help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
     p_net.add_argument("--yes", action="store_true",

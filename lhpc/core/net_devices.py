@@ -197,6 +197,10 @@ def other_card(svc, uuid: str) -> str | None:
     ap, bound = wifi_card(svc), _profile_card(svc, uuid)
     if not ap or bound is None:
         return None
-    others = [r["device"] for r in read(svc)["devices"]
-              if r["kind"] == "wifi" and r["device"] != ap and r["state"] not in _UNMANAGED]
-    return next((d for d in others if bound in ("", d)), "")
+    return next((d for d in other_cards(svc, ap) if bound in ("", d)), "")
+
+
+def other_cards(svc, card: str) -> list[str]:
+    """The Wi-Fi cards besides `card` that NetworkManager manages."""
+    return [] if len(cards(svc)) < 2 else [r["device"] for r in read(svc, card)["devices"] if r["kind"] == "wifi"
+                                           and r["device"] != card and r["state"] not in _UNMANAGED]

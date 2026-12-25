@@ -464,7 +464,7 @@ def test_the_last_written_value_is_the_one_setting(tmp_path):
 
 NM = "/usr/bin/nmcli"
 AP_UUID = "AP-UUID-1"
-_LISTING = f"{AP_UUID}:lhpc-ap:802-11-wireless:yes:0\nCL-UUID-2:HomeNet:802-11-wireless:yes:10\n"
+_LISTING = f"{AP_UUID}:lhpc-ap:802-11-wireless:yes:-999\nCL-UUID-2:HomeNet:802-11-wireless:yes:10\n"
 _PERMS = ("org.freedesktop.NetworkManager.network-control:yes\n"
           "org.freedesktop.NetworkManager.settings.modify.system:yes\n"
           "org.freedesktop.NetworkManager.wifi.share.open:yes\n"

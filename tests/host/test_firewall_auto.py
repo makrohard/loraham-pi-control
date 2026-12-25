@@ -1383,10 +1383,11 @@ def test_off_blocks_nothing_and_says_so(box):
 
 
 @pytest.mark.parametrize("enabled,subnet,refused", [
-    (False, "10.42.0.0/24", None), (True, "10.42.0.0/24", "ap-rules-not-live"),
+    (False, "10.42.0.0/24", None), (True, "10.42.0.0/24", None),
     (False, "192.168.4.0/24", "ap-firewall-subnet-differs")], ids=["off", "on", "off, another subnet"])
 def test_back_to_ap_while_off_saves_the_ap_rules_for_the_next_on(box, monkeypatch, enabled, subnet, refused):
-    """Without them the AP works while off, and switching the firewall on cuts its clients off."""
+    """Without them the AP works while off, and switching the firewall on cuts its clients off. With the firewall on they are
+    saved and live before the AP may start."""
     monkeypatch.setattr(ControllerService, "_nmcli", lambda svc, argv, **kw: (0, "wlan0\nshared\n\n", ""))
     box.save(enabled=enabled, ap_enabled=False, ap_interface="wlan0", ap_cidr=subnet)
     box.go()
@@ -1395,7 +1396,7 @@ def test_back_to_ap_while_off_saves_the_ap_rules_for_the_next_on(box, monkeypatc
     assert (gate and gate.data["reason"]) == refused
     box.save(enabled=True)
     box.go()
-    assert _applied(box) and box.snapshot()["candidate"]["ap"]["enabled"] is (refused is None)
+    assert _applied(box) and box.snapshot()["candidate"]["ap"]["enabled"] is (subnet == "10.42.0.0/24")
 
 
 def _unreadable(box):

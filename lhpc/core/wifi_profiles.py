@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from . import ap_switch
+from . import ap_network, ap_switch
 from .service_base import ActionResult
 
 _SECURITY = "802-11-wireless-security"
@@ -60,8 +60,7 @@ def set_autojoin(svc, uuid: str, on: bool, ask: bool) -> ActionResult:
 
 
 def set_password(svc, uuid: str, psk: str) -> ActionResult:
-    """Replace the password of a stored network; the box uses it at the next join. It reaches nmcli's editor on stdin, so
-    no process list has it, and the editor's output, which can repeat it, goes nowhere."""
+    """Replace the password of a stored network; the box uses it at the next join."""
     if not _PASSWORD.fullmatch(psk):        # a line break would be one more command to the editor
         return ActionResult(False, "The password needs 8 to 63 printable ASCII characters without a space at either end, "
                                    "or 64 hexadecimal digits")
@@ -81,9 +80,9 @@ def set_password(svc, uuid: str, psk: str) -> ActionResult:
         moved = got["flags"] != "0"
         if moved and svc._nmcli(["connection", "modify", uuid, _FLAGS, "0"])[0] != 0:
             return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager refused it")
-        _rc, out, _err = svc._nmcli(["connection", "edit", uuid], stdin_text=f"set {_SECURITY}.psk {psk}\nsave persistent\nquit\n")
+        stored = ap_network.store_password(svc, uuid, psk)
         svc._net_view_invalidate()
-        if f"({uuid}) successfully updated" in out:         # the editor ends with 0 either way
+        if stored:
             return ActionResult(True, f"The password of '{name}' is changed. The box uses it at the next join")
         back = not moved or svc._nmcli(["connection", "modify", uuid, _FLAGS, got["flags"]])[0] == 0
     return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager did not store it" + (

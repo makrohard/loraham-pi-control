@@ -15,7 +15,7 @@ import socket
 import time
 from pathlib import Path
 
-from . import ap_subnet, net_devices, open_ports, webserver
+from . import ap_fallback, ap_subnet, net_devices, open_ports, webserver
 from . import config as cfgmod
 from .service_base import ActionResult
 
@@ -360,13 +360,14 @@ def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None
 
 
 def _saves_rules_first(svc, iface: str, cand: str) -> bool:
-    """The gate saves the AP rules before it decides, unless they are saved. Off lets the AP's clients in without rules;
-    switching on again would cut them off, so they are saved then too."""
+    """The gate saves the AP rules before it decides, unless they are saved, or are on for another access point. They follow
+    the access point's switch, which took them off with itself; and while the firewall is off its clients get in without
+    them, until it is switched on again."""
     fw = svc.config().firewall
     if not (svc._fw_integration_present() and iface) or (fw.ap_enabled, fw.ap_interface, fw.ap_cidr) == (True, iface, cand):
         return False
-    return not fw.ap_cidr or (fw.ap_cidr == cand and bool(
-        (svc._fw_applied_candidate() or {}).get("off") or svc._fw_ap_live(iface, cand)))
+    return not fw.ap_cidr or (fw.ap_cidr == cand and (not fw.ap_enabled or bool(
+        (svc._fw_applied_candidate() or {}).get("off") or svc._fw_ap_live(iface, cand))))
 
 
 def config_refusal(svc) -> ActionResult | None:
@@ -541,23 +542,43 @@ def _refusal_now(svc, approved) -> ActionResult | None:
     return changed() or console_refusal(svc) or firewall_refusal(svc) or changed()
 
 
+def store_password(svc, uuid: str, psk: str) -> bool:
+    """Store a Wi-Fi password in a profile. It reaches nmcli's editor on stdin, so no process list has it, and the editor's
+    output, which can repeat it, goes nowhere."""
+    _rc, out, _err = svc._nmcli(["connection", "edit", uuid],
+                                stdin_text=f"set 802-11-wireless-security.psk {psk}\nsave persistent\nquit\n")
+    return f"({uuid}) successfully updated" in out              # the editor ends with 0 either way
+
+
 def bind(svc, uuid: str, card: str) -> str:
-    """Put the panel's profile on this Wi-Fi card; "" or why not."""
-    rc, _out, err = svc._nmcli(["connection", "modify", uuid, "connection.interface-name", card])
+    """Put the panel's profile on this Wi-Fi card, switched off: else NetworkManager starts it there before the gates let it.
+    "" or why not."""
+    rc, _out, err = svc._nmcli(["connection", "modify", uuid, "connection.interface-name", card, "connection.autoconnect", "no"])
     return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
 
 
-def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: str = "") -> int:
+def put_back(svc, uuid: str, card: str, armed: bool) -> str:
+    """Undo `bind`: the profile is on its old `card` again, and switched on if it was (`armed`). "" or what is left."""
+    if why := bind(svc, uuid, card):
+        return f"; {why}"
+    why = ap_fallback.arm(svc, uuid) if armed else ""
+    return f"; it is switched off now: {why}" if why else ""
+
+
+def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: str = "",
+          armed: bool = False) -> int:
     """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, or puts it back on
-    the card it `was` on, and NetworkManager joins the box's usual Wi-Fi by itself. `approved`: the subnet the gate let go
-    on, from the pending record."""
+    the card it `was` on (`put_back`), and NetworkManager joins the box's usual Wi-Fi by itself. `approved`: the subnet the
+    gate let go on, from the pending record."""
     rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc == 0:
         svc._safe_unlink(unfinished(svc))
+        if why := ap_fallback.arm(svc, uuid):
+            outcome["note"] = f"the access point runs, but it does not start by itself: {why}"
     elif made:
         outcome["error"] += drop_profile(svc, uuid)
-    elif was and (why := bind(svc, uuid, was)):
-        outcome["error"] += f"; {why}"
+    elif was:
+        outcome["error"] += put_back(svc, uuid, was, armed)
     return rc
 
 
