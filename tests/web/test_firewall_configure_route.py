@@ -279,3 +279,17 @@ def test_each_form_that_starts_to_limit_ssh_asks_and_takes_the_confirm(tmp_path,
         else:
             assert now == before
         assert ("this limits SSH" in page and "port 22: home" in page) is not bool(confirm)
+
+
+def test_a_form_opened_before_the_access_point_was_switched_on_does_not_take_its_rules_out(tmp_path, web):
+    client, paths, pressed = web(), Paths(runtime_root=tmp_path), {"_slot": "slot-fw-save"}
+    save_firewall_config(paths, enabled=True, mode="secure-default")
+    form, old = _confirming_form(client.get("/stacks").get_data(as_text=True), "Save firewall settings")
+    save_firewall_config(paths, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")       # what its switch saves
+    before = load_config(paths).firewall
+    page = client.post(form["action"], data={**old, **pressed}, follow_redirects=True).get_data(as_text=True)
+    assert load_config(paths).firewall == before
+    assert "changed after this page was opened. Nothing was saved" in _firewall(page).text
+    _form, new = _confirming_form(page, "Save firewall settings")
+    page = client.post(form["action"], data={**new, **pressed}, follow_redirects=True).get_data(as_text=True)
+    assert "firewall settings saved" in _firewall(page).text and load_config(paths).firewall.ap_enabled

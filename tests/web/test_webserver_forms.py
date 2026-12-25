@@ -143,6 +143,21 @@ def test_a_form_opened_before_a_join_does_not_close_what_the_join_opened(box, ur
     _applied_as_opened(client, applies, url, action)                    # opened again, it goes
 
 
+def test_the_consoles_old_form_does_not_take_a_joins_names_out_of_the_certificate(box):
+    client, svc, applies = box                                          # the network was allowed before: only the names are new
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.1.0.0/16"], ip_sans=["192.168.7.5"])
+    svc._invalidate_config()
+    old = _opened(client, CONSOLE, "/webserver/configure")
+    cfgmod.save_webserver_config(svc._paths, dns_sans=["pi.lan"], ip_sans=["192.168.7.5", "10.1.0.9"])
+    svc._invalidate_config()
+    joined = svc.config().webserver
+    r = client.post("/webserver/configure", data={**old, **PHRASE}, follow_redirects=True)
+    svc._invalidate_config()
+    assert svc.config().webserver == joined and applies == []
+    assert "changed after this page was opened. Nothing was saved" in parse(r.get_data(as_text=True)).text
+    _applied_as_opened(client, applies, CONSOLE, "/webserver/configure")
+
+
 # --- Firewall › Apply & commands: a button under both apply commands ----------------------------------------------------
 
 COMMANDS_PAGE = "/stacks/controller/menu/firewall-apply"

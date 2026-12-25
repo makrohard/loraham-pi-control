@@ -12,6 +12,7 @@
                 {#- its rows are named by position: keep.js keeps a draft only for these same rows #}
                 data-keep="{% for r in firewall_view.open_ports %}{{ r.name }}:{{ r.port }}/{{ r.proto }} {% endfor %}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+            <input type="hidden" name="shown_ap" value="{{ firewall_view.ap.enabled }} {{ firewall_view.ap.interface }} {{ firewall_view.ap.cidr }}">
             <fieldset class="fwmode">
               <label><input type="radio" name="mode" value="secure-default" {{ 'checked' if firewall_view.mode == 'secure-default' }}> Recommended — default-drop (only allowed ports pass)</label><br>
               <label><input type="radio" name="mode" value="compatibility" {{ 'checked' if firewall_view.mode == 'compatibility' }}> Compatibility — only block unwanted stack ports (no default-drop)</label>

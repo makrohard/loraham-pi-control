@@ -205,15 +205,17 @@ def test_console_a_change_between_the_applies_shows_the_replacement_again(tmp_pa
     assert _snapshot(paths) == before
 
 
-def test_console_the_second_step_does_not_take_back_what_a_join_allowed_meanwhile(tmp_path, monkeypatch, web, csrf):
+@pytest.mark.parametrize("joined", [{"allowed_cidrs": ["10.1.0.0/16"]}, {"ip_sans": ["10.1.0.9"]}], ids=["its network", "the box's address there"])
+def test_console_the_second_step_does_not_take_back_what_a_join_saved_meanwhile(tmp_path, monkeypatch, web, csrf, joined):
     svc, paths = _box(tmp_path, monkeypatch)
     c = web(service_factory=lambda: svc)
-    shown = ",".join(svc.config().webserver.allowed_cidrs)
-    asked = parse(_post(c, csrf, _form(shown_cidrs=shown)).get_data(as_text=True))
-    config.save_webserver_config(paths, allowed_cidrs=["10.1.0.0/16"])
+    was = svc.config().webserver
+    shown = {"shown_cidrs": ",".join(was.allowed_cidrs), "shown_names": ",".join(was.dns_sans + was.ip_sans)}
+    asked = parse(_post(c, csrf, _form(**shown)).get_data(as_text=True))
+    config.save_webserver_config(paths, **joined)
     svc._invalidate_config()
     before = _snapshot(paths)
-    carried = {n: v for n in ("shown_cidrs", "replacement_digest") if (v := asked.field_default(n)) is not None}
+    carried = {n: v for n in (*shown, "replacement_digest") if (v := asked.field_default(n)) is not None}
     r = _post(c, csrf, _form(**carried))
     assert r.status_code == 302 and _snapshot(paths) == before
 

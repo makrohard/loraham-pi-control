@@ -3736,12 +3736,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(res.summary, "ok" if res.ok else "warn")
         return redirect(url_for("dashboard"))          # the switch lives on the dashboard's System box
 
-    def _cidrs_changed(now: str) -> bool:
-        """The form was opened before a join, the access point or another window changed the Allowed CIDRs: its old list
-        would take that back, so nothing is saved."""
-        if request.form.get("shown_cidrs", now) == now:
+    def _changed_since(field: str, now: str, what: str = "The Allowed CIDRs", button: str = "Apply") -> bool:
+        """The form was opened before a join, the access point or another window changed `what`: its old values (`field`:
+        what it showed) would take that back, so nothing is saved."""
+        if request.form.get(field, now) == now:
             return False
-        flash("The Allowed CIDRs changed after this page was opened. Nothing was saved: check them, then press Apply again.", "err")
+        flash(f"{what} changed after this page was opened. Nothing was saved: check the settings, then press {button} again.", "err")
         return True
 
     @app.route("/webserver/configure", methods=["POST"])
@@ -3749,7 +3749,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not _csrf_ok():
             abort(400)
         f = request.form
-        if _cidrs_changed(",".join(service.config().webserver.allowed_cidrs)):
+        saved = service.config().webserver
+        if (_changed_since("shown_cidrs", ",".join(saved.allowed_cidrs))
+                or _changed_since("shown_names", ",".join((*saved.dns_sans, *saved.ip_sans)), "The certificate's names")):
             return _ws_back()
         fields = {}
         if f.get("bind"):
@@ -3777,8 +3779,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if r.data.get("reason") == "certificate-replacement":
             # The confirm page sends the Apply again with this replacement's digest (the digest covers the
             # installed certificate and its old and new names).
-            echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "shown_cidrs", "dns_sans",
-                                        "ip_sans", "confirm_phrase", "accept_unverified_clock")
+            echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "shown_cidrs", "shown_names",
+                                        "dns_sans", "ip_sans", "confirm_phrase", "accept_unverified_clock")
                     if k in f]
             return render_template("webserver_replace_confirm.html", version=__version__,
                                    summary=r.summary, details=r.details, echo=echo,
@@ -3815,7 +3817,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if service.stack(stack_id) is None or page is None or page.stack_id != stack_id:
             abort(404)                                   # unknown stack, or not one of its pages
         back = url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2]) + "#stack-webserver-" + page_id
-        if _cidrs_changed(",".join(getattr(service._page_settings(page), "allowed_cidrs", ()))):
+        if _changed_since("shown_cidrs", ",".join(getattr(service._page_settings(page), "allowed_cidrs", ()))):
             return redirect(back)
         cidrs = [x.strip() for x in f.get("cidrs", "").split(",") if x.strip()]
         phrase = f.get("confirm_phrase", "").strip()
@@ -3852,7 +3854,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         f = request.form
         phrase = f.get("confirm_phrase", "").strip()
-        if _cidrs_changed(service._stack_webs_common()["cidrs"]):
+        if _changed_since("shown_cidrs", service._stack_webs_common()["cidrs"]):
             return redirect(url_for("stacks_overview", wsg=1) + "#ws-stackwebs")
         # No field defaults here: the service refuses an unset one. A default would rewrite
         # EVERY page's policy from a select the operator never touched.
@@ -4040,6 +4042,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 abort(400)
             r = service.firewall_configure(enabled=f["switch"] == "on", confirm_close_ssh=close_ssh)
         else:
+            fw = service.config().firewall
+            if _changed_since("shown_ap", f"{fw.ap_enabled} {fw.ap_interface} {fw.ap_cidr}", "The access point's rules",
+                              "Save firewall settings"):
+                return _fw_back()
             allow = [k[len("allow_"):] for k in f if k.startswith("allow_")
                      and f.get(k) in ("on", "yes", "1")]
             r = service.firewall_configure(
