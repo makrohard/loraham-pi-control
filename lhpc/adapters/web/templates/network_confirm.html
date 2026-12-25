@@ -2,11 +2,11 @@
 {% from "_macros.html" import pwfield, cmdbox %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi', 'autojoin': 'Auto-join', 'password': 'Change Wi-Fi password', 'look': 'Look for networks'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
-{# The one tick, right under what it would open. `without_login` tells the last step that this was shown. #}
+{# The one tick, right under what it would open. `without_login` tells the last step what was named here. #}
 {% macro no_login(names, who, tick, ticked, otherwise, why_not='') %}
   <div class="depnote depnote-bad" id="without-login">
-    <p><strong>No login: everybody {{ who }} could open {{ names|join(', ') }}.</strong></p>
-    <input type="hidden" name="without_login" value="1">
+    <p><strong>No login: everybody {{ who }} could open {{ names.values()|join(', ') }}.</strong></p>
+    <input type="hidden" name="without_login" value="{{ names|join(' ') }}">
     <label><input type="checkbox" name="allow_console" value="1"{% if ticked %} checked{% endif %}{% if why_not %} disabled{% endif %}> {{ tick }}</label>
     {% if why_not %}<p id="tick-why-not">{{ why_not }}</p>{% endif %}
     <p>Ticked: they are opened there without a login, and the console and stack pages with a login too. Not ticked:

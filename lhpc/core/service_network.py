@@ -441,12 +441,12 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
-                        allow_console: bool = False, without_login: bool = False, apply: bool = False,
+                        allow_console: bool = False, without_login=(), apply: bool = False,
                         card: str = "") -> ActionResult:
         """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid), on the Wi-Fi card `card` ("" = the best one).
         Respond-first: the detached finalize helper performs the activation and writes the outcome the panel shows.
-        `allow_console`: the question's tick, for what its `data` names (`open_network.tick`); `without_login`: it also
-        named what has no login."""
+        `allow_console`: the question's tick, for what its `data` names (`open_network.tick`); `without_login`: the ids
+        of what it named there as open without a login; with more than those now, nothing is joined."""
         host = socket.gethostname()
         card, no_card = net_devices.join_card(self, card, uuid, apply)
         label = ssid or next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), uuid)
@@ -497,6 +497,8 @@ class NetworkOpsMixin:
                                     "SSH or from this AP session), then join.",
                                     details=[f"  {gate_msg}"],
                                     next_commands=gate_cmds)
+        if allow_console and (why := open_network.unnamed(self, without_login)):
+            return ActionResult(False, f"Not joined: {why}. Press Join again.")
         stack, err = self._net_op_lock("network-connect", label)
         if err:
             return ActionResult(False, f"Cannot join '{label}': {err}")
@@ -524,7 +526,7 @@ class NetworkOpsMixin:
                                                "id — rescan and pick again")
 
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
-                                       "without_login": bool(allow_console and without_login), "made": created, "card": card}, psk)
+                                       "without_login": list(without_login) if allow_console else [], "made": created, "card": card}, psk)
             if why:     # A profile THIS call created goes again. A profile the operator had stored stays.
                 return ActionResult(False, f"Cannot join: {why} — nothing was changed{self._net_drop_made(uuid) if created else ''}")
             self._net_view_invalidate()
@@ -625,13 +627,14 @@ class NetworkOpsMixin:
                 or not (0.0 <= now_up - float(up0) < self.NET_PENDING_TTL_S)):
             return 1                          # stale / other-boot / malformed: never act
         # Its shape is validated strictly: no coercion (bool("false") is True), no secrets path but the per-op
-        # one this service writes (it gets unlinked). No `without_login` (an older record) = no.
+        # one this service writes (it gets unlinked). No `without_login` (an older record) = none.
         op, own = rec.get("op"), rec.get("ssid") == self.HOTSPOT_PROFILE
-        allow_console, without_login = rec.get("allow_console"), rec.get("without_login", False)
+        allow_console, without_login = rec.get("allow_console"), rec.get("without_login", [])
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
         if (op not in ("connect", "ap", "console", "look", "off", "remove") or not isinstance(allow_console, bool)
-                or not isinstance(without_login, bool) or (without_login and not allow_console)
+                or not isinstance(without_login, list) or not all(isinstance(x, str) for x in without_login)
+                or (without_login and not allow_console)
                 or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
                 or (op in ("look", "off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
                 or (op == "console" and (pwfile or not allow_console))
@@ -743,7 +746,7 @@ class NetworkOpsMixin:
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
             _lockstack.close()
 
-    def _net_open_console(self, outcome: dict, without_login: bool, first: bool = False) -> None:
+    def _net_open_console(self, outcome: dict, without_login: list, first: bool = False) -> None:
         """Open LHPC to the network `outcome` names, and say there what came of it. `first`: see `open_network.counted`."""
         host, cidr = socket.gethostname(), outcome["cidr"]
         shut = open_network.closed(open_network.counted(self, first), cidr)
@@ -760,11 +763,11 @@ class NetworkOpsMixin:
 
     def _net_exposure(self, cfg, cidr: str, without_login: bool = False) -> tuple[list, list]:
         """(the console's allowed networks with `cidr` added, what forbids opening the console `cfg` to them). One that is
-        open to every network already stays as it is. `without_login`: the red question was answered with yes, which
-        stands for the strong phrase here, except for a public range."""
+        open to every network already, on every address of the box, stays as it is. `without_login`: the red question was
+        answered with yes, which stands for the strong phrase here, except for a public range."""
         from . import webserver as _ws
         from .config import WebserverConfig
-        if cfg.remote_exposed and _ws.cidr_set_is_public(cfg.allowed_cidrs):
+        if cfg.remote_exposed and cfg.bind == "0.0.0.0" and _ws.cidr_set_is_public(cfg.allowed_cidrs):
             return list(cfg.allowed_cidrs), []
         union = list(dict.fromkeys([*cfg.allowed_cidrs, cidr]))
         plan = _ws.plan_exposure(WebserverConfig(bind="0.0.0.0", port=cfg.port, scheme=cfg.scheme, remote_exposed=True,
@@ -844,7 +847,7 @@ class NetworkOpsMixin:
             print(f"network-connect: {cert_note}", flush=True)
         return cert_note
 
-    def _network_extend_console(self, cidr: str, ip: str = "", extra_dns=(), without_login: bool = False,
+    def _network_extend_console(self, cidr: str, ip: str = "", extra_dns=(), without_login=(),
                                 first: bool = False) -> tuple[str, str, str]:
         """Let the network `cidr` in (`open_network.let_in`), then apply: (applied | pending | refused | error, the firewall's
         command for "pending", message). The Apply runs outside every lock and fails closed at the firewall gate."""
@@ -868,14 +871,14 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
-                       without_login: bool = False, card: str = "") -> ActionResult:
+                       without_login=(), card: str = "") -> ActionResult:
         """Start the access point now, or restart the running one on the set subnet. The box looks for its networks again
         once nobody has used it for a while. The arguments are for the panel's own access point. Respond-first, as a join."""
         return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self)
 
     @invalidates_snapshot
     def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
-                      without_login: bool = False, card: str = "") -> ActionResult:
+                      without_login=(), card: str = "") -> ActionResult:
         """Switch the access point on: it starts when no network can be joined, and what is connected stays connected."""
         return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self)
 

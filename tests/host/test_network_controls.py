@@ -689,7 +689,7 @@ def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
         assert r2.status_code in (302, 303)
         assert seen["ssid"] == "Other" and seen["apply"] is True
         assert seen["allow_console"] is True and seen["psk"] == "pw123"
-        assert seen["without_login"] is False           # these fields come from a question without the red box
+        assert seen["without_login"] == []           # these fields come from a question without the red box
 
 
 # --- CRL clock-jump heal --------------------------------------------------------------------------
@@ -1012,7 +1012,7 @@ def test_a_join_says_when_the_network_was_allowed_before(web, tmp_path, monkeypa
 def _answered(svc, **record):
     """The record of a join whose tick was set under the red box."""
     _pend(svc, allow_console=True)
-    svc._net_pending_path().write_text(json.dumps({**json.loads(svc._net_pending_path().read_text()), "without_login": True, **record}))
+    svc._net_pending_path().write_text(json.dumps({**json.loads(svc._net_pending_path().read_text()), "without_login": ["console", *svc.config().stackweb], **record}))
 
 
 @pytest.mark.parametrize("commands, said", [
@@ -1042,6 +1042,22 @@ def test_a_record_without_the_answer_opens_nothing_without_a_login(tmp_path, mon
     assert json.loads(svc._net_outcome_path().read_text())["without_login"] == []
 
 
+@pytest.mark.parametrize("tick, named, starts", [(True, [], False), (True, ["console"], False), (True, ["console", "PAGE"], True),
+                                                 (False, [], True)])
+def test_a_join_is_refused_when_more_has_no_login_than_its_question_named(tmp_path, monkeypatch, tick, named, starts):
+    """A login was switched off after the question: nothing is changed, and the refusal names what is new. A join without
+    the tick opens nothing, so it is not refused."""
+    svc, *_ = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, "no-auth", "no-auth")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    helper = []
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: helper.append(argv) or 4242)
+    res = svc.network_connect(uuid="CL-UUID-2", allow_console=tick, without_login=[page if n == "PAGE" else n for n in named], apply=True)
+    label = next(p.label for p in svc.web_pages() if p.page_id == page)
+    assert res.ok is starts and len(helper) == starts and svc._net_pending_path().exists() is starts
+    assert starts or (label in res.summary and ("the console" in res.summary) is (not named))
+
+
 @pytest.mark.parametrize("console", [LOGIN, "no-auth"])
 def test_a_console_open_to_every_network_does_not_keep_its_pages_closed(tmp_path, monkeypatch, console):
     """The step adds nothing to such a console's list, and opens the pages the question named."""
@@ -1059,7 +1075,7 @@ def test_the_answer_never_makes_the_console_public(tmp_path, monkeypatch, consol
     """The joined network and the saved list together cover the whole address space: refused, nothing saved."""
     svc, _order, _pw = _finalize_svc(tmp_path)
     page = _open_box(svc, monkeypatch, console, "no-auth", networks=("0.0.0.0/1",))
-    assert svc._network_extend_console("128.0.0.0/1", without_login=True)[0] == "refused"
+    assert svc._network_extend_console("128.0.0.0/1", without_login=["console", page])[0] == "refused"
     svc._invalidate_config()
     assert svc.config().webserver.allowed_cidrs == ("0.0.0.0/1",) and svc.config().stackweb[page].allowed_cidrs == ("10.42.0.0/24",)
 
@@ -1234,9 +1250,11 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
                 {"pwfile": "/etc/shadow"},               # record-supplied path
                 {"op": "bogus"},
                 {"op": "ap", "allow_console": True},
-                {"allow_console": True, "without_login": "true"},
-                {"without_login": True},                 # the answer without the tick
-                {"op": "ap", "without_login": True},
+                {"allow_console": True, "without_login": "console"},
+                {"allow_console": True, "without_login": True},          # a yes that names nothing
+                {"allow_console": True, "without_login": ["console", 1]},
+                {"without_login": ["console"]},          # the answer without the tick
+                {"op": "ap", "without_login": ["console"]},
                 {"op": "ap", "pwfile": str(tmp_path / "state" / "network-psk-tok1")}):
         rec(**bad)
         assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1, bad

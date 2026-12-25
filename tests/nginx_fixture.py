@@ -45,7 +45,7 @@ class Nginx(FakeSystem):
         return super().run(argv, timeout, cwd, env)
 
     def tcp_listeners(self):
-        found = sorted(set(re.findall(r"listen (127\.0\.0\.1|0\.0\.0\.0):(\d+)", self.loaded)))
+        found = sorted(set(re.findall(r"listen ([\d.]+):(\d+)", self.loaded)))
         return [Listener("ipv4", ip, int(port), n) for n, (ip, port) in enumerate(found, 1)]
 
     def nginx_calls(self):

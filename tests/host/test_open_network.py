@@ -84,7 +84,7 @@ def _let_in(svc, cidr=CAMP, **kw):
 def test_only_what_was_opened_to_a_network_counts(settings, saved, counts, no_login):
     _save(settings, **saved)
     rows = open_network.counted(settings.svc())
-    assert _names(rows) == counts and open_network.without_login(rows) == no_login
+    assert _names(rows) == counts and list(open_network.without_login(rows).values()) == no_login
 
 
 def test_a_console_on_one_address_of_the_box_does_not_count(settings):
@@ -95,7 +95,7 @@ def test_a_console_on_one_address_of_the_box_does_not_count(settings):
 def test_the_access_points_tick_counts_a_console_that_was_never_opened(settings):
     _save(settings, console=None, access=NO_LOGIN)
     rows = open_network.counted(settings.svc(), first=True)
-    assert _names(open_network.closed(rows, HOME)) == ["console"] and open_network.without_login(rows) == ["the console"]
+    assert _names(open_network.closed(rows, HOME)) == ["console"] and open_network.without_login(rows) == {"console": "the console"}
 
 
 def test_a_page_of_a_radio_that_is_off_still_counts(settings):
@@ -162,7 +162,7 @@ def test_a_network_is_new_only_when_nothing_lets_it_in(settings, own, closed, ne
     _save(settings, pages={PAGE: (NO_LOGIN, "10.5.0.0/16")})
     [net] = open_network.networks(settings.svc(), _view(("wifi", "wlan0", own, "X")))
     assert (net["closed"], net["new"], net["ip"]) == (closed, new, own.split("/")[0])
-    assert net["without_login"] == [n for n in closed if n != "the console"]
+    assert list(net["without_login"].values()) == [n for n in closed if n != "the console"]
 
 
 def test_two_networks_at_once_count_each_for_itself_and_one_range_on_two_cards_once(settings):
@@ -192,11 +192,33 @@ def test_a_box_that_was_never_opened_has_no_new_network(settings):
 def test_a_network_opens_what_counts_and_what_has_no_login_only_after_a_yes(box, saved, opens, without_answer, answer):
     svc = _opened(box, **saved)
     before = _lets_in(box)
-    state = _let_in(svc, without_login=answer)
+    state = _let_in(svc, without_login=["console", PAGE, OTHER] if answer else [])
     now = _lets_in(box)
     assert [name for name, nets in now.items() if CAMP in nets] == (opens if answer else without_answer)
     assert state == ("applied" if answer or without_answer else "refused")
     assert {name: [c for c in nets if c != CAMP or c in before[name]] for name, nets in now.items()} == before     # kept
+
+
+def test_a_yes_opens_only_what_it_named(box):
+    """The other page lost its login after the question: it stays closed, the rest opens. A console that lost it refuses all."""
+    svc = _opened(box, pages={PAGE: (NO_LOGIN, HOME), OTHER: (NO_LOGIN, HOME)})
+    assert _let_in(svc, without_login=[PAGE]) == "applied"
+    assert _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME, CAMP], OTHER: [HOME]}
+    svc = _opened(box, access=NO_LOGIN, pages={PAGE: (NO_LOGIN, HOME), OTHER: (NO_LOGIN, HOME)})
+    before = _lets_in(box)
+    assert _let_in(svc, cidr="172.20.5.0/24", without_login=[PAGE, OTHER]) == "refused" and _lets_in(box) == before
+
+
+@pytest.mark.parametrize("first", [False, True], ids=["a join", "an access point"])
+@pytest.mark.parametrize("access", [LOGIN, NO_LOGIN])
+def test_a_console_on_one_address_that_allows_every_network_stays_on_that_address(box, access, first):
+    svc = _opened(box, access=access)
+    config.save_webserver_config(box.paths, bind="192.168.1.5", allowed_cidrs=["0.0.0.0/0"])
+    svc = box.svc()
+    assert svc.webserver_apply().ok and open_network.why_not(svc, first=True) == ""
+    assert _let_in(svc, without_login=["console"], first=first) == "refused"
+    now = config.load_config(box.paths).webserver
+    assert (now.bind, now.allowed_cidrs) == ("192.168.1.5", ("0.0.0.0/0",))
 
 
 def test_a_page_beside_a_local_console_opens_alone(box):
@@ -219,7 +241,7 @@ def test_a_network_that_is_let_in_already_changes_no_list_and_the_certificate_na
 def test_two_halves_never_make_an_open_door(box, console, page):
     svc = _opened(box, console=console, pages={PAGE: (LOGIN, page)})
     before = _lets_in(box)
-    assert _let_in(svc, cidr="128.0.0.0/1", without_login=True) == "refused" and _lets_in(box) == before
+    assert _let_in(svc, cidr="128.0.0.0/1", without_login=["console", PAGE]) == "refused" and _lets_in(box) == before
 
 
 def test_a_network_that_another_process_let_in_meanwhile_stays(box):
@@ -297,12 +319,12 @@ def test_a_network_that_the_box_has_left_is_not_opened(box, monkeypatch):
     assert not res.ok and "not in the network" in res.summary and _lets_in(box) == {"console": [HOME]}
 
 
-@pytest.mark.parametrize("shown, opens", [((), False), (("Graywolf APRS @r2",), False), (("Graywolf APRS @r1",), True)])
-def test_what_has_no_login_opens_only_under_its_own_name(box, monkeypatch, shown, opens):
+@pytest.mark.parametrize("approved, opens", [((), False), ((OTHER, "console"), False), ((PAGE,), True)])
+def test_what_has_no_login_opens_only_under_its_own_name(box, monkeypatch, approved, opens):
     svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
     config.save_stackweb_config(box.paths, PAGE, access_mode=NO_LOGIN)               # since the question was shown
     box.apply()
-    res = open_network.open_to(svc, CAMP, shown)
+    res = open_network.open_to(svc, CAMP, approved)
     assert res.ok is opens and ("could open Graywolf APRS @r1 without a login" in res.summary) is not opens
     assert _lets_in(box) == dict.fromkeys(["console", PAGE], [HOME, CAMP] if opens else [HOME])
 
@@ -385,10 +407,10 @@ def test_a_tick_that_cannot_work_stops_the_join_before_the_box_leaves_its_networ
 def test_the_outcome_names_what_opened_now_and_not_what_was_open(box, monkeypatch):
     svc = _opened(box, console=(HOME, CAMP), pages={PAGE: (NO_LOGIN, HOME)})
     out = {"cidr": CAMP, "address": "192.168.7.50/24"}
-    svc._net_open_console(out, True)
+    svc._net_open_console(out, [PAGE])
     assert (out["console"], out["opened"], out["without_login"]) == ("applied", "Graywolf APRS @r1", ["Graywolf APRS @r1"])
-    svc._net_open_console(out, True)
+    svc._net_open_console(out, [PAGE])
     assert (out["console"], out["opened"]) == ("applied", "")
     monkeypatch.setattr(svc, "_network_extend_console", lambda *a, **kw: ("refused", "", "no"))
-    svc._net_open_console(again := {**out, "cidr": "10.0.0.0/8"}, True)
+    svc._net_open_console(again := {**out, "cidr": "10.0.0.0/8"}, [PAGE])
     assert again["opened"] == ""

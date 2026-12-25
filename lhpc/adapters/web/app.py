@@ -2239,12 +2239,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if op in ("ap", "ap-on"):
             # A start asks first, like connect: the session dies with it. On cuts nothing, so it asks only for the name and
             # password of a first access point, and leaves the console's settings as they are.
-            # `without_login`, here and below, comes only from a page that named what has no login beside the tick.
+            # `without_login`, here and below: the ids of what the question named beside the tick.
             switch = service.network_ap_now if op == "ap" else service.network_ap_on
             plan = None if confirmed else switch(apply=False)
             confirmed = confirmed or (op == "ap-on" and not plan.data.get("make"))
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
-                    "without_login": request.form.get("without_login") == "1", "card": request.form.get("card", "")}
+                    "without_login": request.form.get("without_login", "").split(), "card": request.form.get("card", "")}
             res = switch(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
             if res is None or (not res.ok and not service.network_supported()):
                 # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
@@ -2282,7 +2282,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                    question=plan.summary, details=plan.details)
         res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card,
                                       allow_console=request.form.get("allow_console") == "1",
-                                      without_login=request.form.get("without_login") == "1", apply=True)
+                                      without_login=request.form.get("without_login", "").split(), apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 
@@ -3705,7 +3705,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         cidr, back = request.form.get("cidr", ""), url_for("dashboard")
         if request.form.get("answer") == "open":
-            return _apply_answer(_open_network.open_to(service, cidr, request.form.getlist("shown"), **_apply_opts()), back)
+            return _apply_answer(_open_network.open_to(service, cidr, request.form.get("without_login", "").split(), **_apply_opts()), back)
         res = _open_network.not_now(service, cidr)
         flash(res.summary, "ok" if res.ok else "warn")
         return redirect(back)

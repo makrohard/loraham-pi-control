@@ -138,9 +138,8 @@ def home(tmp_path, monkeypatch, web, csrf):
 
         def form(self):
             doc, q = self.see()
-            sent, q = {}, doc.within(q)
-            for e in q.find("input"):
-                sent.setdefault(e["name"], []).append(e["value"])
+            q = doc.within(q)
+            sent = {e["name"]: e["value"] for e in q.find("input")}
             assert [b["value"] for b in q.find("button", name="answer")] == ["open", "later"]
             return sent
 
@@ -217,7 +216,7 @@ def test_what_has_no_login_stands_in_red_above_the_buttons_and_opens_with_them(h
     home.lists(HOME, access="no-auth")
     doc, q = home.see()
     [red] = doc.within(q).find("div", class_="depnote-bad")
-    assert "could open Graywolf APRS @r1." in red.text and "with its login" not in q.text
+    assert "could open Graywolf APRS @r1." in red.text and "with its login" not in q.text and home.form()["without_login"] == PAGE
     home.ask("open")
     assert home.camp() == 2
 

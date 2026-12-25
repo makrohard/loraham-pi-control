@@ -489,7 +489,7 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
     if net["closed"]:
         print(f"  {net['name']} ({net['cidr']}): {net['opens']}")
         if net["without_login"]:
-            print(f"  [warn] No login: everybody in this network could open {', '.join(net['without_login'])}")
+            print(f"  [warn] No login: everybody in this network could open {', '.join(net['without_login'].values())}")
             if yes and not no_login:
                 return _render(ActionResult(False, "Nothing was opened. Add --without-login to open that too"))
         if not yes and not _confirm("\nOpen to this network? [y/N] "):

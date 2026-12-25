@@ -43,7 +43,7 @@ def on_question(svc) -> ActionResult:
         "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined"])
 
 
-def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login: bool,
+def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login,
               now: bool = True) -> ActionResult:
     """Switch the access point on; `now`: start it at once through the detached helper. `ssid` and `psk` make the panel's
     own when the box has none, `card` is its Wi-Fi card ("" = the best one), `without_login` as in `network_connect`. A
@@ -113,7 +113,7 @@ def form_problem(ssid: str, psk: str) -> str:
     return ""
 
 
-def _refusal(svc, allow_console: bool, can: str, without_login: bool) -> ActionResult | None:
+def _refusal(svc, allow_console: bool, can: str, without_login) -> ActionResult | None:
     """What stands in the way of the panel's access point before anything is changed, else None; `can`: its card's state
     as net_devices.read says it."""
     if (refused := ap_network.config_refusal(svc)) is not None:
@@ -151,7 +151,7 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
     return (m.group(1), "") if rc == 0 and m else ("", (err or out).strip()[:200])
 
 
-def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login: bool = False,
+def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login=(),
            made: bool = False, was: str = "", armed: bool = False, now: bool = True) -> ActionResult:
     """The gates, then `_stand_by`, or for `now` the hand-over to the detached helper, which also writes the subnet's address
     into the profile. It starts 1.5 s later and gives up while this call still holds the network lock: nothing is asked
@@ -174,7 +174,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
     url, joins = svc._console_url(ap_network.first_host(svc)), ap_network.ssid(svc) if home or restart else ""
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
-                              "without_login": allow_console and without_login, "made": made, "cidr": cidr, "card": was,
+                              "without_login": list(without_login) if allow_console else [], "made": made, "cidr": cidr, "card": was,
                               "armed": armed}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network")
@@ -185,7 +185,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
                               + (f" and open {url}" if allow_console else ""))
 
 
-def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login: bool, runs: bool) -> ActionResult:
+def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, runs: bool) -> ActionResult:
     """On without a start: the address and the password into the profile, then NetworkManager may start it by itself, at
     once when its card is free. The console is opened by the detached helper: nginx may restart for it."""
     why = ("" if runs else ap_network._set_address(svc, ap_network.set_address(svc))) or (
@@ -195,7 +195,7 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login: bool
         return ActionResult(False, f"Cannot switch the access point on: {why}")
     svc._safe_unlink(ap_network.unfinished(svc))
     left = svc._net_hand_over({"op": "console", "uuid": uuid, "ssid": svc._ap_profile(), "allow_console": True,
-                               "without_login": without_login}, "") if allow_console else ""
+                               "without_login": list(without_login)}, "") if allow_console else ""
     return ActionResult(True, "The access point is on" + (
         "" if runs else ". It starts by itself when no network with Auto-join can be joined") + (
         f". The console was not opened to it: {left}" if left else ""))

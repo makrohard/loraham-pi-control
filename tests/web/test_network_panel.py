@@ -207,7 +207,7 @@ def test_the_question_says_how_to_get_back(panel, csrf, monkeypatch, joins, says
 
 def test_the_answer_switches_with_the_given_name_and_password(panel, ask):
     r = _press(panel.client, parse(ask().get_data(as_text=True)), ssid=" Shack ", psk="a pass word")
-    assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False,
+    assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": [],
                                                               "card": ""}]
 
 
@@ -388,7 +388,7 @@ def test_the_first_on_asks_for_name_and_password_and_says_a_refusal_there(panel,
     assert (_inputs(doc)["ssid"]["value"], _inputs(doc)["psk"]["value"]) == ("Shack", "")
     switched.refused = ""
     assert _press(panel.client, doc, psk="a pass word").status_code in (302, 303)
-    assert switched.calls[-1] == ("on", True, {"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False, "card": ""})
+    assert switched.calls[-1] == ("on", True, {"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": [], "card": ""})
 
 
 def test_the_password_page_asks_again_after_a_refusal_and_never_shows_it(panel, csrf, monkeypatch):

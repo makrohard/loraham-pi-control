@@ -638,7 +638,7 @@ class DemoService(ControllerService):
         return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = False,
-                        without_login: bool = False, apply: bool = False, card: str = ""):
+                        without_login=(), apply: bool = False, card: str = ""):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
                                                         without_login=without_login, apply=apply, card=card))
 
@@ -649,12 +649,12 @@ class DemoService(ControllerService):
         return self._net_finish(super().network_ap_off(remove=remove, apply=apply, at_box=at_box))
 
     def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
-                       without_login: bool = False, card: str = ""):
+                       without_login=(), card: str = ""):
         return self._net_finish(super().network_ap_now(apply, ssid=ssid, psk=psk, allow_console=allow_console,
                                                        without_login=without_login, card=card))
 
     def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
-                      without_login: bool = False, card: str = ""):
+                      without_login=(), card: str = ""):
         return self._net_finish(super().network_ap_on(apply, ssid=ssid, psk=psk, allow_console=allow_console,
                                                       without_login=without_login, card=card))
 

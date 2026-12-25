@@ -13,7 +13,7 @@ from . import webserver as _ws
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
-CONSOLE = "the console"
+CONSOLE, CONSOLE_ID = "the console", "console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
@@ -55,9 +55,10 @@ def closed(rows: list, cidr: str) -> list:
     return [(k, name, s) for k, name, s in rows if not open_ports.covered(net, _ranges(s)) or not (k or _listens(s))]
 
 
-def without_login(rows: list) -> list[str]:
-    """The names of those that anybody can open without a client certificate; http always has that access mode."""
-    return [name for _, name, s in rows if s.access_mode == "no-auth"]
+def without_login(rows: list) -> dict[str, str]:
+    """{id: name} of those that anybody can open without a client certificate; http always has that access mode. A yes to
+    them names the ids it was given for (`approved`): the page ids and CONSOLE_ID."""
+    return {key or CONSOLE_ID: name for key, name, s in rows if s.access_mode == "no-auth"}
 
 
 def said(rows: list) -> str:
@@ -78,7 +79,7 @@ def open_without_login(svc, cidr: str) -> list[str]:
     """What everybody in the network `cidr` can open by the saved settings, by name."""
     rows = counted(svc)
     shut = {k for k, *_ in closed(rows, cidr)}
-    return without_login([r for r in rows if r[0] not in shut])
+    return list(without_login([r for r in rows if r[0] not in shut]).values())
 
 
 def why_not(svc, first: bool = False) -> str:
@@ -92,37 +93,44 @@ def why_not(svc, first: bool = False) -> str:
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
 
 
-def _plan(svc, cidr: str, answer: bool, first: bool) -> tuple[str, list | None, dict]:
-    """(why nothing opens, the console's new list or None when it stays, {page: its new list}). `answer`: what has no login
-    was named and answered with yes. Without it a console without a login refuses all, and such a page stays closed."""
+def _plan(svc, cidr: str, approved, first: bool) -> tuple[str, list | None, dict]:
+    """(why nothing opens, the console's new list or None when it stays, {page: its new list}). `approved`: the ids without
+    a login that were named and answered with yes. Another console without a login refuses all, and another such page stays
+    closed."""
     if why := why_not(svc, first):
         return why, None, {}
     console, pages = None, {}
     for key, name, s in closed(counted(svc, first), cidr):
         if not key:
-            console, missing = svc._net_exposure(s, cidr, answer)
+            console, missing = svc._net_exposure(s, cidr, CONSOLE_ID in approved)
             if missing:
                 return "console not extended — unmet requirement(s): " + "; ".join(missing), None, {}
-        elif answer or s.access_mode != "no-auth":
+        elif s.access_mode != "no-auth" or key in approved:
             pages[key] = list(dict.fromkeys([*s.allowed_cidrs, cidr]))
             if _ws.cidr_set_is_public(pages[key]):
                 return f"{name} would be open to every address with {cidr}", None, {}
     return "", console, pages
 
 
-def refusal(svc, cidr: str, answer: bool, first: bool) -> str:
-    """Why `let_in` would refuse now, "" when it would not."""
-    return _plan(svc, cidr, answer, first)[0]
+def unnamed(svc, approved, first: bool = False) -> str:
+    """Why a yes does not count, while nothing is changed yet: something has no login that the question did not name."""
+    new = [name for key, name in without_login(counted(svc, first)).items() if key not in approved]
+    return f"{', '.join(new)} would be open there without a login, which the question did not say" if new else ""
 
 
-def let_in(svc, cidr: str, ip: str, names, answer: bool, first: bool) -> tuple[str, str]:
+def refusal(svc, cidr: str, approved, first: bool) -> str:
+    """Why the tick cannot be followed now, "" when it can."""
+    return _plan(svc, cidr, approved, first)[0] or unnamed(svc, approved, first)
+
+
+def let_in(svc, cidr: str, ip: str, names, approved, first: bool) -> tuple[str, str]:
     """Save the network `cidr` for all that `_plan` opens, and the box's address and names there for the certificate, in one
     step under the config lock (`hold_lock=False`: a save that takes it again would block itself); then the certificate.
     ("", its note), or ("refused" | "error", why) with nothing saved by a refusal. The Apply is the caller's."""
     try:
         with _config.config_lock(svc._paths):
             svc._invalidate_config()                                    # fresh from disk under the lock
-            why, console, pages = _plan(svc, cidr, answer, first)
+            why, console, pages = _plan(svc, cidr, approved, first)
             if why:
                 return "refused", why
             cfg = svc.config().webserver
@@ -169,18 +177,18 @@ def questions(svc) -> list[dict]:
 
 
 @invalidates_snapshot
-def open_to(svc, cidr: str, shown=(), restart_later: bool = False) -> ActionResult:
-    """Open to `cidr`, a network the box is in now, all that counts and does not let it in; then apply. `shown`: the names
-    without a login that the answer was given under; with another one now, nothing opens. `restart_later`: see
+def open_to(svc, cidr: str, approved=(), restart_later: bool = False) -> ActionResult:
+    """Open to `cidr`, a network the box is in now, all that counts and does not let it in; then apply. `approved`: the
+    ids without a login that the answer was given under; with another one now, nothing opens. `restart_later`: see
     `webserver_apply`."""
     svc._net_view_invalidate()
     here = next((n for n in networks(svc, svc.network_view()) if n["cidr"] == cidr), None)
     if here is None:
         return ActionResult(False, f"This box is not in the network {cidr} now. Nothing was opened.")
-    if unseen := [name for name in here["without_login"] if name not in shown]:
+    if unseen := [name for key, name in here["without_login"].items() if key not in approved]:
         return ActionResult(False, f"Nothing was opened: everybody in {cidr} could open {', '.join(unseen)} without a login.")
     host = socket.gethostname()
-    why, note = let_in(svc, cidr, here["ip"], (host, f"{host}.local"), bool(here["without_login"]), False)
+    why, note = let_in(svc, cidr, here["ip"], (host, f"{host}.local"), approved, False)
     if why:
         return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
 

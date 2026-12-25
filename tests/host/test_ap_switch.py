@@ -932,7 +932,7 @@ def test_a_refused_access_point_asks_again_with_the_tick_as_it_was_set(pc, web, 
     svc, *_ = pc
     _without_login(svc, "no-auth", "no-auth")
     c = web(service_factory=lambda: svc)
-    sent = {"_csrf": csrf(c), "confirmed": "yes", "ssid": "shack-pc", "psk": "short", "without_login": "1",
+    sent = {"_csrf": csrf(c), "confirmed": "yes", "ssid": "shack-pc", "psk": "short", "without_login": "console",
             **({"allow_console": "1"} if typed else {})}
     asked, fields = _question(c, sent)
     assert asked.by_id("network-refused") is not None and asked.by_id("without-login") is not None
@@ -952,6 +952,16 @@ def test_a_wifi_password_is_typed_hidden_with_an_eye_to_show_it(pc, web, csrf, t
     assert [f for f in asked.find("label") if f["for"] == psk["id"]]
     [eye] = form.find("button", **{"data-reveal": psk["id"]})
     assert eye["type"] == "button" and eye.has_attr("hidden") and eye["aria-label"] == "Show the password"
+
+
+def test_the_access_point_asks_again_when_more_has_no_login_than_its_question_named(pc, monkeypatch):
+    """A page lost its login after the question: nothing is made before the page is named too."""
+    svc, nm, _ = pc
+    page, label = _without_login(svc, "no-auth", "no-auth")
+    nginx_fixture.runs_saved(svc)
+    res = _on(svc, allow_console=True, without_login=["console"])
+    assert not res.ok and label in res.summary and HOTSPOT not in nm.profiles
+    assert _on(svc, allow_console=True, without_login=["console", page]).ok and HOTSPOT in nm.profiles
 
 
 @pytest.mark.parametrize("tick", [True, False])
@@ -1680,7 +1690,7 @@ def test_a_refused_on_leaves_it_off(two, monkeypatch, there, fault):
     assert (HOTSPOT in nm.profiles) is there and nm.where[CARD] == HOME
 
 
-@pytest.mark.parametrize("without_login", [True, False])
+@pytest.mark.parametrize("without_login", [["console"], []])
 def test_on_opens_the_console_through_the_helper(pc, monkeypatch, without_login):
     svc, nm, _ = pc
     opened = []
