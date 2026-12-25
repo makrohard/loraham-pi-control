@@ -1,5 +1,5 @@
-"""The Meshtastic web client as its own component (docs/provenance.md, "The web client"): three
-selectors (binary = the manifest pin, stable / dev = a lab-smoked index-v3 entry), the selector kept
+"""The Meshtastic web client as its own component (docs/provenance.md, "The web client"): four
+selectors (binary = the manifest pin, manual = the user's, stable / dev = a lab-smoked index-v3 entry), the selector kept
 by a bare update or rebuild (D3), the pairing with the installed meshtasticd, and the move of the
 served root out of the meshtasticd tree. Driven through the service with only the HTTP and
 extraction seams stubbed, so the real index parser, selection and record run."""
@@ -11,7 +11,7 @@ import pytest
 import stores_fixture
 
 from lhpc.core import binary_install as bi
-from lhpc.core import stackupdates
+from lhpc.core import stackupdates, version_pin
 from lhpc.core import web_client as wc
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -287,6 +287,18 @@ def test_a_switch_to_binary_builds_the_pin_and_records_it_under_the_web_lock(tmp
     assert res.ok, (res.summary, res.details)
     assert held == [True]
     assert wc.selector(wc.read_provenance(svc._paths)) == "binary"
+
+
+def test_a_client_leaves_manual_for_stable_only_when_that_is_installed(tmp_path, monkeypatch, binary_receipt):
+    svc = _fetch_svc(tmp_path, monkeypatch, rc=0)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _binary_client(svc, "0.0.1")
+    assert svc.update("meshtastic-web", apply=True, source="manual").ok
+    for entry, lane in ((_web("6" * 64, "stable", DAEMON_B), "manual"), (_web("6" * 64, "stable", DAEMON_A), "stable")):
+        _serve(monkeypatch, [entry])
+        assert svc.update("meshtastic-web", apply=True, source="stable").ok is (lane == "stable")
+        assert wc.selector(wc.read_provenance(svc._paths)) == lane
+        assert list(version_pin.in_effect(svc._paths)) == (["meshtastic-web"] if lane == "manual" else [])
 
 
 def _cli(svc, monkeypatch, *argv):

@@ -1,17 +1,19 @@
 """The Meshtastic web client as its own component (docs/provenance.md, "The web client").
 
 `meshtastic-web` is served by meshtasticd from `RootPath` (`build/tools/meshtastic-web/web`), outside
-the meshtasticd tree a binary install replaces. Three selectors:
+the meshtasticd tree a binary install replaces. Four selectors:
 
 - `binary` (default, known-working): the manifest pin's upstream `build.tar`, fetched and verified by
   the component's own build step (`meshtastic-web-assets.sh <dest> <version> <sha256>`);
 - `stable` / `dev`: an index-v3 entry (stack `meshtastic-web`) whose `channel` is the selector and
-  whose recorded meshtasticd commit is the installed one, lab-smoked against that daemon.
+  whose recorded meshtasticd commit is the installed one, lab-smoked against that daemon;
+- `manual`: the release that the user pinned, without a pin the manifest's, by the same build step as `binary`
+  (version_pin.py).
 
 `web.provenance`, beside the served root, records what is installed: version, sha256, the selector
 (kept by a bare update or rebuild) and the meshtasticd commit it was paired with. The completion
 marker is the static `.lhpc-built`, so a pin move changes nothing for a `stable`/`dev` client and
-makes a `binary` one read *behind*; a daemon change makes any client read *unproven*.
+makes a `binary` or `manual` one read *behind*; a daemon change makes any client read *unproven*.
 """
 from __future__ import annotations
 
@@ -28,16 +30,16 @@ from .service_base import ActionResult
 COMPONENT = "meshtastic-web"
 DAEMON = "meshtastic"
 SCRIPT = "meshtastic-web-assets.sh"
-SELECTORS = ("binary", "stable", "dev")
+SELECTORS = ("binary", "stable", "dev", version_pin.LANE)
 OLD_ROOT_REL = "build/tools/meshtasticd/web"         # the managed root of older releases (`current_root`)
 ROOT_REL = "build/tools/meshtastic-web"
 PROVENANCE_REL = ROOT_REL + "/web.provenance"
 _PROVENANCE_MAX = 4096
 # The meshtastic stack's refusal of a source channel on a binary install names the way to the web GUI alone.
-SWITCH_HINT = "  to change only the web GUI's version, use the Web client control (binary / stable / dev) on this page"
-# Set while `install(binary)` runs the component's build: the build fetches the pin even when a
-# stable/dev client is recorded, and the record changes only when that build succeeded.
-_FORCE_BINARY = contextvars.ContextVar("lhpc_web_force_binary", default=False)
+SWITCH_HINT = "  to change only the web GUI's version, use the Web client control (binary / stable / dev / manual) on this page"
+# Set while `install(binary | manual)` runs the component's build: the build fetches the release even when a
+# stable/dev client is recorded, and `web.provenance` changes only when that build succeeded.
+_FORCE_FETCH = contextvars.ContextVar("lhpc_web_force_fetch", default=False)
 
 
 def pin(comp) -> tuple[str, str]:
@@ -88,13 +90,13 @@ def selector(prov: dict) -> str:
 
 
 def state(prov: dict, pin_version: str, daemon_commit: str) -> tuple[str, bool]:
-    """(`current` | `behind` | `differs` | `unknown`, unproven): `behind` = a `binary` client
-    whose version is not the pin; `differs` = a `stable`/`dev` client (not the known-working
+    """(`current` | `behind` | `differs` | `unknown`, unproven): `behind` = a `binary` or `manual` client
+    whose version is not the pin of its line (`wanted`); `differs` = a `stable`/`dev` client (not the known-working
     one); unproven = it was paired with another meshtasticd than the installed one."""
     if not prov.get("web_version"):
         return "unknown", False
     sel = selector(prov)
-    word = ("differs" if sel != "binary" else
+    word = ("differs" if sel in ("stable", "dev") else
             "current" if prov["web_version"] == pin_version else "behind")
     paired = prov.get("meshtasticd", "")
     return word, bool(daemon_commit) and paired != daemon_commit
@@ -120,6 +122,12 @@ def component(svc):
     """The component as the manifest names it: `pin` of it is the known-working client."""
     st = next((s for s in version_pin.manifest_stacks(svc) if s.id == DAEMON), None)
     return st.component(COMPONENT) if st else None
+
+
+def wanted(svc, comp, prov: dict) -> str:
+    """The version that an update of the installed client goes to on its line: the user's pin on `manual`, else the
+    manifest's."""
+    return version_pin.wanted(svc, COMPONENT)[0] if selector(prov) == version_pin.LANE else pin(comp)[0]
 
 
 def daemon_commit(svc) -> str:
@@ -152,7 +160,8 @@ def status(svc) -> str:
     comp = component(svc)
     if comp is None:
         return ""
-    line = status_line(read_provenance(svc._paths), pin(comp)[0], daemon_commit(svc))
+    prov = read_provenance(svc._paths)
+    line = status_line(prov, wanted(svc, comp, prov), daemon_commit(svc))
     managed = str(svc._paths.runtime_root / ROOT_REL / "web")
     other = [(i, r) for i in instances.saved_insts(svc, DAEMON) if (r := served_root(svc, i)) != managed]
     if line and other:
@@ -162,7 +171,7 @@ def status(svc) -> str:
 
 
 def view(svc) -> dict:
-    """The web-client row's control (the Stacks page; read-only, no network): the installed client and the three
+    """The web-client row's control (the Stacks page; read-only, no network): the installed client and the four
     lines to switch to. The version a stable or dev line would install is the newest index-v3 entry paired with
     the installed meshtasticd, read only when the operator asks for that line (the plan page), never on a GET.
     {"installed", "line", "state", "unproven", "pin", "options": [{"line", "label", "disabled"}]}; {} without the
@@ -171,32 +180,36 @@ def view(svc) -> dict:
     if comp is None:
         return {}
     prov, pin_version = read_provenance(svc._paths), pin(comp)[0]
-    word, unproven = state(prov, pin_version, daemon_commit(svc))
+    target, own = wanted(svc, comp, prov), version_pin.number_of(svc.config(), comp)
+    word, unproven = state(prov, target, daemon_commit(svc))
     no_index = "" if svc.binary_spec(DAEMON) is not None else "no binary index for this box"
     labels = {"binary": f"binary {pin_version} (known working)",
               "stable": "stable (the newest build paired with your meshtasticd)",
-              "dev": "dev (the newest nightly paired with your meshtasticd)"}
+              "dev": "dev (the newest nightly paired with your meshtasticd)",
+              version_pin.LANE: f"manual {own} (your pin)" if own else f"manual (no pin set: {pin_version})"}
     return {"installed": prov.get("web_version", ""), "line": selector(prov) if prov.get("web_version") else "",
-            "state": word, "unproven": unproven, "pin": pin_version,
-            "options": [{"line": s, "label": labels[s], "disabled": "" if s == "binary" else no_index}
+            "state": word, "unproven": unproven, "pin": target,
+            "options": [{"line": s, "label": labels[s], "disabled": no_index if s in ("stable", "dev") else ""}
                         for s in SELECTORS]}
 
 
 def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
     """Install the web client for `selector_` (empty = the recorded one, `binary` when none):
-    `binary` runs the component's build (the manifest pin), `stable`/`dev` take the newest
-    index-v3 entry of that channel smoked against the installed meshtasticd. Called only from
+    `binary` runs the component's build (the manifest pin), `manual` the same build at the user's pin, `stable`/`dev`
+    take the newest index-v3 entry of that channel smoked against the installed meshtasticd. Called only from
     decorated service entries (update, build, binary_install), which drop the snapshot memo."""
     comp = component(svc)
     sel = selector_ or selector(read_provenance(svc._paths))
     binary_cmd = f"lhpc update {COMPONENT} --source binary --yes"
     if sel == "pinned":
         return ActionResult(False, f"'{COMPONENT}' has no compiled lane: it is a fetched "
-                                   "release (binary, stable or dev).",
+                                   "release (binary, stable, dev or manual).",
                             next_commands=[binary_cmd], data={"refusal": "no_compiled_lane"})
     if sel not in SELECTORS or comp is None:
         return ActionResult(False, f"invalid source '{sel}' for '{COMPONENT}' (choose "
                                    f"{', '.join(SELECTORS)})", next_commands=[binary_cmd])
+    if sel == version_pin.LANE:
+        return version_pin.install(svc, COMPONENT, apply, lambda: _fetch(svc))
     daemon = daemon_commit(svc)
     if sel == "binary":
         version = pin(comp)[0]
@@ -204,11 +217,7 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
             return ActionResult(True, f"Plan: install the known-working web client {version} "
                                       "(binary, the manifest pin).",
                                 next_commands=[binary_cmd], data={"changes": 1})   # the CLI applies a counted change
-        token = _FORCE_BINARY.set(True)            # the record changes only on success
-        try:
-            return svc.build(COMPONENT, apply=True)
-        finally:
-            _FORCE_BINARY.reset(token)
+        return version_pin.build_at(svc, COMPONENT, None, lambda: _fetch(svc))
     spec = svc.binary_spec(DAEMON)
     try:
         bi.require_zstd()
@@ -229,6 +238,7 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
     try:
         with lock(svc._paths):
             _publish(svc, comp, entry, sel)
+        version_pin.leave(svc._paths, COMPONENT)
     except reslock.ResourceBusy as busy:
         return ActionResult(False, f"Web client {sel} install blocked: {busy}",
                             next_commands=[f"lhpc update {COMPONENT} --source {sel} --yes"])
@@ -236,6 +246,15 @@ def install(svc, selector_: str = "", apply: bool = False) -> ActionResult:
         return ActionResult(False, f"Web client {sel} install failed: {exc}", next_commands=[binary_cmd])
     return ActionResult(True, f"Installed the {what}.", next_commands=[f"lhpc status {DAEMON}"],
                         data={"changes": 1})
+
+
+def _fetch(svc) -> ActionResult:
+    """The component's own build, whatever line is recorded."""
+    token = _FORCE_FETCH.set(True)
+    try:
+        return svc.build(COMPONENT, apply=True)
+    finally:
+        _FORCE_FETCH.reset(token)
 
 
 def _publish(svc, comp, entry, sel: str) -> None:
@@ -301,19 +320,20 @@ def _read_or_none(svc, path: Path):
 
 
 def record_binary(svc) -> None:
-    """After the component's build (the `binary` selector): the fetch script wrote version and
-    sha256; add the selector and the meshtasticd it is paired with."""
-    prov = read_provenance(svc._paths)
-    write_provenance(svc._paths, {**prov, "selector": "binary", "source": "lhpc-manifest",
+    """After the component's build (`binary`, or `manual` while the lane's number is in effect): the fetch script wrote
+    version and sha256; add the selector and the meshtasticd it is paired with."""
+    prov, own = read_provenance(svc._paths), version_pin.in_effect(svc._paths).get(COMPONENT)
+    write_provenance(svc._paths, {**prov, "selector": "binary" if own is None else version_pin.LANE,
+                                  "source": "user-pin" if own and own["version"] else "lhpc-manifest",
                                   "web_commit": "", "meshtasticd": daemon_commit(svc)})
 
 
 def kept_index_install(svc):
     """In a build of the web component: a recorded `stable`/`dev` choice is re-resolved for
     the installed meshtasticd instead of fetching the pin (a rebuild keeps the choice).
-    None for `binary` (the build steps run). No paired entry keeps the installed client."""
+    None for `binary` and `manual` (the build steps run). No paired entry keeps the installed client."""
     sel = selector(read_provenance(svc._paths))
-    if sel == "binary" or _FORCE_BINARY.get():
+    if sel in ("binary", version_pin.LANE) or _FORCE_FETCH.get():
         return None
     res = install(svc, sel, apply=True)
     if not res.ok and res.data.get("refusal") == "none_paired":
@@ -327,11 +347,11 @@ def kept_index_install(svc):
 def after_daemon(svc, res: ActionResult) -> ActionResult:
     """After meshtastic's binary install: the web client follows the daemon in the same run
     (its kept selector), unless it is already the one for this meshtasticd."""
-    comp = component(svc)
-    word, unproven = state(read_provenance(svc._paths), pin(comp)[0], daemon_commit(svc))
+    comp, prov = component(svc), read_provenance(svc._paths)
+    word, unproven = state(prov, wanted(svc, comp, prov), daemon_commit(svc))
     if not res.ok or (word in ("current", "differs") and not unproven and svc.is_built(comp)):
         return res
-    web = kept_index_install(svc) or install(svc, "binary", apply=True)
+    web = kept_index_install(svc) or install(svc, apply=True)
     return ActionResult(res.ok and web.ok, res.summary,
                         details=[*res.details, f"  web client: {web.summary}", *web.details],
                         next_commands=res.next_commands if web.ok else web.next_commands,

@@ -19,7 +19,7 @@ import re
 import threading
 import time
 
-from . import runtime_fs
+from . import runtime_fs, version_pin
 from .paths import PathContainmentError, Paths
 
 _MARKER = ("state", "stackupdates.json")
@@ -256,19 +256,22 @@ def verdicts(svc, snapshot) -> dict:
 
 def fetched_releases(svc, target: str = "") -> dict:
     """{name: verdict} of the installed releases that are fetched and have no source, for `target`
-    or ("") all: behind while this manifest pins a newer version. The name is the one `lhpc update` takes: the
-    Meshtastic web client's own, since an update of its stack leaves it when the binary is current. A `stable`/`dev`
-    web client does not follow the pin and is left out. Network-free."""
+    or ("") all: behind while this manifest pins a newer version, on the lane Manual while the user's pin is another one.
+    The name is the one `lhpc update` takes: the Meshtastic web client's own, since an update of its stack leaves it when
+    the binary is current. A `stable`/`dev` web client does not follow the pin and is left out. Network-free."""
     from . import web_client as wc
     out = {}
     for sid in [target] if target else [s.id for s in svc.stacks()]:
         if (release := svc.fetched_version_state(sid)).get("installed"):
-            out[sid] = BEHIND if release["has_update"] else UP_TO_DATE
+            own = version_pin.behind(svc, sid, release["installed"])            # on the lane Manual: the user's pin
+            out[sid] = BEHIND if (release["has_update"] if own is None else own) else UP_TO_DATE
     if target in ("", wc.DAEMON, wc.COMPONENT) and (comp := wc.component(svc)):
         from .service_maintenance import _version_key
-        prov, pinned = wc.read_provenance(svc._paths), wc.pin(comp)[0]
-        if wc.state(prov, pinned, "")[0] in ("behind", "current"):           # "behind": any version but the pin's
-            out[wc.COMPONENT] = BEHIND if _version_key(pinned) > _version_key(prov["web_version"]) else UP_TO_DATE
+        prov = wc.read_provenance(svc._paths)
+        pinned, on_manual = wc.wanted(svc, comp, prov), wc.selector(prov) == version_pin.LANE
+        if (word := wc.state(prov, pinned, "")[0]) in ("behind", "current"):   # "behind": any version but the pin's
+            newer = on_manual or _version_key(pinned) > _version_key(prov["web_version"])
+            out[wc.COMPONENT] = BEHIND if word == "behind" and newer else UP_TO_DATE
     return out
 
 

@@ -10,6 +10,7 @@ from lhpc.core import manual_pin, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
 SHA = "709a5c89eafee7251325193d712fab8bd6b48001"
@@ -129,6 +130,11 @@ def test_a_number_belongs_to_the_page_of_its_app(box):
 CARRIER = {"meshtastic-cli": "meshtastic"}
 
 
+def _on_manual(svc, part):
+    """The part put on the lane Manual at its saved pin; what runs its build is not part of these tests."""
+    return version_pin.install(svc, part, True, lambda: ActionResult(True, ""))
+
+
 def _parts(svc, stack, part):
     """What a build of the part runs, records and is measured by."""
     comp = svc.stack(stack).component(CARRIER.get(part, part))
@@ -141,7 +147,7 @@ def test_the_number_in_effect_is_what_is_downloaded_and_recorded(box, stack, par
     before = {st.id: st for st in box.svc.stacks()}
     assert box.save(stack, **{part: number}).ok
     assert {st.id: st for st in box.svc.stacks()} == before          # only saved: nothing changes
-    assert version_pin.take(box.svc._system.runner.run, box.svc._paths, part, number) == ""
+    assert _on_manual(box.svc, part).ok
     argv, inputs, marker, announce = _parts(box.svc, stack, part)
     known = version_pin.known_working(before[stack].component(CARRIER.get(part, part)), part)
     assert known and known != number and known not in announce and "LHPC pin" not in announce
@@ -167,37 +173,38 @@ def test_a_running_console_sees_the_number_that_a_terminal_put_in_effect(box, mo
     for number in ("2.3.1", "2.3.1rc1"):
         box.svc.stacks()
         monkeypatch.setitem(ANSWERS, PYPI.format("sbapp", number), ("200", '{"urls": [{}]}'))
-        assert version_pin.take(terminal._system.runner.run, terminal._paths, "sideband", number) == ""
+        assert terminal.save_config_bundle("reticulum", pins={"sideband": number}).ok and _on_manual(terminal, "sideband").ok
         assert f"sbapp=={number}" in _parts(box.svc, "reticulum", "sideband")[0]
 
 
 def test_known_working_stays_the_manifests_number_for_its_readers(box):
     page, graywolf = web_client.view(box.svc), box.svc.fetched_version_state("graywolf")
     plan = box.svc.update("meshtastic-web", source="binary").summary
-    for part, number in (("meshtastic-web", "2.8.2"), ("graywolf", "0.14.12")):
-        assert version_pin.take(box.svc._system.runner.run, box.svc._paths, part, number) == ""
-    assert web_client.view(box.svc) == page and "2.8.2" not in page["pin"]
+    assert box.save("meshtastic", meshtastic_web="2.8.2").ok and box.save("graywolf", graywolf="0.14.12").ok
+    assert _on_manual(box.svc, "meshtastic-web").ok and _on_manual(box.svc, "graywolf").ok
+    now = web_client.view(box.svc)
+    assert now["options"][:3] == page["options"][:3] and now["pin"] == page["pin"] != "2.8.2"
     assert box.svc.fetched_version_state("graywolf") == graywolf
     assert box.svc.update("meshtastic-web", source="binary").summary == plan
 
 
 def test_a_release_that_is_gone_since_the_save_changes_nothing(box):
-    run, paths = box.svc._system.runner.run, box.svc._paths
-    assert version_pin.take(run, paths, "sideband", "2.3.1") == ""
-    assert "has no version 2.2.9" in version_pin.take(run, paths, "sideband", "2.2.9")
-    assert version_pin.in_effect(paths)["sideband"]["version"] == "2.3.1"
+    assert box.save("reticulum", sideband="2.3.1").ok and _on_manual(box.svc, "sideband").ok
+    box.local.write_text('[pins]\nsideband = "2.2.9"\n')
+    res = _on_manual(box.svc, "sideband")
+    assert not res.ok and "has no version 2.2.9" in res.summary
+    assert version_pin.in_effect(box.svc._paths)["sideband"]["version"] == "2.3.1"
 
 
 def test_a_part_that_leaves_the_lane_leaves_the_others_on_it(box):
-    run, paths = box.svc._system.runner.run, box.svc._paths
-    assert version_pin.take(run, paths, "sideband", "2.3.1") == "" == version_pin.take(run, paths, "graywolf", "0.14.12")
-    version_pin.leave(paths, "graywolf")
-    assert list(version_pin.in_effect(paths)) == ["sideband"]
+    assert _on_manual(box.svc, "sideband").ok and _on_manual(box.svc, "graywolf").ok
+    version_pin.leave(box.svc._paths, "graywolf")
+    assert list(version_pin.in_effect(box.svc._paths)) == ["sideband"]
 
 
 def test_manual_without_a_pin_is_known_working_and_stays_on_the_lane(box):
     before = box.svc.stacks()
-    assert version_pin.take(box.svc._system.runner.run, box.svc._paths, "graywolf", "") == "" and box.asked == []
+    assert _on_manual(box.svc, "graywolf").ok and box.asked == []
     assert version_pin.in_effect(box.svc._paths) == {"graywolf": {"version": "", "sha256": ""}}
     assert box.svc.stacks() == before
 

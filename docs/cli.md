@@ -128,7 +128,7 @@ this script: [what CI enforces](maintenance.md#what-ci-enforces).
 refreshes only `state/stackupdates.json`). `--json` prints `{"ok", "summary", "data"}`; `data` names
 `stacks_behind`, `stacks_lhpc_first` and `stacks_unchecked` (lists of stack ids; a later release may add keys),
 the stacks a self-update reports. A fetched release (graywolf, `meshtastic-web`) is compared with LHPC's pinned
-version, without network. In `stacks_behind` the web client has its component name, `meshtastic-web`; `lhpc update`
+version, on the lane `manual` with your pin, without network. In `stacks_behind` the web client has its component name, `meshtastic-web`; `lhpc update`
 takes it as well. A refused target (unknown, exit 1) prints no lists.
 
 ---
@@ -424,7 +424,7 @@ is a host test too; it runs against the pinned upstream in the built environment
 - A fetched release (graywolf) has no checkout; its lanes:
   [keeping stacks current](operations.md#keeping-stacks-current).
 - For a fetched package (`meshtastic-web`) `--source` picks the release, not a checkout:
-  `binary` (default), `stable` or `dev`; a bare update keeps the recorded one
+  `binary` (default), `stable`, `dev` or `manual`; a bare update keeps the recorded one
   ([the web client](provenance.md#the-web-client)).
 
 ### uninstall

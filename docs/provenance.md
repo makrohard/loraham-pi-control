@@ -158,17 +158,21 @@ replaces, so switching the client never touches meshtasticd.
 | `binary` (default, Known working) | the manifest pin's meshtastic/web release `build.tar` | the manifest's sha256 |
 | `stable` | the newest upstream release, republished by lhpc-binaries | the index-v3 sha256 and the entry's lab smoke against that meshtasticd |
 | `dev` | the latest lab-built snapshot of upstream `main` | as `stable` |
+| `manual` | the meshtastic/web release that you pinned by its version number; without a pin, as `binary` | the sha256 that GitHub states for the release's `build.tar`, asked for at the update |
 | `pinned` | refused: the web client has no compiled lane | — |
 
+The checksum of a release you pinned comes from the same place as the file: it proves a complete, unchanged download, not
+that LHPC tested that release.
+
 In the console, the meshtastic stack's **Web client** control shows the installed client and its
-line, and offers the three lines: *binary* (the known-working pin), *stable* (the newest build
-paired with your meshtasticd) and *dev* (the newest nightly paired with it). Where the box has no
+line, and offers the four lines: *binary* (the known-working pin), *stable* (the newest build
+paired with your meshtasticd), *dev* (the newest nightly paired with it) and *manual* (your pin). Where the box has no
 binary index, stable and dev are greyed out with the reason. **Switch** opens the plan page, which
 names the exact version that line would install, or why there is none, and **Confirm** installs
 it; nothing is installed before Confirm. The control itself shows no stable or dev version number:
 that is read from the index only when you ask for that line, never when the page loads.
 
-`lhpc update meshtastic-web --source binary|stable|dev --yes` switches it in seconds; a bare
+`lhpc update meshtastic-web --source binary|stable|dev|manual --yes` switches it in seconds; a bare
 `lhpc update meshtastic-web` and a rebuild keep the recorded choice. A `stable`/`dev` entry is taken
 only when its smoke ran against the installed meshtasticd commit; none is a refusal naming
 `--source binary`. An entry without a `stable`/`dev` channel, a valid version label (letters, digits
@@ -177,14 +181,14 @@ anything is downloaded. `build/tools/meshtastic-web/web.provenance` records the 
 selector and the meshtasticd commit it was paired with, and `lhpc status meshtastic` shows it:
 
 - `binary` reads *current*, or *behind* after a pin move until `lhpc update meshtastic-web`;
-  [`lhpc source-check`](cli.md#source-check) names it then;
+  [`lhpc source-check`](cli.md#source-check) names it then; `manual` reads the same against your pin;
 - `stable`/`dev` read *differs* (not the known-working client); a pin move leaves them as they are;
 - *unproven for this meshtasticd* once meshtasticd changed since the pairing (also in `lhpc doctor`).
   The binary install or update that moves meshtasticd re-pairs the kept choice in the same run;
   with no paired entry the installed client stays, named unproven;
 - *not served* while an operator's own `web_root` makes meshtasticd serve another directory.
 
-A switch is recorded only once it succeeded: a failed `--source binary` fetch leaves the installed
+A switch is recorded only once it succeeded: a failed `--source binary` or `manual` fetch leaves the installed
 client and its record as they were. A saved `web_root` equal to the old managed root
 (`build/tools/meshtasticd/web`, literal or rendered) serves from the new one at the next start; any
 other saved value is the operator's.

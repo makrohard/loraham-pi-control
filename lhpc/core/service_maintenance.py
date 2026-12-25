@@ -766,12 +766,12 @@ class MaintenanceOpsMixin:
             return ActionResult(False, f"'{target}' installed version unknown (no version stamp) "
                                        "— refetch/reinstall to record it",
                                 next_commands=[f"lhpc status {target}"])
-        if not st.get("ahead"):
+        # From the lane Manual this is a change of lane, also where its number is the latest release or a newer one.
+        if not st.get("ahead") and target not in version_pin.in_effect(self._paths):
             return ActionResult(True, f"'{target}' is already at the latest upstream "
                                       f"release ({st['installed']}).")
         version = st["latest"]
-        s = self.stack(target)
-        main = s.main_component
+        main = version_pin.manifest_part(self, target)
         if not apply:
             return ActionResult(True, f"Update plan for '{target}': fetch upstream {version} "
                                       "(verified against its checksums.txt) and restart.",
@@ -793,7 +793,7 @@ class MaintenanceOpsMixin:
         from .assets import asset_path
         from .lifecycle import BUILD_MARKER_TEXT
         st = self.graywolf_upstream_state(target)               # re-read under the lock
-        if not st.get("ahead"):
+        if not st.get("ahead") and target not in version_pin.in_effect(self._paths):
             return ActionResult(True, f"'{target}' is already at the latest upstream "
                                       f"release ({st.get('installed')}).")
         version = st["latest"]
@@ -819,6 +819,7 @@ class MaintenanceOpsMixin:
                 runtime_fs.atomic_write(self._paths, inputs[0], inputs[1], 0o644)
             runtime_fs.atomic_write(self._paths, marker,
                                     BUILD_MARKER_TEXT + self._consumed_source_lines(main), 0o644)
+            version_pin.leave(self._paths, target)
         except (OSError, PathContainmentError) as exc:
             return ActionResult(False, f"fetched {version} but could not re-mark built: {exc}",
                                 details=[f"  the build fetches the pinned release again; run "
@@ -1355,19 +1356,7 @@ class MaintenanceOpsMixin:
         if target == web_client.COMPONENT:     # a fetched release by selector
             return web_client.install(self, source, apply=apply)
         if target and self.graywolf_upstream_state(target):
-            # A fetched release has no checkout: `binary` is the pinned release its build fetches, `stable` the one
-            # that the upstream check found.
-            if source == "stable":
-                return self.graywolf_upstream_update(target, apply=apply)
-            if source == self.BINARY_CHANNEL:
-                return (self.build(target, apply=apply) if build or not apply else ActionResult(
-                    True, f"'{target}' needs its build.", data={"needs_build": [target]}))
-            return ActionResult(
-                False, f"'{target}' has no compiled lane — its release is fetched, not built from "
-                       "a checkout.", data={"refusal": "no_compiled_lane"},
-                details=["  the pinned release: --source binary; the newest upstream release: --source stable"],
-                next_commands=[f"lhpc update {target} --source binary --yes",
-                               f"lhpc update {target} --source stable --yes"])
+            return version_pin.update_release(self, target, source, apply, build)
         # ---- BINARY channel dispatch ----------------------------------------------------
         # A change onto the published artifact is an install: the source planners know pinned, dev and stable only.
         if source == self.BINARY_CHANNEL and not (target and self.on_binary_channel(target)):
@@ -2231,6 +2220,8 @@ class MaintenanceOpsMixin:
                     except (OSError, PathContainmentError) as exc:
                         out.append(f"  [fail] {rel}: {exc}")
                         ok = False
+                for cid in comp_ids:                      # a reinstall starts on its usual lane
+                    version_pin.leave(self._paths, cid)
                 for path in orphans:
                     if source_registry.remove_record(self._paths, path):
                         out.append(f"  [cleaned] orphaned ownership record for {path}")

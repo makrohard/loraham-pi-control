@@ -1,6 +1,6 @@
 """Week item 12 (PLAN-WEBCLIENT-LINE-SELECTOR-v1, decided A in DEC-W19): the Meshtastic web client's line from the
-console. The meshtastic stack's web-client row shows the installed client and a selector of the three lines in his
-plain words (binary / stable / dev); Switch opens the existing plan page (the exact version or why not, read only
+console. The meshtastic stack's web-client row shows the installed client and a selector of the four lines in his
+plain words (binary / stable / dev / manual); Switch opens the existing plan page (the exact version or why not, read only
 then), and Confirm installs that line. Nothing is installed before Confirm. The meshtastic stack's refusal of a
 source channel on a binary install names this control.
 """
@@ -29,13 +29,13 @@ def _row(client):
     return doc, doc.within(doc.by_id("webclient-line"))
 
 
-def test_r1_the_row_offers_the_three_lines_with_the_pin_and_the_current_line(web, tmp_path):
+def test_r1_the_row_offers_the_four_lines_with_the_pin_and_the_current_line(web, tmp_path):
     """RED before: the row had only Build."""
     client, svc = _console(web, tmp_path, line="stable", version="2.7.1")
     _doc, row = _row(client)
     opts = row.find("option")
     pin = web_client.pin(web_client.component(svc))[0]
-    assert [o["value"] for o in opts] == ["binary", "stable", "dev"]
+    assert [o["value"] for o in opts] == ["binary", "stable", "dev", "manual"]
     assert opts[0].text.split()[:2] == ["binary", pin]
     assert [o["value"] for o in opts if o.has_attr("selected")] == ["stable"]
     assert "2.7.1" in row.text and not any(o.has_attr("disabled") for o in opts)
@@ -52,7 +52,7 @@ def test_r2_without_a_binary_index_stable_and_dev_are_disabled_with_the_reason(w
 
 def test_r3_switch_opens_the_plan_page_and_installs_nothing(web, csrf, tmp_path):
     """RED before for the page's own choices (the meshtastic stack's four channels were offered; pinned is refused
-    for the web client): the plan page offers exactly binary / stable / dev, the chosen one selected."""
+    for the web client): the plan page offers exactly binary / stable / dev / manual, the chosen one selected."""
     client, _svc = _console(web, tmp_path, line="binary", version="2.7.2")
     before = (tmp_path / web_client.PROVENANCE_REL).read_text()
     r = client.post("/action", data={"_csrf": csrf(client, "/stacks?open=meshtastic"), "op": "update",
@@ -61,7 +61,8 @@ def test_r3_switch_opens_the_plan_page_and_installs_nothing(web, csrf, tmp_path)
     assert r.status_code == 200 and "Plan: install the known-working web client" in doc.text
     sel = doc.find("select", name="source")[0]
     opts = doc.within(sel).find("option")
-    assert [(o["value"], o.text.strip()) for o in opts] == [("binary", "binary"), ("stable", "stable"), ("dev", "dev")]
+    assert [(o["value"], o.text.strip()) for o in opts] == [("binary", "binary"), ("stable", "stable"), ("dev", "dev"),
+                                                           ("manual", "manual")]
     assert [o["value"] for o in opts if o.has_attr("selected")] == ["binary"]
     assert (tmp_path / web_client.PROVENANCE_REL).read_text() == before
 
@@ -103,7 +104,7 @@ def test_r7_the_meshtastic_stacks_channel_refusal_names_the_web_client_control(w
     r = client.post("/action", data={"_csrf": csrf(client, "/stacks?open=meshtastic"), "op": "update",
                                      "target": "meshtastic", "source": "dev", "confirmed": "yes"},
                     follow_redirects=True)
-    assert "use the Web client control (binary / stable / dev)" in " ".join(parse(r.get_data(as_text=True)).text.split())
+    assert "use the Web client control (binary / stable / dev / manual)" in " ".join(parse(r.get_data(as_text=True)).text.split())
 
 
 def test_r8_control_another_stack_has_no_web_client_control(web, tmp_path):

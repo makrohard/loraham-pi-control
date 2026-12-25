@@ -1025,7 +1025,7 @@ main = "graywolf"
   # by the mere existence of a binary, so bumping the pin would leave every already-built box
   # reporting "built" while running the OLD graywolf. A version-bearing name makes a bump read
   # as not-built, so the build step runs and re-fetches. Keep it in step with the version in the
-  # build step above. It is deliberately NOT the fetch script's own `.lhpc-graywolf-version`
+  # build step above; on the lane Manual version_pin.py puts the user's number into both. It is deliberately NOT the fetch script's own `.lhpc-graywolf-version`
   # stamp: LHPC deletes the marker before every build, which would defeat the script's
   # already-at-this-version short-circuit (the one thing that lets a rebuild work offline).
   build_marker = "build/tools/graywolf/.lhpc-built-0.14.14"
@@ -1887,14 +1887,15 @@ main = "meshtastic"
   # outside build/tools/meshtasticd, which a binary install replaces, so switching the client never
   # touches meshtasticd. The build step is the `binary` selector (LHPC's pin: the newest
   # meshtastic/web release, verified by sha256 on every install, not the firmware's
-  # bin/web.version); `lhpc update meshtastic-web --source stable|dev` installs a lab-smoked
+  # bin/web.version); on `manual` it runs with the user's version number and that release's sha256
+  # (version_pin.py). `lhpc update meshtastic-web --source stable|dev` installs a lab-smoked
   # index-v3 client instead, and a bare update or rebuild keeps the recorded selector. The marker is
   # static: a pin move leaves a stable/dev client as it is and makes a binary one read behind.
   [[stack.component]]
   id = "meshtastic-web"
   name = "Meshtastic web client"
   kind = "library"
-  purpose = "The browser UI meshtasticd serves: Known working (binary), Latest stable or Development."
+  purpose = "The browser UI meshtasticd serves: Known working (binary), Latest stable, Development or Manual."
   # `optional` = not runnable, not started with the stack (like RadioLib); the stack's build
   # fetches it, and meshtastic's binary install installs it in the same run.
   optional = true

@@ -15,7 +15,9 @@ import os
 
 from . import reslock, runtime_fs, stable_lane, validators
 from .paths import PathContainmentError
+from .service_base import ActionResult
 
+LANE = "manual"
 GRAYWOLF, WEB, TOOL, SIDEBAND = "graywolf", "meshtastic-web", "meshtastic-cli", "sideband"
 _PYPI = {TOOL: "meshtastic", SIDEBAND: "sbapp"}
 NUMBERED = (GRAYWOLF, WEB, TOOL, SIDEBAND)
@@ -116,15 +118,6 @@ def signature(paths):
         return None
 
 
-def take(run, paths, cid: str, number: str) -> str:
-    """Put `cid` on the lane Manual at `number` ("" = Known working) for its next build. The number is asked for once
-    more, as it was saved some time ago: why it cannot be installed, "" when it is in effect now."""
-    why, sha = lookup(run, cid, number) if number else ("", "")
-    if not why:
-        _write(paths, cid, {"version": number, "sha256": sha})
-    return why
-
-
 def leave(paths, cid: str) -> None:
     """Every other lane: `cid` is at the number that the lane names."""
     if cid in in_effect(paths):
@@ -153,6 +146,11 @@ def manifest_stacks(svc) -> tuple:
     """The stacks as the manifest names them: for a reader that means Known working."""
     svc.stacks()                               # reads the manifest once
     return svc._stacks
+
+
+def manifest_part(svc, cid: str):
+    """The component `cid` as the manifest names it."""
+    return next(c for st in manifest_stacks(svc) for c in st.components if c.id == cid)
 
 
 def effective(stacks: tuple, numbers: dict) -> tuple:
@@ -202,3 +200,74 @@ def _at(comp, cid: str, entry: dict):
         build_marker=comp.build_marker.replace(f"-built-{old}", f"-built-{new}"),
         # Sideband's. The tool's stays the manifest's: a binary install's receipt holds that file's hash.
         build_inputs=tuple((n, new if n == name else v) for n, v in comp.build_inputs))
+
+
+# ---- the lane Manual of a part (each function takes the ControllerService) ---------------------
+
+def wanted(svc, cid: str) -> tuple[str, str]:
+    """(the number that the lane Manual installs for `cid`, where it is from): the saved pin, else Known working's."""
+    comp = manifest_part(svc, cid)
+    if own := number_of(svc.config(), comp):
+        return own, "your pin"
+    return known_working(comp, cid), "no pin set: Known working"
+
+
+def behind(svc, cid: str, installed: str) -> bool | None:
+    """On the lane Manual: whether an update of `cid` changes the `installed` version. None on another lane."""
+    return installed != wanted(svc, cid)[0] if cid in in_effect(svc._paths) else None
+
+
+def build_at(svc, cid: str, entry, build) -> ActionResult:
+    """Run `build` with `entry` as the record of `cid` (None: the manifest's number). A build that does not succeed puts
+    the previous record back, as what it names is what is still installed."""
+    before, ok = in_effect(svc._paths).get(cid), False
+    if entry != before:
+        _write(svc._paths, cid, entry)
+    try:
+        res = build()
+        ok = res.ok
+        return res
+    finally:
+        if not ok and entry != before:
+            _write(svc._paths, cid, before)
+
+
+def install(svc, cid: str, apply: bool, build) -> ActionResult:
+    """`lhpc update <cid> --source manual`: `build` runs with the number of the lane in effect. The number is asked for
+    once more, as it was saved some time ago; one that cannot be installed changes nothing."""
+    comp, (number, origin) = manifest_part(svc, cid), wanted(svc, cid)
+    cmd = f"lhpc update {cid} --source {LANE} --yes"
+    if not apply:
+        return ActionResult(True, f"Plan: install {comp.name} {number} ({origin}).", next_commands=[cmd], data={"changes": 1})
+    own = number_of(svc.config(), comp)
+    why, sha = lookup(svc._system.runner.run, cid, own) if own else ("", "")
+    if why:
+        return ActionResult(False, f"{comp.name} was not changed: {why}.", next_commands=[cmd])
+    return build_at(svc, cid, {"version": own, "sha256": sha}, build)
+
+
+def update_release(svc, target: str, source: str, apply: bool, build: bool) -> ActionResult:
+    """`lhpc update` of an app that is a fetched release and has no checkout (Graywolf): `binary` is the pinned release
+    its build fetches, `stable` the one that the upstream check found, `manual` the user's. With `build=False` the caller
+    builds: a build that fails there leaves the number in effect, and the app reads "not built"."""
+    def fetch() -> ActionResult:
+        return (svc.build(target, apply=apply) if build or not apply else
+                ActionResult(True, f"'{target}' needs its build.", data={"needs_build": [target]}))
+    if source == "stable":
+        return svc.graywolf_upstream_update(target, apply=apply)
+    if source == LANE:
+        return install(svc, target, apply, fetch)
+    if source == svc.BINARY_CHANNEL:
+        if apply:
+            return build_at(svc, target, None, fetch)
+        if target not in in_effect(svc._paths):
+            return fetch()
+        comp = manifest_part(svc, target)
+        return ActionResult(True, f"Plan: install {comp.name} {known_working(comp, target)} (Known working).",
+                            next_commands=[f"lhpc update {target} --source binary --yes"], data={"changes": 1})
+    return ActionResult(
+        False, f"'{target}' has no compiled lane — its release is fetched, not built from a checkout.",
+        data={"refusal": "no_compiled_lane"},
+        details=["  the pinned release: --source binary; the newest upstream release: --source stable; your own pin: "
+                 "--source manual"],
+        next_commands=[f"lhpc update {target} --source {s} --yes" for s in (svc.BINARY_CHANNEL, "stable")])
