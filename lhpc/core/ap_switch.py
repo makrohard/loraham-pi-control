@@ -71,6 +71,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
                                        "networks; try again")
         ap = net_devices.ap_profile(svc, conns)
         svc._net_cap_cache = (ap.get("name", ""), time.monotonic())     # one answer for everything below
+        off = ap_network.switched_on(svc) is None                       # before a start or `bind` changes it
         name = ap.get("name") or svc.HOTSPOT_PROFILE
         home = name == svc.AP_PROFILE
         half_made = _half_made(svc, name)
@@ -96,7 +97,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
                          armed=armed, now=now)
             if (was or armed) and not res.ok:
                 res.summary += ap_network.put_back(svc, ap["uuid"], was, armed)
-            return res if res.ok else _without_rules(svc, res, card)
+            return res if res.ok else _without_rules(svc, res, card, off)
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
         if half_made and ap_network.drop_profile(svc, name):
@@ -107,14 +108,14 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
         res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True, now=now)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
-        return res if res.ok else _without_rules(svc, res, card)
+        return res if res.ok else _without_rules(svc, res, card, True)
 
 
-def _without_rules(svc, res: ActionResult, card: str) -> ActionResult:
+def _without_rules(svc, res: ActionResult, card: str, off: bool) -> ActionResult:
     """A refused start whose gate may have switched the firewall's AP rules on: off again, unless the refusal asks for
-    their apply."""
+    their apply. `off`: the access point's switch was off before it."""
     if res.data.get("reason") != "ap-rules-not-live":
-        res.summary += ap_network.rules_off_again(svc, card)
+        res.summary += ap_network.rules_off_again(svc, card, off)
     return res
 
 

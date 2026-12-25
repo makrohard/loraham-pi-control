@@ -228,20 +228,24 @@ def switched_on(svc) -> tuple[str, str] | None:
     by itself (autoconnect), also while the box is on another Wi-Fi. `lhpc-ap` counts as On also while it is switched
     off: it comes back at the next restart, the way in without a screen. None when it is Off or there is none. While
     NetworkManager gives no answer: what the firewall's rules were saved for."""
+    fw, on = svc.config().firewall, _switch(svc)
+    return on if on != "" else (fw.ap_interface, fw.ap_cidr) if fw.ap_enabled else None
+
+
+def _switch(svc) -> tuple[str, str] | str | None:
+    """`switched_on`, but "" while NetworkManager gives no answer."""
     if not svc._nm_installed():
         return None
-    fw = svc.config().firewall
-    saved = (fw.ap_interface, fw.ap_cidr) if fw.ap_enabled else None
     listed, profiles = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2], {c["name"]: c for c in svc._nm_connections()}
     if listed[0] != 0 or not profiles:
-        return saved
+        return ""
     name = next((n for n in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE) if n in profiles), "")
     act = svc._nm_active(listed, timeout=READ_S) if name else {}
     runs = act.get("name") == name
     if not name or not (runs or profiles[name]["autoconnect"] or name == svc.AP_PROFILE):
         return None
     if (stored := profile(svc)) is None:
-        return saved
+        return ""
     iface = stored[0] or (act["device"] if runs else "wlan0")
     return iface, str(ipaddress.ip_interface(old_address(svc, stored[1], act)).network)
 
@@ -382,10 +386,15 @@ def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None
                         next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
 
 
-def rules_off_again(svc, iface: str) -> str:
+def rules_off_again(svc, iface: str, off: bool = False) -> str:
     """After a start that failed: the firewall's AP rules, saved before it, go off again unless the access point's switch is
-    on. "" or what is left."""
-    left = ap_rules_follow(svc, False, iface, effective(svc)) if switched_on(svc) is None else None
+    on. `off`: the caller knows that it is not. "" or what is left."""
+    if (on := None if off else _switch(svc)) == "" and svc.config().firewall.ap_enabled:
+        return ("; the firewall's AP rules are still on, because NetworkManager does not say whether the access point is. "
+                "When it is off, switch them off on the Firewall page")
+    if not iface and svc._fw_integration_present():      # its profile did not answer; the gate saw the rules saved for its card
+        iface = svc.config().firewall.ap_interface
+    left = ap_rules_follow(svc, False, iface, effective(svc)) if on is None else None
     return f"; {left.summary}" if left else ""
 
 
@@ -630,7 +639,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     elif was or armed:
         outcome["error"] += put_back(svc, uuid, was, armed)
     if rc:
-        outcome["error"] += rules_off_again(svc, iface)
+        outcome["error"] += rules_off_again(svc, iface, off=made)
     return rc
 
 

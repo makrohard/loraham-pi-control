@@ -1100,6 +1100,35 @@ def test_rules_applied_by_hand_go_off_again_when_the_next_start_is_refused(pc, m
     assert _rules(svc)[0] is False and console == ["192.168.1.0/24"]
 
 
+@pytest.mark.parametrize("before, where, silent, stay", [
+    *[(before, "the call", silent, before == "on") for before in ("none", "off", "on") for silent in ("active", "profiles", "profile")],
+    ("none", "the helper", "active", False), ("none", "the helper", "profile", False),
+    ("off", "the helper", "active", True), ("off", "the helper", "profile", False)])
+def test_a_start_that_networkmanager_leaves_without_an_answer_says_when_the_firewall_rules_stay(pc, monkeypatch, before, where, stay, silent):
+    """Who knows that the access point is off takes them off; otherwise they stay, and the answer names them."""
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    if before != "none":
+        _made(svc, nm)
+    if before == "off":
+        assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and _rules(svc)[0] is False
+    first = {"ssid": "shack-pc", "psk": PSK} if before == "none" else {}
+    if where == "the call":
+        monkeypatch.setattr(svc, "_net_console_gate", lambda: nm.mute.add(silent) or (False, "not verified", []))
+        res = svc.network_ap_now(apply=True, allow_console=True, **first)
+        ok, said = res.ok, res.summary
+    else:
+        assert svc.network_ap_now(apply=True, allow_console=False, **first).ok
+        nm.mute = {silent}
+        out = _helper(svc)
+        ok, said = out["ok"], out["error"]
+    assert not ok and _rules(svc)[0] is stay
+    assert ("firewall's AP rules are still on" in said) is stay
+
+
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
