@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from lhpc.adapters.cli import main as cli
+from lhpc.core import secrets_backup
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -79,6 +80,27 @@ def test_on_a_terminal_overwrite_with_the_typed_word_applies(tmp_path, monkeypat
     monkeypatch.setattr("builtins.input", lambda prompt="": "overwrite")
     assert cli.main(["restore", str(tmp_path / "b.tar"), "--overwrite"]) == 0
     assert _tree(b) == _tree(a)
+
+
+def test_a_restore_that_ctrl_c_breaks_off_says_how_to_repair_the_box(tmp_path, monkeypatch, capsys):
+    a, b = _root(tmp_path, "a"), _root(tmp_path, "b")
+    assert _seed(a).secrets_backup(str(tmp_path / "b.tar")).ok
+    _seed(b)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(b))
+    argv, write, left = ["restore", str(tmp_path / "b.tar"), "--overwrite"], secrets_backup._write_member_checked, [3]
+
+    def ctrl_c(*args):
+        if not left[0]:
+            raise KeyboardInterrupt
+        left[0] -= 1
+        return write(*args)
+    with monkeypatch.context() as m:
+        m.setattr(secrets_backup, "_write_member_checked", ctrl_c)
+        assert cli.main(argv) == 130
+    said = capsys.readouterr().err
+    assert _tree(b).keys() < _tree(a).keys(), "the box's own files are gone and the backup's are not all there"
+    assert "MIXED" in said and "again with --overwrite" in said, said
+    assert cli.main(argv) == 0 and _tree(b) == _tree(a)
 
 
 def test_lhpc_backup_writes_the_default_file_and_the_old_secrets_verbs_are_gone(tmp_path, monkeypatch, capsys):

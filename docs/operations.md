@@ -264,7 +264,8 @@ default.
   names the LHPC that made it and prints what it would overwrite, create and leave ([flags](cli.md#restore)).
   A file from LHPC 0.15.x or older is refused; one from an older
   LHPC than this one needs the CHANGELOG's "Upgrading from" steps since its version.
-- A restore that fails part-way leaves a mixed state with no undo: back up this box first.
+- A restore that fails part-way leaves a mixed state with no undo: back up this box first. After Ctrl-C or a lost SSH
+  session in the middle of it, run the same restore again with `--overwrite` before you start anything.
 - `--only pki` restores just the two CAs (`config/tls/server-ca`, `config/tls/client-ca`), to
   share them with another box (then `lhpc webserver tls-renew` and `lhpc webserver apply`); a full
   restore on another box would give two boxes the same node identities.

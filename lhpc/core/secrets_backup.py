@@ -724,6 +724,18 @@ def check_ancestors(root: Path, target: str) -> None:
                                "real folders")
 
 
+@contextlib.contextmanager
+def _a_break_says_so():
+    """Ctrl-C in the middle of a restore: the note says what the box holds and what to do."""
+    try:
+        yield
+    except KeyboardInterrupt as cut:
+        cut.add_note("The restore was broken off: this box can now be MIXED (some targets from the backup, one incomplete, the "
+                     "others its own). Run the same restore again with --overwrite before you start anything.")
+        raise
+
+
+@_a_break_says_so()
 def apply(root: Path, snapfd: int, archive: Archive, plan: dict, only_pki: bool) -> list:
     """Pass 2: target by target, remove the box's (OVERWRITTEN only) and write the archive's
     members from the same snapshot. Every step runs relative to folder descriptors opened with
