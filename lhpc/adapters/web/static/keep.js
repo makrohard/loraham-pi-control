@@ -12,7 +12,7 @@
 //  - Changed controls carry the class `unsaved`; one line after the form says so and offers "Discard changes".
 //  - A button or form with `data-keep-reset` (its value: the id of the form it resets, empty: its own form) drops that
 //    form's draft. A button with `data-keep-draft` sends one value of the form: the other typed ones stay.
-// Without sessionStorage (private mode) nothing is kept and nothing breaks.
+// Where sessionStorage is blocked or full nothing is kept, the line says so, and nothing breaks.
 (function () {
   "use strict";
 
@@ -65,16 +65,17 @@
   function drop(form) {
     try { sessionStorage.removeItem(key(form)); } catch (e) { /* private mode */ }
   }
-  function write(form) {                       // the draft as the form stands now; none when nothing differs
+  function write(form) {                       // the draft as the form stands now, none when nothing differs; false: not kept
     var f = {}, list = changed(form);
     list.forEach(function (c) { f[fid(c)] = [stored(c), typed(c)]; });
     try {
       if (list.length) sessionStorage.setItem(key(form), JSON.stringify(f));
       else sessionStorage.removeItem(key(form));
-    } catch (e) { /* private mode: not kept */ }
+      return true;
+    } catch (e) { drop(form); return false; }  // blocked or full: an older draft must not come back either
   }
 
-  function mark(form) {                        // the changed controls, and the line after the form
+  function mark(form, kept) {                  // the changed controls, and the line after the form (kept: what write said)
     var list = changed(form), n = list.length;
     controls(form, "kept").forEach(function (c) { c.classList.toggle("unsaved", list.indexOf(c) >= 0); });
     var note = form.nextElementSibling;
@@ -90,12 +91,13 @@
       form.insertAdjacentElement("afterend", note);
     }
     note.firstChild.textContent = "Not saved: " + n + " changed value" + (n === 1 ? "" : "s")
-      + ", kept in this browser tab only." + (controls(form, "secret").length ? " Passwords are not kept." : "");
+      + (!kept ? ". This browser cannot keep what you typed: it is lost when you leave or reload this page."
+        : ", kept in this browser tab only." + (controls(form, "secret").length ? " Passwords are not kept." : ""));
   }
   function settle(form, back) {                // after the page's values were set: draft, other scripts, marks
-    write(form);
+    var kept = write(form);
     back.forEach(function (c) { c.dispatchEvent(new Event("change", { bubbles: true })); });
-    mark(form);
+    mark(form, kept);
   }
 
   function restore(form) {
@@ -131,7 +133,7 @@
   });
   function edited(e) {
     var form = e.target && e.target.form;
-    if (form && form.hasAttribute("data-keep")) { write(form); mark(form); }
+    if (form && form.hasAttribute("data-keep")) mark(form, write(form));
   }
   document.addEventListener("input", edited);
   document.addEventListener("change", edited);

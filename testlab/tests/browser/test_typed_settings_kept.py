@@ -250,10 +250,22 @@ def test_without_the_tabs_storage_a_save_still_works(flask_page):
     blocked = "Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('storage blocked'); } });"
     page = _open(flask_page, init_script=blocked)
     page.fill(PORT, "8017")
-    assert page.locator(PORT + ".unsaved").count() == 1 and page.locator(NOTE).count() == 1
+    assert page.locator(PORT + ".unsaved").count() == 1 and "cannot keep" in page.locator(NOTE).inner_text()
     _send(page, SAVE)
     assert page.locator(".depnote-ok.panel-result").count() == 1 and page.input_value(PORT) == "8017"
     assert page.locator(NOTE).count() == 0
+
+
+def test_a_full_storage_is_said_and_leaves_no_older_draft(flask_page):
+    page = _open(flask_page)
+    page.fill(PORT, "8017")
+    assert "8017" in _tab_storage(page) and "cannot keep" not in page.locator(NOTE).inner_text()
+    page.add_init_script("Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };")
+    page.reload()                                                               # put back once, then it cannot be stored
+    assert page.input_value(PORT) == "8017" and "cannot keep" in page.locator(NOTE).inner_text()
+    assert "8017" not in _tab_storage(page)
+    page.reload()
+    assert page.input_value(PORT) == "8001" and page.locator(NOTE).count() == 0
 
 
 def test_apply_beside_one_value_leaves_the_other_typed_values(flask_page):
