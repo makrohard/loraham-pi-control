@@ -143,6 +143,26 @@ def test_the_labs_access_point_goes_off_and_gives_way_to_a_network(tmp_path, mon
     assert json.loads(svc._net_outcome_path().read_text())["ok"] and profiles()["lhpc-ap"]["autoconnect"] is False
 
 
+def test_the_labs_running_access_point_keeps_its_address_until_it_is_started_again(tmp_path, monkeypatch):
+    from lhpc.core import lifecycle
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    monkeypatch.setattr(lifecycle.Lifecycle, "_real_spawn", lambda *a, **kw: 4_000_000)          # the test is the helper
+    joined = next(c for c in svc._nm_connections() if c["name"] != "lhpc-ap")
+
+    def runs_on():
+        svc._net_view_invalidate()
+        view = svc.network_view()
+        return view["mode"], view["active"].get("address"), bool(view["ap_restart"])
+    nmcli = lambda *args: svc._system.runner.run(["nmcli", "connection", *args], 5.0).returncode      # noqa: E731
+    ap = next(c["uuid"] for c in svc._nm_connections() if c["name"] == "lhpc-ap")
+    assert nmcli("up", ap) == 0 and runs_on() == ("ap", "10.42.0.1/24", False)
+    assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok and runs_on() == ("ap", "10.42.0.1/24", True)
+    assert nmcli("up", ap) == 0 and runs_on() == ("ap", "10.43.0.1/24", False)
+    assert svc.network_set_ap_cidr("10.44.0.0/24", svc.AP_CIDR_CONFIRM).ok and nmcli("up", joined["uuid"]) == 0
+    assert nmcli("down", joined["uuid"]) == 0 and runs_on() == ("ap", "10.44.0.1/24", False)       # it comes back by itself
+
+
 def test_nmcli_sim_profiles_scan_and_join(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner

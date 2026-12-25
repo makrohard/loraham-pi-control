@@ -104,7 +104,7 @@ def _address(st: dict) -> str:
     act = _by_uuid(st, st.get("active_uuid", ""))
     if act is None:
         return ""
-    return _property(act, "ipv4.addresses") if act["name"] == AP_NAME else "192.168.87.42/24"
+    return (act.get("held") or _property(act, "ipv4.addresses")) if act["name"] == AP_NAME else "192.168.87.42/24"
 
 
 def _property(p: dict, name: str) -> str:
@@ -230,6 +230,8 @@ def simulate(paths, argv: list) -> CommandResult:
                 return _err(4, "Error: Connection activation failed: No suitable "
                                "access point found.")
         st["active_uuid"] = uid
+        for q in st["profiles"]:                             # what starts, or ended, takes its profile's address next
+            q.pop("held", None)
         _save(paths, st)
         scenarios.log_event(paths, f"nm: up {p['name']}")
         return _ok("Connection successfully activated (D-Bus active path: "
@@ -238,6 +240,7 @@ def simulate(paths, argv: list) -> CommandResult:
     if args[:2] == ["connection", "down"]:
         uid = args[2] if len(args) > 2 else ""
         if st.get("active_uuid") == uid:
+            _by_uuid(st, uid).pop("held", None)
             # NetworkManager starts the AP by itself after a client is gone, not after the AP was switched off
             st["active_uuid"] = "" if uid == _uid(AP_NAME) else _uid(AP_NAME)
             _save(paths, st)
@@ -262,6 +265,8 @@ def simulate(paths, argv: list) -> CommandResult:
             return _err(10, "Error: unknown connection.")
         kv = dict(zip(args[3::2], args[4::2], strict=False))
         if "ipv4.addresses" in kv:
+            if p["uuid"] == st.get("active_uuid"):           # one that runs keeps its own until it is started again
+                p.setdefault("held", _property(p, "ipv4.addresses"))
             p["address"] = kv["ipv4.addresses"]
         if "connection.autoconnect" in kv:
             p["autoconnect"] = kv["connection.autoconnect"]

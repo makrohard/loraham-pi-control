@@ -68,6 +68,7 @@ class NetworkSim:
             self._profiles += [_profile(name, autoconnect="yes" if name == "demo-wifi" and not own_ap else "no",
                                         **{_KEY: "wpa-psk"}) for name in ("demo-wifi", "demo-workshop")]
         self._on = {card: self.find(name)["connection.uuid"] if name else "" for card, name in spec["cards"].items()}
+        self._held = {}                                      # the address that a running profile keeps after a change of it
 
     def sys_file(self, path: str) -> str | None:
         """The text of one file below /sys/class/net, as net_devices.py reads it; None when there is none."""
@@ -87,7 +88,7 @@ class NetworkSim:
     def _address(self, card: str) -> str:
         """A Wi-Fi card's address: the access point's own, or the joined network's."""
         p = self.find(self._on.get(card, ""))
-        return (p["ipv4.addresses"] or _CLIENT_ADDRESS) if p else ""
+        return self._held.get(p["connection.uuid"]) or p["ipv4.addresses"] or _CLIENT_ADDRESS if p else ""
 
     def find(self, key: str) -> dict | None:
         """The profile named by its uuid or its name, as nmcli takes either."""
@@ -101,12 +102,14 @@ class NetworkSim:
 
     def up(self, profile: dict, card: str = _DEVICE) -> None:
         uuid = profile["connection.uuid"]
+        self._held.pop(uuid, None)
         self._on = {c: uuid if c == card else "" if u == uuid else u for c, u in self._on.items()}
         self._settle()
 
     def _settle(self, ended: str = "") -> None:
         """A free card joins a stored network that connects automatically, the highest rank first; not the one that was
-        just switched off (`ended`)."""
+        just switched off (`ended`). One that ended takes its profile's address when it starts again."""
+        self._held = {uuid: a for uuid, a in self._held.items() if uuid in self._on.values()}
         for card in [c for c, uuid in self._on.items() if not uuid]:
             free = [p for p in self._profiles if p["connection.autoconnect"] == "yes" and p["connection.interface-name"] in ("", card)
                     and p["connection.uuid"] not in (ended, *self._on.values())]
@@ -158,7 +161,10 @@ class NetworkSim:
             case ["connection", "modify", key, *pairs] if len(pairs) % 2 == 0:
                 if (p := self.find(key)) is None:
                     return 10, ""
-                p.update(change := dict(zip(pairs[::2], pairs[1::2], strict=True)))
+                change = dict(zip(pairs[::2], pairs[1::2], strict=True))
+                if "ipv4.addresses" in change and p["connection.uuid"] in self._on.values():
+                    self._held.setdefault(p["connection.uuid"], p["ipv4.addresses"])
+                p.update(change)
                 if change.get("connection.autoconnect") == "yes":
                     self._settle()
                 return 0, ""
