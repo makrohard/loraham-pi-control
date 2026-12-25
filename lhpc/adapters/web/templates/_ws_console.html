@@ -7,7 +7,7 @@
           certificates — the access mode must be <code>no-auth</code>.</p>
       {% endif %}
       {# One Apply for all fields. `bind` decides remote_exposed; remote access needs the typed confirmation below. #}
-      <form method="post" action="{{ url_for('webserver_configure') }}" data-busy-form>
+      <form method="post" action="{{ url_for('webserver_configure') }}" data-busy-form id="ws-console-form" data-keep>
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <table class="paramgrid dptab">
           <tr><th>Bind</th>
@@ -51,7 +51,8 @@
         <button type="submit" name="_slot" value="slot-ws-apply" data-busy-label="Applying…">Apply</button>
       </form>
       {{ result_slot('slot-ws-apply') }}
-      <form method="post" action="{{ url_for('webserver_reset') }}" class="cfgreset" data-busy-form>
+      <form method="post" action="{{ url_for('webserver_reset') }}" class="cfgreset" data-busy-form
+            data-keep-reset="ws-console-form">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <input aria-label="Confirm reset" name="confirm_phrase" placeholder="type 'reset'" autocomplete="off">
         <button type="submit" name="_slot" value="slot-ws-reset" data-busy-label="Resetting…">Reset to defaults</button>
