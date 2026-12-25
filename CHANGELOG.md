@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
-  point, off on a PC or a Desktop box until you switch it on (`--ap on`). `--look` looks for known networks at once
+  point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
   **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
 - While its access point runs, a box looks for its networks right after a restart, then every 10 minutes, but not while a
