@@ -60,6 +60,8 @@
 - The RF log of Meshtastic decodes the default channel also with another modem preset than LongFast; before, it said that
   there is no key
 - The RF log of MeshCore shows return paths with 2- or 3-byte hashes right
+- The MeshCore chat node writes its contacts, channels and settings to the SD card only when they changed; before, all of
+  them every 30 s
 
 How to fix
 

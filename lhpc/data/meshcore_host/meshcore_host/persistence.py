@@ -66,7 +66,7 @@ class StoreError(RuntimeError):
 
 
 class CompanionStore:
-    """SQLite-backed store. All writes are upserts; restore never mints state."""
+    """SQLite-backed store. A save writes only the rows that differ; restore never mints state."""
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -288,43 +288,35 @@ class CompanionStore:
         except Exception:
             logger.exception("Exporting contacts failed")
             return
+        self._sync_table("contacts", ("public_key", "data"),
+                         [(r["public_key"], json.dumps(r)) for r in records])
+
+    def save_channels(self, companion: CompanionRadio) -> None:
+        channels = ((idx, companion.channels.get(idx)) for idx in range(companion.channels.max_channels))
+        self._sync_table("channels", ("idx", "name", "secret"),
+                         [(idx, c.name, c.secret) for idx, c in channels if c is not None])
+
+    def _sync_table(self, table: str, columns: tuple, rows: list[tuple]) -> None:
+        """Make `table` hold exactly `rows` (the key first) and write only the rows that differ: this
+        runs every 30 s, and rewriting unchanged rows wears out an SD card."""
+        want = {row[0]: row for row in rows}
         with self._lock:
             try:
                 db = self._db()
+                have = {row[0]: row for row in db.execute(f"SELECT {', '.join(columns)} FROM {table}")}
+                stale = [(key,) for key, row in have.items() if want.get(key) != row]
+                fresh = [row for key, row in want.items() if have.get(key) != row]
+                if not stale and not fresh:
+                    return
                 db.execute("BEGIN")
-                db.execute("DELETE FROM contacts")
-                db.executemany(
-                    "INSERT INTO contacts (public_key, data) VALUES (?, ?)",
-                    [(r["public_key"], json.dumps(r)) for r in records],
-                )
+                db.executemany(f"DELETE FROM {table} WHERE {columns[0]}=?", stale)
+                db.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(columns))})", fresh)
                 db.execute("COMMIT")
             except sqlite3.Error:
                 # ROLLBACK under the SAME lock hold: releasing it first would let
                 # a worker-thread pop_message() join the open transaction and have
                 # its delete reverted (duplicate delivery).
-                logger.exception("Persisting contacts failed")
-                try:
-                    db.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
-
-    def save_channels(self, companion: CompanionRadio) -> None:
-        with self._lock:
-            try:
-                db = self._db()
-                db.execute("BEGIN")
-                db.execute("DELETE FROM channels")
-                for idx in range(companion.channels.max_channels):
-                    channel = companion.channels.get(idx)
-                    if channel is None:
-                        continue
-                    db.execute(
-                        "INSERT INTO channels (idx, name, secret) VALUES (?, ?, ?)",
-                        (idx, channel.name, channel.secret),
-                    )
-                db.execute("COMMIT")
-            except sqlite3.Error:
-                logger.exception("Persisting channels failed")
+                logger.exception("Persisting %s failed", table)
                 try:
                     db.execute("ROLLBACK")
                 except sqlite3.Error:
@@ -345,10 +337,12 @@ class CompanionStore:
                 rows.append((key, value.hex()))
         try:
             with self._lock:
-                self._db().executemany(
+                db = self._db()
+                have = dict(db.execute("SELECT key, value FROM prefs"))
+                db.executemany(
                     "INSERT INTO prefs (key, value) VALUES (?, ?) "
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    rows,
+                    [row for row in rows if have.get(row[0]) != row[1]],
                 )
         except sqlite3.Error:
             logger.exception("Persisting prefs failed")
