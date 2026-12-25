@@ -219,14 +219,26 @@ def create_file(dirfd: int, name: str | None) -> int:
     return fd
 
 
-def discard(fd: int, dirfd: int, name: str | None) -> None:
-    """Close the created file `fd` and remove its name (an unnamed one is gone with its fd)."""
+def discard(fd: int, dirfd: int, name: str | None) -> bool:
+    """Close the created file `fd` and remove its name (an unnamed one is gone with its fd); False when the
+    name could not be removed."""
     os.close(fd)
     if name is not None:
         try:
             os.unlink(name, dir_fd=dirfd)
-        except OSError:
-            pass
+        except OSError as exc:
+            return isinstance(exc, FileNotFoundError)
+    return True
+
+
+def refusal(exc: BaseException, gone: bool, out: str) -> str:
+    """The text for a backup whose write ended with `exc`, its file `gone` or not. Raises `exc` again when it is no
+    refusal: Ctrl-C or a fault of the program."""
+    if not isinstance(exc, (SecretsError, OSError)):
+        raise exc
+    reason = str(exc) if isinstance(exc, SecretsError) else (exc.strerror or str(exc))
+    return f"Backup refused: {reason}. " + ("No file was left behind." if gone else
+                                            f"{out} could not be removed and is no valid backup: delete it.")
 
 
 def write_backup(fd: int, dirfd: int, root: Path, members: list, meta: dict, absent: list) -> dict:

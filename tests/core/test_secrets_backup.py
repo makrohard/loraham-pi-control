@@ -5,6 +5,7 @@ or --overwrite, under the locks, after classifying the box again."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import gzip
 import hashlib
 import io
@@ -241,6 +242,59 @@ def test_low_disk_is_refused_and_a_failure_part_way_leaves_no_file(tmp_path, mon
     monkeypatch.setattr(sb, "gpg_run", lambda *args: False)        # gpg exits non-zero (e.g. no gpg-agent)
     r = svc.secrets_backup(str(tmp_path / "b.gpg"), password="pw-123456789012")
     assert not r.ok and "sudo apt install -y gpg gpg-agent" in r.summary and not (tmp_path / "b.gpg").exists()
+
+
+def test_an_interrupt_during_the_write_leaves_no_file(tmp_path, monkeypatch):
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+
+    def ctrl_c(*args, **kw):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(sb, "recheck", ctrl_c)                     # after the whole file was written
+    with pytest.raises(KeyboardInterrupt):
+        svc.secrets_backup(str(tmp_path / "b.tar"))
+    assert not (tmp_path / "b.tar").exists()
+    monkeypatch.setattr(sb, "gpg_run", ctrl_c)                     # while gpg encrypts
+    with pytest.raises(KeyboardInterrupt):
+        svc.secrets_backup(str(tmp_path / "b.gpg"), password="pw-123456789012")
+    assert not (tmp_path / "b.gpg").exists()
+
+
+def test_a_failure_after_the_write_leaves_no_file_and_no_open_descriptor(tmp_path, monkeypatch):
+    """The lines about a written backup fail: the named file goes, and the console's unnamed one is closed."""
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+
+    def broken(*args, **kw):
+        raise RuntimeError("broken")
+    monkeypatch.setattr(sb, "backup_details", broken)
+    before = set(os.listdir("/proc/self/fd"))
+    with pytest.raises(RuntimeError):
+        svc.secrets_backup(str(tmp_path / "b.tar"))
+    with pytest.raises(RuntimeError):
+        svc.secrets_backup(download=True)
+    assert not (tmp_path / "b.tar").exists()
+    assert set(os.listdir("/proc/self/fd")) <= before
+
+
+def test_a_file_that_cannot_be_removed_is_named(tmp_path, monkeypatch):
+    """A card with an I/O error turns read-only: the write fails and so does the removal."""
+    a, out = _root(tmp_path, "a"), tmp_path / "b.tar"
+    svc = _seed(a)
+    real = os.unlink
+
+    def io_error(*args, **kw):
+        raise OSError(errno.EIO, "Input/output error")
+
+    def read_only(path, *args, **kw):
+        if str(path) == out.name:
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real(path, *args, **kw)
+    monkeypatch.setattr(sb, "recheck", io_error)
+    monkeypatch.setattr(os, "unlink", read_only)
+    r = svc.secrets_backup(str(out))
+    assert not r.ok and out.exists()
+    assert "left behind" not in r.summary and str(out) in r.summary
 
 
 def test_a_member_changed_after_it_was_streamed_is_caught_by_the_recheck(tmp_path, monkeypatch):

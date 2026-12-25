@@ -49,6 +49,7 @@
   `uninstall.sh` nor `install.sh` takes
 - Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
   console no longer starts on packages that are still being replaced
+- `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
 
 How to fix
 
