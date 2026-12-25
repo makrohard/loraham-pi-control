@@ -41,10 +41,9 @@ def _switch(lab, client, op: str, **form) -> dict:
     assert status in (302, 303), (op, status, body[:300])
     deadline = time.monotonic() + 30                            # wallclock: bounds the wait for a real helper process
     while pending.exists() or not record.exists():
-        if time.monotonic() > deadline:                         # wallclock: as above
-            break
+        assert time.monotonic() < deadline, (                   # wallclock: as above
+            f"/network/{op}: not done, outcome recorded: {record.exists()}, still pending: {pending.exists()}")
         time.sleep(0.5)                                         # wallclock: polls the file that real process writes
-    assert record.exists(), f"/network/{op}: no outcome recorded"
     return json.loads(record.read_text())
 
 
@@ -56,7 +55,7 @@ def test_network_join_wrong_password_and_back_to_ap(lab, client):
                            csrf_from="/stacks?open=network")
     assert st == 200 and "password" in body.lower()
     refused = _switch(lab, client, "connect", ssid="LabNet", uuid="", psk="wrong-password", allow_console="1")
-    assert refused["ok"] is False and "Secrets" in refused["error"], refused
+    assert (refused["ok"], refused["op"]) == (False, "connect") and "Secrets" in refused["error"], refused
     # healthy scenario: joining a network the box does not know works, and Back-to-AP returns
     run_lab(lab.env, "scenario", "healthy", check=True)
     joined = _switch(lab, client, "connect", ssid="CoffeeShop", uuid="", psk="right-password")
