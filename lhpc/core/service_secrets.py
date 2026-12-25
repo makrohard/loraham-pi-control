@@ -165,8 +165,7 @@ class SecretsOpsMixin:
         if st.f_bavail * st.f_frsize < need * 1.1:
             return ActionResult(False, f"Not enough free space for the backup (about {need // 1024} KiB "
                                 "plus 10 % needed). No backup file was written.")
-        meta = {"lhpc_version": version, "hostname": host,
-                "created_utc": utcstamp.stamp()}
+        meta = {"lhpc_version": version, "hostname": host, "created_utc": utcstamp.stamp()}
         try:
             fd = sb.create_file(dirfd, name)
         except FileExistsError:
@@ -182,10 +181,11 @@ class SecretsOpsMixin:
             sb.recheck(root, members)
             size, digest = sb.file_digest(fd)
             details = sb.backup_details(out, size, digest, members, roots, absent, password is not None)
+            if name is not None:
+                done, fd = fd, None            # closed once, also when the close fails
+                os.close(done)
         except BaseException as exc:           # Ctrl-C too
             return ActionResult(False, sb.refusal(exc, sb.discard(fd, dirfd, name), out))
-        if name is not None:
-            os.close(fd)
         return ActionResult(True, "Backup written.", details=details,
                             data={"path": out, "size": size, "sha256": digest, **({"fd": fd} if name is None else {})})
 
