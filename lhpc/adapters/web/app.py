@@ -3339,9 +3339,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         restarts nothing."""
         if not _csrf_ok():
             abort(400)
-        result = service.set_high_power(request.form.get("rid", ""), request.form.get("value", ""))
+        rid = request.form.get("rid", "")
+        result = service.set_high_power(rid, request.form.get("value", ""))
         flash(result.summary, "ok" if result.ok else "warn")
-        return redirect(url_for("stacks_overview", open="daemon", cfg="daemon")
+        return redirect(url_for("stacks_overview", open="daemon", cfg="daemon", radio=_radio_of(rid)[0] or None)
                         + "#stack-settings-daemon")
 
     @app.post("/stacks/<stack_id>/rflog")

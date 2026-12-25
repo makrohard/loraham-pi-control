@@ -49,6 +49,30 @@ def test_control_saves_through_the_form_and_refuses_junk(web, csrf, tmp_path):
     assert c.post("/hardware/high-power", data={"rid": "r1", "value": "off"}).status_code == 400
 
 
+@pytest.mark.parametrize("start", [DAEMON_PAGE + "&radio=r2", "/stacks/daemon/menu/high-power-daemon?radio=r2"],
+                         ids=["apps_page", "own_page"])
+def test_a_save_shows_the_radio_it_was_made_for(web, tmp_path, start):
+    """The panel holds one radio's switch: back on another radio's, the save looks undone and the next one is that
+    radio's."""
+    c, _ = _client(web, tmp_path, "uputronics", _status("SX127x", "0"))
+    doc = _page(c, start)
+    sent = {i["name"]: i["value"] for i in doc.within(doc.by_id("high-power-daemon")).find("input", type="hidden")}
+    assert sent["rid"] == "r2"
+    r = c.post("/hardware/high-power", data={**sent, "value": "on", "_slot": "slot-hp-r2"})
+    doc = _page(c, r.headers["Location"].partition("#")[0])
+    panel = doc.within(doc.by_id("high-power-daemon"))
+    assert [i["value"] for i in panel.find("input", name="rid")] == ["r2"]
+    assert [o["value"] for o in panel.find("option") if "selected" in o.attrs] == ["on"]
+    assert panel.find("div", class_="panel-result")                                   # the result, beside it
+
+
+def test_a_save_for_an_unknown_radio_goes_back_without_it(web, csrf, tmp_path):
+    c, _ = _client(web, tmp_path, "uputronics", _status("SX127x", "0"))
+    r = c.post("/hardware/high-power", data={"_csrf": csrf(c, DAEMON_PAGE), "rid": "r9", "value": "on"})
+    assert r.status_code == 302 and "radio=" not in r.headers["Location"]
+    assert "r9" in _page(c, r.headers["Location"].partition("#")[0]).text              # the refusal names it
+
+
 @pytest.mark.contract
 def test_banner_keys_on_the_running_sx127x_permission(web, tmp_path):
     c, _ = _client(web, tmp_path, "uputronics", _status("SX127x", "1"))
