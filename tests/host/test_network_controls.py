@@ -625,6 +625,25 @@ def test_a_joined_networks_console_opens_after_the_firewall_step_unless_other_se
     assert "Console allowed from 192.168.178.0/24" in note
 
 
+def test_a_joined_networks_apply_that_fails_is_not_tried_every_minute_and_its_reason_shows(web, tmp_path, monkeypatch):
+    svc = _svc(tmp_path)
+    _fake_nmcli(svc, _std_replies())
+    svc._net_outcome_path().write_text(json.dumps(
+        {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
+         "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": True})
+    from lhpc.core.services import ActionResult
+    tried = []
+    answers = [ActionResult(False, "the firewall does not cover it", data={"firewall_gate": "pending"}),
+               ActionResult(False, "port 8443 is in use by another program")]
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, automatic=False, wait=True: tried.append(1) or answers[len(tried) - 1])
+    for _pass in range(4):
+        svc._network_watch_tick()
+    assert len(tried) == 2                                 # the one that the firewall holds back is tried again, the failed one not
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    assert not page.present("network-fw-apply") and "port 8443 is in use by another program" in page.by_id("controller-network").text
+
+
 def test_service_construction_spawns_no_threads(tmp_path):
     import threading
     before = {t.name for t in threading.enumerate()}
