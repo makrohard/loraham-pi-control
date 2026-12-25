@@ -400,7 +400,7 @@ def gates():
     nmcli = svc._nmcli
     svc._nmcli = create_autospec(nmcli, side_effect=lambda args, **k:
                                  (4, "", "no such secret") if args[:2] == ["connection", "up"] else nmcli(args, **k))
-    failed = svc.network_connect(uuid=svc._nm.find("demo-wifi")["connection.uuid"], allow_console=False, apply=True)
+    failed = svc.network_connect(uuid=svc._nm.find("demo-workshop")["connection.uuid"], allow_console=False, apply=True)
     did["failed"] = [failed.ok, failed.summary]
     reset()
     return did

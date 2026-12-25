@@ -688,7 +688,8 @@ class NetworkOpsMixin:
                 if pwfile:
                     from pathlib import Path as _P
                     self._safe_unlink(_P(pwfile))
-            if rc != 0:
+            # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
+            if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=uuid))):
                 outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}{self._net_drop_made(uuid) if made else ''}"
                 return 1
             # Lease: poll until the active connection is OUR uuid with an address.

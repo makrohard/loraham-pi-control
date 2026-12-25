@@ -153,7 +153,7 @@ class _Pc:
                     return 4, ""
                 how = self.ups.pop(0) if self.ups else "ok"
                 self.state = "70 (connecting)" if how == "hangs" else "100 (connected)"
-                if how == "hangs":                       # the network gives no address: nothing else starts meanwhile
+                if how in ("hangs", "later"):            # no address, and nothing else starts meanwhile; or joined after the try
                     self.where[card] = uuid
                     return 4, ""
                 if how == "fails":                       # NetworkManager starts what connects automatically, on this card
@@ -2359,3 +2359,17 @@ def test_a_join_that_worked_switches_auto_join_on_also_on_a_box_with_its_own_acc
     assert nm.profiles[HOME][AUTO] == "no"
     assert svc.network_connect(uuid=HOME, allow_console=False, apply=True).ok and _helper(svc)["ok"]
     assert nm.on == HOME and nm.profiles[HOME][AUTO] == "yes"
+
+
+@pytest.mark.parametrize("first_try, ends_on", [("later", HOME), ("fails", HOTSPOT)], ids=["joined after all", "back on the access point"])
+def test_a_network_that_networkmanager_joins_after_a_failed_try_is_joined_and_opened(pc, first_try, ends_on):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    nm.ups = [first_try]
+    assert svc.network_connect(uuid=HOME, allow_console=True, apply=True).ok
+    out = _helper(svc)
+    svc._invalidate_config()
+    joined = ends_on == HOME
+    assert nm.on == ends_on and out["ok"] is joined and ("activation failed" in out.get("error", "")) is not joined, out
+    assert ("192.168.1.0/24" in svc.config().webserver.allowed_cidrs) is joined

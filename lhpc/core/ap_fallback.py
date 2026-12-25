@@ -141,11 +141,11 @@ def look(svc, needs: list, ap: dict, card: str) -> str | None:
     _note(svc, looked=_uptime(svc))
     for c in needs:
         up = svc._nmcli(["connection", "up", c["uuid"], "ifname", card], timeout=UP_S)[0] == 0
-        if name := c["name"] if up else _settled_on(svc, card):
+        if name := c["name"] if up else settled_on(svc, card):
             break
     else:
         started = svc._nmcli(["connection", "up", ap["uuid"], "ifname", card], timeout=UP_S)[0] == 0
-        name = ap["name"] if started else _settled_on(svc, card)
+        name = ap["name"] if started else settled_on(svc, card)
     svc._net_view_invalidate()
     return "" if name == ap["name"] else name or None
 
@@ -200,7 +200,7 @@ def in_use(svc) -> None:
     _note(svc, seen=_uptime(svc))
 
 
-def _settled_on(svc, card: str) -> str:
+def settled_on(svc, card: str) -> str:
     """The network or access point that NetworkManager put on the card after a failed try, "" when there is none in time."""
     deadline = time.monotonic() + SETTLE_S
     while True:

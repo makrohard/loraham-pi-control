@@ -15,7 +15,7 @@ import nginx_fixture
 import pytest
 import radios_fixture
 
-from lhpc.core import ap_network, config, firewall_auto
+from lhpc.core import ap_fallback, ap_network, config, firewall_auto
 from lhpc.core import deps as deps_mod
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
@@ -403,6 +403,7 @@ def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
 
 
 def test_finalize_activation_failure_still_unlinks_and_cleans(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap_fallback, "SETTLE_S", 0)        # this card never connects: no wait for NetworkManager's own choice
     svc, _order, pw = _finalize_svc(tmp_path, up_rc=1)
     pw.write_text("802-11-wireless-security.psk:s3c\n")
     _pend(svc, op_id="tok1", pwfile=str(pw))
