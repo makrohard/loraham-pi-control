@@ -93,6 +93,22 @@ def normalize_values(values: dict, resolve, *, own_ids, optional_ids, stack_of,
     return clean_params, clean_auto, errors
 
 
+def fill_blanks(changes: list, *, switches, default_of) -> list:
+    """`changes` with a submitted blank that its param cannot hold (a number, a port, a choice) replaced by
+    `default_of(param)`, so the save clears the stored value. A param that may be empty keeps its blank, and so does a
+    switch: its empty value has a meaning (`Switch`)."""
+    def cannot_be_empty(p):
+        if any(sw.matches(p.name) for sw in switches):
+            return False
+        try:
+            validators.validate_param(p, "")
+        except validators.ValidationError:
+            return True
+        return False
+    return [ch._replace(value=default_of(ch.param)) if not ch.value.strip() and cannot_be_empty(ch.param) else ch
+            for ch in changes]
+
+
 def normalize_remotes(remotes: dict, *, target: str, allowed, stacks,
                       declarers) -> tuple[dict, list, list]:
     """Validate a remote-override submission → (patch, notes, errors).

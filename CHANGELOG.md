@@ -46,6 +46,8 @@
 - Graywolf's Settings show the TNC port it really uses, not always 8001
 - Home's System box folds in four sections; a folded line still shows a health problem and the time, network and GNSS
   pills
+- An emptied number, port or frequency in a stack's Settings means its default again; it was saved empty, and the next
+  start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
 
 How to fix
 
