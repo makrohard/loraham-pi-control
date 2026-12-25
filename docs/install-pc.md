@@ -48,7 +48,7 @@ sudo bash bootstrap-deps.sh --spi-mode skip
 ```
 
 What it does beyond apt: the list under [Pi install step 4](install-pi.md#4-install-dependencies). The USB radios'
-udev rule and `plugdev` come from here.
+udev rule and `plugdev` come from here. To take it back: [Undo the system changes](install-pi.md#undo-the-system-changes).
 
 ## 4. Install lhpc
 

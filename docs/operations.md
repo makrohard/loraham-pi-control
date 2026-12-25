@@ -212,7 +212,8 @@ Three things are not regenerable; a default `uninstall.sh` keeps them (plus `bac
 `uninstall.sh` writes the `.lhpc-uninstalling` guard (no new tasks), refuses on active or
 unprovable jobs or any UNKNOWN component, stops clients before the shared daemon and verifies
 they stopped; if it cannot prove that, it removes the guard and deletes nothing. It stops and
-removes only canonical units of the same root (this version's or another release's).
+removes only canonical units of the same root (this version's or another release's). What
+`bootstrap-deps.sh` changed in the system stays: [undo it](install-pi.md#undo-the-system-changes).
 
 **Whole box** (`lhpc backup` / `lhpc restore`, [synopsis](cli.md#backup)): one plain tar of the webserver PKI
 (`config/tls/`), the secrets (`config/secrets/`, `config/secrets.toml`), the settings

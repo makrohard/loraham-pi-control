@@ -14,6 +14,7 @@ From a freshly flashed card to running stacks, in order.
 - [8. The WebGUI — and reaching it from another machine](#8-the-webgui--and-reaching-it-from-another-machine)
 - [9. Auto-install the stacks (CLI)](#9-auto-install-the-stacks-cli)
 - [10. Stack logins — created on a stack's first start](#10-stack-logins--created-on-a-stacks-first-start)
+- [Undo the system changes](#undo-the-system-changes)
 
 ## 1. Prepare the card
 
@@ -301,3 +302,50 @@ A stack with a login of its own creates it on its **first start** (**Apps → *s
 **Apps → *stack* → Password** then shows it with a copy button. Per stack:
 [graywolf](stacks/graywolf.md), [meshcore](stacks/meshcore.md),
 [meshcom](stacks/meshcom.md); the rule: [secrets and passwords](operations.md#secrets-and-passwords).
+
+## Undo the system changes
+
+`uninstall.sh` runs without root and leaves what `bootstrap-deps.sh` ([step 4](#4-install-dependencies)) changed in
+the system, the installed packages too. LHPC keeps no record of what was there before it, so each step below stands on
+its own: take it only if its condition fits this machine. Reboot after the last one; the steps count from then on.
+
+<!-- test:undo-bootstrap:start -->
+- **Reboot, networks and clock without a password**, and the Time page's clock save unit. Only if no other LHPC on this
+  machine uses them:
+  ```bash
+  sudo rm -f /etc/polkit-1/rules.d/49-lhpc-power.rules /etc/polkit-1/rules.d/49-lhpc-network.rules
+  sudo rm -f /etc/polkit-1/rules.d/49-lhpc-clock.rules /etc/systemd/system/lhpc-clock-save.service
+  ```
+- **USB radios' udev rule.** Only if no other program opens the USB radio without root:
+  ```bash
+  sudo rm -f /etc/udev/rules.d/90-lhpc-usb-radio.rules
+  ```
+- **Swapfile.** Only if the memory is enough without it (`free -h`). The file and its `/etc/fstab` line go only when the
+  swap is off:
+  ```bash
+  if ! grep -q '^/var/swap\.lhpc[[:space:]]' /proc/swaps || sudo swapoff /var/swap.lhpc; then
+    sudo sed -i '\|^/var/swap\.lhpc[[:space:]]|d' /etc/fstab && sudo rm -f /var/swap.lhpc
+  fi
+  ```
+- **Wi-Fi power-save.** Only if the file is there (an install over Wi-Fi wrote it) and you want the system's default
+  back. The install also set it in the Wi-Fi connection it ran over (names: `nmcli connection show`):
+  ```bash
+  sudo rm -f /etc/NetworkManager/conf.d/wifi-nopowersave.conf
+  sudo nmcli connection modify "<connection name>" wifi.powersave default
+  ```
+- **The system's own nginx.** Only if you run a site of your own with it:
+  ```bash
+  sudo systemctl enable nginx.service
+  ```
+- **A packaged `meshtasticd`.** Only if you installed that package and want its service back:
+  ```bash
+  sudo systemctl enable meshtasticd.service
+  ```
+<!-- test:undo-bootstrap:end -->
+- **Groups** (`plugdev`, `spi`, `gpio`). Only if the account was not in the group before and nothing else needs it:
+  `sudo gpasswd -d "$USER" <group>`.
+- **SPI (Pi only).** Only if nothing else uses SPI: remove the lines `--spi-mode` added to `/boot/firmware/config.txt`
+  (`dtparam=spi=on`, with `soft-cs` also `dtoverlay=spi0-0cs`).
+- **Clock packages and the GPS time source:** [Clock](operations.md#clock), "Turning it off".
+- **Lingering**, switched on by `install.sh`. Only if no other service of the account runs without a login:
+  `loginctl disable-linger "$USER"`.
