@@ -725,9 +725,7 @@ def test_a_damaged_off_record_does_nothing(pc, change):
 
 def _console_runs_for(svc, *cidrs):
     """The console lets these networks in, saved and applied."""
-    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(cidrs))
-    webserver.write_evidence(svc._paths, {"applied_snapshot": {"console": {"bind": "0.0.0.0", "allowed_cidrs": list(cidrs)}, "proxies": []}})
-    svc._invalidate_config()
+    nginx_fixture.console_open(svc, *cidrs)
 
 
 def _shared_with(svc, *console, page):
@@ -854,6 +852,20 @@ def test_a_page_open_only_to_the_removed_access_point_goes_back_to_the_box_itsel
     assert out["ok"] and "nginx says no" in out["note"] and "press Apply on the Webserver page" in out["note"]
     assert (cfg.webserver.bind, cfg.webserver.remote_exposed) == ("127.0.0.1", False)
     assert cfg.stackweb["meshcom"].mode == "local"
+
+
+def test_remove_opens_nothing_that_was_only_saved(pc, monkeypatch):
+    """An Apply would open every saved page, not only close the access point's network."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _console_runs_for(svc, "192.168.1.0/24", "10.42.0.0/24")
+    config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444, access_mode="no-auth", allowed_cidrs=["0.0.0.0/0"])
+    svc._invalidate_config()
+    monkeypatch.setattr(svc, "webserver_apply", lambda **kw: pytest.fail("the page that was only saved opens with it"))
+    assert svc.network_ap_off(remove=True, apply=True).ok
+    out = _helper(svc)
+    assert out["ok"] and "still let 10.42.0.0/24 in" in out["note"] and "Press Apply on the Webserver page" in out["note"]
+    assert svc.config().webserver.allowed_cidrs == ("192.168.1.0/24",)
 
 
 @pytest.mark.parametrize("on", [True, False], ids=["on", "off"])

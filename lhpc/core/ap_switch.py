@@ -386,8 +386,9 @@ def _close_pages(svc, net: str) -> list[str]:
     """Take `net` out of the console's and the stack pages' Allowed CIDRs; what is left to do by hand. A page that let only
     this network in goes back to the box itself."""
     from . import config
-    problems, changed = [], False
+    problems, changed, waits = [], False, ""
     try:
+        waits = open_network.why_not(svc, first=True)           # an Apply would open what is only saved, too
         with config.config_lock(svc._paths):
             cfg = config.load_config(svc._paths)
             if net in cfg.webserver.allowed_cidrs:
@@ -402,6 +403,9 @@ def _close_pages(svc, net: str) -> list[str]:
     except (config.ConfigError, OSError, PathContainmentError) as exc:
         problems.append(f"{net} could not be taken out of every page's Allowed CIDRs ({exc}): check them on the Webserver page")
     svc._invalidate_config()
-    if changed and not (res := svc.webserver_apply()).ok:
+    if changed and waits:
+        problems.append(f"the web pages still let {net} in: other web server settings are saved and not applied. Press Apply on "
+                        "the Webserver page")
+    elif changed and not (res := svc.webserver_apply()).ok:
         problems.append(f"the web pages still let {net} in ({res.summary}): press Apply on the Webserver page")
     return problems
