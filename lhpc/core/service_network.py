@@ -868,7 +868,7 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_forget(self, uuid: str, ask: bool = False) -> ActionResult:
-        """Delete a stored network. `ask`: for the one in use return the question instead (`data["ask"]`)."""
+        """Delete a stored network. `ask`: return the question of `forget_question` instead, if it has one (`data["ask"]`)."""
         if not ("forget" in ap_switch.actions(self) and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")
         if (conns := net_devices.connections(self)) is None:

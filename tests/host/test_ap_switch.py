@@ -970,11 +970,13 @@ def test_the_last_auto_join_does_not_go_without_the_warning_whichever_goes_first
 
 
 @pytest.mark.parametrize("home, club, cable, asks", [
-    ("no", "yes", "", True), ("yes", "yes", "", False), ("no", "no", "", False), ("no", "yes", "192.168.7.2/24", False),
-], ids=["the last with Auto-join", "the one in use has it too", "it had none", "a cable is in"])
+    ("no", {AUTO: "yes"}, "", True), ("yes", {AUTO: "yes"}, "", False), ("no", {AUTO: "no"}, "", False),
+    ("no", {AUTO: "yes"}, "192.168.7.2/24", False),
+    ("no", {AUTO: "yes", "802-11-wireless-security.key-mgmt": "wpa-psk", "802-11-wireless-security.psk-flags": "1"}, "", True),
+], ids=["the last with Auto-join", "the one in use has it too", "it had none", "a cable is in", "its password is in a keyring"])
 def test_forget_of_a_network_that_is_not_in_use_asks_when_it_is_the_last_with_auto_join(pc, home, club, cable, asks):
     svc, nm, _ = pc
-    nm.profiles[HOME][AUTO], nm.profiles[CLUB], nm.cable = home, {"connection.id": "Club", AUTO: club}, cable
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB], nm.cable = home, {"connection.id": "Club", **club}, cable
     _fresh(svc)
     asked = svc.network_forget(CLUB, ask=True)
     assert asked.ok and (CLUB in nm.profiles) is asks is ("The box does not join HomeWiFi by itself" in "".join(asked.details))
@@ -1688,7 +1690,7 @@ def test_a_stored_network_that_does_not_answer_is_kept(pc):
     assert not _helper(svc)["ok"] and nm.profiles[HOME]["connection.autoconnect"] == "yes"
 
 
-def test_forget_asks_only_for_the_network_in_use(pc):
+def test_forget_asks_for_the_network_in_use_and_not_for_one_beside_it(pc):
     svc, nm, _ = pc
     asked = svc.network_forget(HOME, ask=True)
     assert asked.data["ask"] and "only connection" in "\n".join(asked.details) and HOME in nm.profiles

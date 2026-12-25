@@ -95,8 +95,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   half a minute when there is nothing to join; a network that gives no address costs a good minute. It does not look while
   the box has another connection, while a device is on the AP (`iw` station table), or in the 10 minutes after that or
   after **Start it now**. The button asks, then looks at once, also while a device is on the AP.
-- **Join**, **Change password** and **Forget** for stored networks; **Forget** asks first for the network in use and
-  for the last one with **Auto-join** that the box could go back to. It says when the console lets none of the box's other
+- **Join**, **Change password** and **Forget** for stored networks; **Forget** asks first for the network in use, and
+  for another one with **Auto-join** when the box would have no way into a network then. It says when the console lets none of the box's other
   networks in, and leaves its addresses in the Allowed CIDRs. A new password is stored for the whole box, also when the old
   one was in a desktop user's keyring; the box uses it at the next join. The stored password is never shown.
 - **Change address range** stores the new AP subnet. If the console lets the old subnet in but not the new one, nothing
