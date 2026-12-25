@@ -81,7 +81,7 @@ simulated:
   (`gps.NmeaSnapshot`), which fills the fields, Skyview and NMEA stream. The GPS Settings form
   is the real one.
 - **Network** — `lhpc_demo/network_sim.py` answers the `nmcli` commands of the real Network panel: scan, join, Auto-join,
-  forget, the access point on, off and removed, and its subnet. The switch itself is simulated. **Box** in the demo bar
+  a new password, forget, the access point on, started, off and removed, and its subnet. The switch itself is simulated. **Box** in the demo bar
   chooses the box: a headless Raspberry Pi with or without a cable, a PC with or without Wi-Fi, a Raspberry Pi desktop
   with two Wi-Fi cards or without the authorization. A chosen box starts with its first settings; the stacks stay.
 - **Firewall and web server** — shown as set up: the pages, the checks and Apply are the real

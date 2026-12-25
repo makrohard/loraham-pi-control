@@ -484,7 +484,7 @@ try:
         assert got == (200, *want), (url, got)
         return r.get_data(as_text=True)
     _net = c.get("/stacks/controller/menu/controller-row").get_data(as_text=True)
-    assert all(f'action="/network/{op}"' in _net for op in ("ap-cidr", "ap", "connect", "autojoin", "forget")), "network: a form is hidden"
+    assert all(f'action="/network/{op}"' in _net for op in ("ap-cidr", "ap", "connect", "autojoin", "password", "ap-off", "forget")), "network: a form is hidden"
     assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", [])) + c.get(
         "/stacks/controller/menu/controller-row").get_data(as_text=True), "network: the scan shows no network"
     _answers("/network/connect", ("client", "demo-workshop", ["demo-workshop"]), uuid=_wifi["demo-workshop"])
@@ -494,6 +494,10 @@ try:
     _answers("/network/autojoin", ("ap", "lhpc-ap", []), uuid=_wifi["demo-workshop"], on="0")
     _answers("/network/autojoin", ("ap", "lhpc-ap", ["demo-wifi"]), uuid=_wifi["demo-wifi"], on="1")
     _answers("/network/look", ("client", "demo-wifi", ["demo-wifi"]))
+    assert "demo-wifi" in _answers("/network/password", ("client", "demo-wifi", ["demo-wifi"]), uuid=_wifi["demo-wifi"], psk="a-demo-key")
+    for _op, _on in (("ap-off", False), ("ap-on", True)):
+        _answers(f"/network/{_op}", ("client", "demo-wifi", ["demo-wifi"]))
+        assert svc.network_view()["ap_auto"] is _on, f"network: {_op} did not switch"
     _answers("/network/forget", ("client", "demo-wifi", ["demo-wifi"]), uuid=_wifi["demo-workshop"])
     assert [n["name"] for n in svc.network_view()["stored"]] == ["demo-wifi"], "network: the forgotten network is still stored"
     assert "Restarting" in c.post("/console/restart", data={"_csrf": _csrf()}, follow_redirects=True).get_data(as_text=True)
@@ -502,7 +506,7 @@ try:
         assert c.get(f"/kill/{_sid}?radio=r1").status_code == 200
         _r = c.post(f"/kill/{_sid}", data={"_csrf": _csrf(), "radio": "r1", "component": ""}, follow_redirects=True)
         assert _r.status_code == 200 and not svc.stack_running(_sid), (f"kill: {_sid}", _r.status_code)
-    R["answers"] = "7 network buttons, Kill and Restart console"
+    R["answers"] = "10 network buttons, Kill and Restart console"
     # A restored state (a returning visitor's localStorage) shows its running instances' logs as their starts left them.
     import shutil as _sh
 

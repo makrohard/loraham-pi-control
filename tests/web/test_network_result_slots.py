@@ -51,7 +51,7 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
                                              "_slot": _slot(page, "Forget NetA")}, follow_redirects=True)
         body = r.get_data(as_text=True)
     doc = parse(body)
-    stored = next(doc.within(s) for s in doc.find("section") if doc.within(s).find("h3")[0].text == "Stored networks")
+    stored = next(doc.within(s) for s in doc.find("section") if doc.within(s).find("h3")[0].text == "Known networks")
     assert "Forgot NetA" in stored.text and "Forgot NetA" not in stored.find("ul")[0].text       # right under the list
     assert "Forgot NetA" not in _row(body, "NetB")                 # never under the network that took its place
 
@@ -70,7 +70,7 @@ def test_a_kept_networks_result_stays_under_its_own_row(web, csrf, tmp_path):
             patch.object(ControllerService, "network_autojoin", autojoin):
         page = c.get("/stacks").get_data(as_text=True)
         r = c.post("/network/autojoin", data={"_csrf": csrf(c), "uuid": "bbbb-2222", "on": "1",
-                                             "_slot": _slot(page, "Auto-join NetB")}, follow_redirects=True)
+                                             "_slot": "slot-net-stored-" + _slot(page, "Join NetB").rpartition("-")[2]}, follow_redirects=True)
         body = r.get_data(as_text=True)
     assert "Auto-join of NetB is on" in _row(body, "NetB") and "is on" not in _row(body, "NetA")
 

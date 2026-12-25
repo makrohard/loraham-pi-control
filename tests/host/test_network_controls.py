@@ -172,7 +172,7 @@ def test_the_changelog_has_the_command_that_allows_the_network_panel():
 
 def test_shared_ap_way_home_actions_are_required_and_granted(tmp_path):
     # Regression for the stranding bug: the box's own AP is an ipv4.method=shared connection,
-    # so re-activating it ("Switch access point on") needs wifi.share.open/protected. If the preflight
+    # so re-activating it ("Start it now") needs wifi.share.open/protected. If the preflight
     # does not require them, the panel offers a control it cannot complete; if the rule does not
     # grant them, NM refuses the AP with "Not authorized to share connections via wifi" and the
     # box strands off-network. Pin BOTH: the actions are required, and everything the preflight
@@ -664,7 +664,7 @@ def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
          patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
-        for probe in ("controller-network", "HomeNet", "Reconnect",
+        for probe in ("controller-network", "HomeNet", "Known networks",
                       "allow console from that network", "zero2w-ref.local"):
             assert probe in body, probe
         # unknown op 404s even when supported
@@ -809,7 +809,7 @@ def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
     from unittest.mock import patch
     _, c = _web(web, tmp_path)
     tok = csrf(c)
-    client_view = {**VIEW, "mode": "client",
+    client_view = {**VIEW, "mode": "client", "ap_auto": True,
                    "active": {"uuid": "U1", "name": "HomeNet",
                               "address": "192.168.178.106/24"}}
     with patch.object(ControllerService, "network_view", lambda self: dict(client_view)), \
@@ -822,7 +822,7 @@ def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
         # stage 1 -> confirm; stage 2 -> service spy
         r = c.post("/network/ap", data={"_csrf": tok})
         page = r.get_data(as_text=True)
-        assert r.status_code == 200 and "Switch the access point on?" in page
+        assert r.status_code == 200 and "Start the access point now?" in page
         assert 'action="/network/ap"' in page
         seen = []
 

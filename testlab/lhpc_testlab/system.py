@@ -32,7 +32,7 @@ class LabRunner:
         self._paths = paths
 
 
-    def _dispatch(self, argv, kind: str, detail: str) -> CommandResult:
+    def _dispatch(self, argv, kind: str, detail: str, **stdin) -> CommandResult:
         if kind == "deny":
             scenarios.log_event(self._paths, f"DENIED: {' '.join(map(str, argv))[:200]}")
             return CommandResult(1, "", f"testlab: refused host-mutating command: "
@@ -44,16 +44,16 @@ class LabRunner:
                    "systemctl": sysd.simulate_systemctl,
                    "journalctl": sysd.simulate_journalctl}[detail]
         try:
-            return handler(self._paths, list(argv))
+            return handler(self._paths, list(argv), **stdin)
         except Exception as exc:                    # a sim bug must not crash the app
             return CommandResult(1, "", f"testlab simulator error ({detail}): {exc}")
 
-    def run(self, argv, timeout: float = 30.0, cwd=None, env=None) -> CommandResult:
+    def run(self, argv, timeout: float = 30.0, cwd=None, env=None, **stdin) -> CommandResult:
         kind, detail = rules.classify(argv)
         if kind != "pass":
-            return self._dispatch(argv, kind, detail)
+            return self._dispatch(argv, kind, detail, **stdin)
         scenarios.log_command(self._paths, argv)
-        return self._real.run(argv, timeout, cwd=cwd, env=env)
+        return self._real.run(argv, timeout, cwd=cwd, env=env, **stdin)
 
     def run_streaming(self, argv, timeout: float, log_fh, cwd=None, env=None,
                       redactor=None, should_cancel=None,

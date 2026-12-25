@@ -183,7 +183,7 @@ def join_card(svc, asked: str, uuid: str, confirmed: bool) -> tuple[str, str]:
     if bound is None or (view["home"] and not view["card"]):
         return "", NOT_TOLD
     if confirmed and asked and bound not in ("", asked):
-        return "", f"it is on the Wi-Fi card {bound} now, not on {asked}; press Reconnect again"
+        return "", f"it is on the Wi-Fi card {bound} now, not on {asked}; press Join again"
     names = [c["device"] for c in choice(view, for_ap=False)]
     card = bound or asked or (names[0] if names else "")
     return (card, "") if card in names else ("", f"NetworkManager has no Wi-Fi card {card} on this box")

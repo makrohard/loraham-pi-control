@@ -58,7 +58,7 @@ class NetworkOpsMixin:
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
     # NetworkManager actions the Network panel needs (scan/list are already unprivileged):
     # join/save a client profile, plus re-activate the box's own shared AP (wifi.share.*) —
-    # without the latter the "Switch access point on" way home is denied and the box strands.
+    # without the latter the access point, the way home, cannot be started and the box strands.
     _NET_ACTIONS: ClassVar[tuple] = ("org.freedesktop.NetworkManager.network-control",
                                      "org.freedesktop.NetworkManager.settings.modify.system",
                                      "org.freedesktop.NetworkManager.wifi.share.open",
@@ -358,10 +358,10 @@ class NetworkOpsMixin:
         view["cuts"] = ({} if view["mode"] == "ap" else
                         net_devices.only_connection(view["devices"], view["card"], {c["name"] for c in stored if c["autoconnect"]}))
         in_use = {line.partition(":")[0] for line in listed[1].splitlines()} if listed[0] == 0 else set()
-        for c in stored:
-            c["active"] = c["uuid"] in in_use
+        details = wifi_profiles.wifi_details(self, [c["uuid"] for c in stored])
         view["join_cards"] = net_devices.choice(view, for_ap=False)
-        view["stored"] = stored
+        view["stored"] = [{**c, "active": c["uuid"] in in_use, "password": "", "user": "", **details.get(c["uuid"], {})} for c in stored]
+        view["looks"] = ap_fallback.looks_for(self, conns, stored) if view["mode"] == "ap" else []
         view["hostname"] = socket.gethostname()
         view["outcome"] = self._net_outcome()
         view["off_refused"] = ap_switch.off_refusal(self, view) if view["mode"] == "ap" else ""
@@ -942,8 +942,8 @@ class NetworkOpsMixin:
         return wifi_profiles.set_password(self, uuid, psk)
 
     @invalidates_snapshot
-    def network_look_now(self) -> ActionResult:
-        return ap_fallback.look_now(self)
+    def network_look_now(self, ask: bool = False) -> ActionResult:
+        return ap_fallback.look_now(self, ask)
 
     # ---- watchdog tick (ONE worker thread calls this; started from run_server) -------
 

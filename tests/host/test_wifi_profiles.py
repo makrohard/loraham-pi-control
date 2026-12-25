@@ -27,7 +27,7 @@ class _Nm:
 
     @staticmethod
     def wifi(name, key="wpa-psk", flags="0", auto="yes"):
-        return {"id": name, "connection.autoconnect": auto, f"{SEC}.key-mgmt": key, f"{SEC}.psk-flags": flags, "psk": "old"}
+        return {"id": name, "connection.autoconnect": auto, "connection.permissions": "", f"{SEC}.key-mgmt": key, f"{SEC}.psk-flags": flags, "psk": "old"}
 
     def run(self, argv, timeout=None, stdin_text=None, **_kw):
         if argv[0] != "nmcli":
@@ -96,6 +96,15 @@ def test_where_a_network_keeps_its_password(box, key, flags, kept):
     got = wifi_profiles.wifi_details(svc, [HOME, CLUB])
     assert (got[HOME]["password"], got[CLUB]["password"]) == ("system", kept)
     assert len(nm.calls) == 1, "one nmcli call for all of them"
+
+
+def test_a_network_of_one_desktop_user_names_the_user(box):
+    svc, nm = box
+    nm.profiles[CLUB]["connection.permissions"] = "user:op:"
+    got = wifi_profiles.wifi_details(svc, [HOME, CLUB])
+    assert (got[HOME]["user"], got[CLUB]["user"]) == ("", "op")
+    assert {c["uuid"]: (c["user"], c["password"]) for c in svc.network_view()["stored"]} == {
+        uuid: (got[uuid]["user"], got[uuid]["password"]) for uuid in (HOME, CLUB)}                      # the page has it
 
 
 def test_a_network_that_is_gone_is_not_known_and_none_asks_nothing(box):

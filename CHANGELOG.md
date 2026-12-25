@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- Every box has the **Network** panel (Apps) and `lhpc network`: they show its network devices, and a PC or a Desktop box
-  can switch an access point on. It stays off until you do; the headless image keeps its own as before
+- Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
+  point, off on a PC or a Desktop box until you switch it on (`--ap on`). `--look` looks for known networks at once
+- The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
+  **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - Joining a Wi-Fi: when the console or a stack page has no certificate login (access mode `no-auth`), a red box names it
@@ -154,6 +156,9 @@ mv -T state/graywolf state/r1/graywolf                  # Graywolf
 
 If a line says "Directory not empty", the stack was started already: stop it, look into both folders and keep a copy
 of each before you decide. Never copy one over the other.
+
+Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
+networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
 
 Only if you joined a Wi-Fi in 0.17.3 or older with "allow console from that network" and have a stack page with access
 mode `no-auth`: the join put that network into the page's list, where an update leaves it. To look, and to take it out:

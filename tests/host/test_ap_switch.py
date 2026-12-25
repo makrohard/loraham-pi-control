@@ -1195,6 +1195,7 @@ def test_a_card_networkmanager_does_not_tell_is_never_guessed(two, silent):
     svc._net_view_invalidate()
     nm.calls.clear()
     assert svc._network_watch_tick()[0] and "does not describe them" in svc.network_look_now().summary
+    assert [c["name"] for c in _fresh(svc)["looks"]] == ["HomeWiFi"]           # not known: the page does not say "none"
     for apply in (False, True):
         res = svc.network_connect(uuid=HOME, allow_console=False, apply=apply)
         assert not res.ok and "does not say which Wi-Fi card" in res.summary
@@ -1696,7 +1697,7 @@ def test_off_while_it_waits_cuts_nothing_and_its_firewall_rules_follow_the_switc
     nm.on = HOME
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
     asked = svc.network_ap_off()
-    assert not asked.data.get("done") and "cut off" not in "\n".join(asked.details)
+    assert asked.data["runs"] is False and not asked.data.get("done") and "cut off" not in "\n".join(asked.details)
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     assert nm.did("down") == [] and nm.profiles[HOTSPOT][AUTO] == "no" and nm.on == HOME
     assert not svc.config().firewall.ap_enabled
@@ -1954,6 +1955,8 @@ def test_look_now_does_not_wait_for_the_devices_on_the_access_point(pc, ups, joi
     svc, nm, _ = pc
     _away(svc, nm, ups)
     nm.iw = SOMEBODY
+    asked = svc.network_look_now(ask=True)
+    assert asked.data["ask"] and "HomeWiFi" in "".join(asked.details) and not svc._net_pending_path().exists()
     res = svc.network_look_now()
     assert res.ok and "HomeWiFi" in res.summary and nm.did("up") == []             # its answer goes out first
     out = _helper(svc)
@@ -1961,6 +1964,25 @@ def test_look_now_does_not_wait_for_the_devices_on_the_access_point(pc, ups, joi
     svc._safe_unlink(svc._net_pending_path())
     nm.iw = NOBODY
     assert ends_on == HOME or _minute(svc, nm, 600) == []                          # it was a look: the next one waits
+
+
+@pytest.mark.parametrize("bound, needed", [("", False), (STICK, True)], ids=["free for the other card", "bound to the access point's"])
+def test_with_two_cards_the_page_offers_a_look_only_for_a_network_that_needs_the_access_points_card(two, bound, needed):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT] |= {"connection.interface-name": STICK, AUTO: "yes"}
+    nm.profiles[HOME] |= {"connection.interface-name": bound, AUTO: "yes"}
+    nm.where = {CARD: "", STICK: HOTSPOT}
+    view, asked = _fresh(svc), svc.network_look_now(ask=True)
+    assert view["mode"] == "ap" and [c["name"] for c in view["looks"]] == ["HomeWiFi"] * needed
+    assert asked.ok is needed and ("Nothing to look for" in asked.summary) is not needed
+
+
+def test_the_looks_question_does_not_promise_the_console_there(pc):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    asked = "\n".join(svc.network_look_now(ask=True).details)
+    assert "answers only if its settings let that network in" in asked and "for each network" not in asked
 
 
 @pytest.mark.parametrize("what, says", [("it does not run", "looks by itself"), ("no Auto-join", "no network with Auto-join"),

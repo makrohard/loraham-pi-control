@@ -38,11 +38,17 @@ def needs_ap_card(svc, conns: list) -> list[dict] | None:
         return None
     said = {uuid: (card, int(used or 0)) for uuid, card, used in (
         [svc._nm_split(line)[-1] for line in block.splitlines()] for block in out.strip().split("\n\n"))}
-    if not (card := said[ap["uuid"]][0] or net_devices.wifi_card(svc)):
+    if any(c["uuid"] not in said for c in (ap, *joins)) or not (card := said[ap["uuid"]][0] or net_devices.wifi_card(svc)):
         return None
     alone = not net_devices.other_cards(svc, card)
     needs = [c for c in joins if (on := said[c["uuid"]][0]) == card or (not on and alone)]
     return sorted(needs, key=lambda c: (int(c["priority"]), said[c["uuid"]][1]), reverse=True)
+
+
+def looks_for(svc, conns: list, stored: list) -> list[dict]:
+    """What a look is for, for the page: `needs_ap_card`, or every network with Auto-join when that is not known."""
+    needs = needs_ap_card(svc, conns)
+    return [c for c in stored if c["autoconnect"]] if needs is None else needs
 
 
 def arm(svc, uuid: str) -> str:
@@ -143,8 +149,9 @@ def look(svc, needs: list, ap: dict, card: str) -> str:
     return "" if name == ap["name"] else name
 
 
-def look_now(svc) -> ActionResult:
-    """Look at once, also while a device is on the access point; the detached helper does it."""
+def look_now(svc, ask: bool) -> ActionResult:
+    """Look at once, also while a device is on the access point; the detached helper does it. `ask`: return the question
+    instead (`data["ask"]`) when there is something to look for."""
     if not (svc._ap_profile() and svc._network_authorized()):
         return ActionResult(False, "network controls are not available on this box")
     stack, err = svc._net_op_lock("network-look", "Wi-Fi")
@@ -159,9 +166,16 @@ def look_now(svc) -> ActionResult:
             return ActionResult(False, "Cannot look for your networks: NetworkManager does not describe them; try again")
         if not needs:
             return ActionResult(False, "Nothing to look for: no network with Auto-join needs the access point's Wi-Fi card")
+        names = ", ".join(c["name"] for c in needs)
+        if ask:
+            return ActionResult(True, "Look for your networks now?", data={"ask": True}, details=[
+                "  [warn] a look switches the access point off for about half a minute, a good minute for a network that gives "
+                "no address, and devices on it lose the connection",
+                f"  [then] when the box can join {names}, the access point ends and the box is there: the console answers only "
+                "if its settings let that network in. If not, the access point is back, and you join it again"])
         if why := svc._net_hand_over({"op": "look", "uuid": ap["uuid"], "ssid": ap["name"], "allow_console": False}, ""):
             return ActionResult(False, f"Cannot look for your networks: {why}")
-    return ActionResult(True, f"Looking for {', '.join(c['name'] for c in needs)} NOW. The access point goes off for about half "
+    return ActionResult(True, f"Looking for {names} NOW. The access point goes off for about half "
                               "a minute, and is back when none can be joined")
 
 

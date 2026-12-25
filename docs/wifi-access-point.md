@@ -35,11 +35,13 @@ one.
 The panel (Apps page, **Network**) shows the box's cable, Wi-Fi cards, modem, USB network and VPN with state and
 address, on every box. The list below describes a box with a Wi-Fi profile `lhpc-ap`
 ([creating the profile](#creating-lhpc-ap-by-hand)); without one,
-[a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box) has **Join**, **Scan**, **Reconnect** and **Forget**
-too. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
+[a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box) has the same actions with its own access point. The
+actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 `--no-network-controls`); the panel shows the install command when it is missing.
 
-- **Join** (SSID + password). With one Wi-Fi card, **Scan** shows only while the box is not hosting its AP (the
+- **Access point: On / Off.** **On** ends no connection: the AP starts by itself when no network with **Auto-join** can be
+  joined. **Start it now** starts it at once and asks first. **Off** asks first while the AP runs.
+- **Join** (SSID + password). With one Wi-Fi card, **Scan for networks** shows only while the box is not hosting its AP (the
   card cannot survey other channels then). A confirm page comes first, because a join on the access point's card
   ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the
   panel shows. The password reaches NetworkManager through a 0600 file
@@ -64,14 +66,17 @@ too. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (
   network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the
   same (default `https://10.42.0.1:8443`).
 - **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
-  (`connection.autoconnect yes`). A join that worked switches it on; **Stop Auto-join** switches it off. With several in
-  range, NetworkManager takes the highest `connection.autoconnect-priority`, then the one used last.
-- **Look for my networks now.** While the AP runs on the only Wi-Fi card, the box cannot see its networks. So every 10
+  (`connection.autoconnect yes`). A join that worked switches it on. Switching it off asks first when the box would have no
+  way into a network then. With several in range, NetworkManager takes the highest `connection.autoconnect-priority`, then
+  the one used last.
+- **Look now.** While the AP runs on the only Wi-Fi card, the box cannot see its networks. So every 10
   minutes it switches the AP off, tries to join, and is the AP again after about half a minute when there is nothing to
   join; a network that gives no address costs a good minute. It does not look while the box has another connection, while a
-  device is on the AP (`iw` station table), or in the 10 minutes after that or after **Switch access point on**. The
-  button looks at once, also while a device is on the AP.
-- **Reconnect** and **Forget** for stored networks; **Forget** asks first for the network in use.
+  device is on the AP (`iw` station table), or in the 10 minutes after that or after **Start it now**. The button asks,
+  then looks at once, also while a device is on the AP.
+- **Join**, **Change password** and **Forget** for stored networks; **Forget** asks first for the network in use. A new
+  password is stored for the whole box, also when the old one was in a desktop user's keyring; the box uses it at the
+  next join. The stored password is never shown.
 - **Change address range** stores the new AP subnet. If the console lets the old subnet in but not the new one, nothing
   is changed: first add the new one to its Allowed CIDRs, keep the old one and press **Apply**. The AP takes the new
   subnet at its next start once the firewall's rules for it are live. While the AP is on, **Restart the AP** moves the
@@ -79,20 +84,19 @@ too. The actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (
 
 ## An access point on a PC or a Desktop box
 
-On a box without `lhpc-ap`, **Switch access point on** in the panel makes one (profile `lhpc-hotspot`). It asks for a
-name (up to 32 bytes; a letter with an accent takes two) and a password of 8 to 63 printable ASCII characters. From then on
-it is switched on: it starts by itself, also after a restart, while no network that connects automatically can be joined.
-The box's own networks keep their settings. If the first start fails, the profile is removed again.
+On a box without `lhpc-ap`, the first **On** in the panel makes one (profile `lhpc-hotspot`). It asks for a name (up to
+32 bytes; a letter with an accent takes two) and a password of 8 to 63 printable ASCII characters. From then on it starts
+by itself, also after a restart, when no network with **Auto-join** can be joined. The box's own networks keep their
+settings, and what is connected stays connected.
 
 - It needs a Wi-Fi card that NetworkManager manages and that can be an access point, the package `dnsmasq-base` and the
   polkit rule. The panel says what is missing.
-- When the card carries the box's only connection, a red warning says so first. The switch cuts that connection, and
-  nothing switches back by itself. After a restart the box joins it again if that network connects automatically and
-  is in range.
+- When the card carries the box's only connection, **Start it now** cuts it; a red warning says so first. The box goes back
+  to that network only if it has **Auto-join** on: at a [look](#the-network-panel) or after a restart.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
   the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
   names it, as for a **Join**; here the tick is on at first.
-- **Switch access point off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
+- **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It
   stays off until you switch it on again, and the firewall's AP rules for it go off too.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
   and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
@@ -100,8 +104,8 @@ The box's own networks keep their settings. If the first start fails, the profil
   itself.
 - **Join** keeps a new network only when the join worked. From then on the box joins it by itself when it is in range.
 
-**Switch access point off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
-a network with **Auto-join** is in range. The panel refuses it when you would lose the box: it needs a cable, a modem,
+**Off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
+a network with **Auto-join** is in range. While the AP runs, the panel refuses **Off** when you would lose the box: it needs a cable, a modem,
 a USB network or a second Wi-Fi card, connected to a network the console lets in, or a stored Wi-Fi with
 **Auto-join**. A VPN does not count. In a browser on the box itself the panel does not refuse it, and `lhpc network
 --ap off` asks instead.
@@ -113,7 +117,7 @@ Devices on the access point then use the internet of that network, if it has any
 internet, switch the access point off and on again: NetworkManager can miss its forwarding rules at the first start after
 a restart.
 
-- The page that switches the access point on, and **Join**, ask for the **Wi-Fi card** when more than one can be used.
+- The questions of the first **On**, of **Start it now** and of **Join** ask for the **Wi-Fi card** when more than one can be used.
   For the access point a free card stands first, for a join one without the access point. `lhpc-ap` runs on the card its
   profile names.
 - A network joined in the panel stays on its card. To move it, **Forget** it and join it again on the other one.
@@ -158,10 +162,10 @@ also name AP rules that are live but not saved (the next firewall apply would dr
 on …` that keeps them. When an unfinished firewall change or a partly installed firewall leaves open whether the rules
 are live, they say so, even if the firewall was off before.
 
-With the managed firewall installed, **Switch access point on** goes on only with the AP rules live, also while
-the firewall is off. If the matching rules are live but not saved, it saves them before it changes the AP profile. While the firewall
-is off, it also switches the AP rules for its subnet on and saves them, so that the AP's clients still get an address
-and DNS when you switch the firewall on again. If a necessary save fails, the switch stops. It also stops while a
+With the managed firewall installed, **On** and **Start it now** go on only with the AP rules live, also while
+the firewall is off. If the matching rules are live but not saved, LHPC saves them before it changes the AP profile. While the
+firewall is off, it also switches the AP rules for its subnet on and saves them, so that the AP's clients still get an
+address and DNS when you switch the firewall on again. If a necessary save fails, the switch stops. It also stops while a
 firewall change is unfinished or the firewall is only partly installed: try again in a minute, then run the commands
 it names.
 What the AP rules open: [firewall scenarios](firewall.md#scenarios).

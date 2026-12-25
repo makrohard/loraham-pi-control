@@ -228,7 +228,8 @@ def press(action, page="/stacks/controller/menu/controller-row", typed=None, **c
         return "no such button", None
     status, doc = ask("POST", action, {**sent, **(typed or {})})
     again = [s for s in (on(doc) if doc else ()) if "confirmed" in s and "confirmed" not in sent]
-    return ask("POST", action, again[0]) if again else (status, doc)
+    # a field that the confirm page asks for is typed there
+    return ask("POST", action, {**again[0], **{k: v for k, v in (typed or {}).items() if again[0].get(k) == ""}}) if again else (status, doc)
 
 def panel():
     doc = ask("GET", "/stacks/controller/menu/controller-row")[1]
@@ -256,7 +257,12 @@ def network():
     due = panel().by_id("network-ap-restart")
     did["ap-restart"] = [press("/network/ap")[0], due and due.text, seen()[2],
                          [i for i in ("network-ap-cidr", "network-ap-restart") if panel().by_id(i)]]
-    did["look"] = [press("/network/look")[0], seen()]        # the box is on its AP, and one network joins by itself
+    question = ask("POST", "/network/look", next(s for a, s in buttons(panel()) if a == "/network/look"))[1].text
+    did["look"] = [press("/network/look")[0], seen(), question]        # the box is on its AP, and one network joins by itself
+    status, page = press("/network/password", uuid=uuid["demo-wifi"], typed={"psk": "a-demo-wifi-key"})
+    did["password"] = [status, page.text if page else ""]
+    for op in ("off", "on"):                                 # the access point waits: no question
+        did["ap-" + op] = [press("/network/ap-" + op)[0], seen(), svc.network_view()["ap_auto"]]
     did["forget"] = [press("/network/forget", uuid=uuid["demo-workshop"])[0], seen()]
     reset()
     did["reset"] = svc.network_view() == first
@@ -274,10 +280,13 @@ def boxes():
         return {"mode": v["mode"], "ap": v["ap"], "forms": forms(), "text": " ".join(cells.text.split()),
                 "devices": {cells.within(r).find("th")[0].text: " ".join(cells.within(r).find("td")[0].text.split()) for r in rows}}
     def switch_on(**typed):
-        sent = next(s for a, s in buttons(panel()) if a.partition("?")[0] == "/network/ap")
-        page = ask("POST", "/network/ap", sent)[1]
-        status, _ = ask("POST", "/network/ap", {**next(s for a, s in buttons(page) if a == "/network/ap"), **typed})
-        return [status, page.text, seen(), [s["aria-label"] for s in page.find("select")]]
+        page = ask("POST", "/network/ap-on", next(s for a, s in buttons(panel()) if a == "/network/ap-on"))[1]
+        asks = page.by_id("network-ap-psk") is not None
+        if asks:
+            ask("POST", "/network/ap-on", {**next(s for a, s in buttons(page) if a == "/network/ap-on"), **typed})
+        waits = seen()["mode"]
+        started = 200 if waits == "ap" else press("/network/ap")[0]        # On starts it on a card that is free
+        return [started, asks, seen(), [s["aria-label"] for s in page.find("select")] if asks else [], waits]
     for name in out["names"]:
         assert bridge.set_box(name) == "ok"
         svc = bridge._svc
@@ -459,7 +468,7 @@ print(json.dumps(out, default=str))
 # The buttons a crawl of the box in each state must have met: one that lost its pages meets none of them.
 _MET = {
     "idle": {"/action start", "/console/restart",
-             *(f"/network/{op}" for op in ("scan", "connect", "autojoin", "forget", "ap", "ap-cidr"))},
+             *(f"/network/{op}" for op in ("scan", "connect", "autojoin", "password", "forget", "ap", "ap-off", "ap-cidr"))},
     "running": {"/action stop", "/action restart", "/kill/kiss", "/kill/meshcore"},
     "ap": {"/network/look"},
     "pc": {f"/network/{op}" for op in ("ap-off", "ap-remove", "ap-cidr", "connect", "forget")},
@@ -504,12 +513,12 @@ def test_no_button_of_the_demo_answers_with_an_error(tmp_path, state):
 
 
 def test_every_network_button_shows_its_result(views):
-    assert views["forms"] == [f"/network/{op}" for op in ("ap", "ap-cidr", "autojoin", "connect", "forget", "scan")]
+    assert views["forms"] == [f"/network/{op}" for op in ("ap", "ap-cidr", "ap-off", "autojoin", "connect", "forget", "password", "scan")]
     steps = dict(views["network"])
     assert steps.pop("reset", None) is True
     assert steps.pop("warned") == [None, None]                   # the firewall has the AP's rules: on the set subnet, and reset
     assert {op: s[0] for op, s in steps.items()} == dict.fromkeys(("scan", "connect", "autojoin", "autojoin-off", "forget", "look", "ap", "ap-cidr",
-                                                                 "ap-restart"), 200)
+                                                                 "ap-restart", "password", "ap-off", "ap-on"), 200)
     assert "demo-guest" in steps["scan"][1]                      # only in range, never stored
     both = ["demo-wifi", "demo-workshop"]
     assert steps["connect"][1] == ["client", "demo-workshop", "192.168.1.50/24", ["demo-workshop"], both]    # a joined network joins by itself
@@ -520,6 +529,9 @@ def test_every_network_button_shows_its_result(views):
     # a subnet changed while the AP is on: the panel says so and restarts it there
     assert "10.55.0.0/24" in steps["ap-restart"][1] and steps["ap-restart"][2:] == ["10.66.0.1/24", ["network-ap-cidr"]]
     assert steps["look"][1] == ["client", "demo-wifi", "192.168.1.50/24", ["demo-wifi"], both]
+    assert "Look for your networks now?" in steps["look"][2] and "demo-wifi" in steps["look"][2]
+    assert "The password of 'demo-wifi' is changed" in " ".join(steps["password"][1].split())
+    assert steps["ap-off"][1:] == [steps["look"][1], False] and steps["ap-on"][1:] == [steps["look"][1], True]      # nothing is cut
     assert steps["forget"][1] == ["client", "demo-wifi", "192.168.1.50/24", ["demo-wifi"], ["demo-wifi"]]
 
 
@@ -551,7 +563,7 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
     assert first["pc-cable"]["devices"]["Wi-Fi"] == "no Wi-Fi card found" and first["pc-cable"]["forms"] == []
     assert first["two"]["devices"]["Wi-Fi card 2"] == "demo-wifi · 192.168.1.50/24 · wlan1"
     assert first["not-allowed"]["forms"] == [] and "49-lhpc-network.rules" in first["not-allowed"]["text"]
-    assert "Switching on cuts demo-wifi" in first["pc"]["text"] and "Switching on cuts" not in first["two"]["text"]
+    assert all("not set up yet" in first[name]["text"] and "/network/ap-on" in first[name]["forms"] for name in ("pc", "two"))
     assert "this cuts demo-wifi, the only connection" in " ".join(got["pi"]["asked"].split())
     assert got["pi-cable"]["off"][0] == 200 and got["pi-cable"]["off"][1]["mode"] == "off"
 
@@ -561,12 +573,12 @@ def test_every_box_of_the_demo_shows_its_network_panel(views):
     ("two", "Wi-Fi card 1", True, "not connected · wlan0", "demo-wifi · 192.168.1.50/24 · wlan1")])
 def test_the_demos_other_boxes_make_and_remove_an_access_point(views, box, card, asks, wifi_1, wifi_2):
     got = views["boxes"][box]
-    status, page, on, dropdowns = got["on"]
+    status, asked, on, dropdowns, waits = got["on"]
     assert "name demo-wifi" in on["text"] and got["stored"] == ["demo-wifi", "demo-workshop"]
-    assert status == 200 and dropdowns == (["Wi-Fi card"] if asks else []) and "Password" in page
+    assert status == 200 and dropdowns == (["Wi-Fi card"] if asks else []) and (asked, waits) == (True, "ap" if asks else "client")
     assert (on["mode"], on["ap"], on["devices"][card]) == ("ap", "lhpc-hotspot", "used by the access point · wlan0")
     assert got["off"][0] == 200 and (got["off"][1]["ap"], got["off"][1]["devices"][card]) == ("lhpc-hotspot", wifi_1)
-    assert "Password" not in got["again"][1] and got["again"][2]["mode"] == "ap"
+    assert got["again"][1] is False and got["again"][2]["mode"] == "ap"
     assert got["removed"][0] == 200 and (got["removed"][1]["ap"], got["removed"][1]["devices"][card]) == ("", wifi_1)
     for step in (on, got["off"][1], got["removed"][1]):
         assert step["devices"].get("Wi-Fi card 2", "") == wifi_2

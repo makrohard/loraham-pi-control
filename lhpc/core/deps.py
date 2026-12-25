@@ -300,7 +300,7 @@ def power_rule_install_cmd(user: str) -> str:
 
 # --- network controls (console Wi-Fi client mode with AP fallback) ---------------------------
 # The Network panel joins the box to an existing WLAN via NetworkManager and, when a join is
-# undone ("Switch access point on"), re-activates the box's OWN AP so there is always a way home.
+# undone ("Start it now"), re-activates the box's OWN AP so there is always a way home.
 # Unprivileged nmcli can scan and list, but joining/saving profiles need `network-control` +
 # `settings.modify.system`, AND re-activating the AP — an `ipv4.method=shared` connection —
 # additionally needs `wifi.share.open`/`wifi.share.protected`. Without the share actions NM

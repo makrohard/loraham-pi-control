@@ -30,7 +30,7 @@ def question(svc) -> ActionResult:
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], {n["name"] for n in view["stored"] if n["autoconnect"]}))), {})
-    return ActionResult(True, "Switch the access point on?", data={
+    return ActionResult(True, "Start the access point now?", data={
         "restart": False, "own": True, "make": not name or _half_made(svc, name), "ssid": view["ap_ssid"] or socket.gethostname(),
         "without_login": ap_network.without_login(svc),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
@@ -39,7 +39,7 @@ def question(svc) -> ActionResult:
 def on_question(svc) -> ActionResult:
     """What switching on without a start would do: `question` without what a start cuts."""
     asked = question(svc)
-    return ActionResult(True, asked.summary, data={"make": False, **asked.data, "cuts": {}}, details=[
+    return ActionResult(True, "Switch the access point on?", data={"make": False, **asked.data, "cuts": {}}, details=[
         "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined"])
 
 
@@ -219,10 +219,10 @@ def join_details(svc, label: str, new: bool, find: str, allow_console: bool, nam
 def actions(svc) -> set:
     """The panel's actions on this box, by their route names; the buttons and the routes follow it."""
     if svc.network_supported():
-        return {"scan", "connect", "autojoin", "forget", "look", "ap", "ap-cidr", "ap-off"}
+        return {"scan", "connect", "autojoin", "password", "forget", "look", "ap", "ap-on", "ap-cidr", "ap-off"}
     view = svc.network_view()
-    return ({"scan", "connect", "autojoin", "forget"} if view["can"] in ("ok", "no-ap") else set()) | (
-        {"ap", "ap-cidr", "ap-off", "ap-remove", "look"} if view["ap"] else {"ap"} if view["can"] == "ok" else set())
+    return ({"scan", "connect", "autojoin", "password", "forget"} if view["can"] in ("ok", "no-ap") else set()) | (
+        {"ap", "ap-on", "ap-cidr", "ap-off", "ap-remove", "look"} if view["ap"] else {"ap", "ap-on"} if view["can"] == "ok" else set())
 
 
 def no_way_in(view: dict, goes: str) -> str:
@@ -321,7 +321,8 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
     else:
         details.append("  [note] it is on again after a restart" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
-    return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details)
+    return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details,
+                        data={"runs": on})
 
 
 def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:

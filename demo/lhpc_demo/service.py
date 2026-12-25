@@ -642,8 +642,8 @@ class DemoService(ControllerService):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
                                                         without_login=without_login, apply=apply, card=card))
 
-    def network_look_now(self):
-        return self._net_finish(super().network_look_now())
+    def network_look_now(self, ask: bool = False):
+        return self._net_finish(super().network_look_now(ask))
 
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False):
         return self._net_finish(super().network_ap_off(remove=remove, apply=apply, at_box=at_box))

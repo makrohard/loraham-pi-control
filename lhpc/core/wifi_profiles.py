@@ -15,18 +15,20 @@ _KEPT = {"0": "system", "1": "keyring", "2": "asked", "4": "asked"}      # Netwo
 
 
 def wifi_details(svc, uuids: list) -> dict[str, dict]:
-    """{uuid: {password, flags}} of stored Wi-Fi networks, from one nmcli call. nmcli stops at the first one that is
+    """{uuid: {password, flags, user}} of stored Wi-Fi networks, from one nmcli call. nmcli stops at the first one that is
     gone, so a missing entry means "not known". `password`: "system" (stored for the whole box) | "keyring" (a desktop user's) | "asked" (at every join) |
-    "none" (an open network) | "other" (a company login, WEP)."""
+    "none" (an open network) | "other" (a company login, WEP). `user`: it joins only while this desktop user is logged in, ""
+    for a network of the whole box."""
     if not uuids:
         return {}
-    _rc, out, _err = svc._nmcli(["-t", "-f", f"connection.uuid,{_SECURITY}.key-mgmt,{_FLAGS}", "connection", "show", *uuids])
+    _rc, out, _err = svc._nmcli(["-t", "-f", f"connection.uuid,connection.permissions,{_SECURITY}.key-mgmt,{_FLAGS}", "connection", "show", *uuids])
     found: dict[str, dict] = {}
     for block in out.split("\n\n"):
         got = {name: value for name, *rest in map(svc._nm_split, block.splitlines()) for value in [":".join(rest)]}
         key, flags = got.get(f"{_SECURITY}.key-mgmt", ""), got.get(_FLAGS, "").split(" ")[0]
         if uuid := got.get("connection.uuid", ""):
-            found[uuid] = {"flags": flags, "password": "none" if key in ("", "owe") else
+            found[uuid] = {"flags": flags, "user": got.get("connection.permissions", "").removeprefix("user:").split(":")[0],
+                           "password": "none" if key in ("", "owe") else
                            _KEPT.get(flags, "other") if key in ("wpa-psk", "sae") else "other"}
     return found
 

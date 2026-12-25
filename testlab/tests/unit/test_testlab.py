@@ -225,6 +225,16 @@ def test_nmcli_sim_scenarios_wrong_password_and_unreachable(tmp_path, monkeypatc
     assert labnet not in (uid, uid2)
 
 
+def test_the_labs_network_page_changes_a_stored_password(tmp_path, monkeypatch):
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    joined, = svc.network_view()["stored"]
+    assert (joined["name"], joined["password"], joined["user"]) == ("LabNet", "system", "")
+    changed = svc.network_password(joined["uuid"], "a new password")
+    assert changed.ok, changed.summary
+    assert "a new password" not in "".join(p.read_text() for p in (tmp_path / "state").rglob("*") if p.is_file())
+
+
 _NM_READS = (["-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"],
              ["-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active"],
              ["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"],

@@ -2205,6 +2205,16 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 return render_template("network_confirm.html", op_target=op, uuid=uuid, question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
+        if op == "password":
+            uuid = request.form.get("uuid", "")
+            name = next((c["name"] for c in service.network_view()["stored"] if c["uuid"] == uuid), "")
+            res = service.network_password(uuid, request.form.get("psk", "")) if confirmed or not name else None
+            if res is None or (name and not res.ok):
+                return render_template("network_confirm.html", op_target=op, uuid=uuid, refused=res, question=f"Change the password of '{name}'?",
+                                       details=["It replaces the stored one in the system's own settings. The stored password is never shown.",
+                                                "What is connected stays connected. The box uses the new password at the next join."])
+            flash(res.summary, "ok" if res.ok else "warn")
+            return back
         if op == "ap-cidr":
             # NA: the AP subnet setting through the one apply (phrase first, then the value; never stripped).
             res = service.network_set_ap_cidr(request.form.get("ap_cidr", ""),
@@ -2212,31 +2222,38 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op == "look":
-            res = service.network_look_now()
+            res = service.network_look_now(ask=not confirmed)
+            if res.data.get("ask"):
+                return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "ap":
-            # back-to-AP: same two-stage confirm shape as connect (the session dies with
-            # the switch, so everything the operator needs is said before the click).
+        if op in ("ap", "ap-on"):
+            # A start asks first, like connect: the session dies with it. On cuts nothing, so it asks only for the name and
+            # password of a first access point, and leaves the console's settings as they are.
             # `without_login`, here and below, comes only from a page that named what has no login beside the tick.
+            switch = service.network_ap_now if op == "ap" else service.network_ap_on
+            plan = None if confirmed else switch(apply=False)
+            confirmed = confirmed or (op == "ap-on" and not plan.data.get("make"))
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
                     "without_login": request.form.get("without_login") == "1", "card": request.form.get("card", "")}
-            res = service.network_ap_now(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
+            res = switch(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
             if res is None or (not res.ok and not service.network_supported()):
                 # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
                 # and the password empty.
-                plan = service.network_ap_now(apply=False)
+                plan = plan or switch(apply=False)
                 # The tick is on at first also beside the names of what has no login: this access point is a way to the box.
                 shown = {**plan.data, "allow_console": form["allow_console"] if res else True, "picked": form["card"]}
                 if res and shown.get("make"):
                     shown["ssid"] = form["ssid"]
-                return render_template("network_confirm.html", op_target="ap", uuid="", refused=res, plan=shown,
+                return render_template("network_confirm.html", op_target=op, uuid="", refused=res, plan=shown,
                                        restart=plan.data.get("restart"), question=plan.summary, details=plan.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op in ("ap-off", "ap-remove"):
             res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed, at_box=peer_is_loopback())
-            if res.ok and not confirmed and not res.data.get("done"):
+            if res.ok and not confirmed and op == "ap-off" and res.data.get("runs") is False:       # it waits: nothing is cut
+                res = service.network_ap_off(apply=True, at_box=peer_is_loopback())
+            elif res.ok and not confirmed and not res.data.get("done"):
                 return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back

@@ -65,6 +65,7 @@ def test_control_cancel_stays_a_link_outside_the_busy_form(web, csrf):
 # reload of the CRL), a new server certificate, the firewall's helper.
 WAITS = {"hardware_enabled", "hardware_remove", "clock_action", "network_action", "webserver_tls_renew", "firewall_configure",
          "firewall_apply"}
+# The Network panel's own forms open a question or answer at once; its question page (network_confirm.html) counts.
 # Buttons that only open a confirm page.
 ASKS = {("_ws_cert_client.html", "Renew"), ("_doctor_result.html", "Reissue {{ fx.action[1] }}")}
 
@@ -102,7 +103,7 @@ def test_every_form_that_can_apply_or_reload_shows_that_it_works():
         doc = parse(path.read_text(encoding="utf-8"))
         for form in doc.find("form", method="post"):
             route = re.search(r"url_for\('(\w+)'(?:, op='([\w-]+)')?", form["action"] or "")
-            if not route or route[1] not in routes | WAITS or (route[1] == "network_action" and route[2] != "look"):
+            if not route or route[1] not in routes | WAITS or (route[1] == "network_action" and path.name != "network_confirm.html"):
                 continue
             seen.add(route[1])
             for button in doc.within(form).find("button", type="submit"):

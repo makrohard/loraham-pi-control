@@ -440,7 +440,7 @@ input.wide { width: 100%; min-width: 16rem; }
 /* Band switch: the chosen band is filled. */
 .bandswitch { display: inline-flex; gap: 0; border: 1px solid var(--brand);
               border-radius: 8px; overflow: hidden; vertical-align: middle; }
-.bandswitch a { padding: .25rem .85rem; text-decoration: none; color: var(--brand);
+.bandswitch a, .net .bandswitch button { padding: .25rem .85rem; text-decoration: none; color: var(--brand);
                 background: var(--surface); font-weight: 600;
                 border-left: 1px solid var(--brand); }
 /* A band this stack cannot use. */
@@ -448,7 +448,7 @@ input.wide { width: 100%; min-width: 16rem; }
                         background: var(--bg); cursor: not-allowed; border-left: 1px solid var(--brand); }
 .bandswitch > :first-child { border-left: 0; }   /* no divider before the first one */
 .bandswitch a:hover { background: var(--bg); }
-.bandswitch a.sel { background: var(--brand); color: var(--brand-ink); }
+.bandswitch a.sel, .net .bandswitch button.sel { background: var(--brand); color: var(--brand-ink); }
 .cfgsec { margin: .5rem 0 1rem; padding-top: .5rem; border-top: 1px solid var(--line); }
 .cfgsec h3 { margin: .3rem 0 .5rem; font-size: 1rem; }
 .advcfg { margin: .4rem 0; }
@@ -474,16 +474,23 @@ input.wide { width: 100%; min-width: 16rem; }
 .net .act.main button { background: var(--btn-bg); color: var(--btn-ink); }
 .net .fields { display: grid; grid-template-columns: 9rem minmax(0, 20rem); gap: .6rem .8rem; align-items: center; margin: .5rem 0; }
 .net .fields > label { font-weight: 600; }
-.net .fields input[type=text], .net .fields select { width: 100%; min-height: 2.2rem; margin: 0; }
+.net .fields input[type=text], .net .fields input[type=password], .net .fields select { width: 100%; min-height: 2.2rem; margin: 0; }
 .net .fields .wide { grid-column: 2; font-weight: 400; }
 .net .nets { list-style: none; margin: 0; padding: 0; }
 .net .nets li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between;
   padding: .55rem 0; border-bottom: 1px solid var(--line); }
 .net .nets li:last-child { border-bottom: 0; }
-.net .nets .n { min-width: 9rem; overflow-wrap: anywhere; }
+.net .nets .n { flex: 1 1 12rem; min-width: 9rem; overflow-wrap: anywhere; }
 .net .nets .n small { display: block; color: var(--muted); }
 .net .nets form, .net .nets select { max-width: 100%; }
 .net .nets .btnrow { margin: 0; }
+.net .bandswitch button { border-width: 0 0 0 1px; border-radius: 0; opacity: 1; }
+.net .bandswitch button.disabled { color: var(--muted); background: var(--bg); }
+.net .sw { display: inline-flex; align-items: center; gap: .45rem; }
+.net .sw .l { color: var(--muted); font-size: .9rem; }
+.net .more { flex: 0 0 100%; }
+.net .more > summary { color: var(--brand); cursor: pointer; font-size: .9rem; text-transform: none; letter-spacing: 0; padding: .2rem 0; }
+.net .more .btnrow { margin: .3rem 0 .2rem; }
 @media (max-width: 480px) {
   .net .fields { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
   .net .fields .wide { grid-column: 1; }

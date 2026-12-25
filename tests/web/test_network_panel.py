@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from htmlq import parse
 
-from lhpc.core import config
+from lhpc.core import ap_switch, config
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.service_base import ActionResult
@@ -22,7 +22,7 @@ def _view(**over):
     return {"home": False, "authorized": True, "mode": "off", "active": {}, "ethernet": {}, "stored": [],
             "hostname": "shack-pc", "ap": "lhpc-ap" if over.get("home") else "", "cuts": {}, "outcome": {}, "scan": [], "pending": False, "devices": [], "card": "wlan0", "can": "ok",
             "uplink": None, "ap_ssid": "", "ap_cidr": "10.42.0.0/24", "ap_cidr_confirm": "change-ap-subnet",
-            "off_refused": "", **over}
+            "off_refused": "", "looks": [c for c in over.get("stored", []) if c.get("autoconnect") and not c.get("active")], **over}
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def panel(tmp_path, web, monkeypatch):
         monkeypatch.setattr(svc, "_ap_profile", lambda: view["ap"])
         doc = parse(c.get("/stacks").get_data(as_text=True))
         return doc.within(doc.by_id("controller-network"))
-    show.client, show.paths = c, svc._paths
+    show.client, show.paths, show.svc = c, svc._paths, svc
     return show
 
 
@@ -67,6 +67,14 @@ def test_two_cards_have_a_row_each_and_the_access_points_card_says_so(panel):
                                devices=[_row("wifi", "wlan0", "10.42.0.1/24", network="lhpc-ap"), _row("wifi", "wlan1")])))
     assert table == {"Wi-Fi card 1": "used by the access point · wlan0", "Wi-Fi card 2": "not connected · wlan1",
                      "This page": "https://10.42.0.1:8443"}
+
+
+@pytest.mark.parametrize("other", [_row("wifi", "wlan1", "192.168.7.5/24", network="Club"), _row("cable", "eth0", "192.168.1.5/24")],
+                         ids=["second card", "cable"])
+def test_beside_the_access_point_the_page_is_at_both_addresses(panel, other):
+    table = _table(panel(_view(home=True, mode="ap", active={"name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"},
+                               devices=[_row("wifi", "wlan0", "10.42.0.1/24", network="lhpc-ap"), other])))
+    assert table["This page"].replace(" ", "") == "https://10.42.0.1:8443https://shack-pc.local:8443"
 
 
 def test_a_console_that_listens_only_on_the_box_shows_that_address(panel):
@@ -115,40 +123,30 @@ def _ops(seg):
 
 
 @pytest.mark.parametrize("over, says, forms, button", [
-    ({}, "not set up yet", ["ap", "connect", "scan"], "Switch access point on…"),
-    ({**HOTSPOT, "ap_auto": True}, "On · name shack-pc Waits: it starts when no network", ["ap", "ap-cidr", "ap-off", "connect", "scan", "ap-remove"],
-     "Switch access point on…"),
-    ({**HOTSPOT}, "Off · name shack-pc", ["ap", "ap-cidr", "ap-off", "connect", "scan", "ap-remove"], "Switch access point on…"),
+    ({}, "not set up yet", ["ap-on", "connect", "scan"], []),
+    ({**HOTSPOT, "ap_auto": True}, "Waiting · name shack-pc Starts by itself when no network", ["ap", "ap-cidr", "ap-on", "ap-remove", "connect", "scan", "ap-off"],
+     ["Start it now…"]),
+    ({**HOTSPOT}, "Off · name shack-pc Stays off", ["ap-cidr", "ap-on", "ap-remove", "connect", "scan"], []),
     ({**HOTSPOT, "mode": "ap", "active": {"name": "lhpc-hotspot", "device": "wlan0", "address": "10.42.0.1/24"}},
-     "On · name shack-pc · 10.42.0.1/24", ["ap-cidr", "ap-off", "connect", "ap-remove"], None),
+     "Running · name shack-pc · 10.42.0.1/24", ["ap-cidr", "ap-on", "ap-remove", "connect", "ap-off"], []),
     ({**HOTSPOT, "mode": "ap", "ap_restart": {"old": "10.42.0.0/24", "new": "10.43.0.0/24"}},
-     "still runs on 10.42.0.0/24", ["ap", "ap-cidr", "ap-off", "connect", "ap-remove"], "Restart the AP on 10.43.0.0/24…"),
+     "still runs on 10.42.0.0/24", ["ap", "ap-cidr", "ap-on", "ap-remove", "connect", "ap-off"], ["Restart the AP on 10.43.0.0/24…"]),
 ], ids=["not made yet", "waits", "off", "on", "on another subnet"])
 def test_a_pc_whose_card_can_be_an_access_point_offers_it(panel, csrf, over, says, forms, button):
     seg = panel(_view(devices=[_row("wifi", "wlan0")], **over))
     assert says in " ".join(seg.within(seg.by_id("network-ap")).text.split())
-    assert _ops(seg) == forms
-    assert ("Switch access point off…" in [b.text for b in seg.find("button")]) is (over.get("mode") == "ap")
-    assert [b.text for b in seg.find("button", value="slot-net-ap")] == ([button] if button else [])
+    assert _ops(seg) == forms and set(forms) <= ap_switch.actions(panel.svc)                 # every button is answered
+    is_on = "ap-off" in forms                                    # of the switch's two sides, only the other one can be pressed
+    assert [(b.text, b.has_attr("disabled"), b["aria-pressed"]) for b in seg.within(seg.by_id("network-ap")).find("button")][:2] == [
+        ("On", is_on, "true" if is_on else None), ("Off", not is_on, None if is_on else "true")]
+    assert [b.text for b in seg.find("button", value="slot-net-ap")][1:] == button
     if not over:
         assert panel.client.post("/network/look", data={"_csrf": csrf(panel.client)}).status_code == 404
 
 
-@pytest.mark.parametrize("home, joins, more", [(False, True, False), (False, False, True), (True, False, False)],
-                         ids=["a PC", "a PC that does not join it again by itself", "a box with home rules"])
-def test_the_panel_warns_before_the_only_connection_is_cut(panel, home, joins, more):
-    view = _view(home=home, mode="client", devices=[_row("wifi", "wlan0", "192.168.1.40/24", network="HomeWiFi")],
-                 active={"uuid": "U1", "name": "HomeWiFi", "device": "wlan0", "address": "192.168.1.40/24"})
-    assert panel(view).by_id("network-cuts") is None
-    warned = panel({**view, "cuts": {"network": "HomeWiFi", "joins": joins}}).by_id("network-cuts")
-    assert "cuts HomeWiFi, the only connection of this box" in " ".join(warned.text.split())
-    assert ("does not join it again" in " ".join(warned.text.split())) is more
-    assert "depnote-bad" in warned["class"]
-
-
 @pytest.fixture
 def ask(panel, csrf, monkeypatch):
-    """ask(form, refused): the page that answers a press of "Switch access point on…" on a PC, and what was switched."""
+    """ask(form, refused): the page that answers a press of "Start it now…" on a PC, and what was switched."""
     done = []
 
     def post(form=None, refused=None, **plan):
@@ -197,6 +195,16 @@ def test_the_question_of_the_boxs_own_access_point_warns_in_red_too(panel, csrf,
     assert "stays without it" in " ".join(warned.text.split()) and "Pick another card" not in warned.text
 
 
+@pytest.mark.parametrize("joins, says, never", [(True, "returns to HomeWiFi by itself when nobody", "join a network, or switch"),
+                                                (False, "join a network, or switch the access point off", "by itself when nobody")])
+def test_the_question_says_how_to_get_back(panel, csrf, monkeypatch, joins, says, never):
+    monkeypatch.setattr(ControllerService, "network_ap_now", lambda self, apply=False, **kw: ActionResult(
+        True, "Start?", data={"restart": False, "cuts": {"network": "HomeWiFi", "joins": joins}}))
+    panel(_view(**HOME, mode="client"))
+    asked = " ".join(parse(panel.client.post("/network/ap", data={"_csrf": csrf(panel.client)}).get_data(as_text=True)).text.split())
+    assert "How to get back" in asked and says in asked and never not in asked
+
+
 def test_the_answer_switches_with_the_given_name_and_password(panel, ask):
     r = _press(panel.client, parse(ask().get_data(as_text=True)), ssid=" Shack ", psk="a pass word")
     assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False,
@@ -237,20 +245,18 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     seg = panel(_view(**on, **stored, devices=devices, join_cards=CARDS))
     texts = [b.text for b in seg.find("button")]
     assert "Scan for networks" in texts and not [t for t in texts if t.startswith("Look")]
-    assert [p.text for p in seg.find("span", class_="pill-ok")][:2] == ["Club", "AP on"]
+    assert [p.text for p in seg.find("span", class_="pill-ok")][:2] == ["Club", "AP running"]
     assert _options(seg, "network-join-card")[0] == ("wlan1", "wlan1 (free)")
     assert "connected now" in seg.text and "Waits" not in " ".join(seg.text.split())
     off = panel(_view(**{**on, "mode": "client", "active": {**on["active"], "uuid": "U2", "name": "Club", "device": "wlan1"}}, **stored,
                       devices=devices, join_cards=CARDS, scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
     assert "On again after the next restart" in off.text
     asks = [[e["name"] for e in off.within(f).find("select")] for f in off.find("form") if f["action"].endswith("/connect")]
-    assert asks == [[], ["card"], ["card"]], "a stored network keeps its card; a typed and a scanned one ask for it"
+    assert asks == [["card"], ["card"]], "a typed and a scanned network ask for the card; the joined one has no Join"
     assert [s["aria-label"] for s in off.find("select")] == ["Wi-Fi card", "Wi-Fi card for Club"]
-    own = {**on, "home": False, "ap": "lhpc-hotspot", "stored": [{**NET, "uuid": "U2", "name": "Club", "autoconnect": True}]}
-    assert ["After switching off" in panel(_view(**own, devices=d)).text for d in (devices[:1], devices)] == [True, False]
     one = panel(_view(**on, **stored, devices=devices[:1], join_cards=CARDS[1:]))
     alone = panel(_view(home=True, mode="client", ap_auto=True, **stored, devices=devices[:1], join_cards=CARDS[1:], scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
-    assert not alone.find("select") and "Waits: it starts when no network" in " ".join(alone.text.split())
+    assert not alone.find("select") and "Starts by itself when" in " ".join(alone.text.split())
     assert one.by_id("network-join-card") is None and "Scan for networks" not in [b.text for b in one.find("button")]
     form = {"_csrf": csrf(panel.client), "ssid": "Club"}
     page = panel.client.post("/network/connect", data={**form, "card": "wlan1"}).get_data(as_text=True)
@@ -283,18 +289,20 @@ STORED = [("connect", ("uuid",)), ("autojoin", ("on", "uuid")), ("forget", ("uui
 
 
 @pytest.mark.parametrize("mode, only_here", [
-    ("ap", [("look", ()), ("ap-off", ())]),
-    ("client", [("ap", ()), ("scan", ()), ("connect", ("allow_console", "ssid"))]),        # the last: Join of a scanned one
+    ("ap", [("look", ()), ("ap-on", ())]),
+    ("client", [("ap-on", ()), ("scan", ()), ("connect", ("allow_console", "ssid"))]),        # the last: Join of a scanned one
 ])
 def test_a_box_with_its_own_access_point_keeps_every_action(panel, mode, only_here):
     # The forms of the panel before it came to every box, with the fields each one sends.
     active = {"ap": {"name": "lhpc-ap"}, "client": {"uuid": "U1", "name": "HomeNet"}}[mode]
-    seg = panel(_view(**HOME, mode=mode, active={**active, "device": "wlan0", "address": "10.0.0.2/24"}))
+    stored = [{**c, "password": "system"} for c in HOME["stored"]]
+    seg = panel(_view(**{**HOME, "stored": stored}, mode=mode, active={**active, "device": "wlan0", "address": "10.0.0.2/24"}))
     forms = sorted((f["action"].rpartition("/")[2],
                     tuple(sorted({i["name"] for i in seg.within(f).find("input")} - {"_csrf", "return"})))
                    for f in seg.find("form"))
     assert forms == sorted([("ap-cidr", ("ap_cidr", "confirm_phrase")), ("connect", ("allow_console", "ssid")),
                             *STORED, *STORED, *only_here])
+    assert "password" in _ops(seg) and set(_ops(seg)) <= ap_switch.actions(panel.svc)
     joins = [b for b in seg.find("button") if b.has_attr("form")]
     assert [(b["form"], b.text) for b in joins] == [("network-join", "Join…")]        # its button stands beside Scan
     assert seg.by_id("network-join")["action"].endswith("/connect")
@@ -337,6 +345,89 @@ def test_off_and_remove_ask_first_and_know_who_is_at_the_box(panel, csrf, monkey
     assert calls == [(op == "ap-remove", False, at_box), (op == "ap-remove", True, at_box)]
 
 
+@pytest.fixture
+def switched(panel, csrf, monkeypatch):
+    """The calls of On and Off; `switched.answers`: what each gives, by its name."""
+    calls = []
+
+    def call(name):
+        def method(self, *, apply=False, **kw):
+            calls.append((name, apply, kw))
+            data, refused = post.answers.get(name, {}), post.refused if apply else ""
+            return ActionResult(not refused, refused or f"{name} asked", data=data, details=["  [note] nothing is cut"])
+        return method
+    for name in ("on", "off"):
+        monkeypatch.setattr(ControllerService, f"network_ap_{name}", call(name))
+
+    def post(op, **form):
+        return panel.client.post(f"/network/{op}", data={"_csrf": csrf(panel.client), **form})
+    panel(_view(**HOTSPOT, devices=[_row("wifi", "wlan0")]))
+    post.calls, post.answers, post.refused = calls, {}, ""
+    return post
+
+
+def test_on_and_off_while_it_waits_need_no_question(switched):
+    switched.answers = {"on": {"make": False}, "off": {"runs": False}}
+    for op in ("on", "off"):
+        assert switched(f"ap-{op}").status_code in (302, 303)
+        assert [(name, apply) for name, apply, _ in switched.calls] == [(op, False), (op, True)]
+        switched.calls.clear()
+    assert "Yes, remove it now" in switched("ap-remove").get_data(as_text=True)                         # it deletes, so it asks
+    assert [(name, apply) for name, apply, _ in switched.calls] == [("off", False)]
+
+
+def test_the_first_on_asks_for_name_and_password_and_says_a_refusal_there(panel, switched):
+    switched.answers = {"on": {"make": True, "own": True, "ssid": "shack-pc", "cards": [], "cuts": {}}}
+    doc = parse(switched("ap-on").get_data(as_text=True))
+    assert {"ssid", "psk"} <= set(_inputs(doc)) and "Nothing is cut" in doc.text and [a for _, a, _ in switched.calls] == [False]
+    assert "Yes, switch it on" in [b.text for b in doc.find("button")] and "How to get back" not in doc.text
+    switched.refused = "the password is too short"
+    again = _press(panel.client, doc, ssid="Shack", psk="tiny-secret").get_data(as_text=True)
+    doc = parse(again)
+    assert "the password is too short" in doc.by_id("network-refused").text and "tiny-secret" not in again
+    assert (_inputs(doc)["ssid"]["value"], _inputs(doc)["psk"]["value"]) == ("Shack", "")
+    switched.refused = ""
+    assert _press(panel.client, doc, psk="a pass word").status_code in (302, 303)
+    assert switched.calls[-1] == ("on", True, {"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False, "card": ""})
+
+
+def test_the_password_page_asks_again_after_a_refusal_and_never_shows_it(panel, csrf, monkeypatch):
+    calls = []
+
+    def password(self, uuid, psk):
+        calls.append((uuid, psk))
+        return ActionResult(len(psk) > 7, "changed" if len(psk) > 7 else "a Wi-Fi password has 8 to 63 characters")
+    monkeypatch.setattr(ControllerService, "network_password", password)
+    panel(_view(stored=[{**NET, "uuid": "U1", "name": "Club"}], devices=[_row("wifi", "wlan0")]))
+    doc = parse(panel.client.post("/network/password", data={"_csrf": csrf(panel.client), "uuid": "U1"}).get_data(as_text=True))
+    assert "Change the password of 'Club'?" in doc.text and calls == [] and doc.by_id("network-refused") is None
+    assert _inputs(doc)["psk"]["type"] == "password"
+    refused = _press(panel.client, doc, psk="tiny").get_data(as_text=True)
+    doc = parse(refused)
+    assert "8 to 63 characters" in doc.by_id("network-refused").text and 'value="tiny"' not in refused
+    assert _press(panel.client, doc, psk="new password").status_code in (302, 303)
+    assert calls == [("U1", "tiny"), ("U1", "new password")]
+    gone = panel.client.post("/network/password", data={"_csrf": csrf(panel.client), "uuid": "U9"})
+    assert gone.status_code in (302, 303) and calls[-1] == ("U9", "")            # not in the list: said on the panel
+
+
+@pytest.mark.parametrize("over, says, change", [
+    ({"password": "system"}, "stored", True),
+    ({"password": "keyring"}, "in your desktop's keyring: joins only while you are logged in there", True),
+    ({"password": "asked"}, "not stored, so the box cannot join it by itself", True),
+    ({"password": "none"}, "stored, open network", False),
+    ({"password": "other"}, "company login", False),
+    ({"password": ""}, "stored", False),                                          # NetworkManager did not say
+    ({"password": "system", "user": "op"}, "stored; joins only while op is logged in", True),
+])
+def test_a_known_network_says_where_its_password_is(panel, over, says, change):
+    seg = panel(_view(stored=[{**NET, "uuid": "U1", "name": "Club", **over}], devices=[_row("wifi", "wlan0")]))
+    [row] = seg.find("li")
+    says_now = " ".join(seg.within(row).find("small")[0].text.split())
+    assert says_now == says if says.startswith("stored") else says in says_now
+    assert ("password" in {(b["formaction"] or "").rpartition("/")[2] for b in seg.within(row).find("button")}) is change
+
+
 def test_forgetting_the_network_in_use_asks_first(panel, csrf, monkeypatch):
     calls = []
 
@@ -365,12 +456,12 @@ def test_auto_join_is_switched_from_the_networks_row_and_off_asks_when_no_way_in
     monkeypatch.setattr(ControllerService, "network_autojoin", autojoin)
     seg = panel(_view(stored=[{**NET, "uuid": "U1", "name": "Club"}, {**NET, "uuid": "U2", "name": "Shack", "autoconnect": True}],
                       devices=[_row("wifi", "wlan0")]))
-    rows = [seg.within(li) for li in seg.find("li") if seg.within(li).find("form")]
-    assert [("Auto-join" in [p.text for p in row.find("span", class_="pill-ok")], row.find("button")[1].text) for row in rows] == [
-        (False, "Auto-join"), (True, "Stop Auto-join")]
-    for row in rows:
-        form = {i["name"]: i["value"] for i in row.within(row.find("form")[1]).find("input")}
-        page = parse(panel.client.post("/network/autojoin", data=form).get_data(as_text=True))
+    for li, (name, pressed) in zip(seg.find("li"), [("Club", "on"), ("Shack", "off")], strict=True):
+        side = next(b for b in seg.within(li).find("button") if b["aria-label"] == f"Auto-join {name} {pressed}")
+        assert [b["aria-label"] for b in seg.within(li).find("button") if b.has_attr("disabled")] == [
+            f"Auto-join {name} {'off' if pressed == 'on' else 'on'}"]
+        form = {i["name"]: i["value"] for i in seg.within(seg.within(li).find("form")[0]).find("input")}
+        page = parse(panel.client.post("/network/autojoin", data={**form, side["name"]: side["value"]}).get_data(as_text=True))
     assert done == [("U1", True, True), ("U2", False, True)] and "no way in" in page.text
     sent = {i["name"]: i["value"] for i in page.within(next(f for f in page.find("form") if f["action"].endswith("/autojoin"))).find("input")}
     panel.client.post("/network/autojoin", data=sent)
@@ -379,13 +470,31 @@ def test_auto_join_is_switched_from_the_networks_row_and_off_asks_when_no_way_in
 
 @pytest.mark.parametrize("mode, joins, offered", [("ap", True, True), ("ap", False, False), ("client", True, False)])
 def test_the_look_is_offered_while_the_access_point_runs_and_a_network_joins_by_itself(panel, csrf, monkeypatch, mode, joins, offered):
-    monkeypatch.setattr(ControllerService, "network_look_now", lambda self: ActionResult(True, "Looking for Club NOW"))
+    monkeypatch.setattr(ControllerService, "network_look_now", lambda self, ask=False: ActionResult(
+        True, "Look?" if ask else "Looking for Club NOW", data={"ask": ask}, details=["  [warn] the access point goes off"]))
     seg = panel(_view(home=True, mode=mode, active={"name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"},
                       stored=[{**NET, "uuid": "U1", "name": "Club", "autoconnect": joins}], devices=[_row("wifi", "wlan0")]))
     forms = [f for f in seg.find("form") if f["action"].endswith("/network/look")]
     assert len(forms) == offered
-    r = panel.client.post("/network/look", data={"_csrf": csrf(panel.client)}, follow_redirects=True)
+    asked = parse(panel.client.post("/network/look", data={"_csrf": csrf(panel.client)}).get_data(as_text=True))
+    assert [d.text for d in asked.find("div", class_="depnote-bad")] == ["Warning: the access point goes off"]
+    r = panel.client.post("/network/look", data={"_csrf": csrf(panel.client), "confirmed": "yes"}, follow_redirects=True)
     assert "Looking for Club NOW" in r.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("over, says", [
+    ({}, "every 10 minutes. A look switches the access point off for about half a minute; a network that gives no address costs"),
+    ({"uplink": {"label": "Cable"}}, "does not look for its networks by itself while Cable is connected"),
+    ({"looks": []}, "No known network has Auto-join on"),
+    ({"looks": [], "devices": [_row("wifi", "wlan0"), _row("wifi", "wlan1")]}, "The other Wi-Fi card joins a network with Auto-join by itself"),
+    ({"devices": [_row("wifi", "wlan0"), _row("wifi", "wlan1")]}, "every 10 minutes. A look switches"),        # it needs this card
+], ids=["looks", "a cable", "none", "the other card is free", "bound to the access point's card"])
+def test_the_running_access_point_says_when_the_box_looks(panel, over, says):
+    club = {**NET, "uuid": "U1", "name": "Club", "autoconnect": over.get("looks") != [] or len(over) > 1}
+    seg = panel(_view(**{**HOTSPOT, "mode": "ap", "active": {"name": "lhpc-hotspot", "device": "wlan0", "address": "10.42.0.1/24"},
+                         "stored": [club], "devices": [_row("wifi", "wlan0")], **over}))
+    text = " ".join(seg.within(seg.by_id("network-ap")).text.split())
+    assert says in text and sum(t in text for t in ("every 10 minutes", "does not look", "No known network", "The other Wi-Fi")) == 1
 
 
 @pytest.mark.parametrize("outcome, says", [

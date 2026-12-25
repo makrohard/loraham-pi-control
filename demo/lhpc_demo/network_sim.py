@@ -33,7 +33,7 @@ def _profile(name: str, ssid: str = "", autoconnect: str = "no", card: str = "",
     """One stored Wi-Fi profile by nmcli's own property names; its uuid is fixed by its name."""
     return {"connection.uuid": str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"{name}.demo.invalid")), "connection.id": name,
             "connection.type": _WIFI, "connection.autoconnect": autoconnect, "connection.autoconnect-priority": "0",
-            "connection.timestamp": "0", "connection.interface-name": card, "802-11-wireless.ssid": ssid or name, "ipv4.method": "auto",
+            "connection.timestamp": "0", "connection.permissions": "", "connection.interface-name": card, "802-11-wireless.ssid": ssid or name, "ipv4.method": "auto",
             "ipv4.addresses": "", _KEY: "", _FLAGS: "0", **more}
 
 

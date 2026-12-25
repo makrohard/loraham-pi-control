@@ -113,6 +113,7 @@ def _property(p: dict, name: str) -> str:
     return {"802-11-wireless.ssid": p["ssid"], "connection.interface-name": WIFI,
             "ipv4.method": "shared" if ap else "auto",
             "ipv4.addresses": p.get("address", "10.42.0.1/24" if ap else ""), "connection.uuid": p["uuid"], "connection.timestamp": "0",
+            "connection.permissions": "",
             "802-11-wireless-security.key-mgmt": "wpa-psk" if ap or p.get("secured") else "",
             "802-11-wireless-security.psk-flags": "0"}[name]
 
@@ -134,7 +135,7 @@ def _by_key(st: dict, key: str) -> dict | None:
     return _by_uuid(st, key) or next((p for p in st["profiles"] if p["name"] == key), None)
 
 
-def simulate(paths, argv: list) -> CommandResult:
+def simulate(paths, argv: list, stdin_text: str = "") -> CommandResult:
     args = [str(a) for a in argv[1:]]
     joined = " ".join(args)
     flags = scenarios.effective_state(paths)
@@ -256,6 +257,11 @@ def simulate(paths, argv: list) -> CommandResult:
             st["active_uuid"] = _uid(AP_NAME)
         _save(paths, st)
         return _ok(f"Connection '{p['name']}' ({uid}) successfully deleted.\n")
+
+    if args[:2] == ["connection", "edit"] and stdin_text:        # a new password: the lab keeps none
+        p = _by_uuid(st, args[2] if len(args) > 2 else "")
+        return (_ok(f"Connection '{p['name']}' ({p['uuid']}) successfully updated.\n") if p
+                else _err(10, "Error: unknown connection."))
 
     if args[:2] == ["connection", "modify"]:
         # A temporary change outlives the lab's reboot here; the minute watch switches `lhpc-ap` on again then.
