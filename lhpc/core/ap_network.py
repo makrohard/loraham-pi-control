@@ -81,9 +81,11 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         cfg = svc.config()
     except cfgmod.ConfigError as exc:
         return _recover(svc, value, exc)        # only the default, from a broken state: the recovery needs no gate
-    if not (svc._ap_profile() and svc._network_authorized()):        # the gate of every network write
+    if not svc._network_authorized():        # the gate of every network write
         return ActionResult(False, "Not changed: network controls are not available on this box",
                             data={"reason": "not-authorized"})
+    if (conns := net_devices.connections(svc)) is None:
+        return unlisted_refusal("change the AP subnet")
     if not cfg.network.valid:
         return ActionResult(False, "Not changed: the local configuration cannot be read, so network.ap_cidr is "
                                    "unknown", data={"reason": "config-unreadable"})
@@ -94,7 +96,8 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         return ActionResult(False, f"Not changed: {exc}", data={"reason": "invalid-value"})
     if wanted == previous:
         return ActionResult(True, f"The AP subnet is already {wanted}: nothing changed")
-    if (refused := console_refusal(svc, wanted)) is not None:       # it would start there with nobody let in
+    # An access point that is there would start with nobody let in; before the first one there is no way in to keep.
+    if net_devices.ap_profile(svc, conns) and (refused := console_refusal(svc, wanted)) is not None:
         return refused
     try:
         stored = cfgmod.set_network(svc._paths, ap_cidr=value)

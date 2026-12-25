@@ -660,6 +660,22 @@ def test_the_panel_names_a_network_with_the_access_points_address_range(pc, web,
                    for asked in (svc.network_ap_now, svc.network_ap_on))
 
 
+def test_the_range_can_be_changed_before_the_first_access_point_as_its_question_says(pc):
+    svc, nm, _ = pc
+    nm.cable = "10.42.0.7/24"
+    _console_runs_for(svc, "10.42.0.0/24")                                 # lets the cable in, not the new range
+    _fresh(svc)
+    assert any("Change the range first, with lhpc network --ap-cidr" in line for line in svc.network_ap_now().details)
+    nm.mute = {"profiles"}
+    res = svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM)
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"} and svc.config().network.ap_cidr == "10.42.0.0/24"
+    nm.mute = set()
+    assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok
+    assert not any("address range" in line for line in svc.network_ap_now().details)
+    _made(svc, nm)
+    assert nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.43.0.1/24"
+
+
 @pytest.mark.parametrize("lets_in", ["192.168.7.0/24", "10.64.3.4/30", "192.168.7.9/32"], ids=["the first", "the second", "one device there"])
 def test_off_needs_only_one_of_two_other_connections_let_in(pc, lets_in):
     svc, nm, _ = pc
