@@ -321,8 +321,8 @@ def after_restart(svc) -> str:
 
 
 def no_way_in(view: dict, goes: str) -> str:
-    """The red warning before Auto-join off and a new password of the network `goes`: "" while the box still gets into a
-    network without it: a Wi-Fi it joins by itself, its access point, or another connection that does not end for good."""
+    """The red warning before Auto-join off, Forget and a new password of the network `goes`: "" while the box still
+    gets into a network without it: a Wi-Fi it joins by itself, its access point, or another connection that does not end for good."""
     if any(c["name"] != goes for c in joins(view)) or (view["ap"] and (view["ap_auto"] or view["mode"] == "ap")):
         return ""
     if any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
@@ -342,14 +342,19 @@ def _comes_back(view: dict) -> list:
 
 
 def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
-    """Asked before the network `name` is forgotten while the box uses it: what the box does then. None when it does not;
-    a refusal when NetworkManager does not say."""
+    """Asked before the network `name` is forgotten while the box uses it: what the box does then. Of another one only
+    `no_way_in`, and None without that; a refusal when NetworkManager does not say."""
     listed = svc._nmcli(svc._NM_ACTIVE)[:2]
     if listed[0] != 0:
         return ap_network.unread_refusal(f"forget '{name}'")
-    if not (act := svc._nm_active(listed, only=uuid)):
-        return None
-    card, view = act["device"], svc.network_view()
+    svc._net_view_invalidate()
+    act, view = svc._nm_active(listed, only=uuid), svc.network_view()
+    if not act:
+        if not view["read"]:
+            return ap_network.unread_refusal(f"forget '{name}'")
+        why = no_way_in(view, name) if any(c["uuid"] == uuid for c in joins(view, logged_in=True)) else ""
+        return ActionResult(True, f"Forget '{name}'?", data={"ask": True}, details=[f"  [warn] {why}"]) if why else None
+    card = act["device"]
     then = ("the box is back as its own AP then" if way_back(svc, card) == BACK else
             "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
     here = [d for d in view["devices"] if net_devices.connects(d)]
