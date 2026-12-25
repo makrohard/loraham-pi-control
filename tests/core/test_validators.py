@@ -205,6 +205,12 @@ def test_port_rejects_zero():
     assert validators.port("1") == "1" and validators.port("65535") == "65535"
 
 
+@pytest.mark.parametrize(("typed", "number"), [("08", "8"), ("0", "0"), ("-05", "-5"), ("12", "12")])
+def test_a_whole_number_loses_its_leading_zeros(typed, number):
+    """A generated TOML file holds the number as it is returned here, and TOML forbids 08."""
+    assert V.validate_param(RunParam("p", kind="int"), typed) == number
+
+
 def test_the_float_kind_enforces_its_bounds():
     # Float kind ignored declared min/max.
     import pytest

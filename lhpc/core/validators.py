@@ -455,7 +455,7 @@ def validate_param(param, value) -> str:
             raise ValidationError(f"{name}: below minimum {lo}")
         if hi is not None and n > hi:
             raise ValidationError(f"{name}: above maximum {hi}")
-        return s
+        return str(n)                       # without leading zeros: TOML refuses 08
     if kind == "float":
         s = str(value).strip()
         if not re.fullmatch(r"-?[0-9]{1,9}(\.[0-9]{1,9})?", s):
