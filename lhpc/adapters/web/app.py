@@ -2696,6 +2696,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         elif not confirmed:
             # Stage 1: show the dry-run plan, options and a confirmation form.
             return _render_confirm(op, target, source, frm, inst=inst, rid=rid, band=band)
+        elif op == "update" and source != request.form.get("planned", source):
+            # Another version than the page's plan was for: its own plan and warnings come first.
+            flash("Nothing was changed yet: this is the plan for the version you chose.", "warn")
+            return _render_confirm(op, target, source, frm)
         # Stage 2: apply.
         # DESTRUCTIVE clean: additionally requires the operator to TYPE the stack id —
         # a mismatch re-renders the confirm with ZERO mutation.

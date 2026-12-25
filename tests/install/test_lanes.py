@@ -523,6 +523,20 @@ def test_a_mixed_stack_updates_each_source_on_its_own_lane(box):
     assert (box.head(LIB), box.selector(LIB)) == (tip, "stable")
 
 
+def _update_form(doc):
+    """The Update page's form and its chosen entry."""
+    [form] = [f for f in doc.find("form") if doc.within(f).find("select", name="source")]
+    form = doc.within(form)
+    [chosen] = [o for o in form.find("option") if o.has_attr("selected")]
+    return form, chosen
+
+
+def _sent(doc):
+    """What a browser sends for the page as it stands."""
+    form, chosen = _update_form(doc)
+    return {i["name"]: i["value"] for i in form.find("input", type="hidden")} | {"source": chosen["value"]}
+
+
 @pytest.mark.parametrize("lib, label", [("", "As installed (Development)"), ("stable", "As installed (Development, Latest stable)")],
                          ids=["one lane", "two lanes"])
 def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, csrf, monkeypatch, lib, label):
@@ -535,15 +549,30 @@ def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, csr
     monkeypatch.setattr(ControllerService, "allowed_channels", lambda self, sid: ("binary", *self.SOURCE_CHOICES))
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
     doc = htmlq.parse(client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "s"}).get_data(as_text=True))
-    [form] = [f for f in doc.find("form") if doc.within(f).find("select", name="source")]
-    form = doc.within(form)
-    [chosen] = [o for o in form.find("option") if o.has_attr("selected")]
+    form, chosen = _update_form(doc)
     assert " ".join(chosen.text.split()) == label
     assert [o["value"] for o in form.find("option")] == ["", "binary", "pinned", "dev", "stable"]
-    sent = {i["name"]: i["value"] for i in form.find("input", type="hidden")}
-    client.post("/action", data={**sent, "source": chosen["value"]})
+    client.post("/action", data=_sent(doc))
     assert (box.head(), box.selector()) == (tip, "dev")
     assert not lib or box.selector(LIB) == lib
+
+
+def test_another_version_chosen_on_the_update_page_shows_its_warning_then_moves(box, web, csrf):
+    """The page opens with the plan of "As installed"; an older version chosen there has a warning of its own."""
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    head = box.head()
+    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
+
+    def page(data):
+        return htmlq.parse(client.post("/action", data=data, follow_redirects=True).get_data(as_text=True))
+
+    opened = page({"_csrf": csrf(client), "op": "update", "target": "s"})
+    shown = page({**_sent(opened), "source": "pinned"})
+    assert box.head() == head and "Nothing was changed yet" in shown.text
+    assert "is older than the installed version" not in opened.text and "is older than the installed version" in shown.text
+    assert _sent(shown)["source"] == "pinned"
+    page(_sent(shown))
+    assert (box.head(), box.selector()) == (box.c[0], "pinned")
 
 
 def test_control_a_mixed_stack_with_one_stable_update_offers_the_update(box, web, csrf):

@@ -1265,7 +1265,7 @@ class DemoService(ControllerService):
         # so it keeps built=True (else build_snapshot shows it running while restart refuses it as unbuilt). The
         # demo has no "source differs" state, so update is a no-op with a note.
         return ActionResult(True, f"Updated {sid} (simulated) — rebuild + restart to apply." if apply
-                            else f"Would update {sid} (simulated).")
+                            else f"Would update {sid} (simulated).", data={"lanes": ["pinned"]})
 
     def clean(self, target: str, apply: bool = False, purge: bool = False, **k):
         sid = self._sid(target)
