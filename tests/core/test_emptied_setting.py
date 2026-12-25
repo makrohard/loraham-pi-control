@@ -46,6 +46,25 @@ def test_an_emptied_backend_follows_the_radio_again(tmp_path):
         assert _load_runtime_toml(svc._paths, _stack_config_path(svc._paths, "meshtastic", copy)) == stored
 
 
+def test_after_a_pin_and_a_backend_were_emptied_the_defaults_follow_a_change_of_the_radio(tmp_path):
+    """The stored value is gone, not replaced by the default of the day."""
+    def start_takes(svc):
+        copy = _On(svc, "meshtastic", "r1").copy
+        rows = {r["key"]: r["value"] for g in svc.config_param_groups("meshtastic", inst=copy) for r in g["rows"]}
+        return svc.file_config_values("meshtastic", inst=copy)["cs"], rows["backend"]
+    svc = _svc(tmp_path)
+    copy = _On(svc, "meshtastic", "r1").copy
+    for values, taken in (({"file_cs": "9", "backend": "daemon"}, ("9", "daemon")), ({"file_cs": "", "backend": ""}, ("8", "spi"))):
+        res = svc.save_config_bundle("meshtastic", values=values, inst=copy, chosen=True)
+        assert res.ok, res.details
+        assert start_takes(svc) == taken
+    for row, taken in ((radios.Radio("r1", "a", "uputronics", "433", ce="ce1"), ("7", "spi")),
+                       (radios.Radio("r1", "s", "ch341-rfm98pw-433", "433", usb_serial="CHE1W433"), (None, "daemon"))):
+        radios_fixture.write(tmp_path, (row,))
+        cs, backend = start_takes(ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)))
+        assert (cs if backend == "spi" else None, backend) == taken         # a stick has no SPI pins
+
+
 def test_the_next_start_takes_the_default_port_after_the_field_was_emptied(tmp_path):
     svc = _svc(tmp_path)
     inst = _On(svc, "kiss", "r1")
