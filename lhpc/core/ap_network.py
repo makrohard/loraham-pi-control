@@ -134,7 +134,7 @@ def _way_to_the_ap(svc) -> str:
     """What brings the stored subnet to the box's Wi-Fi, as it is now."""
     act = svc._nm_active()
     if due := restart_due(svc, act):
-        return f"the box's Wi-Fi stays on {due['old']} until you restart the AP in the Network panel"
+        return f"the box's Wi-Fi stays on {due['old']} until you restart the AP: `lhpc network --ap on`, or the Network panel"
     if act.get("name") == _name(svc):
         return ("the box's Wi-Fi already runs on it" if act.get("address") else
                 "the address that the box's Wi-Fi has now is not known: look at the Network panel in a minute")
