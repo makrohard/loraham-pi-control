@@ -323,8 +323,9 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
         if back:
             details.append(f"  [then] the box joins its usual Wi-Fi by itself if it is in range: {', '.join(back)}; the "
                            "console answers there only if its settings let that network in")
-        elif all(d["kind"] == "cable" for d in others):
-            details.append("  [warn] " + ("leave the cable plugged in: without it" if others else "from then on")
+        if not others or (not back and all(d["kind"] == "cable" for d in others)):
+            details.append("  [warn] " + ("leave the cable plugged in: without it" if others else
+                                          "if none of these is in range," if back else "from then on")
                            + " this box cannot be reached over a network"
                            + (" until you restart it" if view["home"] else ""))
     if remove:

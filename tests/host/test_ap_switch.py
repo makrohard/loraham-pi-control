@@ -669,7 +669,7 @@ def test_a_network_joined_on_a_usb_stick_is_no_way_back_without_the_stick(two, h
     view = _fresh(svc)
     assert ("the only way to this box" in view["off_refused"]) is not there and svc.network_ap_off().ok is there
     told = " ".join(svc.network_ap_off(at_box=True).details)
-    assert ("HomeWiFi" in told, "cannot be reached over a network" in told) == (there, not there)
+    assert ("HomeWiFi" in told, "from then on this box cannot be reached over a network" in told) == (there, not there)
     assert bool(ap_switch.no_way_in(view, view["ap"])) is not there                 # the warning before Remove, Forget and Auto-join off
 
 
@@ -693,6 +693,24 @@ def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_t
     assert "has no connection" in " ".join(svc.network_autojoin(HOME, False, ask=True).details)
     assert svc.network_ap_on(apply=True).ok and nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
     assert _fresh(svc)["ap_auto"]
+
+
+@pytest.mark.parametrize("home, remove", [(False, False), (False, True), (True, False)], ids=["off", "remove", "off, the box's own"])
+@pytest.mark.parametrize("cable", ["", "192.168.7.2/24"], ids=["no cable", "cable in"])
+def test_off_warns_that_the_box_is_out_of_reach_when_its_usual_wifi_is_not_in_range(pc, home, remove, cable):
+    """It usually is not: the access point runs because no known network could be joined."""
+    svc, nm, _ = pc
+    if home:
+        _home_box(nm)
+        nm.profiles[HOME][AUTO] = "yes"
+    else:
+        _made(svc, nm)
+    nm.cable = cable
+    assert _fresh(svc)["mode"] == "ap"
+    told = svc.network_ap_off(remove=remove, at_box=True).details
+    assert any("joins its usual Wi-Fi" in line and "HomeWiFi" in line for line in told)
+    warned = [line for line in told if "[warn] if none of these is in range, this box cannot be reached" in line]
+    assert len(warned) == (not cable) and all(("until you restart it" in line) is home for line in warned)
 
 
 def test_off_changes_no_network_and_the_usual_wifi_comes_back(pc):
