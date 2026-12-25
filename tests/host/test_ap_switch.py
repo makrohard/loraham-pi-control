@@ -57,7 +57,7 @@ class _Pc:
     """The NetworkManager of a PC on HomeWiFi, one Wi-Fi card; `where` = the profile on each card, `on` the first card's.
     `ups`: what the next starts of the access point do ("ok" when it is empty); `secrets`: the passwords it stores, without
     which a protected network does not start; `kept`: what the disk has while a change is only temporary; `mute`: what it does not answer:
-    its lists, "profiles", "active" and "devices", and one "profile"."""
+    its lists, "profiles", "active" and "devices", one "profile", and the "details" of the stored Wi-Fi."""
 
     @property
     def on(self):
@@ -130,6 +130,8 @@ class _Pc:
                                                     f"{self.profiles[u].get('connection.interface-name', '')}\n"
                                                     f"connection.timestamp:{self.profiles[u].get('connection.timestamp', '0')}\n"
                                                     for u in uuids if u in self.profiles)
+            case ["-t", "-f", fields, "connection", "show", *_] if fields.startswith("connection.uuid,connection.permissions,") and "details" in self.mute:
+                return 8, ""
             case ["-t", "-f", fields, "connection", "show", *uuids] if fields.startswith("connection.uuid,connection.permissions,"):
                 return 0, "\n".join("".join(f"{f}:{u if f == 'connection.uuid' else self.profiles[u].get(f, '')}\n" for f in fields.split(","))
                                     for u in uuids)
@@ -785,6 +787,37 @@ def test_auto_join_off_waits_while_networkmanager_does_not_say_what_is_on(pc, mu
     assert not res.ok and res.data == {"reason": "wifi-state-unread"} and nm.profiles[HOME][AUTO] == "yes"
     nm.mute = set()
     assert svc.network_autojoin(HOME, False, ask=True).data["ask"]
+
+
+def test_a_stored_network_that_is_not_described_is_no_way_back(pc):
+    """It may ask for its password at every join, or be bound to a card that is gone."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.mute = {"details"}
+    view = _fresh(svc)
+    assert "from then on this box cannot be reached" in _loses_the_box(svc) and ap_switch.no_way_in(view, view["ap"])
+
+
+def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.mute = {"active"}
+    res = svc.network_look_now(ask=True)
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"}
+
+
+@pytest.mark.parametrize("mute, on, nmcli, warns", [
+    ("active", HOME, True, True), ("devices", HOME, True, True), ("profiles", HOME, True, True),
+    ("active", "", True, False), ("active", HOME, False, False), ("", HOME, True, False)],
+    ids=["what is on", "the devices", "the networks", "not on Wi-Fi", "no NetworkManager", "all answers"])
+def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc, monkeypatch, mute, on, nmcli, warns):
+    svc, nm, _ = pc
+    nm.on, nm.mute = on, {mute}
+    if not nmcli:
+        monkeypatch.setattr(svc, "_nm_installed", lambda: False)
+    _fresh(svc)
+    says = "cannot say whether the box connects by itself after a restart"
+    assert any("[warn]" in line and says in line for line in svc.power_action("reboot").details) is warns
 
 
 @pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect"])

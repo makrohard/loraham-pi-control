@@ -357,8 +357,8 @@ class NetworkOpsMixin:
         if name:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", name])
             view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
-        conns = self._nm_connections()
-        view["read"] = view["read"] and listed[0] == 0 and bool(not name or net_devices.ap_profile(self, conns))
+        conns = (told := net_devices.connections(self)) or []
+        view["read"] = view["read"] and listed[0] == 0 and told is not None
         view["ap_auto"] = net_devices.ap_starts(self, conns)
         view["ap_gone"] = bool(net_devices.ap_profile(self, conns).get("autoconnect")) and not view["ap_auto"]
         stored = [c for c in conns if c["type"].startswith("802-11-wireless")

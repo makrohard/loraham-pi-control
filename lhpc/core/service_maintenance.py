@@ -575,7 +575,7 @@ class MaintenanceOpsMixin:
                 details.append("  [note] if you are on this box's Wi-Fi AP, it disappears for a "
                                "minute or two during the reboot — re-join it afterwards")
                 from . import ap_switch
-                if not (view := self.network_view())["ap_auto"] and (gone := ap_switch.only_until_lost(view)):
+                if gone := ap_switch.after_restart(self):
                     details.append(f"  [warn] {gone}")
             return ActionResult(True, f"{verb} this box?", details=details)
         from . import reslock

@@ -160,7 +160,10 @@ def look_now(svc, ask: bool) -> ActionResult:
         return ActionResult(False, f"Cannot look for your networks: {err}")
     with stack:
         conns = svc._nm_connections()
-        ap, act = net_devices.ap_profile(svc, conns), svc._nm_active()
+        from . import ap_network  # it imports this module
+        ap, act = net_devices.ap_profile(svc, conns), ap_network.active(svc)
+        if act is None:
+            return ap_network.unread_refusal("look for your networks")
         if not ap or act.get("uuid") != ap["uuid"]:
             return ActionResult(False, "Nothing to look for: the access point does not run, so NetworkManager looks by itself")
         if (needs := needs_ap_card(svc, conns)) is None:

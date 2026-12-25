@@ -267,10 +267,10 @@ def joins(view: dict, logged_in: bool = False) -> list[dict]:
     """The stored Wi-Fi networks the box joins by itself: with Auto-join, and bound to no card or to one that is there. A
     network joined on a USB stick is bound to it, and never comes back without it. One that asks for its password at every
     join needs a person; one of a desktop user, or with its password in that user's keyring, counts only when somebody is
-    `logged_in` at the box."""
+    `logged_in` at the box. One whose password's place NetworkManager does not tell ("") does not count."""
     cards = {d["device"] for d in view["devices"] if d["kind"] == "wifi"}
     return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)
-            and c["password"] != "asked" and (logged_in or not (c["user"] or c["password"] == "keyring"))]  # noqa: S105  # where it is kept
+            and c["password"] not in ("asked", "") and (logged_in or not (c["user"] or c["password"] == "keyring"))]  # noqa: S105  # where it is kept
 
 
 def _with_login(view: dict, goes: str = "") -> str:
@@ -293,6 +293,15 @@ def only_until_lost(view: dict) -> str:
             "without a cable")
 
 
+def after_restart(svc) -> str:
+    """The warning before Reboot: `only_until_lost`, unless the access point starts then; for a box on Wi-Fi also that
+    NetworkManager does not tell."""
+    view = svc.network_view()
+    if not view["read"] and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
+        return "NetworkManager does not answer, so LHPC cannot say whether the box connects by itself after a restart"
+    return "" if view["ap_auto"] else only_until_lost(view)
+
+
 def no_way_in(view: dict, goes: str) -> str:
     """The red warning before Auto-join off, Forget, access point off and Remove: "" while the box still gets into a
     network without the profile `goes` (its name): a Wi-Fi it joins by itself, its access point, or another connection."""
@@ -302,9 +311,10 @@ def no_way_in(view: dict, goes: str) -> str:
             or any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
         return ""
     person = _with_login(view, goes)
-    return ((f"The box joins {person} only while somebody is logged in at it" if person else
-             "No other network that this box can join has Auto-join on") + ("" if ap == goes else ", and the access point is off" if ap else "")
-            + (". While nobody is, it has no connection without a cable" if person else ". Without a cable the box then has no connection") + (" until the next restart" if ap == goes and view["home"] else ""))
+    first, then = (f"The box joins {person} only while somebody is logged in at it", "While nobody is, it") if person else (
+        "No other network that this box can join has Auto-join on", "Without a cable the box then")
+    return (first + ("" if ap == goes else ", and the access point is off" if ap else "") + f". {then} has no connection"
+            + (" without a cable" if person else "") + (" until the next restart" if ap == goes and view["home"] else ""))
 
 
 def _comes_back(view: dict) -> list:
