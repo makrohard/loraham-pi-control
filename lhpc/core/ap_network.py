@@ -282,7 +282,7 @@ def restart_gap(svc, iface: str, cidr: str) -> dict | None:
         return None
     return {"interface": iface, "cidr": cidr, "saved": True, "live": True, "commands": [],
             "line": f"the box's Wi-Fi still runs on {due['old']}, but the firewall's AP rules are for {cidr}: AP clients get "
-                    "no DHCP/DNS until you restart the AP in the Network panel"}
+                    "no DHCP/DNS until you restart the AP: `lhpc network --ap on`, or the Network panel"}
 
 
 def firewall_subnet(svc, on_profile: str) -> str:
