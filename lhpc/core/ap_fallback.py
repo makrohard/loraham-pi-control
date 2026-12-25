@@ -143,7 +143,8 @@ def look_when_due(svc, conns: list) -> str:
     if now - rec.get("looked", -LOOK_EVERY_S) < LOOK_EVERY_S:
         return "the last look is a short while ago"
     joined = look(svc, needs, ap, act["device"])
-    return f"joined '{joined}'" if joined else "no network could be joined"
+    return (f"joined '{joined}'" if joined else "no network could be joined" +
+            (", and the access point did not start again" if joined is None else ""))
 
 
 def look(svc, needs: list, ap: dict, card: str) -> str | None:

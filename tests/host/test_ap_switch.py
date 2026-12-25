@@ -3514,3 +3514,12 @@ def test_a_network_bound_to_a_card_in_use_is_not_promised(two, card, field, name
     asked = svc.network_ap_off() if off else svc.network_forget(HOME, ask=True)
     assert asked.ok and asked.details
     assert any("Club" in line and "in range" in line for line in asked.details) is named, asked.details
+
+
+@pytest.mark.parametrize("ap_comes", [True, False], ids=["the access point is back", "nothing starts"])
+def test_a_look_that_loses_the_access_point_says_so(pc, ap_comes):
+    svc, nm, _ = pc
+    _away(svc, nm, "hangs", "ok" if ap_comes else "hangs")       # the network gives no address; then the card is stuck or not
+    svc._system.fs.files["/proc/uptime"] = "701 0.0\n"
+    ok, said = svc._network_watch_tick()
+    assert ok and "no network could be joined" in said and ("did not start again" in said) is not ap_comes, said
