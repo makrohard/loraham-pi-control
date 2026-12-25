@@ -60,10 +60,10 @@ def _channel_hash(name: str, key: bytes) -> int:
 def _config(prefs: str):
     """The node's saved settings (prefs/config.proto), read in place, never copied; empty when there are none."""
     cfg = localonly_pb2.LocalConfig()
-    try:
+    try:                        # a broken text is a DecodeError, or a ValueError where protobuf runs in pure Python
         with open(os.path.join(prefs, "config.proto"), "rb") as f:
             cfg.ParseFromString(f.read())
-    except (OSError, DecodeError):
+    except (OSError, ValueError, DecodeError):
         return localonly_pb2.LocalConfig()
     return cfg
 
@@ -92,7 +92,7 @@ def _load_channels(prefs: str, unnamed: str) -> list:
         with open(path, "rb") as f:
             cf = deviceonly_pb2.ChannelFile()
             cf.ParseFromString(f.read())
-    except (OSError, DecodeError) as exc:
+    except (OSError, ValueError, DecodeError) as exc:
         _proto.fail(f"meshtastic channel store unreadable: {path}: {exc}")
     out = []
     for ch in cf.channels:
@@ -126,7 +126,7 @@ def _node_db(prefs: str) -> tuple:
         with open(os.path.join(prefs, "nodes.proto"), "rb") as f:
             db = deviceonly_pb2.NodeDatabase()
             db.ParseFromString(f.read())
-    except (OSError, DecodeError):
+    except (OSError, ValueError, DecodeError):
         return keys, names
     for n in db.nodes:
         if len(n.user.public_key) == 32:
@@ -159,7 +159,7 @@ def _own_node(prefs: str) -> int:
             ds = deviceonly_pb2.DeviceState()
             ds.ParseFromString(f.read())
         return int(ds.my_node.my_node_num)
-    except (OSError, DecodeError):
+    except (OSError, ValueError, DecodeError):
         return 0
 
 

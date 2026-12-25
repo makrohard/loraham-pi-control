@@ -3,6 +3,9 @@ LongFast (public key) pins the nonce and channel-hash layout; a generated channe
 general path; an unknown hash is `no-key`; a header-only trace line is `meta`."""
 
 import json
+import os
+import subprocess
+import sys
 
 import decode_meshtastic as dec
 import pytest
@@ -112,6 +115,31 @@ def test_a_damaged_settings_file_never_ends_the_decoder_with_a_traceback(tmp_pat
     assert "channels.proto" in capsys.readouterr().err
 
 
+def test_a_text_that_is_not_utf8_damages_a_file_for_pure_python_protobuf_too(tmp_path):
+    """Without its compiled part protobuf raises UnicodeDecodeError for it, not DecodeError. It is chosen when protobuf is
+    imported, so the decoder runs as its own process, as LHPC runs it."""
+    prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY)])
+    config, nodes, device = localonly_pb2.LocalConfig(), deviceonly_pb2.NodeDatabase(), deviceonly_pb2.DeviceState()
+    config.network.wifi_ssid = nodes.nodes.add().user.short_name = device.owner.short_name = "ABCD"
+
+    def damage(name, message):
+        (tmp_path / "prefs" / name).write_bytes(message.SerializeToString().replace(b"ABCD", b"\xff\xfe\xfd\xfc"))
+
+    def decoder():
+        return subprocess.run([sys.executable, dec.__file__, "--prefs", prefs], capture_output=True, text=True, timeout=60,
+                              input=json.dumps({"key": "a", "raw": G2_ROUTING_ACK}) + "\n", check=False,
+                              env={**os.environ, "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": "python"})
+    for name, message in (("config.proto", config), ("nodes.proto", nodes), ("device.proto", device)):
+        damage(name, message)
+        r = decoder()
+        assert r.returncode == 0 and json.loads(r.stdout)["status"] == "ok", (name, r.stderr[-300:])
+    channels = deviceonly_pb2.ChannelFile()
+    channels.channels.add(role=channel_pb2.Channel.Role.PRIMARY).settings.name = "ABCD"
+    damage("channels.proto", channels)
+    r = decoder()
+    assert r.returncode == 3 and "channels.proto" in r.stderr, r.stderr[-300:]
+
+
 def test_a_generated_channel_key_decodes_text_position_and_nodeinfo(tmp_path):
     prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY),
                               ("Lab", TEST_KEY, channel_pb2.Channel.Role.SECONDARY)])
@@ -162,7 +190,6 @@ def test_an_unreadable_channel_store_is_a_decoder_level_failure(tmp_path):
 
 def test_the_protocol_answers_every_line_with_its_key(tmp_path, capsys, monkeypatch):
     import io
-    import sys
     decode = dec.make_decoder(_prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY)]))
     import _proto
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"key": "a", "raw": G2_ROUTING_ACK}) + "\n"
