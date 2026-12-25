@@ -1068,7 +1068,7 @@ SKY_MEMO_S = 30.0
 _SKY_MEMO: dict = {}
 
 
-def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
+def gpsd_snapshot(host: str, port: int, timeout: float = 2.5, state_only: bool = False) -> dict:
     """One bounded read of gpsd's JSON stream, collecting the latest coherent per-device state
     for the WHOLE budget (several TPV per epoch are normal; the first may carry no fix).
 
@@ -1080,6 +1080,10 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
     resolved device reports that device's last list if it is at most `SKY_MEMO_S` old; without
     one, the read goes on for up to `SKY_WAIT_S` until a satellite SKY arrives, unless such a wait
     for that device ended without one less than `SKY_MEMO_S` ago.
+
+    `state_only`, for a caller that needs no satellites: the read ends at a 3D fix of the only listed device, never
+    waits for a list and neither keeps nor reports one (it can end within a burst). A 2D fix reads the budget out, as
+    the same epoch can still report 3D.
     """
     started = time.monotonic()                      # a SKY in this read arrived after this
     deadline = started + max(0.05, timeout)
@@ -1113,6 +1117,8 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
         burst of growing SKYs: ending at the first would show part of it), or quietly at an
         error: the first read's state stands. Another device's list neither skips nor ends it."""
         yield from _gpsd_lines(host, port, req, deadline)
+        if state_only:
+            return
         with_pos = [d for d, r in records.items() if r["tpv"]]
         if len(with_pos) != 1:
             return                                  # no position, or ambiguous: no list is shown
@@ -1181,6 +1187,8 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
             t = msg.get("time")
             if isinstance(t, str) and t:
                 r["time"], r["time_at"] = t, time.monotonic()
+            if state_only and r["mode"] == 3 and devices is not None and len(devices) == 1:
+                break
         elif cls == "SKY":
             r = rec_for(msg)
             if r is None:
@@ -1245,6 +1253,8 @@ def gpsd_snapshot(host: str, port: int, timeout: float = 2.5) -> dict:
     # seconds the time has aged since its TPV came in, so a reader can count it on to now
     out["time_age"] = None if r["time_at"] is None else time.monotonic() - r["time_at"]
     out["time_has_date"] = bool(r["time"])
+    if state_only:
+        return out
     key = (host, port, dev)
     if r["satellites"] is not None:                 # a satellite SKY in this window, even an empty one
         _SKY_MEMO[key] = (started, [dict(s_) for s_ in r["satellites"]],

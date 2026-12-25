@@ -6,7 +6,7 @@ off**. Commands: [cli](cli.md#gps).
 
 **Coordinates are never logged.** LHPC shows them only on the console's GPS Monitor (under the
 console's [access mode](webserver.md#access-modes), `Cache-Control: no-store`), the GNSS row of
-Home's System box (the same `/api/gps` snapshot, fetched only while the box is open) and
+Home's System box (the same `/api/gps` snapshot, fetched only while its section Managed is open) and
 `lhpc gps --monitor`. A configured fixed position and the generated Sideband config hold
 coordinates by necessity; upstream applications keep their own logging policies.
 

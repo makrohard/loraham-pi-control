@@ -768,11 +768,17 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 /* Boxes in the System card look like the component boxes of a radio card; less padding on a phone. */
 #sysbox .sysgroup { border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; margin: .6rem 0;
                     background: color-mix(in srgb, var(--line) 18%, transparent); }
-#sysbox .sysgroup .systab tr:last-child { border-bottom: 0; }
+#sysbox .sysgroup .systab tr:last-child, #sysbox .sysgroup .systab tr:has(+ tr[hidden]:last-child) { border-bottom: 0; }
 #sysbox .sysgroup .sysblock { border-bottom: 0; padding: 0; }
 #sysbox .sysgroup .actrow { margin: 0; }
 #sysbox .sysgroup .sysautostart form { margin-bottom: 0; }
 @media (max-width: 480px) { #sysbox .sysgroup { padding: .3rem .35rem; } }
+/* Its sections fold; what stands only on a folded line goes when the section, or the box, is open. */
+#sysbox .sysgroup > summary { font-weight: 600; padding: .15rem 0; margin: 0; }
+#sysbox .sysgroup[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: .25rem; }
+#sysbox .sysgroup > summary .pill { margin-left: .4rem; }
+#sysbox[open] > summary .sys-folded, #sysbox .sysgroup[open] > summary .sys-folded { display: none; }
+#sysbox .sysgroup > .sysblock, #sysbox .sysgroup > .actrow { padding-top: .35rem; }
 /* Each entry of the Webserver card has a box too, without lines inside. */
 #wsbox > .body { display: flex; flex-direction: column; gap: .45rem; }
 #wsbox .wsgroup { border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem;

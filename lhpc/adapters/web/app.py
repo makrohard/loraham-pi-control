@@ -83,6 +83,7 @@ from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
 from lhpc.core import secrets_backup as _sb
+from lhpc.core import system_box as _system_box
 from lhpc.core import webserver as _webserver
 from lhpc.core.ap_network import AP_CIDR_CONFIRM as _AP_CIDR_CONFIRM
 from lhpc.core.doctor_findings import GROUPS as _DOCTOR_GROUP_IDS
@@ -955,9 +956,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # server-side history — with ONE exception: on a chrony box the Time row reads one
         # `chronyc -n -c tracking`, cached 60 s while the kernel's sync state and the chronyd process stay
         # the same (service_system._chrony_tracking): the source it is synced to (NTP or GNSS), or whether it
-        # synced earlier. Polled only while the box is expanded, and by an open Time panel (time.js)
+        # synced earlier. Polled only while its Health or Managed section is open, and by an open Time panel (time.js)
         # while no source holds the clock.
         return jsonify(service.system_stats())
+
+    @app.get("/api/health")
+    def health_api():
+        # The closed lines of Home's System box, once a minute: a health problem, and with ?pins=1 the Time and Wi-Fi
+        # pins (their one possible chronyc read: see /api/system).
+        return jsonify(_system_box.folded(service, pins=request.args.get("pins") == "1"))
 
     @app.get("/api/tasks")
     def tasks_api():
@@ -3125,6 +3132,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # The GPS Monitor pane polls this only while open. READ-ONLY and it logs nothing: the
         # response carries coordinates by design (docs/gps.md, "Monitor"); no log line may.
         return jsonify(service.gps_monitor())
+
+    @app.get("/api/gps/state")
+    def gps_state_api():
+        # The GNSS pin of the System box while its section is closed, once a minute; never opens a serial device.
+        return jsonify(_system_box.gnss(service))
 
     @app.get("/api/gps/nmea")
     def gps_nmea_api():

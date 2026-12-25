@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from lhpc.core import service_system
+from lhpc.core import service_system, system_box
 from lhpc.core.paths import Paths
 
 from lhpc.core.probes.backends import FakeSystem
@@ -1092,3 +1092,59 @@ def test_a_box_with_no_source_and_no_rtc_is_red_not_yellow(tmp_path):
     assert d["rtc_present"] is False
     assert d["state"] == "red" and d["label"] == "none" and d["detail"] == "no time source"
     assert d["hint_cmd"] == "sudo timedatectl set-ntp true", "here enabling one IS the advice"
+
+
+# --- the levels, `health` and the folded lines (GET /api/health) -----------------------------------
+
+def _mem(used_pct):
+    return f"MemTotal: 1000000 kB\nMemAvailable: {10000 * (100 - used_pct)} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"
+
+
+_THERMAL, _ALARM = "/sys/class/thermal/thermal_zone0/temp", "/sys/class/hwmon/hwmon3/in0_lcrit_alarm"
+
+
+@pytest.mark.parametrize("files, free_b, health", [
+    ({}, None, None),                                                             # all well
+    ({"/proc/meminfo": _mem(79)}, None, None),
+    ({"/proc/meminfo": _mem(80)}, None, ("warn", "Memory 80 %")),
+    ({"/proc/meminfo": _mem(92)}, None, ("critical", "Memory 92 %")),
+    ({_THERMAL: "69999\n"}, None, None),
+    ({_THERMAL: "70000\n"}, None, ("warn", "Temp 70 °C")),
+    ({_THERMAL: "80000\n"}, None, ("critical", "Temp 80 °C")),
+    ({_ALARM: "1\n"}, None, ("critical", "Under-voltage")),
+    ({}, 2_000_000_000, ("warn", "Disk 94 %")),
+    ({}, 100_000_000, ("critical", "Disk 100 %")),
+    ({_THERMAL: "83000\n", "/proc/meminfo": _mem(85)}, None, ("critical", "Temp 83 °C")),   # the worst one, not the first
+    ({_THERMAL: "", "/proc/meminfo": "", _ALARM: ""}, None, None),                # not readable is not a problem
+])
+def test_health_names_the_worst_value(tmp_path, files, free_b, health):
+    fake = _full_fake(tmp_path)
+    fake.files.update(files)
+    if free_b is not None:
+        for path in fake.statvfs_data:
+            fake.statvfs_data[path]["free_b"] = free_b
+    svc = _svc(tmp_path, fake)
+    want = {} if health is None else {"health": dict(zip(("level", "text"), health, strict=True))}
+    assert system_box.folded(svc, False) == want
+    assert svc.system_stats().get("health") == want.get("health")               # one place for both requests
+
+
+def test_health_names_the_inodes_when_they_set_the_level(tmp_path):
+    fake = _full_fake(tmp_path)
+    for path in fake.statvfs_data:
+        fake.statvfs_data[path]["free_inodes"] = 19000
+    assert system_box.folded(_svc(tmp_path, fake), False)["health"]["text"] == "Disk 1 % inodes free"
+
+
+def test_the_check_without_pins_reads_only_files(tmp_path, monkeypatch):
+    """What a folded box asks for once a minute: no clock state, no program (chronyc)."""
+    fake = _full_fake(tmp_path)
+    fake.files["/proc/net/wireless"] = _WIRELESS_HEAD + " wlan0: 0000   40.  -77.  -256  0 0 0 319 0 0\n"
+    svc = _svc(tmp_path, fake)
+    monkeypatch.setattr(ControllerService, "_time_state", lambda self, fs: {"state": "green", "label": "NTP"})
+    got, full = system_box.folded(svc, True), svc.system_stats()
+    assert got == {"time": {"state": "green", "label": "NTP"}, "wifi": {"wlan0": -77}, "cpu": {"cores": 4},
+                   "uptime_s": 12345.67, "info": full["info"]}
+    monkeypatch.setattr(ControllerService, "_time_state", lambda self, fs: pytest.fail("the clock state was read"))
+    monkeypatch.setattr(svc._system.runner, "run", lambda *a, **k: pytest.fail("a program was run"))
+    assert system_box.folded(svc, False) == {}

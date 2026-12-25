@@ -29,7 +29,7 @@
       {# ---- Monitor: the status, read live from gpsd / the owning feed / one sample of an idle
               direct receiver (docs/gps.md, "Monitor"). Rendered by gps.js from /api/gps while open;
               nothing here is a form. Coordinates are shown on purpose, here and in the dashboard System
-              box's GNSS row (the same /api/gps, only while that box is open). ---- #}
+              box's GNSS row (the same /api/gps, only while its section Managed is open). ---- #}
       <div class="stackrow-wrap">
       {% include "_gps_monitor.html" %}
       {{ page_actions('controller', 'gps-monitor') }}

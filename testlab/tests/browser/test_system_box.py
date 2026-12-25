@@ -55,14 +55,16 @@ def _sample(ts, *, net=None, swap=False, power=False, time_row=False):
 
 
 def _open_box(page):
-    """The system box polls only while its <details> is open — open it and wait for the
-    first sample to land, so each test starts from a known state."""
+    """The system box polls only while its <details> and one of its two sections of values are open — open all three
+    and wait for the first sample to land, so each test starts from a known state."""
     page.goto(page.lab_base + "/", wait_until="networkidle")
     box = page.locator("#sysbox")
     box.wait_for(state="attached", timeout=15000)
     if not box.evaluate("e => e.open"):
         box.locator("summary").first.click()
     page.wait_for_function("() => document.getElementById('sysbox').open", timeout=15000)
+    page.locator("#sys-managed > summary").click()
+    assert page.evaluate("() => ['sys-health', 'sys-managed'].every(i => document.getElementById(i).open)")
 
 
 def _serve(page, samples, *, then_silent=False):
@@ -258,13 +260,14 @@ def test_a_closed_box_makes_no_request_and_an_open_one_asks_gps_every_second_pol
     sysn = _serve(page, [dict(_sample(k, net=0), uptime_s=60 * (k + 1)) for k in range(4)])
     gps = _serve_gps(page, _gps("3d", "3D fix", 1.0, 2.0))
     page.goto(page.lab_base + "/", wait_until="networkidle")
-    # Closed (the default): nothing at all is fetched, neither /api/system nor /api/gps.
+    # Closed (the default): neither /api/system nor /api/gps is fetched.
     assert not page.locator("#sysbox").evaluate("e => e.open")
     page.clock.run_for(5000)                          # 2.5 poll intervals
     _settled(page)
     assert (sysn["i"], gps["n"]) == (0, 0)
     assert _gps_row(page) == ("…", "plain", "")
     # Open: /api/gps rides on the poll — the first tick, then every second one.
+    page.evaluate("() => { document.getElementById('sys-managed').open = true; }")
     page.locator("#sysbox summary").first.click()
     _wait_gps_state(page, "3D fix")
     for k in range(4):

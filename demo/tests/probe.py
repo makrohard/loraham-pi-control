@@ -149,6 +149,11 @@ try:
     from lhpc.core.services import ControllerService as _CS
     # (without the time's age: it has one only from a receiver it could ask)
     assert set(_CS.gps_monitor(svc)) | {"time_age"} == set(g), sorted(set(_CS.gps_monitor(svc)) ^ set(g))
+    # the folded lines of Home's System box: the light check's pins, from the same simulated box
+    h = json.loads(c.get("/api/health?pins=1").get_data(as_text=True))
+    assert h["time"]["label"] == "NTP" and h["wifi"] and h["cpu"]["cores"] and h["info"]["hostname"] and "health" not in h, h
+    assert json.loads(c.get("/api/health").get_data(as_text=True)) == {}
+    assert c.get("/api/gps/state").get_json() == {"state": "3d", "label": g["label"]}
     R["gps_sim"] = f"{g['label']}: {g['sats_used']} of {g['sats_seen']} satellites"
     # ROUTE-LEVEL: drive the REAL /action endpoint (CSRF + dispatch + spawn_web_job), not
     # only direct service calls — the web path is where impossible states slipped through.
