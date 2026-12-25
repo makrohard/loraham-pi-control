@@ -386,18 +386,24 @@ def _network_status(svc) -> int:
 
 
 def _ssh_device(view: dict) -> str:
-    """The network device the SSH session of this command came in on, "" outside a session or when it is not known."""
+    """The network device the SSH session of this command came in on, "" outside a session, "?" when it is not known."""
     at, _, zone = [*os.environ.get("SSH_CONNECTION", "").split(), "", "", ""][2].partition("%")
     if not at or zone:                                      # an IPv6 link-local address names its device
         return zone
     if ":" not in at:
-        return next((d["device"] for d in view["devices"] if d["address"].partition("/")[0] == at), "")
+        return next((d["device"] for d in view["devices"] if d["address"].partition("/")[0] == at), "?")
     try:
         with open(_IF_INET6, encoding="ascii") as f:        # address (32 hex digits), index, prefix, scope, flags, device
             own = {line.split()[0]: line.split()[-1] for line in f if line.strip()}
-        return own.get(ipaddress.IPv6Address(at).exploded.replace(":", ""), "")
+        return own.get(ipaddress.IPv6Address(at).exploded.replace(":", ""), "?")
     except (OSError, ValueError):
-        return ""
+        return "?"
+
+
+def _ends_ssh(view: dict, card: str) -> str:
+    """The warning before `card` goes down, "" when it does not carry the SSH session of this command."""
+    on = _ssh_device(view)
+    return f"this {'may end' if on == '?' else 'ends'} the SSH session you are in" if card and on in (card, "?") else ""
 
 
 def _new_access_point(name: str):
@@ -442,7 +448,7 @@ def _network_ap(svc, act: str, yes: bool) -> int:
         return 1
     warn = on_warning(view) if start else ""
     goes = "" if act == "on" else view["active"].get("device") if runs else view["card"] if start else ""      # its card
-    ssh = "this ends the SSH session you are in" if goes and _ssh_device(view) == goes else ""
+    ssh = _ends_ssh(view, goes)
     for line in [*asked.details, *(f"  [warn] {w}" for w in (ssh, warn) if w)]:
         print(line)
     if (warn or ssh or asked.data.get("warns")) and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
@@ -466,8 +472,8 @@ def _network_look(svc, yes: bool) -> int:
         return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
     if not view["read"]:
         return _render(unread_refusal("look for your networks"))
-    if view["mode"] == "ap" and _ssh_device(view) == view["active"].get("device"):
-        print("  [warn] this ends the SSH session you are in")
+    if view["mode"] == "ap" and (ends := _ends_ssh(view, view["active"].get("device", ""))):
+        print(f"  [warn] {ends}")
         if not yes and not _confirm("\nLook for your networks now? [y/N] "):
             return _render(ActionResult(False, "Nothing was switched. --yes looks without this question"))
     return _render(svc.network_look_now())

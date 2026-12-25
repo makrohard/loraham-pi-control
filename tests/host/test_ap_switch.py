@@ -2418,8 +2418,8 @@ def test_a_first_switch_on_with_a_wrong_name_or_password_changes_nothing(cli, ty
 
 @pytest.mark.parametrize("server, asks", [
     ("192.168.1.40", True), ("192.168.7.2", False), ("fe80::1%" + CARD, True), ("fe80::1%enp3s0", False),
-    ("2001:db8::40", True), ("2001:db8::7", False), ("203.0.113.9", False)],
-    ids=["the Wi-Fi", "the cable", "the Wi-Fi's zone", "the cable's zone", "the Wi-Fi's IPv6", "the cable's IPv6", "unknown"])
+    ("2001:db8::40", True), ("2001:db8::7", False)],
+    ids=["the Wi-Fi", "the cable", "the Wi-Fi's zone", "the cable's zone", "the Wi-Fi's IPv6", "the cable's IPv6"])
 def test_a_switch_that_ends_the_ssh_session_asks_first(cli, monkeypatch, tmp_path, server, asks):
     _put(cli, runs=False)
     (tmp_path / "if_inet6").write_text(f"20010db8{'0' * 22}40 03 40 00 00 {CARD:>8}\n20010db8{'0' * 23}7 02 40 00 00   enp3s0\n")
@@ -2440,6 +2440,19 @@ def test_switching_off_the_access_point_the_ssh_session_came_in_on_asks_first(cl
     assert rc == 1 and "ends the SSH session you are in" in out and "only way" not in out and not cli.asked()
     monkeypatch.setenv("SSH_CONNECTION", "192.168.7.9 50000 192.168.7.2 22")
     assert cli.run("--ap", action)[0] == 0 and cli.asked()
+
+
+@pytest.mark.parametrize("args", [("--look",), ("--ap", "off"), ("--ap", "remove"), ("--ap", "start")], ids=" ".join)
+@pytest.mark.parametrize("server, asks", [("203.0.113.9", True), ("2001:db8::99", True), ("192.168.7.2", False), ("", False)],
+                         ids=["not known", "IPv6, not known", "the cable", "no session"])
+def test_a_session_over_an_address_that_no_device_is_known_for_is_asked_about(cli, monkeypatch, tmp_path, args, server, asks):
+    _put(cli, runs="start" not in args)
+    monkeypatch.setattr(cli_main, "_IF_INET6", str(tmp_path / "none"))
+    monkeypatch.setenv("SSH_CONNECTION", server and f"192.0.2.5 50000 {server} 22")
+    rc, out = cli.run(*args, answer="n")
+    assert ("this may end the SSH session you are in" in out, rc, cli.asked()) == (asks, int(asks), not asks)
+    if asks:
+        assert cli.run(*args, "--yes")[0] == 0 and cli.asked()
 
 
 @pytest.mark.parametrize("args", [("--ap", "off"), ("--ap", "remove"), ("--look",)], ids=" ".join)
