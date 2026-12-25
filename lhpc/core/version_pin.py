@@ -253,10 +253,11 @@ def behind(svc, cid: str, installed: str) -> bool | None:
 
 def state_on_lane(svc, cid: str, state: dict) -> dict:
     """`state`, {installed, pinned, has_update} by LHPC's pin, as it reads for a part on the lane Manual: by the user's pin,
-    with `manual` set. On another lane it is returned unchanged."""
+    with `manual`, where that number is from. On another lane it is returned unchanged."""
     if (moved := behind(svc, cid, state["installed"])) is None:
         return state
-    return {**state, "pinned": wanted(svc, cid)[0], "has_update": bool(state["installed"]) and moved, "manual": True}
+    number, origin = wanted(svc, cid)
+    return {**state, "pinned": number, "has_update": bool(state["installed"]) and moved, "manual": origin}
 
 
 def build_at(svc, cid: str, entry, build, succeeded=lambda res: res.ok):

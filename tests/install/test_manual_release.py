@@ -276,13 +276,19 @@ def test_graywolfs_row_offers_the_update_to_the_pin_and_no_newer_release_on_manu
     _newest(box, "9.9.0")
     words, updates = _package_line(web, box)
     assert f"deb {OWN}" in words and "update →" not in words and "upstream 9.9.0" not in words and updates == []
+    page = web(service_factory=lambda: box.svc)
+
+    def hint():
+        doc = parse(page.get("/stacks?open=graywolf").get_data(as_text=True))
+        [mark] = doc.within(doc.by_id("stackrow-graywolf")).find("span", class_="ver-yellow")
+        return mark["title"]
     box.pin("graywolf", OTHER)
-    assert f"update → {OTHER}" in _package_line(web, box)[0]
+    assert f"update → {OTHER}" in _package_line(web, box)[0] and "your pin" in hint()
     box.pin("graywolf", "")
+    assert "Known working" in hint()
     words, updates = _package_line(web, box)
     assert f"update → {known}" in words
     assert [(f["op"], f["target"]) for f in updates] == [("update", "graywolf")]
-    page = web(service_factory=lambda: box.svc)
     plan = page.post("/action", data={**updates[0], "_csrf": csrf(page)}).get_data(as_text=True)
     assert f"{known} (no pin set: Known working)" in plan
     assert box.update("graywolf", "binary")
