@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import types
 
 import htmlq
+import network_actions
 import pytest
 import radios_fixture
 from interrupts import FAILURES, durable_writes, run_interrupted
@@ -1295,7 +1297,15 @@ def cli(pc, monkeypatch, capsys):
         svc._net_view_invalidate()
         rc = cli_main.main(["network", *args])
         return rc, capsys.readouterr().out
-    return types.SimpleNamespace(run=run, svc=svc, nm=nm, asked=lambda: svc._net_pending_path().exists())
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+
+    def terminal(*passwords):
+        """Both ends are a terminal; `passwords`: what is typed there, one per prompt."""
+        typed = iter(passwords)
+        monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: True))
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+        monkeypatch.setattr("getpass.getpass", lambda _prompt: next(typed))
+    return types.SimpleNamespace(run=run, svc=svc, nm=nm, terminal=terminal, asked=lambda: svc._net_pending_path().exists())
 
 
 def test_the_command_shows_devices_access_point_and_the_last_failure(cli):
@@ -1342,9 +1352,88 @@ def test_the_command_says_a_running_access_point_is_on_whatever_its_card_reports
     assert rc == 0 and "on already" in out
 
 
-def test_the_command_sets_up_no_access_point(cli):
+def _put(cli, *, made=True, runs=True, cable="192.168.7.2/24", joins="yes", can_ap="yes", allowed="yes"):
+    """The box of a `network_actions.STATES` row."""
+    if made:
+        _made(cli.svc, cli.nm)
+    if made and not runs:
+        cli.nm.on = HOME
+    _console(cli.svc, "192.168.7.0/24")
+    cli.nm.cable, cli.nm.can_ap, cli.nm.allowed = cable, can_ap, allowed
+    cli.nm.profiles[HOME]["connection.autoconnect"], cli.svc._net_auth_cache = joins, None
+
+
+@pytest.mark.parametrize("state, action, answer, words", network_actions.ACTIONS)
+def test_the_command_answers_as_the_table_says(cli, state, action, answer, words):
+    _put(cli, **network_actions.STATES[state])
+    rc, out = cli.run("--ap", action, answer="n")
+    assert words in out and cli.asked() is (answer == network_actions.GOES)
+    assert rc == (0 if answer in (network_actions.GOES, network_actions.DONE) else 1)
+    if answer == network_actions.ASKS:
+        assert "Nothing was switched" in out
+        rc, out = cli.run("--ap", action, answer="y")
+        assert rc == 0 and cli.asked()
+    if cli.asked():
+        assert _helper(cli.svc)["ok"] and (cli.nm.on == HOTSPOT) is (action == "start")
+        assert (HOTSPOT in cli.nm.profiles) is (action != "remove")
+
+
+def test_the_command_does_not_set_up_an_access_point_without_a_terminal(cli):
     rc, out = cli.run("--ap", "on", "--yes")
-    assert rc == 1 and "in the Network panel the first time" in out and not cli.asked()
+    assert rc == 1 and "Switch it on in the Network panel or in a terminal the first time" in out and not cli.asked()
+
+
+@pytest.mark.parametrize("open_to, note", [(("192.168.7.0/24",), True), (("10.42.0.0/24",), False)], ids=["closed", "open"])
+def test_the_first_switch_on_asks_for_name_and_password_and_says_that_the_console_stays_closed(cli, monkeypatch, open_to, note):
+    cli.nm.cable = "192.168.7.2/24"
+    _console(cli.svc, *open_to)
+    cli.terminal("correct horse", "correct horse")
+    rc, out = cli.run("--ap", "on", answer="shack")
+    assert rc == 0 and "correct horse" not in out and ("the console stays closed" in out) is note
+    assert _helper(cli.svc)["ok"] and cli.nm.on == HOTSPOT and cli.nm.profiles[HOTSPOT]["802-11-wireless.ssid"] == "shack"
+    assert "correct horse" in cli.nm.secrets[HOTSPOT]
+
+
+@pytest.mark.parametrize("typed, name, words", [
+    (("correct horse", "correct hors"), "shack", "differ"), (("short", "short"), "shack", "8 to 63"),
+    (("correct horse", "correct horse"), "x" * 33, "1 to 32 bytes")])
+def test_a_first_switch_on_with_a_wrong_name_or_password_changes_nothing(cli, typed, name, words):
+    cli.terminal(*typed)
+    rc, out = cli.run("--ap", "start", "--yes", answer=name)
+    assert rc == 1 and words in out and not cli.asked()
+
+
+@pytest.mark.parametrize("server, asks", [
+    ("192.168.1.40", True), ("192.168.7.2", False), ("fe80::1%" + CARD, True), ("fe80::1%enp3s0", False),
+    ("2001:db8::40", True), ("2001:db8::7", False), ("203.0.113.9", False)],
+    ids=["the Wi-Fi", "the cable", "the Wi-Fi's zone", "the cable's zone", "the Wi-Fi's IPv6", "the cable's IPv6", "unknown"])
+def test_a_switch_that_ends_the_ssh_session_asks_first(cli, monkeypatch, tmp_path, server, asks):
+    _put(cli, runs=False)
+    (tmp_path / "if_inet6").write_text(f"20010db8{'0' * 22}40 03 40 00 00 {CARD:>8}\n20010db8{'0' * 23}7 02 40 00 00   enp3s0\n")
+    monkeypatch.setattr(cli_main, "_IF_INET6", str(tmp_path / "if_inet6"))
+    monkeypatch.setenv("SSH_CONNECTION", f"192.0.2.5 50000 {server} 22")
+    rc, out = cli.run("--ap", "start", answer="n")
+    assert ("ends the SSH session you are in" in out, rc, cli.asked()) == (asks, int(asks), not asks)
+    if asks:
+        rc, out = cli.run("--ap", "start", "--yes")
+        assert rc == 0 and "ends the SSH session you are in" in out and cli.asked()
+
+
+@pytest.mark.parametrize("action", ["off", "remove"])
+def test_switching_off_the_access_point_the_ssh_session_came_in_on_asks_first(cli, monkeypatch, action):
+    _put(cli)
+    monkeypatch.setenv("SSH_CONNECTION", "10.42.0.20 50000 10.42.0.1 22")
+    rc, out = cli.run("--ap", action, answer="n")
+    assert rc == 1 and "ends the SSH session you are in" in out and "only way" not in out and not cli.asked()
+    monkeypatch.setenv("SSH_CONNECTION", "192.168.7.9 50000 192.168.7.2 22")
+    assert cli.run("--ap", action)[0] == 0 and cli.asked()
+
+
+def test_removing_an_access_point_that_is_off_ends_no_ssh_session(cli, monkeypatch):
+    _put(cli, runs=False)                                                       # the session came in on the card it would use
+    monkeypatch.setenv("SSH_CONNECTION", "192.168.1.9 50000 192.168.1.40 22")
+    rc, out = cli.run("--ap", "remove", answer="n")
+    assert rc == 0 and "SSH session" not in out and cli.asked()
 
 
 @pytest.mark.parametrize("cable, joins", [("192.168.7.2/24", "yes"), ("", "yes"), ("", "no")])
@@ -1394,7 +1483,9 @@ def test_the_command_switches_off_without_the_question(cli):
     assert rc == 0 and "the only way to this box" in out and cli.asked()
 
 
-def test_a_cable_pulled_before_the_switch_is_noticed(cli, monkeypatch):
+@pytest.mark.parametrize("came_in", ["", "10.42.0.20 50000 10.42.0.1 22"], ids=["at the box", "over the access point"])
+def test_a_cable_pulled_before_the_switch_is_noticed(cli, monkeypatch, came_in):
+    monkeypatch.setenv("SSH_CONNECTION", came_in)                       # a yes to its question says nothing about the last way
     _made(cli.svc, cli.nm)
     cli.nm.profiles[HOME]["connection.autoconnect"], cli.nm.cable = "no", "192.168.7.2/24"
     _console(cli.svc, "192.168.7.0/24")
@@ -1405,7 +1496,7 @@ def test_a_cable_pulled_before_the_switch_is_noticed(cli, monkeypatch):
         cli.nm.cable = ""
         return res
     monkeypatch.setattr(cli.svc, "network_ap_off", pulled)
-    rc, out = cli.run("--ap", "off")
+    rc, out = cli.run("--ap", "off", answer="y" if came_in else "")
     assert rc == 1 and "the only way to this box" in out and not cli.asked()
 
 

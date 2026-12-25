@@ -303,10 +303,13 @@ addresses, the access point, and why its last change failed.
 lhpc network             # devices and access point
 lhpc network --ap on     # switch the access point on
 lhpc network --ap off    # switch it off
+lhpc network --ap start  # start it now
+lhpc network --ap remove # delete it, with its name and password (not the headless image's own)
 ```
-`--ap on` needs an access point that is there already: the panel sets up a new one, because it asks for the password. A
-switch that cuts the only connection the box has now, or leaves only ones that the console does not let in, asks first;
-`--yes` switches without the question. The switch goes on in the background and leaves the console's settings as they are.
+On a box without an access point, `--ap on` and `--ap start` ask for its name and, unseen, twice for its password; that
+needs a terminal. A command that ends the SSH session it runs in, cuts the only connection the box has now, or leaves only
+ones that the console does not let in, says so and asks first; `--yes` switches without the question. The
+switch goes on in the background and leaves the console's settings as they are.
 
 `--ap-cidr` stores the access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP
 profile's address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. The box's Wi-Fi
