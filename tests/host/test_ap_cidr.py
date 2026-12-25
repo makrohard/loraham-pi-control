@@ -1229,9 +1229,22 @@ def test_an_ap_that_runs_outside_the_firewalls_subnet_is_named(tmp_path, monkeyp
     cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=fw_cidr)
     svc._invalidate_config()
     said = [line for line in svc.doctor().details if "restart the AP" in line]
-    assert len(said) == named and all(w in line for line in said for w in (OLD, NEW, "lhpc network --ap start"))
+    assert len(said) == named and all(OLD in line and NEW in line and line.split("`")[1] == "lhpc network --ap start" for line in said)
     gap = svc.ap_firewall_gap()
     assert (gap is not None) is named and not (gap or {}).get("commands")
+
+
+@pytest.mark.parametrize("unread", ["active", "address"])
+def test_a_running_subnet_that_networkmanager_does_not_tell_is_said(tmp_path, monkeypatch, unread):
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, local=f'[network]\nap_cidr = "{NEW}"\n', profile_addr="10.42.0.1/24", live_for=NEW)
+    cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=NEW)
+    svc._invalidate_config()
+    nm.on = "10.43.0.1/24"
+    assert svc.ap_firewall_gap() is None
+    nm.unread = unread
+    gap = svc.ap_firewall_gap()
+    assert gap["commands"] == [] and "did not say which subnet" in gap["line"] and NEW in gap["line"]
+    assert sum(gap["line"] in line for line in svc.doctor().details) == 1
 
 
 def test_a_hand_edited_profile_still_shows_the_firewall_gap(tmp_path, monkeypatch):
