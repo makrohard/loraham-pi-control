@@ -14,6 +14,8 @@
 - A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
 - `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
+- A dropped SSH session ends the running `lhpc` command as Ctrl-C does, its build step included (in tmux or under nohup it
+  goes on)
 
 ## 0.17.4
 

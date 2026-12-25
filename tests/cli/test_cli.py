@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 import re
+import signal
+import subprocess
+import sys
 
 import pytest
 
 from lhpc.adapters.cli.main import main
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
 import repo_paths
 
@@ -121,6 +124,59 @@ def test_ctrl_c_ends_a_command_with_one_line_and_exit_130(tmp_path, monkeypatch,
     assert main(["stack", "start", "daemon@r1", "--yes"]) == 130
     err = capsys.readouterr().err
     assert "lhpc status" in err and "Traceback" not in err and len(err.splitlines()) == 1
+
+
+@pytest.mark.parametrize("before, rc", [(signal.SIG_DFL, 130), (signal.SIG_IGN, 0)], ids=["terminal", "nohup"])
+def test_a_lost_terminal_ends_a_command_as_ctrl_c_does(monkeypatch, before, rc):
+    # SIGHUP's own default ends the process at once: no `finally`, and the running step goes on alone.
+    cleaned = []
+
+    def hang_up(self):
+        assert signal.getsignal(signal.SIGHUP) is not signal.SIG_DFL     # its default would end this test run
+        try:
+            signal.raise_signal(signal.SIGHUP)
+        finally:
+            signal.raise_signal(signal.SIGHUP)     # a dropped session sends two: the clean-up outlives the second
+            cleaned.append(True)
+        return ActionResult(True, "listed")
+    monkeypatch.setattr(ControllerService, "list_stacks", hang_up)
+    was = signal.signal(signal.SIGHUP, before)
+    try:
+        assert main(["list"]) == rc and cleaned
+    finally:
+        signal.signal(signal.SIGHUP, was)
+
+
+@pytest.mark.wallclock("a real child waits for the signal of its closed terminal")
+def test_a_lost_terminal_asks_an_apply_run_to_cancel_and_lets_it_report(tmp_path):
+    # An apply run handles Ctrl-C itself: it stops at the next safe point and then writes how it ended.
+    child = """if True:
+        import fcntl, signal, sys, termios, time
+        from lhpc.adapters.cli import main
+        from lhpc.core.abortflag import AbortFlag
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        main._hang_up_as_ctrl_c()
+        abort = AbortFlag()
+        signal.signal(signal.SIGINT, abort.request)
+        print("ready", flush=True)
+        while not abort.requested():
+            time.sleep(0.01)
+        print("stopping", flush=True)
+        print("stopping", file=sys.stderr, flush=True)
+        open(sys.argv[1], "w").write("cancelled")
+    """
+    end = tmp_path / "end"
+    terminal, tty = os.openpty()
+    run = subprocess.Popen([sys.executable, "-c", child, str(end)], stdin=tty, stdout=tty, stderr=tty,
+                           start_new_session=True)
+    os.close(tty)
+    try:
+        assert b"ready" in os.read(terminal, 100)
+        os.close(terminal)                                  # the SSH server closes the session's terminal
+        assert run.wait(timeout=30) == 0 and end.read_text() == "cancelled"
+    finally:
+        run.kill()
+        run.wait()
 
 
 def test_help_topic(capsys):
