@@ -365,9 +365,10 @@ def _network_status(svc) -> int:
     if open_network.counted(svc):
         waits = open_network.why_not(svc) or svc.webserver_apply_pending()
         for n in open_network.networks(svc, view):
-            print(f"  Web pages in {n['cidr']}: " + (f"closed there: {n['opens']}. To open: lhpc network --open {n['cidr']}"
-                                                     if n["closed"] else "allowed, but a saved change is not applied yet. To "
-                                                     "apply it: lhpc webserver apply" if waits else "open"))
+            saved = f"closed there: {n['opens']}" if n["closed"] else "allowed"
+            print(f"  Web pages in {n['cidr']}: " + (
+                f"{saved}, but a saved change is not applied yet. To apply it: lhpc webserver apply" if waits else
+                f"{saved}. To open: lhpc network --open {n['cidr']}" if n["closed"] else "open"))
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (
         f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else

@@ -167,3 +167,9 @@ def test_the_status_says_when_the_saved_settings_are_not_applied(box):
     assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in box.run()[1] and box.camp() == 0
     box.apply()
     assert f"Web pages in {CAMP}: open" in box.run()[1] and box.camp() == 2
+    box.lists(HOME, apply=False)                                          # taken out again: nginx still lets it in
+    out = box.run()[1]
+    assert "closed there: LHPC and Graywolf APRS @r1, but a saved change is not applied yet. To apply it: lhpc webserver apply" in out
+    assert "--open" not in out and box.camp() == 2
+    box.apply()
+    assert f"To open: lhpc network --open {CAMP}" in box.run()[1] and box.camp() == 0
