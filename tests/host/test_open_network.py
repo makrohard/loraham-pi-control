@@ -393,6 +393,15 @@ def test_an_answer_that_cannot_be_saved_is_told(box, monkeypatch):
     assert open_network.not_now(svc, CAMP).ok and open_network.questions(svc) == []
 
 
+def test_not_now_after_the_box_has_left_the_network_says_that_home_asks_again(box, monkeypatch):
+    svc = _camped(_opened(box), monkeypatch)
+    assert [q["cidr"] for q in open_network.questions(svc)] == [CAMP]
+    _camped(svc, monkeypatch, "192.168.9.50/24")
+    res = open_network.not_now(svc, CAMP)
+    _camped(svc, monkeypatch)
+    assert not res.ok and "asks again" in res.summary and [q["cidr"] for q in open_network.questions(svc)] == [CAMP]
+
+
 def test_a_yes_that_waits_for_the_firewall_names_the_command(box, monkeypatch):
     svc = _camped(_opened(box), monkeypatch)
     monkeypatch.setattr(svc, "firewall_gate_activation", lambda ports, action_hint="": (False, "waits", ["sudo bash /rt/firewall-apply.sh"]))

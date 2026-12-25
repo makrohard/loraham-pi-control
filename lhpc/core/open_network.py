@@ -295,7 +295,7 @@ def remember(svc, cidr: str) -> bool:
         if now:
             rec = [x for x in asked(svc) if x not in now] + now
             runtime_fs.atomic_write(svc._paths, _asked_path(svc), json.dumps(rec[-_ASKED_KEPT:]), 0o600)
-        return True
+        return bool(now)
     except Exception as exc:
         print(f"network-asked: not recorded ({exc})", flush=True)
         return False
