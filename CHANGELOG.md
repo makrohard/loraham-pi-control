@@ -33,8 +33,8 @@
   start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
 - A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
   traceback from `lhpc config`
-- A network gpsd whose box lost its power is noticed within a minute, and the position comes back with it; before, only
-  after a restart of the stack
+- A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it; before,
+  only after a restart of the stack
 - A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too
 - A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
 - Graywolf's Settings show the TNC port it really uses, not always 8001
