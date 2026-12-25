@@ -31,6 +31,8 @@
   start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
 - A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
   traceback from `lhpc config`
+- A network gpsd whose box lost its power is noticed within a minute, and the position comes back with it; before, only
+  after a restart of the stack
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
