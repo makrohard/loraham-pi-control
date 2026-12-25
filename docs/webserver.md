@@ -30,7 +30,8 @@ exposure off. Change the port with `lhpc webserver configure --port <n>` (accept
 the rootless nginx can bind only `≥ 1024`). This page uses `8443`. An address typed with `http://`
 is sent on to `https://`, for the console and for each stack web UI on HTTPS. LHPC sets no HSTS policy:
 a browser would apply it to every port of the box's name, also to the plain-http pages of other
-programs. Nginx compresses the answers under `/static/` (scripts, styles and a missing file's error
+programs. A rule that a browser kept from an older LHPC ends when it next opens the console by that
+name over `https://` without a certificate warning. Nginx compresses the answers under `/static/` (scripts, styles and a missing file's error
 page); pages and data go out uncompressed.
 
 ## First-time bootstrap
