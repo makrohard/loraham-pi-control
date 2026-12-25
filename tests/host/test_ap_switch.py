@@ -1435,7 +1435,7 @@ def test_without_an_answer_from_networkmanager_the_access_point_rules_stay_as_sa
     assert _rules(svc) == (saved, CARD, "10.42.0.0/24")
 
 
-@pytest.mark.parametrize("on, card", [(HOTSPOT, CARD), (HOME, "wlan0")], ids=["running", "not running"])
+@pytest.mark.parametrize("on, card", [(HOTSPOT, CARD), (HOME, CARD)], ids=["running", "not running"])
 def test_an_access_point_that_names_no_card(pc, on, card):
     svc, nm, _ = pc
     _made(svc, nm)

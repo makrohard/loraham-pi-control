@@ -251,7 +251,7 @@ def _switch(svc) -> tuple[str, str] | str | None:
         return None
     if (stored := profile(svc)) is None:
         return ""
-    iface = stored[0] or (act["device"] if runs else "wlan0")
+    iface = stored[0] or (act["device"] if runs else (*net_devices.cards(svc), "wlan0")[0])
     return iface, str(ipaddress.ip_interface(old_address(svc, stored[1], act)).network)
 
 
