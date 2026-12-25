@@ -538,9 +538,10 @@ def test_the_running_access_point_says_when_the_box_looks(panel, over, says):
     ({"ok": True, "op": "look", "ssid": "Club"}, "Last look: joined Club."),
     ({"ok": True, "op": "look", "ssid": ""}, "Last look: none of your networks could be joined"),
     ({"ok": True, "op": "remove", "note": "press Apply on the Webserver page"}, "Access point: removed. Still to do: press Apply"),
+    ({"ok": True, "op": "console", "address": "10.42.0.1/24"}, "Access point: switched on; its address is 10.42.0.1/24."),
     ({"ok": False, "op": "remove", "error": "could not be removed"}, "could not be removed"),
 ])
-def test_the_panel_shows_how_off_remove_and_a_look_ended(panel, outcome, says):
+def test_the_panel_shows_how_on_off_remove_and_a_look_ended(panel, outcome, says):
     text = " ".join(panel(_view(devices=[_row("wifi", "wlan0")], outcome={"uuid": "U1", "console": "off", **outcome})).text.split())
     assert says in text and "Last join" not in text and "checkbox was off" not in text
 

@@ -90,7 +90,7 @@
       <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console in ('pending', 'refused', 'error') or nv.outcome.note or nv.outcome.left_out else '' }}">
         {% set ap_start = nv.outcome.op == 'ap' %}
         {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
-        <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended else 'Last look:' if nv.outcome.op == 'look' else 'Last join:' }}</strong>
+        <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended or nv.outcome.op == 'console' else 'Last look:' if nv.outcome.op == 'look' else 'Last join:' }}</strong>
         {% if nv.outcome.ok and ended %}
           {{ ended }}.{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
         {% elif nv.outcome.ok and ap_start %}
@@ -98,7 +98,7 @@
         {% elif nv.outcome.ok and nv.outcome.op == 'look' %}
           {{ 'joined ' ~ nv.outcome.ssid if nv.outcome.ssid else 'none of your networks could be joined, and the access point is on again' }}.
         {% elif nv.outcome.ok and nv.outcome.op == 'console' %}
-          the access point is on ({{ nv.outcome.address }}).
+          switched on; its address is {{ nv.outcome.address }}.
         {% elif nv.outcome.ok %}
           joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
           {% if nv.outcome.fqdn %}
