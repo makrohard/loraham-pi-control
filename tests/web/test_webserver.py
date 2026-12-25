@@ -2962,6 +2962,14 @@ def test_a_console_start_with_units_stale_asks_nginx_once_for_the_unit_repair(mo
     assert "INFO self-update: units-stale is recorded" in capsys.readouterr().out
 
 
+def test_the_request_for_the_unit_repair_does_not_hold_the_console_up(monkeypatch, tmp_path):
+    """It can wait up to a minute: it is a thread's work, so a start without threads serves and asks nothing."""
+    request, at_reconcile = _console_start(monkeypatch, tmp_path, stale=True)
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    assert run_server(socket=True) == 0 and at_reconcile == [False]
+    assert not request.exists()
+
+
 def test_a_console_start_without_units_stale_asks_nothing(monkeypatch, tmp_path):
     """A control: the parent passes it too (it never asks); it guards the record check."""
     request, at_reconcile = _console_start(monkeypatch, tmp_path, stale=False)
