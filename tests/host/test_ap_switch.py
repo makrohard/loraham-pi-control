@@ -1309,6 +1309,23 @@ def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypa
     assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
 
 
+@pytest.mark.parametrize("on, remove", [(True, True), (True, False), (False, True)], ids=["on, Remove", "on, Off", "it waits, Remove"])
+def test_an_access_point_whose_profile_names_no_card_ends_like_one_that_does(pc, monkeypatch, on, remove):
+    """A change by hand: its rules and its own address are still those of the card it runs on, or ran on."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _shared_with(svc, "192.168.1.0/24", "10.42.0.0/24", page=["192.168.1.0/24"])
+    monkeypatch.setattr(svc, "webserver_apply", lambda **kw: types.SimpleNamespace(ok=True, summary=""))
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.on = "", HOTSPOT if on else HOME
+    assert svc.network_ap_off(remove=remove, apply=True).ok
+    if on:
+        monkeypatch.setattr(net_devices, "_addresses", lambda svc: {CARD: "10.42.0.1/24"})           # for a moment longer
+    out = _helper(svc)
+    assert out["ok"] and "note" not in out and not _rules(svc)[0]
+    assert ("10.42.0.0/24" in svc.config().webserver.allowed_cidrs) is not remove
+
+
 @pytest.mark.parametrize("card, stays", [("enp3s0", True), (CARD, False)], ids=["a shared cable", "its own card, for a moment"])
 def test_remove_keeps_the_lists_only_for_another_device_with_the_access_points_address(pc, monkeypatch, card, stays):
     """NetworkManager gives a cable that it shares 10.42.0.1/24 too; the access point's card can have it a moment longer than its profile."""

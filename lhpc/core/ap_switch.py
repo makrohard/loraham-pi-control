@@ -500,6 +500,8 @@ def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
         if not home:
             outcome["error"] = f"the access point was not {done}: NetworkManager does not say its network; try again"
             return 1
+    if not home and not iface:                              # a profile changed by hand: the card it runs on, or that of its rules
+        iface = act["device"] if (act or {}).get("uuid") == uuid else svc.config().firewall.ap_interface
     if not remove and (why := ap_fallback.disarm(svc, uuid, home)):
         outcome["error"] = f"the access point was not switched off: {why}"
         return 1
