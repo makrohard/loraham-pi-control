@@ -939,6 +939,22 @@ def test_a_network_that_joins_only_with_somebody_logged_in_is_named_so_and_is_no
     assert "No other network" in leaves and "HomeWiFi" not in leaves        # it is the one that goes
 
 
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "the panel's own"])
+@pytest.mark.parametrize("change, login", [({"802-11-wireless-security.psk-flags": "1"}, True), ({"connection.permissions": "user:anna:"}, True),
+                                           ({}, False)], ids=["password in a keyring", "one user's network", "for the whole box"])
+def test_the_page_before_start_it_now_says_that_the_way_back_needs_somebody_logged_in(pc, web, csrf, home, change, login):
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    nm.profiles[HOME] |= {AUTO: "yes", "802-11-wireless-security.key-mgmt": "wpa-psk", **change}
+    nm.on = HOME
+    _fresh(svc)
+    c = web(service_factory=lambda: svc)
+    page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
+    said = " ".join(page.text.split())
+    assert "returns to HomeWiFi by itself" in said and ("only while somebody is logged in at it" in said) is login
+    assert svc.network_ap_now().data["cuts"].get("login", False) is login
+
+
 def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_that_is_there(two):
     """Its profile names the stick, so NetworkManager starts it on no other card."""
     svc, nm, _ = two

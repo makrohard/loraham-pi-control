@@ -83,8 +83,9 @@
         {% endif %}
         {% if op_target == 'ap' and not restart %}
           <h3>How to get back</h3>
-          <p>{% if cut.joins %}The box returns to {{ cut.network }} by itself when nobody has used the access point for 10 minutes and no
-            cable or modem is connected. To stay on the access point, switch Auto-join of {{ cut.network }} off first.{% else %}On the
+          <p>{% if cut.joins %}The box returns to {{ cut.network }} by itself{% if cut.login %}, but only
+            while somebody is logged in at it,{% endif %} when nobody has used the access point for 10 minutes and no cable or modem
+            is connected. To stay on the access point, switch Auto-join of {{ cut.network }} off first.{% else %}On the
             Network panel: join a network, or switch the access point off.{% endif %} In a terminal on the box:
             <code>lhpc network --ap off</code>.</p>
         {% endif %}

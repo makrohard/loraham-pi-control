@@ -32,8 +32,7 @@ def question(svc, card: str = "") -> ActionResult:
                             details=[*asked.details, *([f"  [warn] {last}"] if last else [])])
     cards = [c for c in net_devices.choice(view, for_ap=True) if card in ("", c["device"])]
     # At most one card carries the box's only connection.
-    cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
-        view["devices"], c["device"], {n["name"] for n in joins(view, logged_in=True)}))), {})
+    cuts = next(({"card": c["device"], **cut} for c in cards if (cut := cut_by(view, c["device"]))), {})
     details, warns = ap_network.device_notes(view), bool(view["same_range"])
     for d in view["devices"]:
         if d["device"] in [c["device"] for c in cards] and net_devices.connects(d) and d["device"] != cuts.get("card"):
@@ -272,6 +271,14 @@ def joins(view: dict, logged_in: bool = False) -> list[dict]:
     cards = {d["device"] for d in view["devices"] if d["kind"] == "wifi"}
     return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)
             and c["password"] not in ("asked", "") and (logged_in or not (c["user"] or c["password"] == "keyring"))]  # noqa: S105  # where it is kept
+
+
+def cut_by(view: dict, card: str) -> dict:
+    """`net_devices.only_connection` that an access point on `card` cuts; with `login` when it comes back by itself only
+    while somebody is logged in at the box."""
+    cut = net_devices.only_connection(view["devices"], card, {c["name"] for c in joins(view, logged_in=True)})
+    login = cut.get("joins") and cut["network"] not in [c["name"] for c in joins(view)]
+    return {**cut, "login": True} if login else cut
 
 
 def _with_login(view: dict, goes: str = "") -> str:
