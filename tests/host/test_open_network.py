@@ -283,9 +283,9 @@ def test_a_disk_that_fills_up_meanwhile_leaves_no_half_of_the_opening_saved(box,
         write(paths, path, text, mode)
         written.append(path)
     monkeypatch.setattr(config, "_atomic_write", full_after_one)
-    state = _let_in(svc)
+    assert _let_in(svc) == "applied"
     saved = config.load_config(box.paths)
-    assert [CAMP in s.allowed_cidrs for s in (saved.webserver, saved.stackweb[PAGE])] == [state == "applied"] * 2
+    assert [CAMP in s.allowed_cidrs for s in (saved.webserver, saved.stackweb[PAGE])] == [True, True]
 
 
 def test_an_opened_network_counts_as_asked(box, monkeypatch):
