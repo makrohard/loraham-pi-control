@@ -103,6 +103,23 @@ def test_a_reset_on_a_read_only_disk_is_refused_as_under_a_busy_lock(tmp_path, c
     assert _settings(tmp_path) == before
 
 
+def test_a_reset_on_a_disk_that_fails_after_its_first_save_leaves_no_page_open(tmp_path, client, csrf, monkeypatch):
+    token, svc = csrf(client), _service(tmp_path)
+    assert svc.stack_web_configure("graywolf@r1", mode="lan", cidrs=["10.0.0.0/8"], confirm=True).ok
+    opened, real = [], runtime_fs.open_lock
+
+    def once(paths, path):
+        if path.name == ".lock":
+            if opened:
+                raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+            opened.append(path)
+        return real(paths, path)
+    monkeypatch.setattr(runtime_fs, "open_lock", once)
+    client.post("/webserver/reset", data={"_csrf": token, "confirm_phrase": "reset"})
+    config = _service(tmp_path).config()
+    assert opened and config.webserver.allowed_cidrs == () and not config.stackweb["graywolf@r1"].enabled
+
+
 def _expose(svc):
     return svc.webserver_expose(["10.0.0.0/8"], confirm=True, accept_unverified=True, replace_certificate=True)
 

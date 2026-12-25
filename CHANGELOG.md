@@ -44,6 +44,8 @@
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
   list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
 - The same for Start, Restart, Install, Build, Update and the other jobs: they say that the disk refuses the task lock
+- Webserver, *Reset to defaults*, closes the console and the stack pages in one save: a disk that fails in between no
+  longer leaves a page open to the network
 - A start without a radio for the stack asks for the radio first, no longer for a node name or callsign that cannot be
   saved yet
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished

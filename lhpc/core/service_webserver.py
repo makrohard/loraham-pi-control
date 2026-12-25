@@ -1553,21 +1553,19 @@ class WebserverOpsMixin:
         if (hit := _ws.port_in_use(self._system, self._paths, _config.WebserverConfig(), (), self._owner_map)) is not None:
             port = console_ports[-1]
             kept = f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
-        disabled = []
+        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
+        # removes the block; mode and CIDRs stay for a later enable.
+        disabled = [sid for sid, swc in config.stackweb.items() if swc.enabled]
+        for sid in disabled:
+            old_ports.setdefault(config.stackweb[sid].port, sid)      # nginx may still serve the applied proxy there
         try:
             # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
             # console on http could not be reset.
             _config.save_webserver_config(self._paths, bind="127.0.0.1", port=port, scheme="https",
                                           access_mode="local-open-remote-auth",
-                                          remote_exposed=False, allowed_cidrs=[])
-            # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
-            # block; mode and CIDRs stay for a later enable.
-            for sid, swc in config.stackweb.items():
-                if swc.enabled:
-                    old_ports.setdefault(swc.port, sid)      # nginx may still serve the applied proxy there
-                    _config.save_stackweb_config(self._paths, sid, port=0)
-                    disabled.append(sid)
-        except (PathContainmentError, OSError) as exc:      # the settings may be reset in part, nginx has none of it
+                                          remote_exposed=False, allowed_cidrs=[],
+                                          pages={sid: {"port": 0} for sid in disabled})
+        except (PathContainmentError, OSError) as exc:      # nginx has none of it
             self._invalidate_config()
             return ActionResult(False, f"reset not finished — {exc}; remote access is not proven off")
         self._invalidate_config()

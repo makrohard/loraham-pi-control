@@ -1503,15 +1503,13 @@ def test_reset_note_on_the_page_says_stack_proxies_are_turned_off(web):
 
 def test_reset_evidence_does_not_claim_cessation_while_a_remote_proxy_would_bind(tmp_path, monkeypatch):
     # If the disable write somehow does NOT take effect, reset must stay honest rather than assert
-    # a remote listener is gone. Simulate that by making the disable loop a no-op.
+    # a remote listener is gone. Simulate that with a save that leaves the pages out.
     from lhpc.core import config as _config
     svc = _reset_svc(tmp_path)
     assert svc.stack_web_configure("meshcom@r1", mode="public", port=8444,
                             cidrs=["0.0.0.0/0"], confirm=True, confirm_public=True).ok
-    orig = _config.save_stackweb_config
-    monkeypatch.setattr(_config, "save_stackweb_config",
-                        lambda paths, sid, **kw: None if "port" in kw and kw["port"] == 0
-                        else orig(paths, sid, **kw))
+    orig = _config.save_webserver_config
+    monkeypatch.setattr(_config, "save_webserver_config", lambda paths, pages=None, **kw: orig(paths, **kw))
     res = svc.webserver_reset_defaults()
     assert not res.ok
     assert "STILL bound remotely" in res.summary and "stack web-UI proxy" in res.summary
