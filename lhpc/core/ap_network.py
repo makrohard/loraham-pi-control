@@ -285,15 +285,17 @@ def ssid(svc) -> str:
     return (svc._nm_split(out.strip())[0] if rc == 0 else "") or socket.gethostname()      # nmcli escapes ":"
 
 
-def console_open_to(svc, address: str) -> bool:
-    """Whether the console, as nginx was last proven to run it, answers the whole network of this address of the box."""
+def console_open_to(svc, address: str, *, any_device: bool = False) -> bool:
+    """Whether the console, as nginx was last proven to run it, answers the whole network of this address of the box, or
+    with `any_device` at least one device there."""
     own = ipaddress.ip_interface(address)
     try:
         ran = webserver.read_applied(svc._paths)["console"]
         bind, allowed = ipaddress.ip_address(ran["bind"]), [ipaddress.ip_network(c) for c in ran["allowed_cidrs"]]
     except (KeyError, TypeError, ValueError):       # not known, or bound to a name
         return False
-    return (bind.is_unspecified or bind == own.ip) and any(n.version == 4 and own.network.subnet_of(n) for n in allowed)
+    return (bind.is_unspecified or bind == own.ip) and any(
+        n.version == 4 and (own.network.overlaps(n) if any_device else own.network.subnet_of(n)) for n in allowed)
 
 
 def console_refusal(svc, change: str = "") -> ActionResult | None:

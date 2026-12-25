@@ -648,7 +648,7 @@ def test_the_panel_names_a_network_with_the_access_points_address_range(pc, web,
                    for asked in (svc.network_ap_now, svc.network_ap_on))
 
 
-@pytest.mark.parametrize("lets_in", ["192.168.7.0/24", "10.64.3.4/30"], ids=["the first", "the second"])
+@pytest.mark.parametrize("lets_in", ["192.168.7.0/24", "10.64.3.4/30", "192.168.7.9/32"], ids=["the first", "the second", "one device there"])
 def test_off_needs_only_one_of_two_other_connections_let_in(pc, lets_in):
     svc, nm, _ = pc
     _made(svc, nm)
@@ -657,9 +657,18 @@ def test_off_needs_only_one_of_two_other_connections_let_in(pc, lets_in):
     run = nm.run
     svc._system.runner.run = lambda argv, *a, **kw: nm._res(0, run(argv).stdout + "9: wwan0    inet 10.64.3.7/30 scope global wwan0\n") \
         if argv[0] == "ip" else run(argv)
-    _console(svc, lets_in)
+    _console(svc, "10.42.0.0/24", lets_in)
     assert [d["device"] for d in _fresh(svc)["devices"] if net_devices.connects(d) and d["device"] != CARD] == ["enp3s0", "wwan0"]
     assert _loses_the_box(svc) == ""
+
+
+def test_off_warns_when_the_console_lets_in_one_device_on_the_access_point_and_nothing_else(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.cable = "192.168.7.2/24"
+    _console(svc, "10.42.0.20/32")
+    _fresh(svc)
+    assert "the console does not let 192.168.7.0/24 in" in _loses_the_box(svc)
 
 
 def _loses_the_box(svc, remove=False):
@@ -2062,8 +2071,9 @@ def test_the_command_switches_on_and_asks_only_when_it_cuts_the_only_connection(
     assert rc == 0 and "runs already" in out and not cli.asked()
 
 
-@pytest.mark.parametrize("lets_in, asks", [((), True), (("192.168.1.0/24",), True), (("192.168.1.0/24", "192.168.7.0/24"), False)],
-                         ids=["no network", "only the Wi-Fi", "the cable too"])
+@pytest.mark.parametrize("lets_in, asks", [((), True), (("192.168.1.0/24",), True), (("192.168.1.0/24", "192.168.7.0/24"), False),
+                                              (("192.168.1.9/32",), True), (("192.168.1.0/24", "192.168.7.9/32"), False)],
+                         ids=["no network", "only the Wi-Fi", "the cable too", "one device on the Wi-Fi", "one on the cable too"])
 def test_the_command_asks_before_the_only_network_the_console_lets_in_ends(cli, lets_in, asks):
     _made(cli.svc, cli.nm)
     cli.nm.on, cli.nm.cable = HOME, "192.168.7.2/24"

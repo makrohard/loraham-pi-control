@@ -349,10 +349,10 @@ def _last_let_in(svc, view: dict, card: str) -> str:
 
 
 def _console_closed(svc, own: str, others: list) -> str:
-    """What to know before the connection with the address `own` ends while `others` stay: the console lets none of them in.
-    "" when it lets one in, when there is none, or when it does not answer on `own` either."""
-    if not others or any(ap_network.console_open_to(svc, d["address"]) for d in others) or (
-            own and not ap_network.console_open_to(svc, own)):
+    """What to know before the connection with the address `own` ends while `others` stay: the console lets no device
+    in there. "" when it lets one in, when there is none, or when it does not answer on `own` either."""
+    if not others or any(ap_network.console_open_to(svc, d["address"], any_device=True) for d in others) or (
+            own and not ap_network.console_open_to(svc, own, any_device=True)):
         return ""
     nets = " or ".join(str(ipaddress.ip_interface(d["address"]).network) for d in others)
     return (f"the console does not let {nets} in, so you cannot open it from there. To change that first, add that network "
