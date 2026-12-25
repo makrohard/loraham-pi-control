@@ -1865,7 +1865,7 @@ def test_cli_venv_provisioning_times_every_step(tmp_path, monkeypatch, capsys):
     cli = tmp_path / "build" / "tools" / "meshtastic-cli" / ".venv" / "bin" / "meshtastic"
 
     class _Runner:
-        def run(self, argv, timeout=None, cwd=None, env=None):
+        def run_streaming(self, argv, timeout, log_fh, cwd=None, env=None, **_kw):
             calls.append(timeout)
             cli.parent.mkdir(parents=True, exist_ok=True)
             cli.write_text("")
@@ -1879,6 +1879,59 @@ def test_cli_venv_provisioning_times_every_step(tmp_path, monkeypatch, capsys):
     assert calls and set(calls) == {sbo.CLI_VENV_TIMEOUT_S}
     err = capsys.readouterr().err
     assert len(re.findall(r"^\[venv\] \d+\.\d s$", err, re.M)) == len(calls), err
+
+
+@pytest.mark.wallclock("a real step sleeps until the interrupted wait ends it")
+def test_ctrl_c_ends_the_cli_venv_step_before_its_folder_is_deleted(tmp_path, monkeypatch):
+    """Ctrl-C while the managed meshtastic CLI venv is built (the step has its own session, the terminal's signal
+    reaches LHPC only): the wait for the step is the streamed one, which ends the step, so nothing writes on into
+    the folder that is deleted and put back. The interrupt comes in the runner's wait, as in its own test."""
+    import select
+    import signal
+    from types import SimpleNamespace
+
+    from lhpc.core import commands
+    from lhpc.core import service_binary_ops as sbo
+    from lhpc.core.probes.backends import FakeSystem, RealCommandRunner, System
+    from lhpc.core.services import ControllerService
+
+    steps = []
+
+    def ctrl_c():
+        raise KeyboardInterrupt
+
+    def interrupted_wait(progress, stall_s, timeout, sample_s, token, out_size):
+        steps.append(token.pid)
+        return SimpleNamespace(remaining=ctrl_c)
+    monkeypatch.setattr(RealCommandRunner, "_watch", staticmethod(interrupted_wait))
+    monkeypatch.setattr(commands, "build_step_argv", lambda *a, **k: ["sleep", "30"])
+    monkeypatch.setattr(sbo, "CLI_VENV_TIMEOUT_S", 2.0)       # a wait the interrupt does not reach ends here
+    fake = FakeSystem()
+    svc = ControllerService(system=System(runner=RealCommandRunner(), procfs=fake, fs=fake, unix=fake),
+                            paths=Paths(runtime_root=tmp_path))
+    monkeypatch.setattr(bi, "displace_dir", lambda *a: True)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            svc._binary_provision("meshtastic", None, [], "txnT")
+        assert steps and steps[0] > 0
+        try:
+            fd = os.pidfd_open(steps[0])
+        except ProcessLookupError:
+            return                                            # ended and reaped
+        try:
+            select.select([fd], [], [], 5.0)                  # returns at the exit itself (a zombie counts)
+        finally:
+            os.close(fd)
+        with open(f"/proc/{steps[0]}/stat") as fh:
+            st = fh.read()
+        assert st[st.rindex(")") + 2] in ("Z", "X", "x"), "the step still runs after Ctrl-C"
+    finally:
+        for pid in steps:
+            if pid > 0:
+                try:
+                    os.kill(pid, signal.SIGKILL)              # a step left alone must not outlive the test
+                except ProcessLookupError:
+                    pass
 
 
 @pytest.mark.parametrize("journal", ["committed, not yet dropped", "another stack's, interrupted"])

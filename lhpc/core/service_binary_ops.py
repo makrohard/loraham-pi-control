@@ -629,7 +629,10 @@ class BinaryOpsMixin:
                 argv = _cmds.build_step_argv(step, self._system.runner,
                                              str(self._paths.runtime_root), src)
                 t0 = time.monotonic()
-                res = self._system.runner.run(argv, timeout=CLI_VENV_TIMEOUT_S, cwd=src)
+                # Streamed (its output is not used), so Ctrl-C ends the step with the command: after a plain run()
+                # pip would go on alone, into the folder the `except` below deletes and the unwind puts back.
+                with open(os.devnull, "wb") as _null:
+                    res = self._system.runner.run_streaming(argv, timeout=CLI_VENV_TIMEOUT_S, log_fh=_null, cwd=src)
                 # The slow-target budget's venv quantity (docs/test-matrix.md#slow-target-baseline).
                 print(f"[venv] {time.monotonic() - t0:.1f} s", file=sys.stderr, flush=True)
                 if getattr(res, "returncode", 1) != 0:
