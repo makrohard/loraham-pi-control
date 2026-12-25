@@ -1262,7 +1262,7 @@ else
 				&& mv -- "$_wtmp" "$WIFI_PSAVE_CONF"; then
 			_persisted=1
 			echo "[bootstrap-deps]   persistent config written: $WIFI_PSAVE_CONF (wifi.powersave=2)"
-			_revert="sudo rm $WIFI_PSAVE_CONF"
+			_revert="sudo rm -f $WIFI_PSAVE_CONF"
 		else
 			[ -n "${_wtmp:-}" ] && rm -f -- "$_wtmp"
 			echo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF - power-save NOT persisted." >&2
@@ -1276,6 +1276,7 @@ else
 	_wcon="$(nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null | grep ":${WIFI_DEV}$" | cut -d: -f1 | head -1 || true)"
 	if [ -n "$_wcon" ]; then
 		if nmcli connection modify "$_wcon" wifi.powersave 2 >/dev/null 2>&1; then
+			_persisted=1
 			_revert="${_revert:+$_revert && }sudo nmcli connection modify ${_wcon@Q} wifi.powersave default"
 			nmcli device reapply "$WIFI_DEV" >/dev/null 2>&1 && _live_ok=1
 		fi

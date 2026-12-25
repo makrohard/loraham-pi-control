@@ -842,7 +842,7 @@ def test_wifi_default_disables_powersave_with_warning_and_revert(tmp_path):
     conf = tmp_path / "wifi-nopowersave.conf"
     assert "Wi-Fi: DISABLING power-save on wlan0" in r.stdout
     assert "persistent config written" in r.stdout                       # write reported on its own
-    assert _revert_commands(r.stdout) == [["sudo", "rm", str(conf)]]     # no active connection: the file is all
+    assert _revert_commands(r.stdout) == [["sudo", "rm", "-f", str(conf)]]     # no active connection: the file is all
     assert conf.exists() and "wifi.powersave = 2" in conf.read_text()
     # the same-dir temp is atomically renamed away, never left behind
     assert not list(tmp_path.glob(".wifi-nopowersave.*"))
@@ -873,9 +873,17 @@ def test_wifi_revert_names_what_was_changed(tmp_path, fail, conf_refused, revert
     r, _cfg, _apt, _um = _run(tmp_path, ["--spi-mode", "skip"], **_WIFI_ON, extra_env={
         "FAKE_NM_ACTIVE": f"lan:eth0\n{name}:wlan0", "FAKE_NM_FAIL": fail or ""})
     assert r.returncode == 0, r.stderr
-    undo = {"file": ["sudo", "rm", str(conf)],
+    undo = {"file": ["sudo", "rm", "-f", str(conf)],
             "connection": ["sudo", "nmcli", "connection", "modify", name, "wifi.powersave", "default"]}
     assert _revert_commands(r.stdout) == [undo[k] for k in reverts]
+
+
+def test_wifi_a_changed_connection_counts_as_persisted(tmp_path):
+    # The drop-in is refused and nothing works live, but the connection holds the value from the next reboot on.
+    (tmp_path / "wifi-nopowersave.conf").symlink_to(tmp_path / "elsewhere")
+    r, _cfg, _apt, _um = _run(tmp_path, ["--spi-mode", "skip"], **_WIFI_ON, wifi_iw_fail=True,
+                              extra_env={"FAKE_NM_ACTIVE": "Home:wlan0", "FAKE_NM_FAIL": "reapply"})
+    assert "takes effect after the next reboot" in r.stdout and "UNCHANGED" not in r.stdout + r.stderr, r.stdout
 
 
 def test_wifi_no_wifi_device_nothing_to_do(tmp_path):
