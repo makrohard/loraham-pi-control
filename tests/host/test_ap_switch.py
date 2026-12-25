@@ -1225,6 +1225,21 @@ def test_a_start_without_an_answer_keeps_the_rules_of_the_boxs_own_access_point_
     assert out["ok"] is False
 
 
+@pytest.mark.parametrize("silent, by_hand", [("active", False), ("profile", True)], ids=["no rules", "rules saved by hand"])
+def test_without_lhpcs_firewall_a_start_without_an_answer_leaves_the_rules_alone_and_says_nothing(pc, monkeypatch, silent, by_hand):
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "absent")
+    _made(svc, nm)
+    assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    if by_hand:
+        assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    before = _rules(svc)
+    assert before[0] is by_hand and svc.network_ap_now(apply=True, allow_console=False).ok
+    nm.mute = {silent}
+    out = _helper(svc)
+    assert not out["ok"] and _rules(svc) == before and "firewall" not in out["error"]
+
+
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
