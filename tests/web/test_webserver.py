@@ -124,6 +124,15 @@ def test_a_port_is_another_programs_unless_nginx_holds_it(tmp_path, console, hol
     assert (hit is not None) is taken
 
 
+def test_without_a_running_nginx_a_program_on_its_port_is_another_one(tmp_path):
+    # The console cannot read sockets, and nginx's config still names the port: nginx does not run, so it holds nothing.
+    paths = _svc(tmp_path)._paths
+    _live(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    _live(tmp_path).write_text("    server {\n        listen 0.0.0.0:8444 ssl;\n")
+    fake = FakeSystem(listeners=[Listener("ipv4", "127.0.0.1", 8444, 2)], owners={2: _OTHER_PID}, owner_incomplete={2})
+    assert webserver.port_in_use(fake.system, paths, WebserverConfig(port=8444), (), dict) is not None
+
+
 def _apply_with_a_stack_page_on_8444(tmp_path, holder_of_8444, fake_cls=FakeSystem, held=("ipv4", "127.0.0.1")):
     """Apply with a saved stack page on 0.0.0.0:8444 while a process `holder_of_8444` listens on 8444 (`held`) and
     nginx (its master: this process) holds the console's port. Returns (result, fake, paths)."""
