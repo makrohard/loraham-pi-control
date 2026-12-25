@@ -48,7 +48,9 @@
             </div>
             {% for name, group in (('Running', firewall_view.groups.running), ('Stopped', firewall_view.groups.stopped)) %}
             {% call(row) fw_group('configure', name, group, quiet=firewall_view.enabled and firewall_view.status.live_ok) %}
-              {% for e in row.ports %}<label><input type="checkbox" name="allow_{{ e.id }}" {{ 'checked' if e.selected }}>
+              {#- Not kept by keep.js, nor by the browser (autocomplete): put back in a closed group, the tick would open the
+                  port with the next save of something else, unseen. #}
+              {% for e in row.ports %}<label><input type="checkbox" name="allow_{{ e.id }}" data-no-keep autocomplete="off" {{ 'checked' if e.selected }}>
                 Allow direct access ({{ e.proto }}/{{ e.port }})</label>
               {% if e.auth == 'none' %}<span class="ver ver-red" title="This port has NO authentication. Allowing direct access exposes it unauthenticated on the network.">no password — exposes {{ e.port }} to the network</span>{% endif %}{% if not loop.last %}<br>{% endif %}
               {% else %}<span class="muted">no direct port; its page follows Web Proxies</span>{% endfor %}

@@ -1,6 +1,6 @@
 """What a person typed into a settings form stays on the page until it is saved or discarded: after a save the box
 refused, after a reload, and when the row is closed and opened again. Never kept: a key, the fixed position, a consent,
-a Remove tick. Real Chromium over the real console app; the tab's storage is read only to show what is NOT in it."""
+a Remove tick, a tick that opens a port. Real Chromium over the real console app; the tab's storage is read only to show what is NOT in it."""
 from __future__ import annotations
 
 ORIGIN = "http://127.0.0.1:9"
@@ -149,6 +149,27 @@ def test_firewall_rows_keep_a_draft_only_while_they_are_the_same_rows(flask_page
     assert page.input_value('input[name="op_name_2"]') == "dns" and page.input_value('input[name="op_name_3"]') == ""
     assert page.input_value('select[name="op_proto_2"]') == "tcp"               # the new row's draft is not put on that rule
     assert page.locator(".unsaved").count() == 0 and page.locator(NOTE).count() == 0
+
+
+def test_a_tick_that_opens_a_port_is_not_put_back_into_its_closed_group(flask_page):
+    page = _open(flask_page, path=FIREWALL)
+    allow = page.locator('#fwgrp-configure-stopped input[name^="allow_"]').first
+    assert not allow.is_visible() and not allow.is_checked()                    # Stopped stands closed, the port too
+    page.click("#fwgrp-configure-stopped > summary")
+    allow.check()
+    page.click("#fwgrp-configure-stopped > summary")
+    page.fill('input[name="op_name_1"]', "web")
+    page.fill('input[name="op_port_1"]', "8080")
+    page.reload()
+    assert page.input_value('input[name="op_name_1"]') == "web" and not allow.is_visible()     # the draft is back
+    _send(page, 'button[value="slot-fw-save"]')
+    assert page.locator(".depnote-ok").count() >= 1 and page.input_value('input[name="op_port_1"]') == "8080"
+    assert allow.count() == 1 and not allow.is_checked()                        # stored: that rule, and no open port
+    page.click("#fwgrp-configure-stopped > summary")
+    allow.check()
+    page.goto(ORIGIN + KISS)
+    page.go_back()                                                              # here the browser itself fills forms again
+    assert page.input_value('input[name="op_name_1"]') == "web" and not allow.is_checked()
 
 
 def test_reset_to_defaults_drops_what_was_typed(flask_page):
