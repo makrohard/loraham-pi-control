@@ -1982,6 +1982,29 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
     assert "could not be removed: forget it" in out["error"]
 
 
+@pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IP address"), ("later", "")],
+                         ids=["the join fails", "the card changes hands", "joined after a wait"])
+def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault, says):
+    """Club is asked for on the stick, and NetworkManager puts it on the first card and another network on the stick."""
+    svc, nm, _ = two
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes"}
+    nm.where = {CARD: HOME, STICK: ""}
+    _fresh(svc)
+    assert svc.network_connect(uuid=CLUB, card=STICK, apply=True).ok
+    real = nm.run
+
+    def run(argv, timeout=None, **kw):
+        if argv[1:3] == ["connection", "up"] and fault != "later":
+            nm.where = {CARD: CLUB, STICK: HOME}
+            return nm._res(4 if fault == "fails" else 0, "")
+        return real(argv, timeout=timeout, **kw)
+    svc._system.runner.run = run
+    monkeypatch.setattr(service_network, "time", ap_network.time)          # the wait for an address, on the box's clock
+    nm.ups = ["later"] if fault == "later" else nm.ups
+    out = _helper(svc)
+    assert out["ok"] is (fault == "later") and says in out.get("error", "")
+
+
 @pytest.mark.parametrize("stuck", [False, True])
 def test_a_join_that_cannot_start_removes_the_network_it_stored(pc, monkeypatch, stuck):
     svc, nm, _ = pc

@@ -114,8 +114,7 @@ class NetworkOpsMixin:
     def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "") -> dict:
         """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
         when it is on, or the one with the uuid or on the card `only`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
-        when it needs that answer too. {} and an empty address can also mean that NetworkManager
-        gave no answer: `ap_network.active` tells the two apart."""
+        when it needs that answer too. {} and an empty address can also mean no answer: `ap_network.active` tells the two apart."""
         rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
         rows = [p for p in map(self._nm_split, out.splitlines() if rc == 0 else ())
                 if len(p) >= 4 and p[2].startswith("802-11-wireless") and only in ("", p[0], p[3])]
@@ -668,14 +667,14 @@ class NetworkOpsMixin:
                     from pathlib import Path as _P
                     self._safe_unlink(_P(pwfile))
             # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
-            if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=uuid))):
+            if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
                 outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}{self._net_drop_made(uuid) if made else ''}"
                 return 1
-            # Lease: poll until the active connection is OUR uuid with an address.
+            # Lease: poll until the active connection of the card is OUR uuid with an address.
             addr = ""
             while time.monotonic() < deadline:
-                if address := self._nm_active(only=uuid).get("address"):
-                    addr = address
+                if (act := self._nm_active(only=card)).get("uuid") == uuid and act["address"]:
+                    addr = act["address"]
                     break
                 time.sleep(2.0)
             if not addr:
