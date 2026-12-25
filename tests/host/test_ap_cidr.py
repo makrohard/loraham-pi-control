@@ -1183,6 +1183,23 @@ def test_the_network_command_refuses_without_the_confirm_phrase(cli_box, capsys,
     assert _modified(nm) == []
 
 
+@pytest.mark.parametrize("on, fw_cidr, named", [
+    ("10.42.0.1/24", NEW, True), ("10.43.0.1/24", NEW, False), ("", NEW, False), ("10.42.0.1/24", OLD, False)],
+    ids=["on-the-old-one", "on-the-new-one", "client", "firewall-still-on-the-old-one"])
+def test_an_ap_that_runs_outside_the_firewalls_subnet_is_named(tmp_path, monkeypatch, capsys, on, fw_cidr, named):
+    """The setting and the firewall moved on; the AP came up on its old subnet, as after a restart of the box: its clients
+    get no DHCP. Nothing is to be run then, only the AP restarted."""
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, local=f'[network]\nap_cidr = "{NEW}"\n', profile_addr="10.42.0.1/24",
+                        live_for=fw_cidr)
+    nm.on = on
+    cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=fw_cidr)
+    svc._invalidate_config()
+    said = [line for line in svc.doctor().details if "restart the AP" in line]
+    assert len(said) == named and all(OLD in line and NEW in line for line in said)
+    gap = svc.ap_firewall_gap()
+    assert (gap is not None) is named and not (gap or {}).get("commands")
+
+
 def test_a_hand_edited_profile_still_shows_the_firewall_gap(tmp_path, monkeypatch):
     """The profile was edited by hand to 192.168.4.1/24, the firewall's AP rules are saved for 10.42.0.0/24 and the set
     subnet is a third one: the gap names the profile's own interface and subnet, a setting alone does not mask the edit."""
@@ -1207,7 +1224,7 @@ def test_the_firewall_gap_is_about_the_set_subnet_once_the_firewall_has_it(tmp_p
         cfgmod.save_firewall_config(svc._paths, ap_interface="wlan0", ap_cidr=cand, **kw)
         svc._invalidate_config()
         return svc.ap_firewall_gap()
-    assert rules(ap_enabled=True) is None
+    assert rules(ap_enabled=True)["commands"] == []
     monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: False)
     gap = rules(ap_enabled=True)
     assert (gap["cidr"], gap["saved"], gap["live"], gap["commands"]) == (cand, True, False, svc._fw_apply_lines())

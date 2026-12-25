@@ -119,7 +119,7 @@
       {% else %}
         <p>Off · not set up yet</p>
       {% endif %}
-      {% if nv.ap_firewall %}
+      {% if nv.ap_firewall and not (nv.ap_firewall.saved and nv.ap_firewall.live) %}
         <div class="depnote depnote-warn" id="network-ap-firewall">
           {% if nv.ap_firewall.live %}<strong>AP rules not saved:</strong> {{ nv.ap_firewall.line }}{% else %}
           <strong>AP not usable:</strong> {{ nv.ap_firewall.line }}. Switching to the AP goes on

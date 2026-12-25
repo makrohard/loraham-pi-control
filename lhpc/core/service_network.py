@@ -192,10 +192,10 @@ class NetworkOpsMixin:
     def ap_firewall_gap(self) -> dict | None:
         """NM serves the AP profile (`ipv4.method shared`: DHCP + DNS on the box), but the managed firewall drops both:
         an AP nobody can join. None without a managed firewall or with a complete one that is off, without a shared
-        lhpc-ap profile, or with AP rules for its interface and the `firewall_subnet` saved and live. Else {interface,
-        cidr, saved, live, line, commands}; what the profile does not name stays "". What proves nothing is a gap too: a
-        firewall only partly installed or with an unfinished change, a profile whose details cannot be read. The panel's own
-        `lhpc-hotspot` counts only while it is on."""
+        lhpc-ap profile, or with AP rules for its interface and the `firewall_subnet` saved and live, unless the AP still
+        runs on another subnet (`restart_gap`). Else {interface, cidr, saved, live, line, commands}; what the profile does
+        not name stays "". What proves nothing is a gap too: a firewall only partly installed or with an unfinished change, a
+        profile whose details cannot be read. The panel's own `lhpc-hotspot` counts only while it is on."""
         state = self._fw_integration_state()
         if state == "absent" or not (name := self._ap_profile()):
             return None
@@ -227,7 +227,7 @@ class NetworkOpsMixin:
                      and fw.ap_cidr == cidr)
         live = bool(iface and cidr) and self._fw_ap_live(iface, cidr)
         if saved and live:
-            return None
+            return ap_network.restart_gap(self, iface, cidr)
         if not iface or not cidr:
             line = (f"AP profile {name} names no interface or subnet the firewall can "
                     "allow: AP clients get no DHCP/DNS (set connection.interface-name)")

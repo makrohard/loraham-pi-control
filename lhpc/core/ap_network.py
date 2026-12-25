@@ -274,6 +274,17 @@ def partial_gap(svc) -> dict:
                     "is not finished: AP clients may get no DHCP/DNS"}
 
 
+def restart_gap(svc, iface: str, cidr: str) -> dict | None:
+    """The `ap_firewall_gap` of AP rules that are saved and live for the set subnet `cidr` while the AP still runs on
+    another one: the restart moves it there. The Network panel shows it as its `restart_due`, with the button."""
+    due = restart_due(svc, active(svc) or {})
+    if due.get("new") != cidr:
+        return None
+    return {"interface": iface, "cidr": cidr, "saved": True, "live": True, "commands": [],
+            "line": f"the box's Wi-Fi still runs on {due['old']}, but the firewall's AP rules are for {cidr}: AP clients get "
+                    "no DHCP/DNS until you restart the AP in the Network panel"}
+
+
 def firewall_subnet(svc, on_profile: str) -> str:
     """The subnet that `ap_firewall_gap` checks the AP rules for: the profile's, or the set one once the firewall has it
     saved. The next AP start moves the profile there, and rules for the old subnet would block that start."""

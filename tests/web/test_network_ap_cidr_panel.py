@@ -73,11 +73,13 @@ def _ap_buttons(doc):
     ("ap", {}, None), ("client", {}, "Switch access point on…")], ids=["ap-elsewhere", "ap-in-place", "client"])
 def test_the_ap_restarts_from_the_panel_only_while_it_runs_on_another_subnet(box, mode, due, button):
     svc, c = box
-    doc = _panel(c, svc.network_view(), mode=mode, ap_restart=due, active={"name": "HomeNet"})
+    gap = {"saved": True, "live": True, "line": "restart it", "commands": []} if due else None
+    doc = _panel(c, svc.network_view(), mode=mode, ap_restart=due, ap_firewall=gap, active={"name": "HomeNet"})
     assert doc.by_id("network-ap-cidr") is not None                    # the panel is there: its form is always shown
     assert _ap_buttons(doc) == ([button] if button else [])
     note = doc.by_id("network-ap-restart")
     assert (due["old"] in note.text) if due else note is None
+    assert doc.by_id("network-ap-firewall") is None                    # the note and the button say it already
 
 
 @pytest.mark.parametrize("restart, says", [(True, "restart the AP"), (False, "switch it on")])
