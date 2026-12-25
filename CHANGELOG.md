@@ -34,6 +34,16 @@
   works when its file is gone already. When only the connection could be changed, it no longer says "UNCHANGED"
 - An update from source cut off while it deletes the old version: the next install, update or build finishes that,
   instead of refusing for every stack until you delete two things by hand
+- The console's **Update** starts on **As installed**, for a stack on a binary on **Binary**; before, Confirm with nothing
+  chosen moved a stack built from source to Binary or, without one, to Known working, or refused when that was older
+- The console's **Update** to a version type older than the installed one (Development to Known working) shows its
+  warning, then moves on Confirm; before, it refused with "the checkout changed after the warning you confirmed"
+- `lhpc update` without a name updates only installed apps, and leaves an app installed from its binary on it; before, it
+  also downloaded the sources of the others
+- `lhpc update graywolf --source stable --yes` installs the newest release that the check found; before, it showed its
+  plan and did nothing
+- The LoRaHAM daemon and Chat come from one repository: an own address for it, saved at either of them, counts for both
+- An own address for the MeshCom firmware is the one that a build from source fetches; before, the build took LHPC's
 - `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
   instead of stopping with "Could not get lock"
 - Home, the Hardware pages and an opened stack need about a quarter less computing time to show
