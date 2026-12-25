@@ -519,11 +519,13 @@ class GpsOpsMixin:
             _config.save_gps(self._paths, recheck=_recheck, **fields)
         except _config.ConfigError as exc:
             if blocked:
+                # A blocker is a component, "<id> (state unknown)" too, or its stack: each stack is stopped once.
+                sids = dict.fromkeys(self.stack_of(b.partition(" ")[0]) or "" for b in blocked)
                 return ActionResult(
                     False, "cannot change the position source while it is in use by: " + ", ".join(blocked),
                     details=["  a running stack holds claims and a config derived from the "
                              "CURRENT source",
-                             *(f"  stop it first:  lhpc stack stop {k}" for sid in blocked for k in instances.stop_keys(self, sid))])
+                             *(f"  stop it first:  lhpc stack stop {k}" for sid in sids for k in instances.stop_keys(self, sid))])
             return ActionResult(False, f"could not save GPS settings: {exc}")
         except OSError as exc:
             return ActionResult(False, f"could not save GPS settings: {exc}")
