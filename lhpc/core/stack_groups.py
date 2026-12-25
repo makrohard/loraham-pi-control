@@ -103,7 +103,7 @@ def webserver(svc, rows, snap) -> dict:
                 continue
             unread = console.get("unread")
             quiet = _stopped_page(w, unread)
-            shut = quiet and not (w.get("live") or unread)
+            shut = w["kind"] == "stack" and w.get("port") and not (w.get("live") or unread or w.get("radio_off"))
             found["stopped"].append({**w, "quiet": quiet, "listens": "does not listen" if shut else _listens(w)})
     seen = {(w["sid"], w["rid"]) for w in rows if w is not console}
     for r in groups["stopped"]:

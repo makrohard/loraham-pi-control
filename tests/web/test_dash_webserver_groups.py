@@ -80,7 +80,7 @@ def test_a_listener_that_nobody_has_seen_is_not_called_listening(tmp_path, row, 
     [says] = [*shown["quiet"], *g["risks"]]
     assert port in says
     assert ("login" in says, "without a password" in says) == (login, not login)
-    assert "still listens" not in says and "still listens" not in shown["listens"]
+    assert "still listens" not in says and "may still listen" in shown["listens"]
     assert "unverified" in says or "may" in says
 
 
@@ -95,6 +95,23 @@ def test_a_stopped_stacks_page_is_shut_when_the_listeners_were_read_and_it_has_n
     [(_heading, [shown])] = _groups(tmp_path, row, console={**CONSOLE, "unread": False})["stopped"]["radios"]
     [says] = shown["quiet"]
     assert "9444" in says and "login" in says and "not listening" in says and shown["listens"] == "does not listen"
+    [(_heading, [off])] = _groups(tmp_path, {**row, "radio_off": "disabled"}, console={**CONSOLE, "unread": False})["stopped"]["radios"]
+    assert off["listens"] != "does not listen"                 # that row's hint goes on with "until Apply"
+
+
+@pytest.mark.parametrize("mode", ["no-auth", "local-open-remote-auth"])
+def test_home_tells_a_stopped_stacks_shut_page_from_its_port_that_still_listens(tmp_path, web, mode):
+    svc = meshtastic_svc(tmp_path, running=["r1"])
+    config.save_stackweb_config(svc._paths, "meshtastic@r2", port=9450, mode="lan", access_mode=mode, allowed_cidrs=["10.0.0.0/8"])
+    cfg = svc.config()
+    webserver.write_evidence(svc._paths, {"effective": {}})
+    webserver.record_applied(svc._paths, svc._ws_policy(svc._stack_web_proxies(cfg), cfg))
+    [own] = [w["direct_port"] for w in svc.dashboard_webservers() if w["kind"] == "stack" and w["rid"] == "r2"]
+    svc._system.procfs.listeners[:] = [Listener("ipv4", "127.0.0.1", int(own), 5)]
+    doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    says = [e["title"] for e in doc.within(doc.by_id("wsgrp-stopped")).find("span", **{"data-state": "instance-stopped"}) if e["title"]]
+    assert [("page" in t, "port" in t, "does not listen" in t, "still listens" in t) for t in says] == [
+        (True, False, True, False), (False, True, False, True)], says
 
 
 def test_a_running_groups_risk_is_named_too_also_of_a_port_shown_on_its_pages_line(tmp_path):
