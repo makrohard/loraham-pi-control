@@ -1,70 +1,45 @@
 # Changelog
 
-## Unreleased
-
-- Joining a Wi-Fi: when the console or a stack page has no certificate login (access mode `no-auth`), a red box names it
-  before the join, and the join opens it to that network only when you tick "allow console from that network" there
-- Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
-- "No enabled radio in the hardware list": its "configure" link opens the Hardware page
-- "copy password" on a console opened over plain `http` copies the password, not the dots that hide it
-- The online demo: a button beside another one in a form (Apply live, Daemon defaults beside Save) does what it says
-- A power cut right after a prebuilt binary was installed or updated, or right after a build from source, no longer
-  leaves empty program files, with a stack that does not start
-- An install cut off by Ctrl-C or a dropped SSH connection is rolled back, also over what an uninstall kept, and the web
-  console it started is stopped, so the next install is no longer refused
-- An uninstall cut off the same way while it removes the files finishes, instead of leaving a folder that neither
-  `uninstall.sh` nor `install.sh` takes
-- On a full disk `lhpc stack stop` and `lhpc kill` stop the stack instead of ending with a Python error
-- On a read-only disk `lhpc stack stop` and `lhpc kill` say in one line why they cannot run, instead of a Python error
-- The MeshCore chat node writes its contacts, channels and settings to the SD card only when they changed; before, all of
-  them every 30 s
-- A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
-  console does not know the address
-- The Webserver Monitor names the box's saved address with `http://` when the console is set to plain `http`
-- Saving the +20 dBm permission stays on the radio it was saved for; on a box with two radios it went to the first one's
-  switch, where the save looked undone
-- A power cut in the seconds after a settings save no longer undoes that save at the next start
-- `lhpc backup` stopped with Ctrl-C no longer leaves a cut-off file behind that is named like a finished backup
-- Resetting the web server while an install runs (console or `lhpc webserver`) says that the settings are busy, instead
-  of telling you to repair or remove a configuration file
-- Ctrl-C during `lhpc build`, `install`, `update` or `test` also ends the build, test or download step that runs; before,
-  it went on in the background
-- The RF log of Meshtastic decodes the default channel also with another modem preset than LongFast; before, it said that
-  there is no key
-- The RF log of MeshCore shows return paths with 2- or 3-byte hashes right
-- The RF log of Meshtastic still decodes when a settings file of the node is damaged; before, it decoded nothing
-- Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
-  then joined the node at its next start
-- Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
-  or says that nothing was changed
-- A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
-  traceback from `lhpc config`
-- A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it; before,
-  only after a restart of the stack
-- A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too
-- A number typed with a leading zero (08) in MeshCore's Settings no longer stops its start
-- Graywolf's Settings show the TNC port it really uses, not always 8001
-- Home's System box folds in four sections; a folded line still shows a health problem and the time, network and GNSS
-  pills
-- An emptied number, port or frequency in a stack's Settings means its default again; it was saved empty, and the next
-  start failed or, on a Meshtastic with an SPI radio, took the other radio's pins
-- Reticulum's airtime limits take only a number above 0 up to 100: `1,0` or `5 %` was saved, and the node then did not
-  start; the start now names one that was saved earlier
-- The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
-  Stopped; what is open without a password shows in red also on a closed group
-- Home's **Webserver** box groups the stacks into Running and Stopped, by radio, and remembers what you fold; why it is not
-  green shows with a click on its word
-- Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
-  **Discard changes** beside them. Passwords, keys, the fixed position and a tick that opens a port are never put back
-- A stack's Settings saved while no radio could run it were gone once the radio was there; the save is now refused, with
-  the link to Add Hardware
+## 0.17.4
 
 How to fix
 
-Only if you joined a Wi-Fi in 0.17.3 or older with "allow console from that network" and have a stack page with access
-mode `no-auth`: the join put that network into the page's list, where an update leaves it. To look, and to take it out:
-Apps, the stack, **Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type
-`enable-remote-danger` into **Confirm** and press **Apply**.
+Upgrading from 0.17.3 or older:
+
+- Only if you joined a Wi-Fi with "allow console from that network" and have a stack page with access mode `no-auth`:
+  the join put that network into the page's **Allowed CIDRs**, and an update leaves it there.
+- To take it out: Apps, the stack, **Web Proxies**, the page's **Settings**: remove it from **Allowed CIDRs**, type
+  `enable-remote-danger` into **Confirm** and press **Apply**.
+- Only if a stack's **Settings** have an empty number, port or frequency (`rx_freq: invalid frequency ''`, or Meshtastic
+  with the other radio's pins): press **Save configuration** there once; the default is back.
+
+Main features
+
+- Joining a Wi-Fi: when the console or a stack page has no certificate login (access mode `no-auth`), a red box names it
+  before the join, and the join opens it to that network only when you tick "allow console from that network" there
+- Settings you typed stay in the form when a save or an apply fails, and after a reload: marked as not saved, with
+  **Discard changes** beside them. Passwords, keys, the fixed position and **Allow direct access** are never put back
+- The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
+  Stopped; what is open without a password shows in red also on a closed group
+- Home's **Webserver** box groups the stacks into Running and Stopped, by radio; its **System** box folds in four
+  sections, and a closed **Health** still shows a problem
+- Ctrl-C or a dropped SSH connection: an install is rolled back, and an uninstall that removes files finishes. Ctrl-C
+  during a build, update or test also ends the step that runs
+- A power cut right after a build or the install of a binary no longer leaves empty program files, and one right after a
+  settings save no longer undoes it
+- On a full or read-only disk a stop still works or says why it cannot, and **Save configuration** says that it failed
+- A stack's Settings saved while no radio could run it were gone once the radio was there; the save is now refused, with
+  the link to Add Hardware
+- An emptied number, port or frequency in a stack's Settings means its default again; before, it was saved empty, and
+  the next start could fail on it
+- After saving the +20 dBm permission the page stays on the radio you saved it for, also on a box with two radios
+- Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
+- Reticulum's airtime limits take only a number above 0 up to 100; the node did not start with `1,0` or `5 %`
+- A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it
+- The RF logs of Meshtastic and MeshCore decode more: the default channel with any modem preset, a node with a damaged
+  settings file, and return paths with 2- or 3-byte hashes
+- The MeshCore chat node writes to the SD card only what changed, no longer everything every 30 s
+- All stacks stay at the versions of 0.17.3
 
 ## 0.17.3
 
