@@ -73,8 +73,23 @@ polkit.addRule(function(action, subject) {
 NETWORKRULE
 ```
 
-- From 0.13.x, with the steps under 0.14.0: before a stack's first start, in `~/loraham-pi-control`, run
-  `mkdir -p state/<rid>` and move its state/meshtasticd, meshcore, meshcore-webui, openhop or graywolf folder there.
+Updating from 0.13.x, with the steps under 0.14.0: before their first start, and with them stopped, move the data of
+Meshtastic, MeshCore and Graywolf into the folder of the radio each one runs on; without that they start with empty
+data. The example has Meshtastic and MeshCore on radio r2 and Graywolf on r1: put in your own radios and leave out the
+lines of stacks you do not have.
+
+```bash
+cd ~/loraham-pi-control      # or the folder you installed LHPC into
+mkdir -p state/r1 state/r2
+mv -T state/meshtasticd state/r2/meshtasticd            # Meshtastic
+mv -T state/meshcore state/r2/meshcore                  # MeshCore, and the next two
+mv -T state/meshcore-webui state/r2/meshcore-webui
+mv -T state/openhop state/r2/openhop                    # only there if you ran a repeater mode
+mv -T state/graywolf state/r1/graywolf                  # Graywolf
+```
+
+If a line says "Directory not empty", the stack was started already: stop it, look into both folders and keep a copy
+of each before you decide. Never copy one over the other.
 
 ## 0.17.3
 
