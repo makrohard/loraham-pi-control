@@ -53,6 +53,8 @@
 - A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
 - `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
+- Ctrl-C during `lhpc build`, `install`, `update` or `test` also ends the build, test or download step that runs; before,
+  it went on in the background
 
 How to fix
 
