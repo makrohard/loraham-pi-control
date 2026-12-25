@@ -56,7 +56,36 @@ def _channel_hash(name: str, key: bytes) -> int:
     return h & 0xFF
 
 
-def _load_channels(prefs: str) -> list:
+def _config(prefs: str):
+    """The node's saved settings (prefs/config.proto), read in place, never copied; empty when there are none."""
+    cfg = localonly_pb2.LocalConfig()
+    try:
+        with open(os.path.join(prefs, "config.proto"), "rb") as f:
+            cfg.ParseFromString(f.read())
+    except (OSError, ValueError):
+        return localonly_pb2.LocalConfig()
+    return cfg
+
+
+# config.proto's ModemPreset numbers and the names DisplayFormatters::getModemPresetDisplayName gives them in the pinned
+# firmware. It has none for VERY_LONG_SLOW (2).
+_PRESET_NAMES = {
+    0: "LongFast", 1: "LongSlow", 3: "MediumSlow", 4: "MediumFast", 5: "ShortSlow", 6: "ShortFast", 7: "LongMod",
+    8: "ShortTurbo", 9: "LongTurbo", 10: "LiteFast", 11: "LiteSlow", 12: "NarrowFast", 13: "NarrowSlow",
+    14: "TinyFast", 15: "TinySlow", 16: "MediumTurbo"}
+
+
+def _unnamed(cfg) -> str:
+    """The name the firmware hashes for a channel without one: its modem preset's display name (Channels::getName,
+    DisplayFormatters::getModemPresetDisplayName); LongFast, the shipped default, when no LoRa settings are saved."""
+    if not cfg.HasField("lora"):
+        return "LongFast"
+    if not cfg.lora.use_preset:
+        return "Custom"
+    return _PRESET_NAMES.get(cfg.lora.modem_preset, "Invalid")
+
+
+def _load_channels(prefs: str, unnamed: str) -> list:
     path = os.path.join(prefs, "channels.proto")
     try:
         with open(path, "rb") as f:
@@ -71,22 +100,15 @@ def _load_channels(prefs: str) -> list:
         key = _expand_psk(bytes(ch.settings.psk))
         if key is None:
             continue
-        # The firmware hashes the channel NAME; an unnamed primary channel hashes as the
-        # modem preset's name (LongFast on the shipped default), which the bench frame pins.
-        name = ch.settings.name or ("LongFast" if ch.role == channel_pb2.Channel.Role.PRIMARY else "")
-        out.append((name or f"ch{ch.index}", key, _channel_hash(name, key)))
+        name = ch.settings.name or unnamed      # the firmware hashes the channel NAME
+        primary = ch.role == channel_pb2.Channel.Role.PRIMARY
+        label = name if ch.settings.name or primary else f"ch{ch.index}"
+        out.append((label, key, _channel_hash(name, key)))
     return out
 
 
-def _own_key(prefs: str):
-    """The node's own X25519 private key (prefs/config.proto, security.private_key) — read in
-    place, never copied; None when the node has no key yet."""
-    try:
-        with open(os.path.join(prefs, "config.proto"), "rb") as f:
-            cfg = localonly_pb2.LocalConfig()
-            cfg.ParseFromString(f.read())
-    except (OSError, ValueError):
-        return None
+def _own_key(cfg):
+    """The node's own X25519 private key (security.private_key); None when the node has no key yet."""
     priv = bytes(cfg.security.private_key)
     if len(priv) != 32:
         return None
@@ -208,9 +230,10 @@ def _payload_text(obj: dict) -> str:
 
 
 def make_decoder(prefs: str):
-    channels = _load_channels(prefs)
+    cfg = _config(prefs)
+    channels = _load_channels(prefs, _unnamed(cfg))
     own = _own_node(prefs)
-    own_key = _own_key(prefs)
+    own_key = _own_key(cfg)
     pubkeys, names = _node_db(prefs)
 
     def node(v: int) -> str:

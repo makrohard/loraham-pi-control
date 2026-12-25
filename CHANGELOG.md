@@ -57,6 +57,8 @@
   it went on in the background
 - Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
   then joined the node at its next start
+- The RF log of Meshtastic decodes the default channel also with another modem preset than LongFast; before, it said that
+  there is no key
 
 How to fix
 
