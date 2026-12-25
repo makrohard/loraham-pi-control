@@ -77,8 +77,8 @@ def test_a_stopped_stacks_listener_is_red_only_without_a_password(tmp_path, row,
 def test_a_listener_that_nobody_has_seen_is_not_called_listening(tmp_path, row, port, login):
     g = _groups(tmp_path, row, console={**CONSOLE, "unread": True})["stopped"]
     [(_heading, [shown])] = g["radios"]
-    [says] = [*shown["quiet"], *g["risks"]]
-    assert port in says
+    [says], other = (shown["quiet"], g["risks"]) if login else (g["risks"], shown["quiet"])      # red only without a password
+    assert port in says and other == []
     assert ("login" in says, "without a password" in says) == (login, not login)
     assert "still listens" not in says and "may still listen" in shown["listens"]
     assert "unverified" in says or "may" in says
