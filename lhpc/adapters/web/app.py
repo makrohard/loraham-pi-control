@@ -30,6 +30,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
+from functools import wraps
 from html.parser import HTMLParser
 from pathlib import Path as _Path
 from typing import NoReturn
@@ -3820,11 +3821,28 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def _backup_back():
         return redirect(url_for("stacks_overview") + "#controller-backup")
 
+    _restore_lock = threading.Lock()
+
+    def _one_at_a_time(view):
+        """An upload and a restore share the one staged file: a request that comes while another works on it is refused."""
+        @wraps(view)
+        def alone():
+            if not _csrf_ok():
+                abort(400)
+            if not _restore_lock.acquire(blocking=False):
+                flash("Another upload or restore of a backup is still running; this request changed nothing. Try again "
+                      "when it is done.", "err")
+                return _backup_back()
+            try:
+                return view()
+            finally:
+                _restore_lock.release()
+        return alone
+
     @app.post("/backup/upload")
+    @_one_at_a_time
     def backup_upload():
         """Stage the upload in state/backup-upload (0600) and preview the restore without applying it."""
-        if not _csrf_ok():
-            abort(400)
         state = _Path(service.runtime_root) / "state"
         _restores.clear()
         up, password = request.files.get("file"), request.form.get("password", "")
@@ -3852,17 +3870,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return render_template("backup_restore.html", details=r.details, stops=stops, token=token, done=None)
 
     @app.post("/backup/restore")
+    @_one_at_a_time
     def backup_restore():
         """Restore, step 2: the plan shown is applied only with the word `overwrite`, a kept plan and an
         unchanged staged file; Cancel applies nothing. Only the request that took the plan removes the staged file."""
-        if not _csrf_ok():
-            abort(400)
         state = _Path(service.runtime_root) / "state"
         kept = _restores.take(request.form.get("token", ""))
-        if kept is None:                    # a second press too: the first one may still read the staged upload
+        if kept is None:                    # a second press too; a staged upload is then another plan's
             flash("This restore plan is gone: it was used, replaced or too old, or the console was restarted. If you "
-                  "pressed Restore before, that restore may still run or be done. To restore again, upload the file "
-                  "again.", "err")
+                  "pressed Restore before, that restore may be done. To restore again, upload the file again.", "err")
             return _backup_back()
         try:
             if request.form.get("cancel"):

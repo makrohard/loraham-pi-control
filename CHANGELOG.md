@@ -34,8 +34,8 @@
 - A typing error in `config/local.toml`: a browser on another machine is told that the file is unreadable, not that the
   console does not know the address
 - Saving the position source shows its result under the form again, instead of opening the radio daemon's settings
-- Backup: a second press on Restore, or Cancel after it, no longer disturbs the running restore or says that nothing was
-  changed
+- Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
+  or says that nothing was changed
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
   answered "Bad Request" before
 - "No enabled radio in the hardware list": its "configure" link opens the Hardware page

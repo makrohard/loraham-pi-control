@@ -275,9 +275,12 @@ def test_a_restore_step_two_that_is_refused_writes_nothing_and_removes_the_stage
     assert _tree(root) == before and not (root / "state" / sb.UPLOAD).exists()
 
 
-@pytest.mark.parametrize("second", ["restore", "cancel"])
-def test_a_second_press_leaves_a_running_restore_its_file_and_does_not_call_it_undone(staged, monkeypatch, second):
+@pytest.mark.parametrize("second", ["restore", "cancel", "upload"])
+def test_a_running_restore_keeps_its_file_and_is_not_called_undone(staged, monkeypatch, second):
+    """A second press on Restore, Cancel after it, or an upload in another tab."""
     c, token, root, want, _plan, restore = staged
+    file = root / "state" / sb.UPLOAD
+    body = file.read_bytes()
     form = {"_csrf": token, "token": restore, "word": "overwrite", "_slot": "slot-restore"}
     started, go_on, answer = threading.Event(), threading.Event(), []
     real = ControllerService.secrets_restore
@@ -293,13 +296,15 @@ def test_a_second_press_leaves_a_running_restore_its_file_and_does_not_call_it_u
     first.start()
     try:
         assert started.wait(60)
-        r = c.post("/backup/restore", data={**form, "cancel": "1"} if second == "cancel" else form)
-        assert (root / "state" / sb.UPLOAD).exists()
+        r = (_upload(c, token, b"another file") if second == "upload" else
+             c.post("/backup/restore", data={**form, "cancel": "1"} if second == "cancel" else form))
+        assert file.read_bytes() == body
     finally:
         go_on.set()
         first.join(60)
-    _refused_on_the_page(c, r, "that restore may still run or be done")
+    _refused_on_the_page(c, r, "Another upload or restore of a backup is still running")
     assert answer[0].status_code == 200 and _tree(root) == want
+    _planned(c, token, body)                                                 # done: the next upload is taken
 
 
 def test_the_restore_button_is_busy_from_the_first_press(staged):
