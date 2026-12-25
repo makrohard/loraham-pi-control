@@ -52,6 +52,7 @@ def test_the_join_page_names_what_its_tick_opens_and_the_tick_is_off(svc, asked,
     assert not tick.has_attr("checked") and not tick.has_attr("disabled") and doc.by_id("without-login") is None
     assert "Also open LHPC and my opened stacks to this network" in text
     assert "That is LHPC and Graywolf APRS @r1, each with its login" in text
+    assert "The tick opens nothing else" in text and "stays closed" not in text      # an app's own port may be open beside it
     [red] = [e for e in doc.find("div") if "unless-ticked" in (e["class"] or "").split()]
     assert "LHPC does not open itself to Camp" in red.text and ("over SSH" in red.text) is own_ap
 
@@ -170,6 +171,7 @@ def test_home_asks_once_in_a_new_network_and_not_now_opens_nothing(home):
     doc, q = home.see()
     assert f"New network Camp ({CAMP})" in q.text and "No login" not in q.text
     assert "Open LHPC and your opened stacks to it?" in q.text and "LHPC and Graywolf APRS @r1, each with its login" in " ".join(q.text.split())
+    assert "Nothing else is opened." in q.text and "stays closed" not in q.text
     assert home.ask("later").status_code == 302
     doc, q = home.see()
     assert q is None and doc.find("div", **{"data-card": "card-ws"}) and "Not opened to" in doc.text

@@ -103,8 +103,8 @@
           {% else %}
           <input type="checkbox" name="allow_console" value="1" id="open-tick"{% if why_not %} disabled{% endif %}>
           <label for="open-tick">{{ tick }}</label>
-          <p class="muted" id="open-names">{% if why_not %}{{ why_not }}{% else %}That is {{ opens }}, {{ 'each ' if ' and ' in opens }}with its login. What
-            you never opened stays closed, and the networks you opened it to stay allowed.{% endif %}</p>
+          <p class="muted" id="open-names">{% if why_not %}{{ why_not }}{% else %}That is {{ opens }}, {{ 'each ' if ' and ' in opens }}with its login. The
+            tick opens nothing else, and the networks you opened before stay allowed.{% endif %}</p>
           <div class="depnote depnote-bad unless-ticked"><strong>Without the tick LHPC does not open itself to {{ label }}.</strong>
             {% if own_ap %}The access point ends when the join works. Unless the addresses of {{ label }} are allowed already, you then {{ only }}.{% else %}
             Its devices reach LHPC only if their addresses are allowed already.{% endif %}</div>

@@ -5,7 +5,7 @@
   {%- if part == 'body' %}
     <p>Open {{ 'LHPC and your opened stacks' if new_network.lhpc else 'your opened stacks' }} to it?</p>
     <ul><li>{{ new_network.opens }}{% if not new_network.without_login %}, {{ 'each ' if ' and ' in new_network.opens }}with its login{% endif %}</li>
-      <li>What you never opened stays closed. The networks you opened before stay allowed until you remove them.</li></ul>
+      <li>Nothing else is opened. The networks you opened before stay allowed until you remove them.</li></ul>
     {% if new_network.without_login %}<div class="depnote depnote-bad"><strong>No login: everybody
       in this network could open {{ new_network.without_login.values()|join(', ') }}.</strong></div>{% endif %}
   {%- else %}

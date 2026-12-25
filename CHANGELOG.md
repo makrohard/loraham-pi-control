@@ -12,6 +12,8 @@
   shows the settings that nginx really runs
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
   Only what you had opened before opens; what has no certificate login (`no-auth`) is named in red first
+- The answer names what is open: a page without a login when Enable of its radio opens it again, the stack pages after
+  `lhpc webserver disable-remote`, and the networks of a stack page you save
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused
