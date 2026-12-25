@@ -190,6 +190,24 @@ def test_successful_build_stamps_marker_and_is_built_flips(tmp_path, monkeypatch
     assert svc.is_built(comp)
 
 
+def test_a_build_syncs_what_its_steps_wrote_before_it_says_built(tmp_path, monkeypatch):
+    """A power cut after a build must not leave an empty program under a marker that says built: the sync comes
+    after the last step and before the sidecar and the marker."""
+    svc = _svc(tmp_path)
+    comp = _meshcore(svc)
+    marker = svc._lifecycle().source_dir(comp) / comp.build_marker
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    inputs = svc._build_inputs_to_record(comp)
+    assert inputs is not None                                      # this component records a sidecar
+    steps, seen = [], []
+    monkeypatch.setattr(lifecycle_mod, "run_job", lambda runner, **kw: steps.append(kw["name"]) or JobResult(
+        name="b", state=JobState.SUCCEEDED, returncode=0, log_path="", tail=[]))
+    monkeypatch.setattr(lifecycle_mod.os, "sync",
+                        lambda: seen.append((len(steps), Path(inputs[0]).exists(), marker.exists())))
+    assert svc._lifecycle().build(comp, marker_extra=svc._consumed_source_lines(comp), inputs=inputs).ok
+    assert seen == [(len(comp.build_steps), False, False)] and Path(inputs[0]).exists() and marker.exists()
+
+
 def test_rebuild_removes_stale_marker_before_running(tmp_path, monkeypatch):
     # A previously-built tree carries the marker; a re-build that then FAILS must not leave it behind
     # (else is_built would keep reporting the now-broken tree as built).

@@ -401,6 +401,9 @@ def run(spec: dict) -> None:
             # the marker exists: on failure, cancellation or unsafe termination above,
             # this line is never reached and the marker stays absent.
             if marker_path and spec.get("marker_text"):
+                # What the steps wrote (the program itself is their last file) goes to disk before anything
+                # says "built": a power cut after the marker would else leave an empty program under it.
+                os.sync()
                 try:
                     # The build-input sidecar first (a crash in between leaves NOT built,
                     # never built-and-unrecorded), then the marker.

@@ -313,6 +313,20 @@ def test_a_detached_build_records_its_inputs_before_the_marker(tmp_path):
     assert side.read_text() == spec["inputs_text"]
 
 
+def test_a_detached_build_syncs_what_its_steps_wrote_before_it_says_built(tmp_path, monkeypatch):
+    """A power cut after a build must not leave an empty program under a marker that says built: the sync comes
+    after the last step and before the sidecar and the marker."""
+    program = tmp_path / "program"
+    spec, marker = _marker_spec(tmp_path, steps=[{"argv": ["touch", str(program)]}])
+    side = marker.parent / "bin" / ".lhpc-build-inputs"
+    side.parent.mkdir(parents=True, exist_ok=True)
+    spec["inputs_path"], spec["inputs_text"] = str(side), "asset meshcore_host " + "0" * 64 + "\n"
+    seen = []
+    monkeypatch.setattr(blr.os, "sync", lambda: seen.append((program.exists(), side.exists(), marker.exists())))
+    blr.run(spec)
+    assert seen == [(True, False, False)] and side.exists() and marker.exists()
+
+
 def test_an_unwritable_build_input_sidecar_leaves_no_marker(tmp_path):
     """Sidecar first, then the marker: when the sidecar cannot be written the build must read NOT
     built (no marker), never built-and-unrecorded."""
