@@ -123,6 +123,7 @@
   most they looked like any other button
 - Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
   stored stack passwords have the same eye, and their copy button is always called "copy"
+- The hint in the password field before joining a Wi-Fi is no longer cut off
 
 How to fix
 

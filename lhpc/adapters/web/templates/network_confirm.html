@@ -92,7 +92,7 @@
           <input type="hidden" name="card" value="{{ card }}">
           {% if not uuid %}
             <p><label for="network-join-psk">Wi-Fi password</label>
-            {{ pwfield("network-join-psk", "psk", {"autocomplete": "off", "placeholder": "leave empty for an open network"}) }}</p>
+            {{ pwfield("network-join-psk", "psk", {"size": 24, "autocomplete": "off", "placeholder": "empty = open network"}) }}</p>
           {% endif %}
           {% set tick = 'Also open ' ~ ('LHPC and my opened stacks' if lhpc or not opens else 'my opened stacks') ~ ' to this network' %}
           {% set only = 'get in only at the box itself, over a cable, over SSH, or when ' ~ label ~ ' is gone' %}

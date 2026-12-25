@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from lhpc.core import ap_switch
+from lhpc.core.service_base import ActionResult
+from lhpc.core.services import ControllerService
+
 BACKUP = "/stacks/controller/menu/controller-backup"
 
 
@@ -45,6 +49,23 @@ def test_the_eye_stands_inside_its_field(flask_page, width):
         assert box["y"] - 1 <= eye["y"] and eye["y"] + eye["height"] <= box["y"] + box["height"] + 1, (id_, box, eye)
         if width == 390:
             assert min(eye["width"], eye["height"]) >= 44, (id_, eye)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_hint_in_the_join_password_field_is_not_cut(flask_page, monkeypatch, width):
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(ap_switch, "actions", lambda svc: {"connect"})
+    monkeypatch.setattr(ControllerService, "network_connect", lambda self, **kw: ActionResult(True, "Join 'Club'?", data={}))
+    page, _posts = flask_page(path=BACKUP, run_posts=True, context_options={"viewport": {"width": width, "height": 900}})
+    with page.expect_navigation():
+        page.evaluate("""() => { const f = document.querySelector('input[name=_csrf]').form; f.action = '/network/connect';
+                                 f.innerHTML = f.querySelector('input[name=_csrf]').outerHTML + '<input name="ssid" value="Club">';
+                                 HTMLFormElement.prototype.submit.call(f); }""")
+    needs, has = page.locator("#network-join-psk").evaluate("""e => {
+        const s = getComputedStyle(e), c = document.createElement('canvas').getContext('2d'); c.font = s.font;
+        const beside = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'];   // clientWidth: not the same in every Chrome
+        return [c.measureText(e.placeholder).width, beside.reduce((room, k) => room - parseFloat(s[k]), e.offsetWidth)]; }""")
+    assert 0 < needs <= has
 
 
 def test_without_scripts_the_field_is_a_plain_hidden_one(flask_page):
