@@ -126,26 +126,23 @@ def test_the_cadence_is_unchanged_when_a_task_fails(tmp_path, monkeypatch, ap_bo
     assert network_watch_pass(svc) == expected
 
 
-@pytest.mark.wallclock("no clock seam in lhpc.core.maintenance: failing() ages the record by time.time()")
 def test_a_record_that_stops_being_written_is_shown_failing(tmp_path, monkeypatch, web, caplog):
     """A pass whose task fails and whose record cannot be written leaves the last record on disk;
     once that record is older than three pass intervals, doctor and the dashboard say it is no
     longer current, from the same row, instead of showing its old success."""
-    import json
     import time
+    from types import SimpleNamespace
 
     from lhpc.core import maintenance, runtime_fs
+
+    def up_for(seconds):                                          # the box's running time, as the record counts it
+        monkeypatch.setattr(maintenance, "time",
+                            SimpleNamespace(**{**vars(time), "monotonic": lambda: float(seconds)}))
     svc = _svc(tmp_path)
+    up_for(7200)
     network_watch_pass(svc)                                       # a pass that succeeds
-    rec = tmp_path / "state" / "maintenance.json"
-    old = time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                        time.gmtime(time.time() - 1200))          # 20 min > 3 × 300 s
-    data = json.loads(rec.read_text())
-    for e in data["tasks"].values():
-        for k in ("last_success", "last_failure"):
-            if k in e:
-                e[k]["at"] = old                                  # ...written that long ago
-    rec.write_text(json.dumps(data))
+    old = maintenance.read(svc._paths)[1]["crl-refresh"]["last_success"]["at"]
+    up_for(7200 + 1200)                                           # 20 min later, > 3 × 300 s
 
     def refused(*a, **k):
         raise OSError("read-only file system")
