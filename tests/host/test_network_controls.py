@@ -1042,6 +1042,17 @@ def test_a_record_without_the_answer_opens_nothing_without_a_login(tmp_path, mon
     assert json.loads(svc._net_outcome_path().read_text())["without_login"] == []
 
 
+def test_a_ticked_join_leaves_a_console_closed_that_was_never_opened(tmp_path, monkeypatch):
+    """Only the page was opened to a network; the access point's tick alone opens such a console."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, LOGIN, LOGIN)
+    config.save_webserver_config(svc._paths, bind="127.0.0.1", remote_exposed=False)
+    nginx_fixture.runs_saved(svc)
+    _pend(svc, allow_console=True)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    assert _opened(svc, page) == [False, True] and not svc.config().webserver.remote_exposed
+
+
 @pytest.mark.parametrize("tick, named, starts", [(True, [], False), (True, ["console"], False), (True, ["console", "PAGE"], True),
                                                  (False, [], True)])
 def test_a_join_is_refused_when_more_has_no_login_than_its_question_named(tmp_path, monkeypatch, tick, named, starts):
