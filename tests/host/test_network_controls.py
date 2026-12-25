@@ -1072,9 +1072,12 @@ def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, mo
     _answered(svc)
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
     svc._net_view_invalidate()
-    shown = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    shown = page.by_id("controller-network").text
     assert said in shown and "Allowed from there" not in shown and ("without a login:" in shown) is bool(commands)
     assert ("is let in at the next Apply" in shown) is not bool(commands)            # the firewall's step names its own way
+    box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
+    assert box.has_class("depnote-warn") and page.present("network-fw-apply") is bool(commands)
 
 
 @pytest.mark.parametrize("console, opened", [(LOGIN, [True, False]), ("no-auth", [False, False])])
