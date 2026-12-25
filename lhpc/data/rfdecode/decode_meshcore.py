@@ -29,6 +29,7 @@ try:
     from openhop_core.protocol.crypto import CryptoUtils
     from openhop_core.protocol.identity import Identity, LocalIdentity
     from openhop_core.protocol.packet import Packet
+    from openhop_core.protocol.packet_utils import PathUtils
     from openhop_core.protocol.utils import (
         decode_appdata,
         derive_channel_hash,
@@ -135,14 +136,17 @@ def _response(plain: bytes) -> str:
 
 
 def _path_return(plain: bytes) -> str:
-    """path_len(1) path… extra_type(1) extra… — the return path a node sends back."""
+    """path_len(1) path… extra_type(1) extra… — the return path a node sends back. path_len is encoded: the
+    size of a hop's hash (1 to 3 bytes) above the number of hops."""
     if not plain:
         return "empty path"
-    n = plain[0]
-    hops = " ".join(f"{b:02x}" for b in plain[1:1 + n])
-    rest = plain[1 + n:]
+    size, end = PathUtils.get_path_hash_size(plain[0]), 1 + PathUtils.get_path_byte_len(plain[0])
+    if len(plain) < end:
+        return "path cut short"
+    path, rest = bytes(plain[1:end]), plain[end:]
+    hops = " ".join(path[i:i + size].hex() for i in range(0, len(path), size))
     extra = f" extra type 0x{rest[0]:02x} {_printable(rest[1:])}".rstrip() if rest else ""
-    return _proto.clean(f"path {n} hop(s) {hops or '-'}{extra}")
+    return _proto.clean(f"path {PathUtils.get_path_hash_count(plain[0])} hop(s) {hops or '-'}{extra}")
 
 
 def _anon_request(plain: bytes) -> str:
