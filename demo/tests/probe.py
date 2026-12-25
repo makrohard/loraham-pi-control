@@ -375,8 +375,9 @@ try:
         "power: the confirmed reboot is simulated, the demo box unchanged"
     # Update of a stack built from source: the list starts on "As installed" and names the version type
     _src = next(s.id for s in svc.stacks() if svc.is_installed(s.id) and svc.stack_lane(s.id) == "")
-    _upd = " ".join(_action(op="update", target=_src).get_data(as_text=True).split())
-    assert "As installed (Known working)</option>" in _upd, ("update: the installed version type", _src, _upd[_upd.find("Version to install"):][:300])
+    _upd = htmlq.parse(_action(op="update", target=_src).get_data(as_text=True))
+    _on = [" ".join(o.text.split()) for o in _upd.within(_upd.find("select", name="source")[0]).find("option") if o.has_attr("selected")]
+    assert _on == ["As installed (Known working)"], ("update: the installed version type", _src, _on)
     R["radio_targets"] = "Start/Stop/Restart daemon (r1) act on r1 only; a refused start keeps its band"
     # P0 PARITY (PLAN-DEMO2): box H's own texts (PARITY-DEMO-v1 row #; class A rows only, no box-specific data) on the
     # demo's rendered pages while daemon@r1, kiss@r1 and graywolf@r1 run. It runs in every Pages workflow, so a later
