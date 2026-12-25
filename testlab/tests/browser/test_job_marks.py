@@ -19,8 +19,41 @@ _HMAC = {"kind": "hmac", "run_id": "c" * 32, "label": "HMAC enable on meshcom", 
 _ROW = "#stackrow-kiss > summary .col-status"
 
 
+# `asksOut`: the page's /api/tasks requests whose answer it has not handled yet (one task after the answer's JSON is
+# read or could not be read).
+_ACTED = """window.asksOut = 0;
+const ask = window.fetch, json = Response.prototype.json;
+window.fetch = function (url) {
+  if (url === "/api/tasks") window.asksOut += 1;
+  return ask.apply(window, arguments);
+};
+Response.prototype.json = function () {
+  const read = json.call(this);
+  const acted = () => {
+    const next = new MessageChannel();
+    next.port1.onmessage = () => { window.asksOut -= 1; };
+    next.port2.postMessage(0);
+  };
+  if (this.url.endsWith("/api/tasks")) read.then(acted, acted);
+  return read;
+};"""
+
+
+def _handled(page):
+    """Returns once the page has handled the answer of every /api/tasks request it sent."""
+    page.wait_for_function("() => window.asksOut === 0")
+
+
+def _advance(page, ms):
+    """Moves the page's clock. The page arms its next poll when it has handled an answer: a clock moved while one is out
+    moves past nothing, and that poll never comes."""
+    _handled(page)
+    page.clock.run_for(ms)
+
+
 def _open(flask_page, feed):
-    page, _posts = flask_page(path="/stacks", installed=("kiss",))       # the faked task feed marks kiss's row
+    # the faked task feed marks kiss's row
+    page, _posts = flask_page(path="/stacks", installed=("kiss",), init_script=_ACTED)
     now = page.evaluate("() => Date.now()") / 1000      # the real time, in SECONDS (Python Playwright's unit)
     page.clock.install(time=now - 60)    # a minute back: a busy runner's stall cannot put the pause below in the past
     page.clock.pause_at(now + 1)          # paused: only the test moves the page's time
@@ -52,7 +85,7 @@ def test_a_stacks_tasks_mark_its_row_and_cards_and_follow_the_one_poll(flask_pag
     page.evaluate("() => { const p = document.createElement('p'); p.setAttribute('data-stack', 'kiss@r3');"
                   " document.querySelector('.stacklist').appendChild(p); }")         # a Home card's host
     feed["tasks"] = [_INSTALL, _BUILD]
-    page.clock.run_for(2000)                                                          # the next (fast) poll
+    _advance(page, 2000)                                                              # the next (fast) poll
     _wait_marks(page, _ROW, ["⏳ install", "⏳ build"])                                # two tasks, two marks
     _wait_marks(page, "[data-stack='kiss@r3']", ["⏳ install", "⏳ build"])          # matched by its stack part
     page.click("#stackrow-kiss > summary")                                            # the lazy body arrives
@@ -61,7 +94,7 @@ def test_a_stacks_tasks_mark_its_row_and_cards_and_follow_the_one_poll(flask_pag
     assert page.get_attribute(".jobruns [data-task='job-build-kiss.log'] a", "href") == \
         "/logs/loraham-kiss-tnc?job=build-kiss.log"
     feed["tasks"] = [dict(_INSTALL, state="failed"), _BUILD]
-    page.clock.run_for(2000)
+    _advance(page, 2000)
     _wait_marks(page, _ROW, ["install failed", "⏳ build"])                           # running -> failed: its text
     assert _marks(page, _ROW)[0][1] == "badge badge-failed"
     _wait_marks(page, ".jobruns[data-jobs-for='kiss']", ["⏳ build running (loraham-kiss-tnc) — open log"])
@@ -69,7 +102,7 @@ def test_a_stacks_tasks_mark_its_row_and_cards_and_follow_the_one_poll(flask_pag
     page.click("#task-banner > [data-key='job-install-kiss.log'] .ti-close")        # dismissed: gone at once
     _wait_marks(page, _ROW, ["⏳ build"])                                             # (one tick, no clock advance)
     feed["tasks"] = [dict(_BUILD, state="done")]
-    page.clock.run_for(2000)
+    _advance(page, 2000)
     _wait_marks(page, _ROW, [])                                                       # done: gone
     _wait_marks(page, ".jobruns[data-jobs-for='kiss']", [])
 
@@ -90,7 +123,8 @@ def test_a_server_rendered_job_line_meets_its_feed_item_once_and_a_line_without_
     page.click("#stackrow-kiss > summary")
     page.click("#stackrow-meshcom > summary")
     page.wait_for_selector(".jobruns[data-jobs-for='meshcom'] > p", state="attached")       # in the DOM
-    page.clock.run_for(2000)                                                          # a poll after both bodies
+    _advance(page, 2000)                                                              # a poll after both bodies
+    _handled(page)
     _wait_marks(page, ".jobruns[data-jobs-for='kiss']", ["⏳ build running (loraham-kiss-tnc) — open log"])
     lines = page.locator(".jobruns[data-jobs-for='meshcom'] > p")
     assert lines.all_text_contents() == ["⏳ hmac-apply running (meshcom) — open log"]
@@ -113,10 +147,11 @@ def test_a_lazy_bodys_job_line_newer_than_the_last_reply_stays_until_a_reply_sen
     page.wait_for_selector(line, state="attached", timeout=15000)      # (lhpc:bodyloaded ran in the insert's task)
     assert page.locator(line).count() == 1                              # kept: the old snapshot does not prune
     feed["tasks"] = [_BUILD]
-    page.clock.run_for(15000)                                           # the next (slow) poll lists it: one line
+    _advance(page, 15000)                                               # the next (slow) poll lists it: one line
+    _handled(page)
     _wait_marks(page, ".jobruns[data-jobs-for='kiss']", ["⏳ build running (loraham-kiss-tnc) — open log"])
     feed["tasks"] = []
-    page.clock.run_for(2000)                                            # a later reply without it: gone
+    _advance(page, 2000)                                                # a later reply without it: gone
     _wait_marks(page, ".jobruns[data-jobs-for='kiss']", [])
 
 
@@ -132,20 +167,20 @@ def _flowing(flask_page, feed, hold):
             held.append((route, body))
         else:
             route.fulfill(status=200, content_type="application/json", body=body)
-    page, _posts = flask_page(path="/stacks", installed=("kiss",))
+    page, _posts = flask_page(path="/stacks", installed=("kiss",), init_script=_ACTED)
     page.clock.install()
     page.route("**/api/tasks", answer)
     page.route("**/api/tasks/dismiss", lambda route: (feed["tasks"].remove(feed["dismiss"]), route.fulfill(
         status=200, content_type="application/json", body="{}")))
     with page.expect_response(lambda r: r.url.endswith("/api/tasks")):
         page.reload()                                                   # reply 1
-    _frames(page)                                                       # (its next poll is scheduled)
+    _handled(page)                                                      # (its next poll is scheduled)
     return page, gets, held
 
 
 def _hold_next(page, held):
     with page.expect_request(lambda r: r.url.endswith("/api/tasks")):
-        page.clock.run_for(15000)                                       # the next (slow) poll goes out, held
+        _advance(page, 15000)                                           # the next (slow) poll goes out, held
     page.evaluate("() => 1")                                            # (its route handler has run)
     assert len(held) >= 1
 
@@ -171,11 +206,11 @@ def test_a_reply_to_a_get_sent_before_a_lazy_body_arrived_leaves_its_job_line(fl
     route, body = held[0]
     with page.expect_response(lambda r: r.url.endswith("/api/tasks")):
         route.fulfill(status=200, content_type="application/json", body=body)   # the older reply: no job
-    _frames(page)
+    _handled(page)
     assert page.locator(line).count() == 1                              # kept
     with page.expect_response(lambda r: r.url.endswith("/api/tasks") and gets["n"] == 3):
-        page.clock.run_for(15000)                                       # a GET sent after the body: decides
-    _frames(page)
+        _advance(page, 15000)                                           # a GET sent after the body: decides
+    _handled(page)
     assert page.locator(line).count() == 0
 
 
@@ -200,7 +235,7 @@ def test_a_dismiss_while_a_poll_is_out_drops_that_older_reply_and_polls_once_mor
     route, body = held[1]
     with page.expect_response(lambda r: r.url.endswith("/api/tasks")):
         route.fulfill(status=200, content_type="application/json", body=body)   # the fresh reply: nothing left
-    _frames(page)
+    _handled(page)
     assert _marks(page, _ROW) == [] and gets["n"] == 3
 
 
@@ -214,9 +249,9 @@ def test_a_failed_poll_after_a_dismiss_does_not_drop_the_next_good_reply(flask_p
     page.click("#task-banner > [data-key='job-install-kiss.log'] .ti-close")
     _wait_marks(page, _ROW, [])
     held[0][0].fulfill(status=200, content_type="application/json", body="not json")   # that GET fails (catch)
-    _frames(page)
+    _handled(page)
     feed["tasks"] = [_BUILD]
-    page.clock.run_for(15000)                                           # the next (slow) poll: its reply renders
+    _advance(page, 15000)                                               # the next (slow) poll: its reply renders
     _wait_marks(page, _ROW, ["⏳ build"])
     _frames(page)
     assert gets["n"] == 3                                               # it was not dropped for a refetch
@@ -261,7 +296,7 @@ def test_a_real_home_card_of_the_stack_is_marked_and_another_stacks_card_is_not(
     hmac = {"kind": "hmac", "run_id": "d" * 32, "label": "HMAC enable on meshcom", "state": "running",
             "href": "/stacks/meshcom/hmac/enable", "stack": "meshcom", "op": "HMAC enable"}
     feed = {"tasks": [job, hmac]}
-    page, _posts = flask_page(path="/", cmdlines=table)
+    page, _posts = flask_page(path="/", cmdlines=table, init_script=_ACTED)
     now = page.evaluate("() => Date.now()") / 1000      # the real time, in SECONDS (Python Playwright's unit)
     page.clock.install(time=now - 60)    # a minute back: a busy runner's stall cannot put the pause below in the past
     page.clock.pause_at(now + 1)          # paused: only the test moves the page's time
@@ -273,10 +308,10 @@ def test_a_real_home_card_of_the_stack_is_marked_and_another_stacks_card_is_not(
     _wait_marks(page, card, ["⏳ install", "⏳ HMAC enable"])
     assert _marks(page, 'summary[data-stack="meshcore@r3"]') == []
     feed["tasks"] = [dict(job, state="failed"), hmac]
-    page.clock.run_for(2000)
+    _advance(page, 2000)
     _wait_marks(page, card, ["install failed", "⏳ HMAC enable"])        # it updates
     feed["tasks"] = []
-    page.clock.run_for(2000)
+    _advance(page, 2000)
     _wait_marks(page, card, [])                                         # and disappears
     feed["tasks"] = [job, hmac]
     page.goto(page.url.rsplit("/", 1)[0] + "/stacks")
@@ -301,24 +336,6 @@ def test_the_script_shows_a_failed_start_red_and_the_dismiss_of_a_finished_one(f
                    "r2": [row + "done", False], "b2": [row + "done", True]}
 
 
-# `asksOut`: the page's /api/tasks requests whose answer it has not handled yet (one task after the answer's JSON is read).
-_ACTED = """window.asksOut = 0;
-const ask = window.fetch, json = Response.prototype.json;
-window.fetch = function (url) {
-  if (url === "/api/tasks") window.asksOut += 1;
-  return ask.apply(window, arguments);
-};
-Response.prototype.json = function () {
-  const read = json.call(this);
-  if (this.url.endsWith("/api/tasks")) read.then(() => {
-    const next = new MessageChannel();
-    next.port1.onmessage = () => { window.asksOut -= 1; };
-    next.port2.postMessage(0);
-  });
-  return read;
-};"""
-
-
 def _reloads(flask_page, path):
     """`path` with an empty feed and a paused clock: (page, feed, the page loads from now on, poll). `poll` moves the
     page to its next poll and returns once the answer was handled."""
@@ -331,16 +348,15 @@ def _reloads(flask_page, path):
         status=200, content_type="application/json", body=json.dumps({"tasks": feed["tasks"]})))
     with page.expect_response("**/api/tasks"):
         page.reload()
-    handled = "() => window.asksOut === 0"
-    page.wait_for_function(handled)
+    _handled(page)
     loads = []
     page.on("request", lambda r: loads.append(r) if r.is_navigation_request() else None)
 
     def poll():
-        page.wait_for_function(handled)                 # also the first request of a page that was just loaded
+        _handled(page)                                  # also the first request of a page that was just loaded
         with page.expect_response("**/api/tasks"):
-            page.clock.run_for(_POLL)
-        page.wait_for_function(handled)
+            _advance(page, _POLL)
+        _handled(page)
     return page, feed, loads, poll
 
 
@@ -353,6 +369,6 @@ def test_an_ended_start_reloads_apps_and_an_own_page_once_and_not_while_a_field_
     assert loads == []
     page.evaluate("() => document.activeElement.blur()")
     with page.expect_navigation():
-        page.clock.run_for(_POLL)
+        _advance(page, _POLL)
     poll()
     assert len(loads) == 1                                                  # once per attempt
