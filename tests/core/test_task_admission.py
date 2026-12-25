@@ -6,11 +6,13 @@ root contends on the same flock."""
 
 
 import contextlib
+import errno
+import os
 import threading
 import time
 import pytest
 from pathlib import Path
-from lhpc.core import reslock, updater_units
+from lhpc.core import reslock, runtime_fs, updater_units
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -282,6 +284,33 @@ def test_a_task_blocked_by_a_job_being_started_keeps_its_retry_text(held_as, ask
     svc, _since = held_as("web-job", "daemon")
     said = _refusal(ask(svc))
     assert "task is starting right now" in said and "running since" not in said, said
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EROFS], ids=["full", "read-only"])
+@pytest.mark.parametrize("ask", BLOCKED.values(), ids=BLOCKED)
+def test_a_task_whose_lock_the_disk_refuses_says_why(tmp_path, monkeypatch, ask, code):
+    """No holder is named: nobody holds the lock."""
+    svc = _svc(tmp_path)
+
+    def fails(*_a, **_k):
+        raise OSError(code, os.strerror(code))
+    monkeypatch.setattr(runtime_fs, "write_marker" if code == errno.ENOSPC else "open_lock", fails)
+    answer = ask(svc)
+    if isinstance(answer, tuple):
+        assert answer[0] is None and answer[1] in ("blocked", "admission_blocked"), answer
+        said = answer[2]
+    else:
+        assert not answer.ok and "lock-failed" in answer.data.values(), answer
+        said = answer.summary
+    assert os.strerror(code) in said and "right now" not in said, said
+
+
+def test_another_lock_that_the_disk_refuses_is_not_called_the_task_lock(tmp_path):
+    """Its callers have their own answer for it."""
+    svc = _svc(tmp_path)
+    (tmp_path / "state" / "locks" / "stack.daemon.lock").mkdir(parents=True)
+    with pytest.raises(reslock.LockOpenError, match="stack.daemon"), contextlib.ExitStack() as stack:
+        svc._acquire_key(stack, "stack.daemon", "start", "daemon")
 
 
 def test_a_task_blocked_by_a_lock_without_a_record_keeps_its_retry_text(held_as):

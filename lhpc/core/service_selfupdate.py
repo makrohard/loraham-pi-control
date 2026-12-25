@@ -1192,6 +1192,7 @@ class SelfUpdateOpsMixin:
         import contextlib
 
         from . import reslock
+        from .service_base import AdmissionRefused, admission_refusal
         with contextlib.ExitStack() as adm:
             try:
                 self._admit_raw(adm, "self-update-helper")
@@ -1200,6 +1201,8 @@ class SelfUpdateOpsMixin:
                                     "update helper will retry on the next request."), data={"contended": True},
                                     details=["  nothing to run here — the update helper takes the "
                                              "next request; click Update again in a moment"])
+            except AdmissionRefused as refused:
+                return admission_refusal(refused)
             return self._self_update_run_service_locked()
 
     def _self_update_run_service_locked(self) -> ActionResult:
@@ -1625,6 +1628,9 @@ class SelfUpdateOpsMixin:
                 done = res
             return done
         except AdmissionRefused as refused:
+            if refused.tag == "lock-failed":             # a full or read-only disk: the repair is run again
+                return ActionResult(False, f"Unit repair could not finish: {refused.reason}",
+                                    next_commands=["lhpc self-update --repair-integration"])
             return admission_refusal(refused)
         except reslock.ResourceBusy as busy:
             return ActionResult(False, f"Nothing was repaired: {busy.message('a task is starting right now')}.",

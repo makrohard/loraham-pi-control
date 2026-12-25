@@ -39,6 +39,8 @@
   traceback from `lhpc config`
 - The same for the forms of the web server, its certificates, the web proxies, the firewall, the hardware list and the
   daemon's values, and for a backup's download
+- The same for Start, Restart, Install, Build, Update and the other jobs: they say that the disk refuses the task lock,
+  instead of an internal error on the page
 - A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it; before,
   only after a restart of the stack
 - A refused change of the GPS source names the stop command for MeshCom, MeshCore and Sideband too

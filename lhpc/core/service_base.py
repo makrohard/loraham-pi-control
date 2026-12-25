@@ -89,8 +89,9 @@ class _SwitchReplace(Exception):
 
 class AdmissionRefused(Exception):
     """Raised (on the FRESH/outermost acquire) by the task-admission guard when a controller
-    self-update or uninstall is pending/in progress. Carries a human reason + a `data` tag; ops catch
-    it and convert to a typed refusal `ActionResult`. Nested (reentrant) acquires never raise it."""
+    self-update or uninstall is pending/in progress, or when its lock cannot be opened or written.
+    Carries a human reason + a `data` tag; ops catch it and convert to a typed refusal `ActionResult`.
+    Nested (reentrant) acquires never raise it."""
 
     def __init__(self, reason: str, tag: str = "admission_blocked"):
         super().__init__(reason)
@@ -108,6 +109,8 @@ _ADMISSION_NOTHING = {
     "power-pending": "  nothing to run here — a reboot or shutdown is pending in this boot: wait "
                      "for it; a stale or unreadable marker named above is deleted by hand, then "
                      "retry",
+    "lock-failed": "  nothing to run here — the disk is full or read-only, or the lock's file or folder "
+                   "(state/locks) is not writable: the box's operator fixes that, then retries",
 }
 
 

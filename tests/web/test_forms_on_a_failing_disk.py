@@ -25,7 +25,11 @@ FORMS = [
     ("/stacks/daemon/daemon-params", {"radio": "r1", "dp_SF": "9"}),
     ("/stacks/daemon/daemon-params/apply", {"radio": "r1", "dp_SF": "9"}),
     ("/backup/download", {}),
+    ("/auto-install/ack", {}),
 ]
+FORMS += [("/action", {"op": op, "target": "daemon", "confirmed": "yes", "confirm_text": "daemon"})
+          for op in ("install", "update", "build", "test", "clean", "uninstall")]
+FORMS += [("/action", {"op": op, "target": "daemon@r1", "confirmed": "yes"}) for op in ("start", "restart")]
 CASES = [(url, fields, code) for url, fields in FORMS for code in (errno.ENOSPC, errno.EROFS)]
 CASES.append(("/webserver/reset", {"confirm_phrase": "reset"}, errno.ENOSPC))
 CASES.append(("/hardware/enabled", {"rid": "r2", "enabled": "off"}, errno.EROFS))      # the list has its own writer
@@ -65,10 +69,13 @@ def _settings(root):
     return {p: p.read_bytes() for p in (root / "config").rglob("*.toml")}
 
 
-@pytest.mark.parametrize("url, fields, code", CASES, ids=[f"{url}-{errno.errorcode[code]}" for url, _f, code in CASES])
+@pytest.mark.parametrize("url, fields, code", CASES, ids=[f"{url} {f.get('op', '')}-{errno.errorcode[code]}" for url, f, code in CASES])
 def test_a_form_says_why_nothing_was_saved(tmp_path, client, csrf, monkeypatch, url, fields, code):
     token = csrf(client)
     before = _settings(tmp_path)
+    monkeypatch.setattr(ControllerService, "is_installed", lambda *_a, **_k: True)              # for the daemon's start
+    monkeypatch.setattr(ControllerService, "start_readiness", lambda *_a, **_k: ([], []))
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda *_a, **_k: {"block": [], "warn": []})
     _broken(monkeypatch, code)
     r = client.post(url, data={"_csrf": token, **fields})
     with client.session_transaction() as s:
