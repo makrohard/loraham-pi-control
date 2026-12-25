@@ -24,7 +24,7 @@
           <tr><th>Ports you opened</th><td>{% for r in firewall_view.open_ports if r.on and r is not ssh_row %}<span class="pill{{ ' pill-bad' if r is anywhere_row }}">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
           <tr><th>Access point</th><td>{% if firewall_view.ap.enabled %}rules on — {{ firewall_view.ap.interface or 'wlan0' }} / {{ firewall_view.ap.cidr }}
             {% else %}<span class="muted">rules off</span>{% endif %}</td></tr>
-          {% if groups.other %}<tr><th>Other page ports</th><td>{% for p in groups.other %}<span class="pill">{{ p.proto }}/{{ p.port }}</span> {% endfor %}</td></tr>{% endif %}
+          {% if groups.other %}<tr><th>Other page ports</th><td>{% for p in groups.other %}<span class="pill">{{ p.proto }}/{{ p.port }} @ {{ p.addr }}</span> {% endfor %}</td></tr>{% endif %}
         </table>
         {% for c in firewall_view.port_conflicts %}<p class="depnote depnote-warn">{{ c }}</p>{% endfor %}
         </div>
