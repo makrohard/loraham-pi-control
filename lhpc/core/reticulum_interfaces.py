@@ -87,7 +87,7 @@ def airtime_problem(values, empty_ok: bool) -> str:
         try:
             validators.percent(text, field=name)
         except validators.ValidationError as exc:
-            return f"{exc}. Save a number, or empty the field for its default ({_CONFIG_HINT})"
+            return f"{exc}. Save a number, or save it empty for its default ({_CONFIG_HINT})"
     return ""
 
 

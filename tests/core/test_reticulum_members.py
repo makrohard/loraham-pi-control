@@ -469,6 +469,16 @@ def test_a_members_own_internet_rows_are_never_judged(box):
     assert "failed" in {w.status for w in box.svc.write_config_files("reticulum", inst=r2)}
 
 
+@pytest.mark.parametrize(("rid", "text", "joins"), [("r1", "", False), ("r4", "5 %", False), ("r4", "", True)])
+def test_a_members_unusable_airtime_limit_leaves_that_member_out_and_is_named(box, rid, text, joins):
+    """r1 is on the direct driver, r4 on the daemon: its interface takes an empty limit as its own default."""
+    with (box.root / "config" / "stacks" / f"reticulum@{rid}.toml").open("a") as f:
+        f.write(f'member_of = "r2"\nfile_airtime_limit_long = "{text}"\n')
+    res = _start(box, "r2")
+    assert res.ok and _sections(box) == ["[[LoRa r2]]"] + [f"[[LoRa {rid}]]"] * joins
+    assert joins or any(rid in d and "airtime_limit_long" in d for d in res.details), res.details
+
+
 def test_a_live_daemon_members_settings_the_interface_refuses_are_never_saved_or_reloaded(box):
     # save_refusal on the daemon member r4 (the check is the daemon interface's; the spi member's reload is below)
     from lhpc.core import reticulum_members

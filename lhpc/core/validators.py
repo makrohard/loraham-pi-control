@@ -409,7 +409,6 @@ def sync_word(value, *, field: str = "sync word") -> str:
     return s
 
 
-# Named validators selectable from the manifest via a param's `validator` field.
 def percent(value, *, field: str = "value") -> str:
     """A percentage above 0 up to 100, read with float() as Reticulum's LoRa interface reads its airtime limits, and
     returned as typed: whatever the interface takes (.5, 5e-1) reaches it unchanged."""
@@ -423,6 +422,7 @@ def percent(value, *, field: str = "value") -> str:
     return s
 
 
+# Named validators selectable from the manifest via a param's `validator` field.
 _NAMED = {
     "callsign": callsign,
     "freq": freq,
