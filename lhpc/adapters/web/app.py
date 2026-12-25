@@ -2206,6 +2206,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         confirmed = request.form.get("confirmed") == "yes"
         back = redirect(url_for("stacks_overview", open="network")
                         + "#controller-network")
+        if (op in ("connect", "ap", "ap-on") and request.form.get("allow_console") == "1" and _changed_since(
+                "shown_opens", _open_network.tick(service, op != "connect")["opens"], "What the tick opens", "the button")):
+            return back
         if op == "scan":
             res = service.network_scan()
             flash(res.summary, "ok" if res.ok else "warn")
@@ -3722,6 +3725,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         cidr, back = request.form.get("cidr", ""), url_for("dashboard")
         if request.form.get("answer") == "open":
+            if _changed_since("shown_opens", _open_network.tick(service)["opens"], "What opens there", "Open"):
+                return redirect(back)
             return _apply_answer(_open_network.open_to(service, cidr, request.form.get("without_login", "").split(), **_apply_opts()), back)
         res = _open_network.not_now(service, cidr)
         flash(res.summary, "ok" if res.ok else "warn")

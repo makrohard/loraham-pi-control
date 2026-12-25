@@ -78,8 +78,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   tick stands in a red box that names what everybody in that Wi-Fi could open; Home names it in red above **Open**.
   Ticked or answered with **Open**, that network is added to all of it and applied as above, without the Webserver
   page's confirm phrase; an allow-list that would become public is refused. Else nothing is added, and what already lets
-  that network in stays open. When something more has lost its login since the question, nothing is changed: LHPC says
-  what, and you answer again. A stack page that loses it while the box joins stays closed there, and the panel names it.
+  that network in stays open. When something more would open now than the question named, or something more has lost its
+  login since, nothing is changed: LHPC says so, and you answer again. A stack page that loses it while the box joins stays closed there, and the panel names it.
   Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. While its
   switch is on, the box is back within about a minute after a lost WLAN or a failed join (wrong password, network gone), on

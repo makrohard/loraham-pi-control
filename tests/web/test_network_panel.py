@@ -159,7 +159,7 @@ def ask(panel, csrf, monkeypatch):
                 done.append(kw)
                 return refused or ActionResult(True, "switching")
             return ActionResult(True, "Switch the access point on?", data={
-                "restart": False, "own": True, "make": True, "ssid": "shack-pc", "url": "https://10.42.0.1:8443",
+                "restart": False, "own": True, "make": True, "opens": "LHPC", "ssid": "shack-pc", "url": "https://10.42.0.1:8443",
                 "cards": [{"device": "wlan0", "label": "free"}], "cuts": {}, **plan})
         monkeypatch.setattr(ControllerService, "network_ap_now", ap_now)
         panel(_view(devices=[_row("wifi", "wlan0")]))
@@ -410,7 +410,7 @@ def test_off_while_it_waits_asks_when_the_box_could_be_gone_later(switched):
 
 
 def test_the_first_on_asks_for_name_and_password_and_says_a_refusal_there(panel, switched):
-    switched.answers = {"on": {"make": True, "own": True, "ssid": "shack-pc", "cards": [], "cuts": {}}}
+    switched.answers = {"on": {"make": True, "own": True, "opens": "LHPC", "ssid": "shack-pc", "cards": [], "cuts": {}}}
     doc = parse(switched("ap-on").get_data(as_text=True))
     assert {"ssid", "psk"} <= set(_inputs(doc)) and "Nothing is cut" in doc.text and [a for _, a, _ in switched.calls] == [False]
     assert "Yes, switch it on" in [b.text for b in doc.find("button")] and "How to get back" not in doc.text

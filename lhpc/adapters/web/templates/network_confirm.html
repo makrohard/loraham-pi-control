@@ -65,6 +65,7 @@
                 allow console from the access point</label>
             {% endif %}
           </div>
+          <input type="hidden" name="shown_opens" value="{{ plan.opens }}">
           {% if plan.without_login %}
             {{ no_login(plan.without_login, 'on this access point', 'allow console from the access point', plan.allow_console,
                         'you may then reach the console only at the box itself', plan.why_not) }}
@@ -94,6 +95,7 @@
           <input type="hidden" name="ssid" value="{{ ssid }}">
           <input type="hidden" name="uuid" value="{{ uuid }}">
           <input type="hidden" name="card" value="{{ card }}">
+          <input type="hidden" name="shown_opens" value="{{ opens }}">
           {% if hidden %}<input type="hidden" name="hidden" value="1">{% endif %}
           {% if not uuid %}
             <p><label for="network-join-psk">Wi-Fi password</label>

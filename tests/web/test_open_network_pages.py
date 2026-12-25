@@ -42,6 +42,51 @@ def asked(svc, web, csrf):
     return ask
 
 
+def _opens_meshcore_too(paths):
+    """Another window opens MeshCore's page, which has a login, to the home network."""
+    config.save_stackweb_config(paths, "meshcore@r2", port=8455, mode="lan", access_mode="auth-everywhere", allowed_cidrs=[HOME])
+
+
+@pytest.fixture
+def answered(svc, asked, web, csrf, monkeypatch):
+    """Asks on the page of `op`, lets `meanwhile` happen and says yes there: (was it started, the page that comes)."""
+    monkeypatch.setattr(ap_switch.net_devices, "choice", lambda view, for_ap: [{"device": "wlan0", "label": "Wi-Fi"}])
+
+    def answer(op, ticked=True, meanwhile=lambda: None):
+        name, started = {"connect": "network_connect", "ap": "network_ap_now"}[op], []
+        plan = getattr(svc, name)
+        monkeypatch.setattr(svc, name, lambda *a, **k: (started.append(k) or ActionResult(True, "started")) if k.get("apply") else plan(*a, **k))
+        doc, _tick, _text = asked(op, ssid="Camp")
+        sent = {e["name"]: e["value"] or "" for e in doc.find("input") if e["type"] == "hidden"}
+        meanwhile()
+        c = web(service_factory=lambda: svc)
+        said = c.post(f"/network/{op}", data={**sent, "_csrf": csrf(c), "confirmed": "yes", **({"allow_console": "1"} if ticked else {})},
+                      follow_redirects=True).get_data(as_text=True)
+        return bool(started), said
+    return answer
+
+
+@pytest.mark.parametrize("op", ["connect", "ap"])
+@pytest.mark.parametrize("ticked, changed", [(True, True), (True, False), (False, True)],
+                         ids=["ticked", "ticked, nothing changed", "not ticked"])
+def test_an_old_question_does_not_open_a_page_that_it_did_not_name(svc, answered, op, ticked, changed):
+    _page_open(svc, "auth-everywhere")
+    nginx_fixture.console_open(svc, HOME)
+
+    def meanwhile():
+        _opens_meshcore_too(svc._paths)
+        nginx_fixture.runs_saved(svc)
+        svc._invalidate_config()
+    started, said = answered(op, ticked, meanwhile if changed else lambda: None)
+    assert started is not (ticked and changed)
+    assert ("What the tick opens changed after this page was opened" in said) is (ticked and changed)
+
+
+def test_the_first_access_points_tick_works_on_a_box_that_never_had_an_apply(svc, answered):
+    assert open_network.tick(svc, first=True)["opens"] != open_network.tick(svc)["opens"]
+    assert answered("ap")[0]
+
+
 @pytest.mark.parametrize("own_ap", [True, False], ids=["on the access point's card", "beside it"])
 def test_the_join_page_names_what_its_tick_opens_and_the_tick_is_off(svc, asked, monkeypatch, own_ap):
     monkeypatch.setattr(svc, "network_supported", lambda: own_ap)
@@ -155,6 +200,10 @@ def home(tmp_path, monkeypatch, web, csrf):
             if apply:
                 box.apply()
 
+        def opens_meshcore_too(self):
+            _opens_meshcore_too(box.paths)
+            box.apply()
+
         def see(self):
             """(the page, the question or None)"""
             doc = parse(self.c.get("/").get_data(as_text=True))
@@ -192,6 +241,15 @@ def test_home_asks_once_in_a_new_network_and_not_now_opens_nothing(home):
     doc, q = home.see()
     assert q is None and doc.find("div", **{"data-card": "card-ws"}) and "Not opened to" in doc.text
     assert home.camp() == 0
+
+
+def test_open_in_an_old_window_opens_nothing_that_its_question_did_not_name(home):
+    old = home.form()
+    home.opens_meshcore_too()
+    home.c.post("/new-network", data={**old, "answer": "open"})
+    doc, q = home.see()
+    assert q and "What opens there changed after this page was opened" in doc.text and home.camp() == 0
+    assert "MeshCore" in q.text and home.ask("open").status_code == 302 and home.camp() == 3
 
 
 def test_open_lets_the_network_in_and_home_does_not_ask_again_when_it_is_removed(home):
