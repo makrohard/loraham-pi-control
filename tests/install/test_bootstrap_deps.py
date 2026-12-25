@@ -207,8 +207,9 @@ def _fakebin(tmp_path, *, no_sudo=False):
     # Wi-Fi: the section derives presence, device pick AND default-route classification from ONE
     # `nmcli -t -f DEVICE,TYPE device` call plus `ip -o route show default`. The fakes make BOTH fully
     # deterministic on any host: FAKE_NM_DEVS is the whole device table ("dev:type" lines), and
-    # FAKE_DEFROUTE_DEV names the default-route device (unset -> NO default route). Other nmcli calls
-    # keep the old no-op (no active connection -> `connection modify` skipped); other `ip` calls pass
+    # FAKE_DEFROUTE_DEV names the default-route device (unset -> NO default route). FAKE_NM_ACTIVE is the
+    # active-connection table ("name:dev" lines, unset -> none, so `connection modify` is skipped) and
+    # FAKE_NM_FAIL the nmcli verb that fails (modify, reapply); other `ip` calls pass
     # through to the real binary. iw is a no-op unless FAKE_IW_FAIL (drives the live-apply failure
     # path). The section's file write is redirected by WIFI_PSAVE_CONF (set in _run) to a temp path;
     # the persistent write goes through a same-dir temp (sudo mktemp) that the fake tee writes for real
@@ -217,6 +218,11 @@ def _fakebin(tmp_path, *, no_sudo=False):
                '  [ -n "${FAKE_NM_DEVS:-}" ] && printf "%s\\n" "$FAKE_NM_DEVS"\n'
                '  exit 0\n'
                'fi\n'
+               'if [ "$3 $4 $5" = "NAME,DEVICE connection show" ]; then\n'
+               '  [ -n "${FAKE_NM_ACTIVE:-}" ] && printf "%s\\n" "$FAKE_NM_ACTIVE"\n'
+               '  exit 0\n'
+               'fi\n'
+               '[ "$2" != "${FAKE_NM_FAIL:-}" ] || exit 1\n'
                'exit 0\n')
     w("ip", 'if [ "$1" = "-o" ] && [ "$2" = "route" ] && [ "$3" = "show" ] && [ "$4" = "default" ]; then\n'
             '  [ -n "${FAKE_DEFROUTE_DEV:-}" ] && echo "default via 192.168.1.1 dev $FAKE_DEFROUTE_DEV proto dhcp metric 100"\n'
@@ -832,16 +838,46 @@ _WIFI_ON = dict(nm_devs="wlan0:wifi\neth0:ethernet", defroute_dev="wlan0")
 
 def test_wifi_default_disables_powersave_with_warning_and_revert(tmp_path):
     # DEFAULT (no flag), install over Wi-Fi (default route via a TYPE=wifi device): disable power-save
-    # via one NetworkManager drop-in, report the write on its own, and print the exact revert.
+    # via a NetworkManager drop-in, report the write on its own, and print the exact revert.
     r, _cfg, _apt, _um = _run(tmp_path, ["--spi-mode", "skip"], **_WIFI_ON)
     assert r.returncode == 0, r.stderr
     conf = tmp_path / "wifi-nopowersave.conf"
     assert "Wi-Fi: DISABLING power-save on wlan0" in r.stdout
     assert "persistent config written" in r.stdout                       # write reported on its own
-    assert "REVERT:" in r.stdout and "systemctl restart NetworkManager" in r.stdout
+    assert _revert_commands(r.stdout) == [["sudo", "rm", str(conf)]]     # no active connection: the file is all
     assert conf.exists() and "wifi.powersave = 2" in conf.read_text()
     # the same-dir temp is atomically renamed away, never left behind
     assert not list(tmp_path.glob(".wifi-nopowersave.*"))
+
+
+def _revert_commands(stdout):
+    """The commands of the printed REVERT line as bash runs them, `sudo` only noting its words; [] without such a line."""
+    lines = [ln.partition("REVERT (then reboot): ")[2] for ln in stdout.splitlines() if "REVERT" in ln]
+    assert len(lines) <= 1, lines
+    note = 'sudo() { printf "%s\\t" sudo "$@"; echo; }\n'
+    return [cmd.split("\t")[:-1] for ln in lines
+            for cmd in subprocess.run(["bash", "-c", note + ln], capture_output=True, text=True, check=True).stdout.splitlines()]
+
+
+@pytest.mark.parametrize("fail, conf_refused, reverts", [
+    (None, False, ["file", "connection"]),
+    ("reapply", False, ["file", "connection"]),     # the profile holds the value although it is not live yet
+    ("modify", False, ["file"]),                    # nmcli refused: the connection is as it was
+    (None, True, ["connection"]),                   # the drop-in was refused (a symlink), the profile was changed
+    ("modify", True, []),                           # nothing changed, nothing to revert
+])
+def test_wifi_revert_names_what_was_changed(tmp_path, fail, conf_refused, reverts):
+    # A value in the connection wins over the drop-in: removing the file alone would leave power-save off.
+    conf = tmp_path / "wifi-nopowersave.conf"
+    if conf_refused:
+        conf.symlink_to(tmp_path / "elsewhere")
+    name = "Dad's $HOME Wi-Fi"                      # pasted into a shell, it must stay this one name
+    r, _cfg, _apt, _um = _run(tmp_path, ["--spi-mode", "skip"], **_WIFI_ON, extra_env={
+        "FAKE_NM_ACTIVE": f"lan:eth0\n{name}:wlan0", "FAKE_NM_FAIL": fail or ""})
+    assert r.returncode == 0, r.stderr
+    undo = {"file": ["sudo", "rm", str(conf)],
+            "connection": ["sudo", "nmcli", "connection", "modify", name, "wifi.powersave", "default"]}
+    assert _revert_commands(r.stdout) == [undo[k] for k in reverts]
 
 
 def test_wifi_no_wifi_device_nothing_to_do(tmp_path):
@@ -968,7 +1004,7 @@ def test_wifi_flag_and_disable_logic_present_in_generated_script():
     text = _BOOTSTRAP.read_text()
     assert "--keep-wifi-powersave" in text
     assert "wifi.powersave = 2" in text
-    assert "REVERT:" in text and "wifi-nopowersave.conf" in text
+    assert "REVERT (then reboot):" in text and "wifi-nopowersave.conf" in text
     # Live-claim honesty: starts unproven, and the NM path must REAPPLY the device — a profile
     # modify alone does not change the active connection.
     assert "_live_ok=0" in text and "_live_ok=1" not in text.split("_live_ok=0")[0]
