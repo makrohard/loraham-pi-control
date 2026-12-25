@@ -1062,6 +1062,15 @@ def test_forget_of_a_network_that_is_not_in_use_asks_when_it_is_the_last_with_au
     assert not asks or (asked.data["ask"] and svc.network_forget(CLUB).ok and CLUB not in nm.profiles)         # and after a yes
 
 
+def test_forget_goes_by_what_is_set_now_and_not_by_the_view_of_the_page_before(pc):
+    """The view is kept for some seconds; Auto-join can be switched off in the desktop's settings meanwhile."""
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB], nm.on = "yes", {"connection.id": "Club", AUTO: "yes"}, ""
+    _fresh(svc)
+    nm.profiles[HOME][AUTO] = "no"
+    assert "No other network" in "".join(svc.network_forget(CLUB, ask=True).details)
+
+
 @pytest.mark.parametrize("mute", [set(), {"details"}], ids=["described", "not described"])
 @pytest.mark.parametrize("club, says", [("no", "No other network that this box can join has Auto-join on"),
                                         ("yes", "NetworkManager does not tell whether the box joins another network by itself")])
@@ -2274,13 +2283,14 @@ def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, join
     assert (ap_switch.BACK in asked) is waits
 
 
-@pytest.mark.parametrize("auto, mute, sure", [("yes", {"details"}, False), ("no", {"details"}, True), ("no", set(), True)],
-                         ids=["Auto-join on, not described", "off, not described", "off, described"])
-def test_a_join_says_that_no_other_network_is_joined_only_when_that_is_known(pc, auto, mute, sure):
+@pytest.mark.parametrize("auto, mute, join, sure", [("yes", {"details"}, "Field", False), ("no", {"details"}, "Field", True), ("no", set(), "Field", True),
+                                                    ("yes", {"details"}, "HomeWiFi", True)],
+                         ids=["Auto-join on, not described", "off, not described", "off, described", "the one to join, not described"])
+def test_a_join_says_that_no_other_network_is_joined_only_when_that_is_known(pc, auto, mute, join, sure):
     svc, nm, _ = pc
     nm.profiles[HOME][AUTO], nm.on, nm.mute = auto, HOME, mute
     _fresh(svc)
-    [said] = [line for line in svc.network_connect(ssid="Field").details if "if the join fails" in line or "[fails]" in line]
+    [said] = [line for line in svc.network_connect(**({"ssid": join} if join == "Field" else {"uuid": HOME})).details if "if the join fails" in line or "[fails]" in line]
     assert said.startswith("  [warn]") and ("it joins no other network by itself" in said, "which NetworkManager does not tell" in said) == (sure, not sure)
 
 
@@ -2291,6 +2301,16 @@ def test_the_boxs_own_access_point_is_back_after_a_restart_so_off_asks_nothing(p
     assert _fresh(svc)["ap_auto"]
     asked = svc.network_ap_off()
     assert asked.ok and asked.data["runs"] is False and not asked.data["warns"] and "by itself: once" not in " ".join(asked.details)
+
+
+def test_a_failed_start_leaves_lhpc_ap_on_its_card_and_switched_on(pc):
+    """It is the way in after a restart, and the start moved nothing of it."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.on, nm.ups = HOME, ["fails"]
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True).ok and not _helper(svc)["ok"]
+    assert (nm.profiles[HOTSPOT]["connection.interface-name"], nm.profiles[HOTSPOT][AUTO]) == (CARD, "yes")
 
 
 def test_an_access_point_whose_profile_names_no_card_waits(pc):

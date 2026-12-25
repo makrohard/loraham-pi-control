@@ -206,7 +206,8 @@ def test_the_question_says_how_to_get_back(panel, csrf, monkeypatch, joins, says
         True, "Start?", data={"restart": False, "cuts": {"network": "HomeWiFi", "joins": joins}}))
     panel(_view(**HOME, mode="client"))
     asked = " ".join(parse(panel.client.post("/network/ap", data={"_csrf": csrf(panel.client)}).get_data(as_text=True)).text.split())
-    assert "How to get back" in asked and says in asked and never not in asked
+    assert "How to get back On the Network panel: join a network, or switch the access point off" in asked
+    assert says in asked and never not in asked
 
 
 def test_the_answer_switches_with_the_given_name_and_password(panel, ask):
