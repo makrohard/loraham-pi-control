@@ -1,6 +1,7 @@
 """What one dashboard render reads: the radio list and the model table are parsed once per file text, never once
-per read (one render read them ~470 and ~527 times), and a changed file is seen on the very next read; /proc is
-scanned for daemon processes once per request (one render scanned it once per radio card and once more)."""
+per read (one render reads each hundreds of times), the models are built once per text too, and a changed file is
+seen on the very next read; /proc is scanned for daemon processes once per request (one render scanned it once per
+radio card and once more)."""
 from __future__ import annotations
 
 import os
@@ -70,16 +71,54 @@ def test_a_same_size_rewrite_under_the_old_timestamp_is_seen_on_the_next_render(
     assert "(r3, 868 MHz)" not in client.get("/").get_data(as_text=True)
 
 
-def test_each_model_table_read_is_its_own_and_a_change_to_one_never_reaches_the_next():
+def test_two_dashboard_renders_build_each_radio_model_at_most_once(dash, monkeypatch):
+    client, _listed = dash
+    built: list = []
+    real = radio_models.RadioModel
+
+    def counting(*a, **k):
+        built.append(a[0])
+        return real(*a, **k)
+    monkeypatch.setattr(radio_models, "RadioModel", counting)
+    for _ in range(2):
+        assert client.get("/").status_code == 200
+    assert len(built) == len(set(built)), f"{len(built)} models built for {len(set(built))} in the table"
+
+
+def test_a_change_to_one_model_table_read_never_reaches_the_next():
     first = radio_models.load()
     usb_model = next(m for m in first.values() if m.usb)
     pinned = next(m for m in first.values() if any(v.pins for v in m.variants))
-    keep = (usb_model.usb["vid"], dict(pinned.variants[0].pins))
-    usb_model.usb["vid"] = "ffff"                          # a caller changes what it was given
-    pinned.variants[0].pins.clear()
+    with pytest.raises(TypeError):
+        usb_model.usb["vid"] = "ffff"
+    with pytest.raises(TypeError):
+        pinned.variants[0].pins["cs"] = 1
     first.pop(usb_model.id)
-    second = radio_models.load()
-    assert (second[usb_model.id].usb["vid"], dict(second[pinned.id].variants[0].pins)) == keep
+    assert usb_model.id in radio_models.load()
+
+
+def test_a_rewritten_model_table_is_seen_on_the_next_read_and_a_bad_one_refused_every_time(tmp_path):
+    """Each rewrite keeps the file's inode, size and mtime: only its text tells that it changed."""
+    good = radio_models.TABLE.read_text(encoding="utf-8")
+    table = tmp_path / "models.toml"
+    table.write_text(good, encoding="utf-8")
+    before = os.stat(table)
+
+    def rewrite(text):
+        with open(table, "r+", encoding="utf-8") as f:
+            f.write(text)
+        os.utime(table, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = os.stat(table)
+        assert (after.st_ino, after.st_size, after.st_mtime_ns) == (before.st_ino, before.st_size, before.st_mtime_ns)
+    short = radio_models.load(table)["loraham"].short
+    rewrite(good.replace(f'short = "{short}"', f'short = "{short[::-1]}"'))
+    assert radio_models.load(table)["loraham"].short == short[::-1] != short
+    rewrite(good.replace('transport = "spi"', 'transport = "spy"', 1))
+    for _ in range(2):
+        with pytest.raises(radio_models.ModelError, match="transport"):
+            radio_models.load(table)
+    rewrite(good)
+    assert radio_models.load(table)["loraham"].short == short
 
 
 def test_the_save_checks_run_with_the_callers_models_on_every_read():

@@ -16,6 +16,7 @@ import grp
 import os
 import re
 import stat
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -146,7 +147,7 @@ def _usb_ids(model) -> tuple:
     """(vid, pid, product or "") of a USB model row; UsbTableError for any other value."""
     where = f"model {getattr(model, 'id', '?')!r}"
     usb = getattr(model, "usb", None)
-    if type(usb) is not dict:
+    if not isinstance(usb, Mapping):
         raise UsbTableError(f"{where}: not a USB model")
     if set(usb) - {"vid", "pid", "product"}:
         raise UsbTableError(f"{where}: usb holds a key other than vid, pid, product")

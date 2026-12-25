@@ -9,8 +9,10 @@ from __future__ import annotations
 import functools
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from . import known_bands
 
@@ -40,7 +42,7 @@ class Variant:
     key: str
     preset: str
     band: str              # "" = either band
-    pins: dict
+    pins: Mapping
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class RadioModel:
     power_default_dbm: int
     high_power_switch: bool
     variants: tuple
-    usb: dict | None = None
+    usb: Mapping | None = None
     power_max_dbm: int | None = None      # a raised POWER top (Meshstick 22), None = the chip range
 
     def variant(self, key: str) -> Variant:
@@ -62,23 +64,22 @@ class RadioModel:
 
 
 def load(path: Path = TABLE) -> dict:
-    """{id: RadioModel} in table order; ModelError on the first row outside the schema. Every call builds its own
-    models from the parsed rows, so nothing a caller holds is shared with another."""
+    """{id: RadioModel} in table order, a dict of the caller's own; ModelError on the first row outside the schema."""
+    return dict(_models(path.read_text(encoding="utf-8")))
+
+
+@functools.lru_cache(maxsize=2)
+def _models(text: str) -> dict:
+    """The table's models, built and checked once per text: one page render reads the table hundreds of times. A
+    changed file is a different text, so nothing is ever stale. Callers share the models, so their `usb` and `pins`
+    are read-only."""
     models = {}
-    for row in _rows(path.read_text(encoding="utf-8")):
+    for row in tomllib.loads(text).get("model", []):
         model = _model(row)
         if model.id in models:
             raise ModelError(f"duplicate model id {model.id!r}")
         models[model.id] = model
     return models
-
-
-@functools.lru_cache(maxsize=2)
-def _rows(text: str) -> tuple:
-    """The table's rows, parsed once per text: one dashboard render reads the table hundreds of times. A changed file
-    is a different text, so nothing is ever stale. The rows are never handed out: `_model` only reads them and copies
-    what it keeps."""
-    return tuple(tomllib.loads(text).get("model", []))
 
 
 def _model(row: dict) -> RadioModel:
@@ -112,12 +113,8 @@ def _model(row: dict) -> RadioModel:
     need(bool(variants), "variant", "is required")
     need(len({v.key for v in variants}) == len(variants), "variant", "keys must differ")
     return RadioModel(row["id"], row["label"], row["short"], row["transport"], row["chip"], tuple(bands),
-                      row["power_default_dbm"], row["high_power_switch"], variants, _copy(usb), top)
-
-
-def _copy(table):
-    """A sub-table the model keeps, as its own dict (the parsed rows are shared by every load)."""
-    return None if table is None else dict(table)
+                      row["power_default_dbm"], row["high_power_switch"], variants,
+                      usb and MappingProxyType(usb), top)
 
 
 def _variant(v: dict, where: str, bands: list, transport: str = "spi") -> Variant:
@@ -139,4 +136,4 @@ def _variant(v: dict, where: str, bands: list, transport: str = "spi") -> Varian
         elif not 0 <= pin <= 27:
             raise ModelError(f"{where}: variant {v['key']!r} pin {name}={pin!r}: a pin is one of "
                              f"{', '.join(PIN_FIELDS)} on a BCM line 0-27")
-    return Variant(v["key"], v["preset"], v.get("band", ""), dict(pins))
+    return Variant(v["key"], v["preset"], v.get("band", ""), MappingProxyType(pins))

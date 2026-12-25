@@ -103,6 +103,7 @@
   instead of stopping with "Could not get lock"
 - Home's System box folds in four sections; a folded line still shows a health problem and the time, network and GNSS
   pills
+- Home, the Hardware pages and an opened stack need about a quarter less computing time to show
 
 How to fix
 
