@@ -516,17 +516,27 @@ def _two_real_steps(monkeypatch, tmp_path, sig: str):
     return out
 
 
-def test_ctrl_c_during_the_venv_sync_is_taken_after_its_last_step(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("sig", ["INT", "HUP"])
+def test_ctrl_c_during_the_venv_sync_is_taken_after_its_last_step(monkeypatch, tmp_path, capsys, sig):
     """Ctrl-C while pip runs: both steps run to their end (a step would go on alone, and the console is started on
-    the venv again), one line says so, then the interrupt takes its usual way out."""
+    the venv again), one line says so, then the interrupt takes its usual way out. A hang-up that has a handler (a
+    dropped connection that takes Ctrl-C's way out) is held back the same way."""
     import signal
     from lhpc.core.probes.backends import RealCommandRunner
-    out, before = _two_real_steps(monkeypatch, tmp_path, "INT"), signal.getsignal(signal.SIGINT)
-    with pytest.raises(KeyboardInterrupt):
-        selfupdate.venv_sync(RealCommandRunner(), sys.executable, tmp_path, 60.0)
-    assert out.read_text() == "one\ntwo\n"                  # read at the moment the interrupt left venv_sync
-    assert "finishing" in capsys.readouterr().err
-    assert signal.getsignal(signal.SIGINT) is before
+
+    def way_out(_signum, _frame):
+        raise KeyboardInterrupt
+    signum = getattr(signal, "SIG" + sig)
+    before = signal.signal(signum, way_out) if sig == "HUP" else signal.getsignal(signum)
+    try:
+        out = _two_real_steps(monkeypatch, tmp_path, sig)
+        with pytest.raises(KeyboardInterrupt):
+            selfupdate.venv_sync(RealCommandRunner(), sys.executable, tmp_path, 60.0)
+        assert out.read_text() == "one\ntwo\n"              # read at the moment the interrupt left venv_sync
+        assert "finishing" in capsys.readouterr().err
+        assert signal.getsignal(signum) is (way_out if sig == "HUP" else before)
+    finally:
+        signal.signal(signum, before)
 
 
 def test_an_ignored_ctrl_c_stays_ignored_during_the_venv_sync(monkeypatch, tmp_path):
