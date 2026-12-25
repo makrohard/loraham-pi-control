@@ -396,13 +396,13 @@ def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
 
 
 def warnings(details: list) -> str:
-    """The red warnings of a question, for its yes to carry back."""
-    return " ".join(line.strip() for line in details if "[warn]" in line)
+    """The red warnings of a question and what brings the box back, for its yes to carry back."""
+    return " ".join(line.strip() for line in details if "[warn]" in line or "[then]" in line)
 
 
 def warns_anew(details: list, warned: str) -> bool:
-    """Whether a question has a red warning now that is not in `warned`, those that were answered with yes."""
-    return any("[warn]" in line and line.strip() not in warned for line in details)
+    """Whether a question warns now of something else than `warned`, which was answered with yes."""
+    return "[warn]" in (now := warnings(details)) and now != warned
 
 
 def on_warning(view: dict) -> str:

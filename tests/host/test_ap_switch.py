@@ -2062,6 +2062,24 @@ def test_a_yes_to_forget_counts_for_the_warnings_that_were_shown(pc, change, say
         assert svc.network_forget(HOME, warned=ap_switch.warnings(res.details)).ok and HOME not in nm.profiles
 
 
+@pytest.mark.parametrize("asks", ["forget", "reboot"])
+def test_a_yes_does_not_count_when_the_way_back_that_was_named_is_gone(pc, asks):
+    """On HomeWiFi without Auto-join; Club has it and is named as the way back, until its Auto-join goes off too."""
+    svc, nm, _ = pc
+    nm.on, nm.profiles[HOME][AUTO] = HOME, "no"
+    nm.profiles[CLUB] = {**nm.profiles[HOME], "connection.id": "Club", AUTO: "yes"}
+    _console(svc, "192.168.7.0/24")
+
+    def question():
+        _fresh(svc)
+        return (svc.network_forget(HOME, ask=True) if asks == "forget" else svc.power_action("reboot")).details
+    shown = ap_switch.warnings(question())
+    assert "Club is in range" in shown and not ap_switch.warns_anew(question(), shown)
+    nm.profiles[CLUB][AUTO] = "no"
+    assert ap_switch.warns_anew(question(), shown)
+    assert asks == "reboot" or (svc.network_forget(HOME, warned=shown).data.get("ask") and HOME in nm.profiles)
+
+
 @pytest.mark.parametrize("stuck", [False, True])
 def test_a_join_that_cannot_start_removes_the_network_it_stored(pc, monkeypatch, stuck):
     svc, nm, _ = pc

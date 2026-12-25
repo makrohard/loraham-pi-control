@@ -415,9 +415,8 @@ class NetworkOpsMixin:
         self._net_scan_cache = (rows, time.monotonic())
         self._net_view_invalidate()
         if not rows and not card and self._nm_active().get("name") == ap:
-            # While the card HOSTS the AP the radio cannot survey other channels —
-            # the scan sees only itself (fresh and cached alike). Manual entry is the
-            # commissioning path; say so instead of a bare "found 0".
+            # While the card HOSTS the AP the radio cannot survey other channels: the scan sees only itself (fresh and
+            # cached alike). Manual entry is the commissioning path; say so instead of a bare "found 0".
             return ActionResult(True, "found 0 networks — scanning is limited while this "
                                       "box runs its own AP; enter the network name below")
         return ActionResult(True, f"found {len(rows)} network(s)")
@@ -762,10 +761,9 @@ class NetworkOpsMixin:
 
     def _net_certificate_note(self, ip: str) -> str:
         """Reissue the server certificate for the saved names and `ip`, when one is missing from it. What came of it."""
-        # Reissue the server cert for the new SANs BEFORE the apply serves it. Fail-soft
-        # (same contract as _expose_add_san_and_reissue): a missing CA must not undo the
-        # console extension — the operator just keeps the by-name cert warning. It never
-        # fails silently: `cert_note` goes into the outcome's message.
+        # Reissue the server cert for the new SANs BEFORE the apply serves it. Fail-soft (same contract as
+        # _expose_add_san_and_reissue): a missing CA must not undo the console extension: the operator just keeps the by-name
+        # cert warning. It never fails silently: `cert_note` goes into the outcome's message.
         cert_note = ""
         try:
             from . import config as _cfgmod
@@ -885,7 +883,9 @@ class NetworkOpsMixin:
                 return asked
             rc, _out, cerr = self._nmcli(["connection", "delete", uuid])
             self._net_view_invalidate()
-            return ActionResult(False, f"forget failed: {cerr.strip()[:200]}") if rc != 0 else ActionResult(True, ". ".join(filter(None, [f"forgot '{target['name']}'", open_network.kept(self)])))
+            if rc != 0:
+                return ActionResult(False, f"forget failed: {cerr.strip()[:200]}")
+            return ActionResult(True, ". ".join(filter(None, [f"forgot '{target['name']}'", open_network.kept(self)])))
 
     @invalidates_snapshot
     def network_autojoin(self, uuid: str, on: bool, ask: bool = False) -> ActionResult:
