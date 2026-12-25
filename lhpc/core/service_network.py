@@ -903,7 +903,7 @@ class NetworkOpsMixin:
                     if net_devices.only_connection(self.network_view()["devices"], act["device"], set()) else "")
             return ActionResult(True, f"Forget '{target['name']}'?", data={"ask": True}, details=[
                 "  [warn] the box uses this network now: the connection ends, and its password is deleted",
-                *([f"  [warn] {then}"] if then else [])])
+                *(f"  [warn] {what}" for what in (then, open_network.kept(self)) if what)])
         stack, err = self._net_op_lock("network-forget", target["name"])
         if err:
             return ActionResult(False, f"Cannot forget: {err}")
@@ -912,7 +912,7 @@ class NetworkOpsMixin:
             if rc != 0:
                 return ActionResult(False, f"forget failed: {cerr.strip()[:200]}")
             self._net_view_invalidate()
-            return ActionResult(True, f"forgot '{target['name']}'")
+            return ActionResult(True, ". ".join(filter(None, [f"forgot '{target['name']}'", open_network.kept(self)])))
 
     @invalidates_snapshot
     def network_autojoin(self, uuid: str, on: bool, ask: bool = False) -> ActionResult:

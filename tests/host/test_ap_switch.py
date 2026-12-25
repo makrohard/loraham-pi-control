@@ -1164,6 +1164,19 @@ def test_forget_asks_only_for_the_network_in_use(pc):
     assert svc.network_forget(HOME, ask=True).ok and list(nm.profiles) == [HOTSPOT]
 
 
+@pytest.mark.parametrize("console, page, says", [
+    (["192.168.1.0/24"], ["192.168.1.7/32"], True), (["192.168.1.7/32"], ["192.168.1.0/24"], True),
+    (["192.168.1.7/32"], ["192.168.1.7/32"], False)], ids=["the console", "a stack page", "only a device"])
+def test_forget_says_that_the_allowed_cidrs_keep_the_networks_addresses(pc, console, page, says):
+    """In the answer, and before it in the question: the network in use may be the way to this page."""
+    svc, nm, _ = pc
+    _shared_with(svc, *console, page=page)
+    asked, done = svc.network_forget(HOME, ask=True), svc.network_forget(HOME)
+    assert asked.data["ask"] and done.ok and HOME not in nm.profiles
+    assert ["Allowed CIDRs" in text for text in ("\n".join(asked.details), done.summary)] == [says, says]
+    assert svc.config().webserver.allowed_cidrs == tuple(console)
+
+
 def test_a_scan_on_a_pc_leaves_out_its_own_access_point(pc):
     svc, nm, _ = pc
     _made(svc, nm)

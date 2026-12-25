@@ -167,6 +167,12 @@ def came_of(svc, shut: list, cidr: str, approved, first: bool) -> dict:
             "without_login": open_without_login(svc, cidr)}
 
 
+def kept(svc) -> str:
+    """What a Forget leaves, "" while nothing is opened to a network. A stored network's addresses are not known here."""
+    return ("LHPC stays open to its addresses if you opened it to them: the Allowed CIDRs on the Webserver page and on each "
+            "stack page keep them") if counted(svc) else ""
+
+
 def networks(svc, view: dict) -> list[dict]:
     """The networks the box is in by cable or Wi-Fi, from a `network_view`, without its own access point: {device, name,
     cidr, ip, closed: the names that do not let all of it in, opens: the same for a sentence, without_login: those of them
