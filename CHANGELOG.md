@@ -14,6 +14,8 @@
   `uninstall.sh` nor `install.sh` takes
 - On a full disk `lhpc stack stop` and `lhpc kill` stop the stack instead of ending with a Python error
 - On a read-only disk `lhpc stack stop` and `lhpc kill` say in one line why they cannot run, instead of a Python error
+- The MeshCore chat node writes its contacts, channels and settings to the SD card only when they changed; before, all of
+  them every 30 s
 
 ## 0.17.3
 

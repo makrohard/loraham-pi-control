@@ -9,6 +9,7 @@ empty and destroy valid state on the next flush.
 import asyncio
 import contextlib
 import os
+from types import SimpleNamespace
 
 import pytest
 from fake_loraham_daemon import FakeLoRaHAMDaemon
@@ -378,3 +379,39 @@ async def test_an_operator_who_removed_every_channel_keeps_it_removed(tmp_path, 
         assert app2.companion.channels.get(0) is None, "a removed Public must stay removed"
     finally:
         await app2.stop()
+
+
+async def test_a_flush_writes_only_what_changed(tmp_path):
+    """The flush runs every 30 s for as long as the node does: one that rewrites unchanged rows wears out the SD card."""
+    from openhop_core.companion.channel_store import ChannelStore
+    from openhop_core.companion.contact_store import ContactStore
+    from openhop_core.companion.message_queue import MessageQueue
+    from openhop_core.companion.models import Contact, NodePrefs
+
+    def node():
+        return SimpleNamespace(contacts=ContactStore(10), channels=ChannelStore(4), message_queue=MessageQueue(),
+                               prefs=NodePrefs())
+    companion, store = node(), CompanionStore(db_path(tmp_path))
+    store.open()
+    await store.restore(companion)
+    for i in (1, 2, 3):
+        companion.contacts.add(Contact(public_key=bytes([i]) * 32, name=f"node {i}", adv_type=1))
+    await store.flush(companion)
+    written = store._conn.total_changes
+    assert written                                          # the first flush did write
+    await store.flush(companion)
+    assert store._conn.total_changes == written             # nothing changed: nothing written
+
+    companion.contacts.update(Contact(public_key=b"\x01" * 32, name="renamed", adv_type=1))
+    companion.contacts.remove(b"\x02" * 32)
+    companion.channels.remove(0)
+    companion.prefs.autoadd_max_hops = 3
+    await store.flush(companion)
+    store.close()
+
+    companion, store = node(), CompanionStore(db_path(tmp_path))
+    store.open()
+    await store.restore(companion)
+    store.close()
+    assert sorted(c["name"] for c in companion.contacts.to_dicts()) == ["node 3", "renamed"]
+    assert companion.channels.get(0) is None and companion.prefs.autoadd_max_hops == 3
