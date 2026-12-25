@@ -995,6 +995,17 @@ def test_wifi_combined_persist_and_live_failure_reports_unchanged(tmp_path):
     assert conf.is_symlink() and target.read_text() == "ORIGINAL"      # symlink still untouched
 
 
+@pytest.mark.parametrize("active, stored", [("Home:wlan0", True), ("", False)],
+                         ids=["the connection stores it", "nothing stores it"])
+def test_wifi_a_drop_in_that_cannot_be_written_leaves_the_verdict_to_the_last_line(tmp_path, active, stored):
+    (tmp_path / "plain").write_text("x")
+    r, _cfg, _apt, _um = _run(tmp_path, ["--spi-mode", "skip"], **_WIFI_ON, extra_env={
+        "FAKE_NM_ACTIVE": active, "WIFI_PSAVE_CONF": str(tmp_path / "plain" / "x.conf")})
+    said = r.stdout + r.stderr
+    assert r.returncode == 0 and "could not write" in said and "disabled now (live)" in said, said
+    assert ("NOT persisted" not in said) is stored, said
+
+
 def test_wifi_no_live_op_available_reports_after_reboot_not_live(tmp_path):
     # HONESTY regression: with no active NM profile (the fake returns none) and NO iw on the box,
     # no live operation ran at all — the old script still claimed "disabled now (live)" because
