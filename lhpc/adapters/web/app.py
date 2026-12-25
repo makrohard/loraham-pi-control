@@ -2272,15 +2272,16 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         uuid = request.form.get("uuid", "")
         psk = request.form.get("psk", "")
         card = request.form.get("card", "")
+        hidden = request.form.get("hidden") == "1"
         if not confirmed:
             plan = service.network_connect(ssid=ssid, uuid=uuid, card=card, apply=False)
             if not plan.ok:
                 flash(plan.summary, "warn")
                 return back
             return render_template("network_confirm.html", op_target="connect",
-                                   ssid=ssid, uuid=uuid, **plan.data,
+                                   ssid=ssid, uuid=uuid, hidden=hidden, **plan.data,
                                    question=plan.summary, details=plan.details)
-        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card,
+        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card, hidden=hidden,
                                       allow_console=request.form.get("allow_console") == "1",
                                       without_login=request.form.get("without_login", "").split(), apply=True)
         flash(res.summary, "ok" if res.ok else "warn")

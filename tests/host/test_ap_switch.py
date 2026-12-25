@@ -1021,6 +1021,17 @@ def test_a_join_on_a_pc_is_kept_only_when_it_worked(pc, monkeypatch, fault):
     assert nm.profiles[HOME]["connection.autoconnect"] == "yes" and PSK not in json.dumps(nm.calls)
 
 
+def test_only_a_ticked_new_network_is_stored_as_one_that_hides_its_name(pc):
+    svc, nm, _ = pc
+    assert svc.network_connect(uuid=HOME, hidden=True, allow_console=False, apply=True).ok and _helper(svc)["ok"]
+    assert "802-11-wireless.hidden" not in json.dumps(nm.calls), "a stored network keeps what it has"
+    for hidden, stored, psk, key in ((True, "yes", PSK, "wpa-psk"), (True, "yes", "", None), (False, None, PSK, "wpa-psk")):
+        assert svc.network_connect(ssid="Club", psk=psk, hidden=hidden, allow_console=False, apply=True).ok and _helper(svc)["ok"]
+        assert nm.profiles[HOTSPOT].get("802-11-wireless.hidden") == stored
+        assert nm.profiles[HOTSPOT].get("802-11-wireless-security.key-mgmt") == key
+        assert svc.network_forget(HOTSPOT).ok
+
+
 @pytest.mark.parametrize("fault", ["fails", "no address"])
 def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fault):
     svc, nm, _ = pc

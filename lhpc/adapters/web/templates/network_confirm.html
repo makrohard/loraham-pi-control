@@ -90,6 +90,7 @@
           <input type="hidden" name="ssid" value="{{ ssid }}">
           <input type="hidden" name="uuid" value="{{ uuid }}">
           <input type="hidden" name="card" value="{{ card }}">
+          {% if hidden %}<input type="hidden" name="hidden" value="1">{% endif %}
           {% if not uuid %}
             <p><label for="network-join-psk">Wi-Fi password</label>
             {{ pwfield("network-join-psk", "psk", {"size": 24, "autocomplete": "off", "placeholder": "empty = open network"}) }}</p>

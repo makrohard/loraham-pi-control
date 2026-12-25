@@ -442,8 +442,8 @@ class NetworkOpsMixin:
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
                         allow_console: bool = False, without_login=(), apply: bool = False,
-                        card: str = "") -> ActionResult:
-        """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid), on the Wi-Fi card `card` ("" = the best one).
+                        card: str = "", hidden: bool = False) -> ActionResult:
+        """Join a WLAN: new (ssid [+psk], `hidden` when it does not send its name) or a stored profile (uuid), on `card` ("" = best).
         Respond-first: the detached finalize helper performs the activation and writes the outcome the panel shows.
         `allow_console`: the question's tick, for what its `data` names (`open_network.tick`); `without_login`: the ids
         of what it named there as open without a login; with more than those now, nothing is joined."""
@@ -509,10 +509,9 @@ class NetworkOpsMixin:
                     return ActionResult(False, "Cannot join: no network given")
                 args = ["connection", "add", "type", "wifi", "ifname", card or net_devices.wifi_card(self),
                         "con-name", ssid, "ssid", ssid,
-                        "connection.autoconnect", "no",
-                        "connection.autoconnect-priority", "0"]
-                if psk:
-                    args += ["802-11-wireless-security.key-mgmt", "wpa-psk"]
+                        "connection.autoconnect", "no", "connection.autoconnect-priority", "0",
+                        *(["802-11-wireless-security.key-mgmt", "wpa-psk"] if psk else []),
+                        *(["802-11-wireless.hidden", "yes"] if hidden else [])]
                 rc, out, cerr = self._nmcli(args)
                 m = re.search(r"\(([0-9a-f-]{36})\)", out or "")
                 if rc != 0 or not m:

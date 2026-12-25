@@ -271,6 +271,9 @@
             {% if join_cards|length > 1 %}<label for="network-join-card">Wi-Fi card</label>{{ join_card('network-join-card') }}{% endif %}
             <label for="network-join-ssid">Network name</label>
             <input type="text" name="ssid" id="network-join-ssid" autocomplete="off" required>
+            <label class="wide"><input type="checkbox" name="hidden" value="1"> This network hides its name</label>
+            <p class="muted wide">Auto-join then finds it at a new router too. The box sends out that name when it looks
+              for networks.</p>
           </div>
         </form>
         {% if not can_scan %}<p class="muted">Scanning does not work while the only Wi-Fi card runs the access point. Type the name.</p>{% endif %}

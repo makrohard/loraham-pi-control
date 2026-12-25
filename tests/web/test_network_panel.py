@@ -266,6 +266,26 @@ def test_with_two_cards_a_join_names_its_card_and_scan_stays(panel, csrf, monkey
     assert calls == [(False, "wlan1"), (True, "wlan1"), (False, "wlan9")]
 
 
+def test_a_typed_network_can_be_ticked_as_hiding_its_name_and_the_question_carries_it(panel, csrf, monkeypatch):
+    calls = []
+
+    def connect(self, *, apply=False, hidden=False, **kw):
+        calls.append((apply, hidden))
+        return ActionResult(True, "Join?", data={"own_ap": False, "card": ""})
+    monkeypatch.setattr(ControllerService, "network_connect", connect)
+    seg = panel(_view(mode="client", scan=[{"ssid": "Club", "signal": 70, "security": "WPA2"}]))
+    [typed, scanned] = [seg.within(f) for f in seg.find("form") if f["action"].endswith("/connect")]
+    [tick] = typed.find("input", name="hidden")
+    assert (tick["type"], tick["value"]) == ("checkbox", "1") and not tick.has_attr("checked")
+    assert "This network hides its name" in typed.text and not scanned.find("input", name="hidden")
+    for ticked in (True, False):
+        form = {"_csrf": csrf(panel.client), "ssid": "Club", **({tick["name"]: tick["value"]} if ticked else {})}
+        page = parse(panel.client.post("/network/connect", data=form).get_data(as_text=True))
+        assert bool(page.find("input", name="hidden")) is ticked
+        _press(panel.client, page)
+        assert calls[-1] == (True, ticked)
+
+
 def test_a_refusal_asks_again_with_its_command_and_an_empty_password(ask):
     refused = ActionResult(False, "The rules are not live", next_commands=["sudo apply-the-firewall"])
     page = ask({"confirmed": "yes", "ssid": "Shack", "psk": "a pass word"}, refused=refused).get_data(as_text=True)
@@ -300,7 +320,7 @@ def test_a_box_with_its_own_access_point_keeps_every_action(panel, mode, only_he
     forms = sorted((f["action"].rpartition("/")[2],
                     tuple(sorted({i["name"] for i in seg.within(f).find("input")} - {"_csrf", "return"})))
                    for f in seg.find("form"))
-    assert forms == sorted([("ap-cidr", ("ap_cidr", "confirm_phrase")), ("connect", ("ssid",)),
+    assert forms == sorted([("ap-cidr", ("ap_cidr", "confirm_phrase")), ("connect", ("hidden", "ssid")),
                             *STORED, *STORED, *only_here])
     assert "password" in _ops(seg) and set(_ops(seg)) <= ap_switch.actions(panel.svc)
     joins = [b for b in seg.find("button") if b.has_attr("form")]

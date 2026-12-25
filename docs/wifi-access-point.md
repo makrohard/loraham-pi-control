@@ -46,6 +46,10 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the
   panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
+- **This network hides its name** (a tick beside the typed name, off at first). A hidden network can be joined without it,
+  and **Auto-join** finds it again at the same router. At a new router or a second access point **Auto-join** needs the
+  tick (`802-11-wireless.hidden yes` in the new profile). The price: the box sends out the network's name when it looks
+  for networks. For a stored network, press **Forget** and join it again with the tick.
 - **Also open LHPC and my opened stacks to this network** (a tick on the confirm page of each **Join**, off at first). It
   opens what was opened to a network before, not only to single devices, and the page names it. Ticked, the helper adds
   the joined subnet to those Allowed CIDRs, and the joined address and names to the server certificate (re-issued;

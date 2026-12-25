@@ -379,10 +379,11 @@ def gates():
         assert svc.webserver_expose(["10.9.0.0/24"], confirm=True).ok and svc.webserver_apply().ok
         was = svc.config().webserver
         join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
-        join |= {"ssid": "demo-guest"}
+        join |= {"ssid": "demo-guest", **({"hidden": "1"} if tick == "1" else {})}
         confirm = next(s for a, s in buttons(ask("POST", "/network/connect", join)[1]) if a == "/network/connect")
         ask("POST", "/network/connect", {**confirm, "psk": "a-demo-wifi-key", **({"allow_console": "1"} if tick == "1" else {})})
         now = svc.config().webserver
+        did["hidden" + tick] = svc._nm.find("demo-guest").get("802-11-wireless.hidden", "no")
         did["join" + tick] = [svc.network_view()["active"].get("name"), sorted({*now.allowed_cidrs} - {*was.allowed_cidrs}),
                               sorted({*now.ip_sans} - {*was.ip_sans}),
                               [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]]
@@ -615,6 +616,7 @@ def test_a_switch_passes_lhpcs_own_gates(views):
     did = views["gates"]
     assert did["ap"][:2] == [200, "client"] and "10.99.0.0/24" in did["ap"][2]       # refused, and the page says why
     assert did["join1"] == ["demo-guest", ["172.20.5.0/24"], ["172.20.5.50"], []]
+    assert (did["hidden1"], did["hidden0"]) == ("yes", "no")                         # the tick beside the typed name
     assert did["join0"] == ["demo-guest", [], [], []]                                # last: the files that hold the password
     red, ticked, opened = did["no login"]
     assert "everybody in this Wi-Fi could open the console." in red and ticked is None and opened == ["the console"]

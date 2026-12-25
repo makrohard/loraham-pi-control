@@ -6,6 +6,8 @@
   point, off on a PC or a Desktop box until you switch it on (`--ap on`). `--look` looks for known networks at once
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
   **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
+- A Wi-Fi that hides its name: a tick beside the typed name lets **Auto-join** find it at a new router or a second access
+  point too
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
