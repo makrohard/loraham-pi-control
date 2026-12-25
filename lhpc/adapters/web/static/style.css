@@ -759,18 +759,20 @@ button.hintpill[aria-expanded=true]::after { content: " \25B4"; }
 button.hintpill:hover, button.hintpill:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 button.hintpill.pill-bad, button.hintpill.pill-bad:hover { background: var(--badge-bad-bg);
   border-color: var(--badge-bad-border); color: var(--bad); }
+button.hintpill.pill-warn, button.hintpill.pill-warn:hover { background: var(--badge-warn-bg);
+  border-color: var(--badge-warn-border); color: var(--warn); }
 .hintpop { display: none; position: absolute; left: 1rem; right: 1rem; top: calc(100% - .35rem); z-index: 5;
            max-width: 26rem; padding: .35rem .6rem; font-size: .85rem; background: var(--surface); color: var(--ink);
            border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
 .hintpop .wshint { display: block; margin: .15rem 0; }
 .hintwrap:hover > .hintpop, .hintpill:focus-visible + .hintpop { display: block; }
 .hintpill[aria-expanded=true] + .hintpop { display: none; }
-/* Its groups, Running and Stopped; what is only for the folded one goes with a click. */
+/* Its groups, Running and Stopped; an open Running drops its headline, Stopped keeps it like the Firewall lists. */
 .wsgrp { border: 1px solid var(--line); border-radius: 8px; padding: .3rem .5rem; }
 .wsgrp > summary { cursor: pointer; font-weight: 600; padding: .15rem 0; }
 .wsgrp > summary .names { font-weight: 400; color: var(--muted); margin-left: .4rem; }
 .wsgrp > summary .pill { white-space: normal; margin-left: .4rem; }
-.wsgrp[open] > summary .folded { display: none; }
+#wsgrp-running[open] > summary .folded { display: none; }
 .wsgrp > .rows { display: flex; flex-direction: column; gap: .4rem; margin: .35rem 0 .2rem; }
 .wsgrp .radio { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .4px;
                 margin: .25rem 0 -.15rem .1rem; }

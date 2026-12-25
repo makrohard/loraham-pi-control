@@ -445,8 +445,8 @@
 
   {# Webserver and System in the second row, side by side when both fit #}
   <div class="dash-sec">
-  {# Webserver box: LHPC console (always), then per RUNNING stack its web-UI line and a line per other
-     open TCP port. Web lines: security+running pills. Port lines (no auth): one exposure-coloured
+  {# Webserver box: LHPC console (always), then per stack its web-UI line and a line per other open TCP
+     port, in the groups Running and Stopped (stack_groups.webserver). Web lines: security+running pills. Port lines (no auth): one exposure-coloured
      IP:Port·label pill (green local / yellow LAN / red public) + a per-service logs link. #}
   <div class="card wsbox stackrow-wrap" data-card="card-ws">
     {# Action link OUTSIDE the summary (a11y — an interactive element nested in the
@@ -524,6 +524,7 @@
           {% else %}
             <a class="wsname" href="{{ wl }}">{{ w.name }}</a>
           {% endif %}
+          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">stopped</span>{% endif %}
           {% if w.quiet %}<span class="pill pill-off" data-state="instance-stopped"{% if w.kind == 'stack' %} title="Its page still listens — start the stack, or disable its proxy and Apply."{% endif %}>stopped</span>{% for text in w.quiet %} <span class="pill">{{ text }}</span>{% endfor %}
           {% elif w.kind == 'port' %}{{ raw_pills(w) }}
           {% elif w.posture %}
@@ -554,7 +555,6 @@
               <a class="pill wsurl" href="{{ wl }}" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it">{{ w.direct_scheme }} · local only · not proxied</a>
             {% endif %}
           {% else %}<a class="pill wsurl" href="{{ wl }}">not proxied</a>{% endif %}
-          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">instance stopped</span>{% endif %}
           {% if w.radio_off %}<span class="pill pill-off" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page still listens until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}</span>{% endif %}
           {% if w.raw %}{{ raw_pills(w.raw) }}{% endif %}
         </div>
@@ -562,7 +562,7 @@
       {% endmacro %}
       {% if ws_groups %}
       {% for name, group in (('Running', ws_groups.running), ('Stopped', ws_groups.stopped)) if name == 'Running' or group.count %}
-      {# Open or closed as the viewer left it: dash.js remembers it by the id. The headline names a real risk while closed. #}
+      {# Open or closed as the viewer left it: dash.js remembers it by the id. The headline names a real risk, Running only while closed. #}
       <details class="wsgrp" id="wsgrp-{{ name | lower }}"{% if name == 'Running' %} open{% endif %}>
         <summary>{{ name }} ({{ group.count }}){% for risk in group.risks %} <span class="pill pill-bad folded">{{ risk }}</span>{% else %}
           <span class="names folded">{{ group.names | join(' · ') }}</span>{% endfor %}</summary>

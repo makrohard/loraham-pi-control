@@ -2,6 +2,8 @@
 lines inside have no separator border; phone inset below 480 px; no sideways scroll at 360. The line about a port opens
 the Firewall's Configure panel. The box's word shows and hides those lines and leaves the box as it is; what the viewer
 opens or closes of the groups Running and Stopped is remembered."""
+import pytest
+
 from lhpc.core.probes.backends import Listener
 from lhpc.core.services import ControllerService
 
@@ -68,4 +70,19 @@ def test_the_word_shows_and_hides_its_reasons_and_the_groups_are_remembered(flas
                            " && localStorage.getItem('lhpc:wsgrp-stopped') === '1'")
     page.reload(wait_until="load")
     assert page.evaluate(state) == [["wsgrp-running", False], ["wsgrp-stopped", True]]
+    assert page.locator("#wsgrp-stopped > summary .pill-bad").is_visible()          # an open Stopped keeps its red
+    page.locator("#wsgrp-running > summary").click(position={"x": 5, "y": 5})
+    assert not page.locator("#wsgrp-running .folded:visible").count()
+    page.context.close()
+
+
+@pytest.mark.parametrize("level", ["bad", "warn"])
+def test_the_word_keeps_its_colour_under_the_mouse(flask_page, level):
+    page, _posts = flask_page(path="/", listeners=[Listener("ipv4", "0.0.0.0", 8001, 1)])
+    pill, colours = page.locator("#wsbox button.hintpill"), "e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]"
+    pill.evaluate("(e, level) => { e.className = 'pill hintpill pill-' + level; e.style.transition = 'none'; }", level)
+    page.mouse.move(0, 0)
+    rest = pill.evaluate(colours)
+    pill.hover()
+    assert pill.evaluate(colours) == rest
     page.context.close()

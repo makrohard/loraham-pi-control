@@ -20,9 +20,9 @@ def _port_row(name, sid, rid, port, level="ok", **over):
             "exposure": {"level": level, "label": ""}, **over}
 
 
-def _groups(tmp_path, *rows, running=("r1",), endpoints=(), console=CONSOLE):
+def _groups(tmp_path, *rows, running=("r1",), console=CONSOLE):
     svc = meshtastic_svc(tmp_path, running=running)
-    return stack_groups.webserver(svc, [console, *rows], svc.build_snapshot(), endpoints)
+    return stack_groups.webserver(svc, [console, *rows], svc.build_snapshot())
 
 
 def _names(group):
@@ -45,10 +45,11 @@ def test_the_radios_have_headings_only_when_there_are_several(tmp_path):
         ("Radio r1", ["Meshtastic @r1"]), ("Radio r2", ["Meshtastic @r2"]), ("No radio", ["Meshtastic"])]
 
 
-@pytest.mark.parametrize("over", [{"stopped": True}, {"radio_off": "disabled"}])
-def test_a_row_that_only_still_listens_is_not_shown_as_running(tmp_path, over):
+@pytest.mark.parametrize("over, order", [({"stopped": True}, ["r1", "r2"]), ({"radio_off": "disabled"}, ["r2", "r1"])])
+def test_a_row_that_only_still_listens_is_not_shown_as_running(tmp_path, over, order):       # a radio that is off: last
     g = _groups(tmp_path, _page_row("Meshtastic @r1", "meshtastic", "r1", 9443, **over))
-    assert g["running"]["count"] == 0 and _names(g["stopped"]) == [("", ["Meshtastic @r1"])]
+    assert g["running"]["count"] == 0
+    assert _names(g["stopped"]) == [(f"Radio {rid}", [f"Meshtastic @{rid}"]) for rid in order]
 
 
 @pytest.mark.parametrize("row, quiet, risks", [
@@ -79,22 +80,38 @@ def test_a_stopped_stack_without_a_listener_says_what_it_would_open(tmp_path, mo
     # Without a read of the listeners none is called absent.
     monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "meshtastic")
     config.save_stackweb_config(meshtastic_svc(tmp_path)._paths, "meshtastic@r2", port=9450, mode="local")
-    ends = [{"id": "meshtastic-r2.tcp-4403", "port": 4536, "auth": "none"},
-            {"id": "loraham-kiss-tnc-r1.tcp-8001", "port": 8001, "auth": "none"}]
-    g = _groups(tmp_path, endpoints=ends, console={**CONSOLE, "unread": unread})["stopped"]
+    g = _groups(tmp_path, console={**CONSOLE, "unread": unread})["stopped"]
     [(_heading, [row])] = g["radios"]                                            # no stack that is not installed
     assert row["name"] == "Meshtastic @r2"
-    assert row["quiet"] == ["page 9450 · login · stack stopped", f":4536 · no password · {port_says}"]
+    assert row["quiet"] == ["page 9450 · login · stack stopped",
+                            f":4536 · no password · {port_says}", f":9576 · no password · {port_says}"]
+
+
+def test_a_stopped_stack_that_opens_its_port_on_the_box_alone_has_its_row_too(tmp_path, monkeypatch):
+    # Running, KISS stands there with its port on 127.0.0.1; a Stop must not take it out of the box.
+    monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "kiss")
+    rows = [w for _heading, ws in _groups(tmp_path)["stopped"]["radios"] for w in ws]
+    assert [(w["name"], w["quiet"][0]) for w in rows][:1] == [("LoRaHAM KISS TNC @r1", ":8001 · no password · not listening")]
+
+
+def test_a_stopped_stack_whose_settings_cant_be_read_says_so_and_the_box_keeps_its_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "kiss")
+    broken = meshtastic_svc(tmp_path)._paths.under("config", "stacks", "kiss.toml")
+    broken.parent.mkdir(parents=True, exist_ok=True)
+    broken.write_text("a = [\n")
+    g = _groups(tmp_path, _page_row("Meshtastic @r1", "meshtastic", "r1", 9443))
+    assert g["console"] is CONSOLE and _names(g["running"]) == [("", ["Meshtastic @r1"])]
+    rows = [w for _heading, ws in g["stopped"]["radios"] for w in ws]
+    assert rows and all(w["quiet"] == ["settings can't be read"] for w in rows)
 
 
 def test_a_stopped_stack_has_one_row_and_a_page_that_is_off_is_not_named(tmp_path, monkeypatch):
     monkeypatch.setattr(stack_groups.radio_start, "stack_installed", lambda svc, stack, comps: stack.id == "meshtastic")
     config.save_stackweb_config(meshtastic_svc(tmp_path)._paths, "meshtastic@r2", port=0, mode="lan")
-    ends = [{"id": "meshtastic-r2.tcp-4403", "port": 4536, "auth": "none"}]
-    [(_heading, [row])] = _groups(tmp_path, endpoints=ends)["stopped"]["radios"]
-    assert row["quiet"] == [":4536 · no password · not listening"]
+    [(_heading, [row])] = _groups(tmp_path)["stopped"]["radios"]
+    assert row["quiet"] == [":4536 · no password · not listening", ":9576 · no password · not listening"]
     listens = _port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad")
-    assert _names(_groups(tmp_path, listens, endpoints=ends)["stopped"]) == [("", ["Meshtastic @r2"])]
+    assert _names(_groups(tmp_path, listens)["stopped"]) == [("", ["Meshtastic @r2"])]
 
 
 def test_home_shows_running_open_and_stopped_closed_with_its_risk_and_hides_the_reasons_until_a_click(tmp_path, web):

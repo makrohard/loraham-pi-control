@@ -2896,7 +2896,8 @@ def test_a_stopped_instance_whose_proxy_still_listens_keeps_its_line_marked_inst
     assert href == "/stacks?open=meshcom&radio=r2#stack-webserver-meshcom@r2"     # the link names its radio
     one = box.within(line)
     [stopped] = one.find("span", class_="pill", **{"data-state": "instance-stopped"})
-    assert stopped.text.strip() == "instance stopped" and _is_grey(stopped)
+    assert stopped.text.strip() == "stopped" and _is_grey(stopped)
+    assert one.find("span", class_="pill")[0] is stopped               # right after the name, as in a row without a listener
     assert [a["href"] for a in one.find("a", class_="wsurl")] == ["https://localhost:8578"]   # the live proxy address
     # the r1 line of the running instance carries no stopped pill
     assert not box.within(by_name["MeshCom (QEMU) @r1"][1]).find("span", **{"data-state": "instance-stopped"})
@@ -2916,7 +2917,7 @@ def test_a_stopped_instances_disable_pending_proxy_keeps_its_line_and_the_box_pi
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     [r2] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
     pills = {p.text.strip(): p for p in box.within(r2).find("span", class_="pill")}
-    assert _is_grey(pills["instance stopped"]) and "pill-warn" in pills["disable pending"].classes
+    assert _is_grey(pills["stopped"]) and "pill-warn" in pills["disable pending"].classes
     assert _box_pill(box) == "review"           # the applied policy (public, authenticated) still served: never "secure"
 
 
@@ -3195,7 +3196,7 @@ def test_a_fixed_port_listener_is_one_line_on_the_running_radio(tmp_path, monkey
                     state="RUNNING", sid="reticulum")
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = sorted((n, [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")],
-                  "instance stopped" in line.text) for n, _h, line in lines if n.startswith("Reticulum"))
+                  bool(box.within(line).find("span", **{"data-state": "instance-stopped"}))) for n, _h, line in lines if n.startswith("Reticulum"))
     name = f"Reticulum (RNS) @{runs}"
     assert [g for g in got if g[1]] == [(name, ["localhost:4242 · public · firewall not verified"], False),
                                         (name, ["localhost:8790 · public · firewall not verified"], False)]

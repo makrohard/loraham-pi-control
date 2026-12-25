@@ -7,6 +7,7 @@ from itertools import groupby
 
 from . import commands, instances, radio_start, radios
 from . import firewall as _fw
+from .config import ConfigError
 from .model import UP_STATES
 
 
@@ -80,15 +81,14 @@ def _page(svc, page, port, ingress) -> dict:
             "port": port, "state": state, "login": not saved or saved.access_mode != "no-auth"}
 
 
-def webserver(svc, rows, snap, endpoints) -> dict:
+def webserver(svc, rows, snap) -> dict:
     """The groups of Home's Webserver box from its final `rows` (`dashboard_webservers`), which all stay: {"console": its
     row, "running" | "stopped": {"count": stacks, each radio's counted, "radios": [(heading, rows)], "names", "risks"}}.
 
     A page or port that still listens although its stack is stopped, or its radio is off, stands under Stopped. An
-    installed stopped stack without a row gets a quiet one that says what it would open: its enabled pages, and its ports
-    in `endpoints` (the firewall's candidate). `quiet` is the text of a row in grey. `risks` names what is open without a
-    password, for the group's headline."""
-    groups, ports = split(svc, snap), {e["id"]: e for e in endpoints}
+    installed stopped stack without a row gets a quiet one that says what it would open: its enabled pages and its ports.
+    `quiet` is the text of a row in grey. `risks` names what is open without a password, for the group's headline."""
+    groups = split(svc, snap)
     place = {(r.stack.id, r.inst.rid): n for n, r in enumerate([*groups["running"], *groups["stopped"]])}
     runs = {(r.stack.id, r.inst.rid) for r in groups["running"]}
     runs |= {(sid, "") for sid, _rid in runs}                          # a row without a radio: any radio's process counts
@@ -101,7 +101,7 @@ def webserver(svc, rows, snap, endpoints) -> dict:
     seen = {(w["sid"], w["rid"]) for w in rows if w is not console}
     for r in groups["stopped"]:
         if r.installed and seen.isdisjoint({(r.stack.id, r.inst.rid), (r.stack.id, "")}) \
-                and (says := _would_open(svc, r, ports, console.get("unread"))):
+                and (says := _would_open(svc, r, console.get("unread"))):
             found["stopped"].append({"kind": "quiet", "name": r.label, "sid": r.stack.id, "rid": r.inst.rid, "quiet": says,
                                      "anchor": f"#stackrow-{r.stack.id}"})
     out: dict = {"console": console}
@@ -135,16 +135,19 @@ def _stopped_page(row) -> list:
     return [f"page {row['port']} · login · stack stopped"]
 
 
-def _would_open(svc, row, ports, unread) -> list:
+def _would_open(svc, row, unread) -> list:
     """The page and port texts of a stopped stack without a listener. `unread`: the listeners were not read, so none is
-    called absent."""
+    called absent. A stack whose settings can't be read says that; the box keeps its other rows."""
     out = [f"page {saved.port} · {'login' if saved.access_mode != 'no-auth' else 'no password'} · stack stopped"
            for p in svc.stack_web_pages(row.stack.id) if p.page_id.partition("@")[2] == row.inst.rid
            and (saved := svc._page_settings(p)) and saved.enabled]
     for c in row.stack.components:
         for ep in c.endpoints:
-            e = ports.get(_fw.instance_eid(c.id, str(ep.address).rpartition(":")[2], row.inst)) if ep.firewall else None
-            if e:
+            if ep.firewall and ep.client:                      # the ports that have a row while the stack runs
+                try:
+                    e = svc._fw_resolve_scope(row.stack, c, ep, row.inst.band, row.inst)
+                except (ConfigError, OSError):
+                    return [*out, "settings can't be read"]
                 out.append(f":{e['port']} · {'no password' if e.get('auth', 'none') == 'none' else 'login'} · "
                            + ("stack stopped" if unread else "not listening"))
     return out
