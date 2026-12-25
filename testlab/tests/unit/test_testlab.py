@@ -1418,7 +1418,8 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
             holder = subprocess.Popen([sys.executable, "-c", _HOLDS_ADMISSION, str(short_tmp_path)], text=True,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))))
-            assert holder.stdout.readline() == "held\n"
+            readable, _, _ = select.select([holder.stdout], [], [], 30)   # wallclock: hang guard only; the holder's byte ends the wait
+            assert readable and holder.stdout.read(1) == "h", "the console request never held the admission"
             monkeypatch.setattr(ControllerService, "_admission_guard", guard)
         assert ops.power(ControllerService(paths=paths), "reboot") == 0
         assert events[0] == ("advance", True, True), events     # the old group gone first
@@ -1443,12 +1444,12 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_pat
 
 
 _HOLDS_ADMISSION = """
-import sys
+import os, sys
 from pathlib import Path
 from lhpc.core.paths import Paths
 from lhpc.core.services import ControllerService
 with ControllerService(paths=Paths(runtime_root=Path(sys.argv[1])))._admission_guard("power", "reboot"):
-    print("held", flush=True)
+    os.write(1, b"h")
     sys.stdin.read()
 """
 

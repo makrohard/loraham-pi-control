@@ -444,8 +444,8 @@ def test_a_signal_late_in_a_cleanup_keeps_its_one_deadline(tmp_path):
     try:
         _started(proc)
         assert proc.wait(15) == 143
-        removals = len([c for c in _calls(tmp_path) if c.startswith("rm -f ")])   # rule-10: selection, counted
-        assert removals == 6, f"{removals} removals in a 5 s cleanup that polls each second: its deadline moved"
+        removals = [c for c in _calls(tmp_path) if c.startswith("rm -f ")]   # rule-10: selection, compared whole
+        assert removals == [f"rm -f {PREFIX}x"] * 6, "a 5 s cleanup that polls each second: its deadline or name moved"
         assert "was killed" in _rest(proc)
         assert _ended(_pid(member)), "the group's member outlived the cleanup"
     finally:

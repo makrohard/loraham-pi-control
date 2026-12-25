@@ -369,25 +369,25 @@ def _time_fake(tmp_path, **kw):
     return fake
 
 
-def _time_state(tmp_path, fake, kernel, now=_NOW, monkeypatch=None, tz=None):
+def _time_state(tmp_path, fake, kernel, now=_NOW, tz=None):
     """Drive `system_stats()["time"]` with a pinned kernel state, a pinned wall clock and the box's `TZ` setting
     (none by default): the one of the PC that runs the tests would win over the box's files."""
     import time as _time
 
     from lhpc.core.services import ControllerService as _CS
     svc = _svc(tmp_path, fake)
-    mp = monkeypatch or pytest.MonkeyPatch()
-    mp.setattr(_CS, "_kernel_time_state", lambda self: kernel)
-    mp.setattr(_time, "time", lambda: now)
-    if tz is None:
-        mp.delenv("TZ", raising=False)
-    else:
-        mp.setenv("TZ", tz)
     try:
-        return svc.system_stats()["time"]
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(_CS, "_kernel_time_state", lambda self: kernel)
+            mp.setattr(_time, "time", lambda: now)
+            if tz is None:
+                mp.delenv("TZ", raising=False)
+            else:
+                mp.setenv("TZ", tz)
+            _time.tzset()                                        # the C library reads a changed TZ only then
+            return svc.system_stats()["time"]
     finally:
-        if monkeypatch is None:
-            mp.undo()
+        _time.tzset()                                            # the PC's own zone again
 
 
 def test_time_green_needs_sync_low_error_and_a_named_source(tmp_path):
@@ -951,7 +951,8 @@ def test_the_zone_label_matches_the_zone_the_timestamp_is_in(tmp_path):
     """`TZ` in the environment is what `time.localtime()` honours. Reading the label from
     /etc/localtime instead labelled a Bogota reading as Europe/Berlin."""
     fake = _time_fake(tmp_path, links={"/etc/localtime": "../usr/share/zoneinfo/Europe/Berlin"})
-    assert _time_state(tmp_path, fake, None, tz="America/Bogota")["tz"] == "America/Bogota"
+    d = _time_state(tmp_path, fake, None, tz="America/Bogota")
+    assert (d["local"], d["tz"]) == ("2027-01-15 03:00:00", "America/Bogota")
 
 
 def test_rtc_presence_is_reported_even_when_the_kernel_state_is_unreadable(tmp_path):
