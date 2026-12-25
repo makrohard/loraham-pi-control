@@ -136,7 +136,7 @@ def test_what_stands_in_the_way_of_an_access_point(tmp_path, devices, nm, radio,
     assert (got["can"], got["devices"][0]["network"]) == (can, network)
 
 
-@pytest.mark.parametrize("home, card", [(None, "wlx7"), ("wlan1", "wlan1"), ("", "wlan0")],
+@pytest.mark.parametrize("home, card", [(None, "wlx7"), ("wlp2s0", "wlp2s0"), ("", "wlan1")],
                          ids=["the first that can be an access point", "the one its access point names", "it names none"])
 def test_the_wifi_card_lhpc_uses(tmp_path, home, card):
     svc, _ = _box(tmp_path, {"wlp2s0": WLAN, "wlx7": WLAN, "wlan1": WLAN}, home=home,
