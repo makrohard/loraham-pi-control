@@ -381,7 +381,8 @@ def on_warning(view: dict) -> str:
     if not (cut := view["cuts"]):
         return ""
     return f"this cuts {cut['network']}, the only connection of this box" + (
-        "" if cut["joins"] is not False else ", which does not connect again by itself")
+        ", which does not connect again by itself" if cut["joins"] is False else
+        ", which connects again by itself only while somebody is logged in at it" if cut.get("login") else "")
 
 
 def _last_let_in(svc, view: dict, card: str) -> str:
