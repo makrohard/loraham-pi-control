@@ -16,6 +16,7 @@
   stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
 - A dropped SSH session ends the running `lhpc` command as Ctrl-C does, its build step included (in tmux or under nohup it
   goes on)
+- A Reticulum Connect that is declined or fails no longer removes a radio that was a member already; Remove takes it off
 - The MeshCore chat node keeps 512 messages for an app that is away, as openHop does: the oldest channel messages go
   first; before, it kept all of them
 - After this update the pages of MeshCore, Graywolf and Meshtastic can say *Rebuild available*; they still start as built.
