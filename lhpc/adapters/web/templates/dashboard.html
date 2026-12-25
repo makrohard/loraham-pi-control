@@ -606,7 +606,7 @@
           <tr class="sysrow sysrow-swap" id="sys-swap-row" hidden><th scope="row">Swap</th>
             <td class="sys-gauge"><span class="sys-gaugewrap"><span class="sysbar" aria-hidden="true"><span class="sysbar-fill" id="sys-swap-bar"></span></span><svg class="sysspark" id="sys-swap-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span></td>
             <td class="sys-val" id="sys-swap-val">…</td></tr>
-          <tr class="sysrow sysrow-net"><th scope="row">{% if network_row %}<a href="{{ url_for('stacks_overview', open='network') }}#controller-network">Net</a>{% else %}Net{% endif %}</th>
+          <tr class="sysrow sysrow-net"><th scope="row"><a href="{{ url_for('stacks_overview', open='network') }}#controller-network">Net</a></th>
             <td class="sys-gauge"><span class="sys-gaugewrap"><span class="sysbar sysbar-ghost" aria-hidden="true"></span><svg class="sysspark" id="sys-netrx-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span><span class="sys-gaugewrap"><span class="sysbar sysbar-ghost" aria-hidden="true"></span><svg class="sysspark" id="sys-nettx-spark" viewBox="0 0 60 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></span></td>
             <td class="sys-val" id="sys-net-val">…</td></tr>
           <tr class="sysrow sysrow-disk"><th scope="row">Disk</th>

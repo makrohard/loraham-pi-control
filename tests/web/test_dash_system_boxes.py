@@ -55,7 +55,7 @@ def test_the_autostart_line_shows_its_state(tmp_path, web, on, text, cls):
      ["Time", "Wi-Fi", "GNSS"]),
 ])
 def test_the_managed_line_has_a_pin_for_each_of_its_rows(tmp_path, web, monkeypatch, view, pins):
-    """Plain names until system.js has asked; and both "Net" labels link to the Network panel, when there is one."""
+    """Plain names until system.js has asked; and every "Net" label links to the Network panel, which every box has."""
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     monkeypatch.setattr(svc, "network_view", lambda: view)
     doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
@@ -63,7 +63,7 @@ def test_the_managed_line_has_a_pin_for_each_of_its_rows(tmp_path, web, monkeypa
     got = doc.within(summary).find("span", class_="pill")
     assert [p.text for p in got] == pins and {p["class"] for p in got} == {"pill sys-folded"}
     links = [a["href"] for a in doc.within(doc.by_id("sysbox")).find("a") if a.text == "Net"]
-    assert links == ["/stacks?open=network#controller-network"] * (2 if len(pins) == 3 else 0)
+    assert links == ["/stacks?open=network#controller-network"] * (2 if len(pins) == 3 else 1)
 
 
 def test_the_two_light_requests(web, monkeypatch):
