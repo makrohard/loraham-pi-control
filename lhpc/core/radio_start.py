@@ -863,9 +863,11 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, inherit
             continue
         raw = str(values[name]).strip()
         err = daemon_control.validate_set(name, raw, chip, high_power, pwin[1]) if raw else None
-        limits = daemon_params.power_limits(sid, chip) if raw and name == "POWER" else None
-        if limits and (err or not limits[0] <= int(raw) <= limits[1]):
-            err = f"must be {limits[0]} to {limits[1]} dBm for {daemon_params.LABELS[sid]} on this radio"
+        limits = daemon_params.power_limits(sid, chip) if name == "POWER" else None
+        power = raw or (inherited or {}).get(name, "")                       # an emptied field takes the radio's own
+        if limits and power and (err or not limits[0] <= int(power) <= limits[1]):
+            err = f"must be {limits[0]} to {limits[1]} dBm for {daemon_params.LABELS[sid]} on this radio" + (
+                "" if raw else f"; without one the radio's own {power} dBm would apply")
         if err:
             return {}, f"{name}: {err}"
         canon = daemon_control.canonical_value(name, raw) if raw else ""

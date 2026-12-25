@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import radios_fixture
 
-from lhpc.core import commands, instances, radio_start
+from lhpc.core import commands, daemon_params, instances, radio_start
 from lhpc.core.config import Config
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -120,3 +120,20 @@ def test_the_panel_takes_only_a_power_its_bridge_starts_with(tmp_path):
     for rid, power in (("r4", "1"), ("r4", "17"), ("r3", "2"), ("r3", "17")):
         assert svc.save_daemon_params("meshtastic", {"POWER": power}, rid=rid).ok, (rid, power)
     assert svc.save_daemon_params("daemon", {"POWER": "20"}, rid="r4").ok      # the radio's own: what its chip takes
+
+
+def test_an_emptied_power_is_refused_where_the_radios_own_does_not_start_the_bridge(tmp_path):
+    """Without a POWER of its own Meshtastic gets the radio's: 18 would be saved and then refused at the start."""
+    svc, _fake = _svc(tmp_path)
+    assert svc.save_daemon_params("daemon", {"POWER": "18"}, rid="r4").ok
+    assert svc.save_daemon_params("meshtastic", {"POWER": "10"}, rid="r4").ok
+    for values in ({"POWER": ""}, radio_start.reset_values(svc, "meshtastic", "r4")):          # emptied; Reset to defaults
+        res = svc.save_daemon_params("meshtastic", values, rid="r4")
+        assert not res.ok and "1 to 17 dBm for Meshtastic" in res.summary and "radio's own 18 dBm" in res.summary, res.summary
+        assert radio_start.instance_dp(svc, "meshtastic", "r4")["POWER"] == "10"
+    other = daemon_params.LBT_PARAMS[0]                                                        # a save without POWER
+    value = daemon_params.default_value("meshtastic", "868", other)
+    assert svc.save_daemon_params("meshtastic", {other: value}, rid="r4").ok
+    assert svc.save_daemon_params("daemon", {"POWER": "14"}, rid="r4").ok
+    assert svc.save_daemon_params("meshtastic", {"POWER": ""}, rid="r4").ok
+    assert svc._daemon_param_applies("meshtastic", "r4")["POWER"] == "14"
