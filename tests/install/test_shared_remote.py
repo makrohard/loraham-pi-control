@@ -2,7 +2,7 @@
 Saves atomically propagate a remote to every consumer (disclosed); conflicting submissions
 are rejected; legacy divergent configuration blocks update/uninstall/clean with a typed result and zero source mutation."""
 
-from lhpc.core import source_registry
+from lhpc.core import config, source_registry
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -28,6 +28,22 @@ def _write_conflicting_overrides(tmp_path, a=_URL_A, b=_URL_B):
 
 
 # --- save-time enforcement --------------------------------------------------------------------
+
+def test_a_save_that_the_config_lock_refuses_is_not_told_as_a_malformed_file(tmp_path, monkeypatch):
+    # An install holds the lock for its whole run; only a file that does not parse is malformed, and it stays as it is.
+    svc = _svc(tmp_path)
+    with monkeypatch.context() as refused:
+        def lock(paths, timeout=config.CONFIG_LOCK_TIMEOUT_S):
+            raise config.ConfigLockBusy("an install is running")
+        refused.setattr(config, "config_lock", lock)
+        busy = svc.save_component_remote("loraham-kiss-tnc", _URL_A)
+    assert not busy.ok and busy.details == ["an install is running"]
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "local.toml").write_text("[remotes\n")
+    bad = svc.save_component_remote("loraham-kiss-tnc", _URL_A)
+    assert not bad.ok and "malformed" in bad.details[0]
+    assert (tmp_path / "config" / "local.toml").read_text() == "[remotes\n"
+
 
 def test_single_remote_save_propagates_to_all_consumers_and_discloses(tmp_path):
     svc = _svc(tmp_path)
