@@ -16,6 +16,7 @@ from . import reticulum_members as _reticulum_members
 from . import rflog as _rflog
 from .config import (
     ConfigError,
+    ConfigLockBusy,
     _load_runtime_toml,
     _patch_local_table,
     _stack_config_path,
@@ -780,6 +781,8 @@ class ParamsConfigMixin:
             save_component_remotes(self._paths, dict.fromkeys(group, url))
         except validators.ValidationError as exc:
             return ActionResult(False, "Remote override rejected.", details=[str(exc)])
+        except ConfigLockBusy as exc:               # the config lock was refused: no file is malformed
+            return ActionResult(False, "Remote override not saved.", details=[str(exc)])
         except ConfigError as exc:
             return ActionResult(False, "Remote override not saved.",
                                 details=[f"local.toml is malformed and was preserved: {exc}"])

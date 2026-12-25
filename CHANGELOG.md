@@ -11,8 +11,8 @@
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused
-- Resetting the web server while an install runs (console or `lhpc webserver`) says that the settings are busy, instead
-  of telling you to repair or remove a configuration file
+- Resetting the web server or saving a component's Git address while an install runs says that the settings are busy,
+  instead of telling you to repair or remove a configuration file
 - A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
   LHPC stops sending the HSTS rule and clears a kept one on the next `https://` visit; `http://` still leads there
 - Apply refuses a web port that another program on the box uses and offers the next free one with a button, instead of
