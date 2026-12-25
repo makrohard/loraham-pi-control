@@ -367,6 +367,12 @@ def test_what_loses_its_login_after_the_check_stays_closed_and_the_answer_says_s
     assert res.ok and res.summary.startswith(f"{opened}Not opened: Graywolf APRS @r1 (no login")
 
 
+def test_a_join_that_opens_only_a_page_does_not_call_it_the_console(box):
+    svc = _opened(box, console=None, pages={PAGE: (LOGIN, HOME)})
+    state, _cmd, says = svc._network_extend_console(CAMP, ip=CAMP_IP)
+    assert state == "applied" and _lets_in(box) == {PAGE: [HOME, CAMP]} and CAMP in says and "console" not in says
+
+
 def test_a_yes_leaves_a_console_closed_that_was_never_opened(box, monkeypatch):
     svc = _camped(_opened(box, console=None, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
     assert open_network.open_to(svc, CAMP).summary == f"Opened to {CAMP}: Graywolf APRS @r1."

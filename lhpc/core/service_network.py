@@ -833,7 +833,7 @@ class NetworkOpsMixin:
             return why, "", note
         res, note = self.webserver_apply(), f"; {note}" if note else ""
         if res.ok:
-            return "applied", "", f"console allowed from {cidr}{note}"
+            return "applied", "", f"opened to {cidr}{note}"
         # The lists ARE saved here: "pending" means "saved, apply gate-blocked", and the watchdog may retry the apply. No
         # fabricated fallback command: only the gate's real rendered command, or nothing.
         cmd = next((c for c in (res.next_commands or []) if "firewall-apply" in c), "")
