@@ -98,7 +98,13 @@ def webserver(svc, rows, snap) -> dict:
     for w in rows:
         if w is not console:
             up = ((w["sid"], w["rid"]) in runs or w["sid"] not in listed) and not w.get("stopped") and not w.get("radio_off")
-            found["running" if up else "stopped"].append(w if up else {**w, "quiet": _stopped_page(w), "listens": _listens(w)})
+            if up:
+                found["running"].append(w)
+                continue
+            unread = console.get("unread")
+            quiet = _stopped_page(w, unread)
+            shut = quiet and not (w.get("live") or unread)
+            found["stopped"].append({**w, "quiet": quiet, "listens": "does not listen" if shut else _listens(w)})
     seen = {(w["sid"], w["rid"]) for w in rows if w is not console}
     for r in groups["stopped"]:
         if r.installed and seen.isdisjoint({(r.stack.id, r.inst.rid), (r.stack.id, "")}) \
@@ -138,13 +144,15 @@ def _listens(row) -> str:
     return "may still listen" if seen in ("absent", "unverified", None, "") else "still listens"
 
 
-def _stopped_page(row) -> list:
+def _stopped_page(row, unread) -> list:
     """What a stopped stack's page that nginx still answers for says in grey: with a login nobody gets further than
-    that. Unseen, its login is only the saved one. [] for each other row, which keeps its own pills."""
+    that. Unseen, its login is only the saved one; `unread`: the listeners were not read. [] for each other row, which
+    keeps its own pills."""
     asks = (row.get("posture") or {}).get("auth") in ("remote-auth", "auth-everywhere")
     if row["kind"] != "stack" or not asks or row.get("radio_off") or row.get("pending_disable"):
         return []
-    return [f"page {row['port']} · " + ("login · stack stopped" if row.get("live") else "saved with login · listener unverified")]
+    return [f"page {row['port']} · " + ("login · stack stopped" if row.get("live") else
+                                        "saved with login · " + ("listener unverified" if unread else "not listening"))]
 
 
 def _would_open(svc, row, unread) -> list:

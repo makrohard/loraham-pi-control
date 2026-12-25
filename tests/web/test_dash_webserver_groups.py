@@ -75,13 +75,20 @@ def test_a_stopped_stacks_listener_is_red_only_without_a_password(tmp_path, row,
     (_port_row("Meshtastic @r2", "meshtastic", "r2", 4536, level="bad", live_scope="unverified"), "4536", False),  # its process does not show it
 ])
 def test_a_listener_that_nobody_has_seen_is_not_called_listening(tmp_path, row, port, login):
-    g = _groups(tmp_path, row)["stopped"]
+    g = _groups(tmp_path, row, console={**CONSOLE, "unread": True})["stopped"]
     [(_heading, [shown])] = g["radios"]
     [says] = [*shown["quiet"], *g["risks"]]
     assert port in says
     assert ("login" in says, "without a password" in says) == (login, not login)
     assert "still listens" not in says and "still listens" not in shown["listens"]
     assert "unverified" in says or "may" in says
+
+
+def test_a_stopped_stacks_page_is_shut_when_the_listeners_were_read_and_it_has_none(tmp_path):
+    row = _page_row("Meshtastic @r2", "meshtastic", "r2", 9444, live=False, direct_scope="exposed")     # its own port listens
+    [(_heading, [shown])] = _groups(tmp_path, row, console={**CONSOLE, "unread": False})["stopped"]["radios"]
+    [says] = shown["quiet"]
+    assert "9444" in says and "login" in says and "not listening" in says and shown["listens"] == "does not listen"
 
 
 def test_a_running_groups_risk_is_named_too_also_of_a_port_shown_on_its_pages_line(tmp_path):
