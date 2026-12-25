@@ -26,8 +26,10 @@ echo "BIN_MIRROR=$mirror" >> "$GITHUB_ENV"
 mkdir -p "$mirror"
 backoff gh release download binaries -R makrohard/lhpc-binaries -p index-v3.json -D "$mirror" --clobber
 # A waiting build is in the release, but its entry only in waiting-<run id>.json: it becomes this mirror's newest. One
-# that went public since (a job run again) has no file any more and is in the index already.
-for run in $WAITING_RUNS; do
+# that went public since (a job run again) has no file any more and is in the index already. The later run goes last,
+# in front of the others: of two builds of a stack, lhpc-binaries' publish-waiting makes that one the newest too.
+# shellcheck disable=SC2086   # one word per run
+for run in $(printf '%s\n' $WAITING_RUNS | sort -n); do
   backoff gh release view binaries -R makrohard/lhpc-binaries --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets.txt"
   if grep -qx "waiting-$run.json" "$RUNNER_TEMP/assets.txt"; then
     backoff gh release download binaries -R makrohard/lhpc-binaries -p "waiting-$run.json" -D "$RUNNER_TEMP" --clobber

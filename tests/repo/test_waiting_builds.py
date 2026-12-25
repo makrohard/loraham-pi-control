@@ -93,6 +93,17 @@ def test_a_waiting_build_is_what_the_lane_installs(tmp_path):
     assert lab.installs() == mine
 
 
+@pytest.mark.parametrize("ids", ["9 10", "10 9"])
+def test_of_two_waiting_builds_the_later_run_is_the_one_tested(tmp_path, ids):
+    """publish-waiting makes the later run the newest public build, whatever the order of the ids."""
+    lab = Lab(tmp_path)
+    lab.build(9, waiting=True)
+    later = lab.build(10, waiting=True)
+    r = lab.acquire(ids)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert lab.installs() == later
+
+
 @pytest.mark.parametrize("waiting", [False, True], ids=["public", "waiting"])
 def test_a_package_comes_from_the_release_its_url_names(tmp_path, waiting):
     """The older one is in `binaries`, the newer one in `binaries-2`; the mirror gets both."""
