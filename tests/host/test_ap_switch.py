@@ -31,6 +31,7 @@ from lhpc.core import (
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
 CARD, STICK, PSK = "wlp2s0", "wlx7", "correct horse 7"
@@ -1121,6 +1122,28 @@ def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypa
         switch = svc.network_ap_on if way == "the profile" else svc.network_ap_now
         assert not switch(apply=True, allow_console=way == "the console's gate", **first).ok or (kept and way == "the profile")
     assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
+
+
+@pytest.mark.parametrize("where", ["the call", "the helper"])
+def test_a_start_that_fails_says_when_the_firewall_rules_could_not_be_taken_off(pc, monkeypatch, where):
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    save = svc.firewall_configure
+    monkeypatch.setattr(svc, "firewall_configure", lambda **kw: save(**kw) if kw.get("ap_enabled") else ActionResult(False, "the disk is full"))
+    if where == "the call":
+        monkeypatch.setattr(svc, "_net_hand_over", lambda *_a, **_k: "no helper")
+        res = _on(svc)
+        ok, said = res.ok, res.summary
+    else:
+        nm.ups = ["fails"]
+        assert _on(svc).ok
+        out = _helper(svc)
+        ok, said = out["ok"], out["error"]
+    assert not ok and _rules(svc)[0] is True
+    assert "AP rules are still on (the disk is full)" in said and "Firewall page" in said
 
 
 @pytest.mark.parametrize("way", ["the hand-over", "the profile"])
