@@ -706,6 +706,11 @@ def _loses_the_box(svc, remove=False):
     return "".join(warned)
 
 
+def _no_way_in_without_it(view):
+    """The warning before Auto-join off, as this box would give it without its access point and connected to nothing."""
+    return ap_switch.no_way_in({**view, "ap": "", "devices": [{**d, "address": ""} for d in view["devices"]]}, "")
+
+
 @pytest.mark.parametrize("joins, cable, vpn, lets_in, why", [
     ("yes", "", "", (), "unless HomeWiFi is in range"),
     ("no", "", "", (), "the only way to this box"),
@@ -800,8 +805,10 @@ def test_a_stored_network_that_is_not_described_is_no_way_back(pc):
     svc, nm, _ = pc
     _made(svc, nm)
     nm.mute = {"details"}
-    view = _fresh(svc)
-    assert "from then on this box cannot be reached" in _loses_the_box(svc) and ap_switch.no_way_in(view, view["ap"])
+    _fresh(svc)
+    assert "from then on this box cannot be reached" in _loses_the_box(svc)
+    nm.on, nm.profiles[HOTSPOT][AUTO], nm.profiles[CLUB] = HOME, "no", {"connection.id": "Club", AUTO: "yes"}
+    assert "No other network that this box can join has Auto-join on" in ap_switch.no_way_in(_fresh(svc), "HomeWiFi")
 
 
 @pytest.mark.parametrize("change", [lambda s: s.network_autojoin(HOME, True), lambda s: s.network_password(HOME, PSK),
@@ -948,7 +955,18 @@ def test_a_network_joined_on_a_usb_stick_is_no_way_back_without_the_stick(two, h
     view = _fresh(svc)
     warned = _loses_the_box(svc)
     assert ("unless HomeWiFi is in range" in warned, "from then on this box cannot be reached over a network" in warned) == (there, not there)
-    assert bool(ap_switch.no_way_in(view, view["ap"])) is not there                 # the warning before Remove, Forget and Auto-join off
+    assert bool(_no_way_in_without_it(view)) is not there                 # the warning before Auto-join off
+
+
+@pytest.mark.parametrize("first, second, says", [(CLUB, HOME, "No other network"), (HOME, CLUB, "The box does not join HomeWiFi by itself")],
+                         ids=["the other one first", "the one in use first"])
+def test_the_last_auto_join_does_not_go_without_the_warning_whichever_goes_first(pc, first, second, says):
+    svc, nm, _ = pc
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes"}
+    _fresh(svc)
+    assert not svc.network_autojoin(first, False, ask=True).data and nm.profiles[first][AUTO] == "no"       # one is left
+    asked = svc.network_autojoin(second, False, ask=True)
+    assert asked.data == {"ask": True} and says in asked.details[0] and nm.profiles[second][AUTO] == "yes"
 
 
 def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
@@ -957,7 +975,7 @@ def test_a_network_that_asks_for_its_password_at_every_join_is_no_way_back(pc):
     nm.profiles[HOME] |= {"802-11-wireless-security.key-mgmt": "wpa-psk", "802-11-wireless-security.psk-flags": "2"}
     view = _fresh(svc)
     assert view["stored"][0]["password"] == "asked" and view["stored"][0]["autoconnect"]
-    assert "from then on this box cannot be reached" in _loses_the_box(svc) and ap_switch.no_way_in(view, view["ap"])
+    assert "from then on this box cannot be reached" in _loses_the_box(svc) and _no_way_in_without_it(view)
     nm.on = HOME
     assert _fresh(svc)["cuts"] == {"network": "HomeWiFi", "joins": False} and not svc.network_ap_now().data["cuts"]["joins"]
 
@@ -970,7 +988,7 @@ def test_a_network_that_joins_only_with_somebody_logged_in_is_named_so_and_is_no
     nm.profiles[HOME] |= {"802-11-wireless-security.key-mgmt": "wpa-psk", **change}
     view = _fresh(svc)
     assert "unless HomeWiFi is in range and somebody is logged in at the box" in _loses_the_box(svc)
-    assert "joins HomeWiFi only while somebody is logged in at it" in ap_switch.no_way_in(view, view["ap"])
+    assert "joins HomeWiFi only while somebody is logged in at it" in _no_way_in_without_it(view)
     nm.on = HOME
     assert _fresh(svc)["cuts"]["joins"] is True                            # somebody may be logged in, so it may come back
     assert svc.network_ap_now().data["cuts"]["joins"] is True              # the page before it too

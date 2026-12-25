@@ -321,18 +321,18 @@ def after_restart(svc) -> str:
 
 
 def no_way_in(view: dict, goes: str) -> str:
-    """The red warning before Auto-join off, Forget, access point off and Remove: "" while the box still gets into a
-    network without the profile `goes` (its name): a Wi-Fi it joins by itself, its access point, or another connection."""
-    ap = view["ap"]
-    if any(c["name"] != goes for c in joins(view)) \
-            or (ap and ap != goes and (view["ap_auto"] or view["mode"] == "ap")) \
-            or any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
+    """The red warning before Auto-join off and a new password of the network `goes`: "" while the box still gets into a
+    network without it: a Wi-Fi it joins by itself, its access point, or another connection that does not end for good."""
+    if any(c["name"] != goes for c in joins(view)) or (view["ap"] and (view["ap_auto"] or view["mode"] == "ap")):
         return ""
-    person = _with_login(view, goes)
-    first, then = (f"The box joins {person} only while somebody is logged in at it", "While nobody is, it") if person else (
-        "No other network that this box can join has Auto-join on", "Without a cable the box then")
-    return (first + ("" if ap == goes else ", and the access point is off" if ap else "") + f". {then} has no connection"
-            + (" without a cable" if person else "") + (" until the next restart" if ap == goes and view["home"] else ""))
+    if any(net_devices.connects(d) and d["network"] != goes for d in view["devices"]):
+        left = only_until_lost({**view, **{key: [r for r in view[key] if r[name] != goes] for key, name in (
+            ("stored", "name"), ("devices", "network"))}})
+        return left[:1].upper() + left[1:]
+    person, off = _with_login(view, goes), ", and the access point is off" if view["ap"] else ""
+    return (f"The box joins {person} only while somebody is logged in at it{off}. While nobody is, it has no connection "
+            "without a cable" if person else
+            f"No other network that this box can join has Auto-join on{off}. Without a cable the box then has no connection")
 
 
 def _comes_back(view: dict) -> list:
