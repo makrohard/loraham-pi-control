@@ -33,6 +33,8 @@
 - The RF log of Meshtastic still decodes when a settings file of the node is damaged; before, it decoded nothing
 - Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
   then joined the node at its next start
+- Backup: a second press on Restore, Cancel after it, or an upload in another tab no longer disturbs the running restore
+  or says that nothing was changed
 
 ## 0.17.3
 
