@@ -1457,6 +1457,35 @@ def test_an_access_point_that_names_no_card_takes_the_picked_one(two):
     assert _again(svc, card=STICK).ok and _helper(svc)["ok"] and nm.where == {CARD: HOME, STICK: HOTSPOT}
 
 
+@pytest.mark.parametrize("fails", ["the start", "the hand-over"])
+@pytest.mark.parametrize("names", [CARD, ""], ids=["names a card", "names no card"])
+@pytest.mark.parametrize("on", ["yes", "no"])
+def test_a_start_that_fails_leaves_the_access_points_switch_as_it_was(two, monkeypatch, on, names, fails):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT] |= {"connection.interface-name": names, AUTO: on}
+    nm.where = {CARD: HOME, STICK: ""}
+    if fails == "the hand-over":
+        monkeypatch.setattr(svc, "_net_hand_over", lambda *_a, **_k: "the disk is full")
+        assert not _again(svc, card=STICK).ok
+    else:
+        nm.ups = ["fails"]
+        assert _again(svc, card=STICK).ok and not _helper(svc)["ok"]
+    assert nm.profiles[HOTSPOT][AUTO] == on
+    if names or on == "yes":
+        assert nm.profiles[HOTSPOT]["connection.interface-name"] == names
+
+
+def test_a_start_changes_nothing_while_the_access_points_profile_cannot_be_read(two):
+    svc, nm, spawned = two
+    _made(svc, nm)
+    nm.where, before = {CARD: HOME, STICK: ""}, dict(nm.profiles[HOTSPOT])
+    nm.mute = {"profile"}
+    res = _again(svc, card=STICK)
+    assert not res.ok and "its profile could not be read" in res.summary
+    assert nm.profiles[HOTSPOT] == before and len(spawned) == 1
+
+
 def test_an_access_point_whose_card_was_unplugged_takes_the_one_that_is_left(two):
     svc, nm, _ = two
     _made(svc, nm)

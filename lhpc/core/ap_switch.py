@@ -85,15 +85,17 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             if home:
                 return _start(svc, name, ap["uuid"], now=now)
             # The gates read the card from the profile, so it moves first and goes back when the start is refused.
-            was = (ap_network.profile(svc) or ("", ""))[0]
+            if (stored := ap_network.profile(svc)) is None:
+                return ActionResult(False, "Cannot switch the access point on: its profile could not be read; try again")
+            was, armed = stored[0], ap["autoconnect"]               # `was` is "" for a profile that names no card
             if was == card:
-                was = ""
+                was, armed = "", False                              # it does not move, so nothing goes back
             elif why := ap_network.bind(svc, ap["uuid"], card):
                 return ActionResult(False, f"Cannot switch the access point on: {why}")
             res = _start(svc, name, ap["uuid"], allow_console=allow_console, without_login=without_login, was=was,
-                         armed=ap["autoconnect"], now=now)
-            if was and not res.ok:
-                res.summary += ap_network.put_back(svc, ap["uuid"], was, ap["autoconnect"])
+                         armed=armed, now=now)
+            if (was or armed) and not res.ok:
+                res.summary += ap_network.put_back(svc, ap["uuid"], was, armed)
             return res
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
