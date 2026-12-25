@@ -37,6 +37,8 @@
   or says that nothing was changed
 - A full or read-only disk: saving a stack's Settings says so, instead of an internal error on the page and a Python
   traceback from `lhpc config`
+- A network gpsd whose box lost its power is noticed after about a minute, and the position comes back with it; before,
+  only after a restart of the stack
 
 ## 0.17.3
 

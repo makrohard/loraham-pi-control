@@ -741,6 +741,12 @@ def _pump_gpsd(host: str, port: int, out: _Output, ready: Readiness, stop) -> No
     while not stop.is_set():
         try:
             with socket.create_connection((host, port), timeout=10) as s:
+                # A gpsd box that loses its power closes nothing, and this feed only reads: it would wait on the dead
+                # connection for ever. The kernel probes a silent one after 30 s, three times 10 s apart, and ends it.
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 30)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
                 s.sendall(b'?WATCH={"enable":true,"nmea":true}\n')
                 s.settimeout(5.0)
                 delay = _RECONNECT_MIN_S

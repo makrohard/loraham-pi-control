@@ -1082,6 +1082,30 @@ def test_ownership_matches_by_device_identity_not_by_path(tmp_path, fake_gpsd):
         srv.close()
 
 
+def test_the_gpsd_connection_notices_a_peer_that_went_away_without_a_word(tmp_path, fake_gpsd, monkeypatch):
+    """A box that loses its power closes nothing and the feed never sends: only the kernel's keepalive ends such a
+    connection, within a minute, so that the feed connects again."""
+    import socket
+    connect, made, seen = socket.create_connection, [], {}         # rule-4: only to the test's own gpsd on loopback
+
+    def connected(*a, **k):
+        made.append(connect(*a, **k))
+        return made[-1]
+
+    def up(ready):
+        if ready.state != "ready":
+            return False
+        seen["on"] = made[0].getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
+        idle, every, probes = (made[0].getsockopt(socket.IPPROTO_TCP, o) for o in (
+            socket.TCP_KEEPIDLE, socket.TCP_KEEPINTVL, socket.TCP_KEEPCNT))
+        seen["gone_after_s"] = idle + every * probes
+        return True
+    monkeypatch.setattr(socket, "create_connection", connected)
+    srv = fake_gpsd(sentences=["$GPGGA,120000.00,5128.6740,N,00000.0900,W,1,08,0.9,45.0,M,46.9,M,,*44"])
+    _run_gpsd_pump(tmp_path, srv, until=up)
+    assert seen["on"] == 1 and seen["gone_after_s"] <= 60
+
+
 @pytest.mark.wallclock("a real gpsd socket thread: the first wait is a hang guard, not a margin; "
                        "the late case sleeps on purpose")
 @pytest.mark.parametrize("first_look_s", [0.0, 0.5], ids=["at-once", "late"])
