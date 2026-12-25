@@ -152,8 +152,11 @@ def drop(paths, cids, out: list) -> bool:
 def forget_removed(svc, out: list) -> bool:
     """After an uninstall: a part that went with it is installed again on its usual lane. The web client and Graywolf stay on
     the box, and on their lane; `clean` removes them."""
-    here = {TOOL: tool_version(svc._paths), SIDEBAND: svc._source_present(manifest_part(svc, SIDEBAND))}
-    return drop(svc._paths, [cid for cid, installed in here.items() if not installed], out)
+    on_lane = in_effect(svc._paths)
+    gone = [TOOL] if TOOL in on_lane and not tool_version(svc._paths) else []
+    if SIDEBAND in on_lane and not svc._source_present(manifest_part(svc, SIDEBAND)):
+        gone.append(SIDEBAND)
+    return drop(svc._paths, gone, out)
 
 
 def _write(paths, cid: str, entry) -> None:
