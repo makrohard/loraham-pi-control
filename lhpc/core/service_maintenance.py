@@ -303,8 +303,11 @@ class MaintenanceOpsMixin:
         """Test seam without an effect: tests patch it to inject events at points of an applied update, uninstall or
         clean."""
 
-    def _adopt_dev_fallback(self, inst, comp, source: str, resolved, force: bool,
-                            locked: bool, accept_head: str = ""):
+    def _adopt_dev_fallback(self, inst, comp, source: str, *args, **kw):
+        """`_adopt_source`, with the version number that a part has beside its source (Sideband)."""
+        return version_pin.adopt(self, comp, source, lambda: self._adopt_source(inst, comp, source, *args, **kw))
+
+    def _adopt_source(self, inst, comp, source: str, resolved, force: bool, locked: bool, accept_head: str = ""):
         """Adopt a source. A failed `dev` adoption is retried once at the manifest pin, if there is one, and the detail
         says so."""
         ok = {"accept_head": accept_head} if accept_head else {}           # the HEAD a confirmed move named
@@ -318,11 +321,9 @@ class MaintenanceOpsMixin:
         a2 = inst.adopt_source(comp, force=force, source="pinned",         # no waiver: the pin is not the
                                pinned_expected=fb, locked=locked)          # target the warning named
         if a2.status != "failed":
-            a2.detail = (f"dev unreachable ({a.detail}) — FELL BACK to "
-                         f"{fb[1]}: {a2.detail}")
+            a2.detail = f"dev unreachable ({a.detail}) — FELL BACK to {fb[1]}: {a2.detail}"
         else:
-            a2.detail = (f"dev failed ({a.detail}); pinned fallback also "
-                         f"failed: {a2.detail}")
+            a2.detail = f"dev failed ({a.detail}); pinned fallback also failed: {a2.detail}"
         return a2
 
     @staticmethod

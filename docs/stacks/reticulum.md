@@ -169,6 +169,10 @@ MeshChat installs its own pinned LXMF from `meshchat-constraints.txt`.
 `lhpc status --versions` shows each client's `rns`/`lxmf` and names a package they run in more than one
 version. For `lxmf` that is expected: MeshChat's is held back, the others are newer.
 
+**Your own Sideband version.** Sideband's Manual Pin is the version number of its program on PyPI (`sbapp`), not a commit.
+On the lane `manual` an update looks that version up, and the build that follows installs it; pip checks the download
+against PyPI's own checksum. A version that is gone changes nothing. The checkout `src/sideband` stays at Known working.
+
 MeshChat's own **propagation-node** switch (off by default) lives in its SQLite settings and is
 reachable over its WebSocket, so no proxy rule covers it. On while `lxmd` runs, the node has two
 propagation nodes — duplicate storage and announces.

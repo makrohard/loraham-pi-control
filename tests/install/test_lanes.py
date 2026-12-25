@@ -3236,3 +3236,165 @@ def test_auto_install_leaves_what_the_user_did_not_pin(box, git, what):
     box.cli("auto-install", "--source", "pinned" if what == "Known working chosen" else "manual", "--yes")
     assert (box.head(), box.selector()) == before
     assert what != "edited file" or (box.dest / "f").read_text() == "mine\n"
+
+
+# --- the number of Sideband's program goes with its source ---
+
+NUMBER, NEWER, GONE = "2.3.1", "2.3.2rc1", "2.2.9"          # its manifest names 2.3.0
+
+
+@pytest.fixture
+def sideband(box, monkeypatch):
+    """The app is Sideband: its source, and a program that its build takes from PyPI. `asked`: the versions looked up;
+    `built`: the ones that pip was given; `fails`: pip ends with an error; `number()`: the recorded build's."""
+    source = "[stack.component.source]"
+    box.manifest.write_text(box.manifest.read_text().replace('id = "app"', 'id = "sideband"').replace('main = "app"', 'main = "sideband"').replace(
+        source, 'build_marker = ".venv/.done"\nbin = ".venv/bin/python"\n'
+        'build_inputs = [{ name = "sbapp", value = "2.3.0", command = "pip", token = "sbapp=={value}" }]\n'
+        f'build_steps = [{{ argv = [".venv/bin/pip", "install", "sbapp==2.3.0"] }}]\n{source}'))
+    box.asked, box.built, box.fails = [], [], False
+    run, stream = backends.RealCommandRunner.run, backends.RealCommandRunner.run_streaming
+
+    def ask(self, argv, *a, **kw):
+        if "pypi.org" not in argv[-1]:
+            return run(self, argv, *a, **kw)
+        box.asked.append(argv[-1].split("/")[-2])
+        return CommandResult(0, "\n404" if box.asked[-1] == GONE else '{"urls": [{}]}\n200', "")
+
+    def pip(self, argv, *a, **kw):
+        if "sbapp" not in argv[-1]:
+            return stream(self, argv, *a, **kw)
+        box.built.append(argv[-1].partition("==")[2])
+        if box.fails:
+            return CommandResult(1, "", "no")
+        (box.dest / ".venv/bin").mkdir(parents=True, exist_ok=True)
+        (box.dest / ".venv/bin/python").touch()
+        return CommandResult(0, "", "")
+    monkeypatch.setattr(backends.RealCommandRunner, "run", ask)
+    monkeypatch.setattr(backends.RealCommandRunner, "run_streaming", pip)
+
+    def number():
+        assert box.svc().unbuilt_components("s") == []
+        return (box.dest / ".venv/bin/.lhpc-build-inputs").read_text().split()[2]
+    box.number = number
+    return box
+
+
+def _to_manual(box, number):
+    _pin(box, number, "sideband")
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0 and box.number() == number
+
+
+@pytest.mark.parametrize("command", ["update", "auto-install"])
+def test_the_number_of_sidebands_program_goes_with_its_source(sideband, capsys, command):
+    box = sideband
+    verb = [command, *(["s"] if command == "update" else [])]
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0 and box.cli("build", "s", "--yes") == 0
+    assert box.number() == "2.3.0"
+    box.git_calls.clear()
+    for number in (NUMBER, NEWER, ""):                                       # an own one, another one, a cleared field
+        _pin(box, number, "sideband")
+        assert box.cli(*verb, "--source", "manual", "--yes") == 0, capsys.readouterr().out
+        assert (box.number(), box.selector(), box.head()) == (number or "2.3.0", "manual", box.c[0])
+    assert box.asked == [NUMBER, NEWER] and not [c for c in box.git_calls if "clone" in c]
+    _to_manual(box, NUMBER)
+    assert box.cli(*verb, "--source", "pinned", "--yes") == 0
+    assert (box.number(), box.selector()) == ("2.3.0", "pinned")
+
+
+def test_a_first_install_on_manual_brings_sidebands_number(sideband):
+    _pin(sideband, NUMBER, "sideband")
+    assert sideband.cli("install", "s", "--source", "manual", "--yes") == 0 and sideband.cli("build", "s", "--yes") == 0
+    assert (sideband.number(), sideband.selector()) == (NUMBER, "manual")
+
+
+def test_an_install_that_moves_no_source_leaves_sidebands_number(sideband):
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, NEWER, "sideband")
+    sideband.cli("install", "s", "--source", "manual", "--yes")
+    assert sideband.number() == NUMBER
+
+
+def test_a_sideband_release_that_is_gone_since_the_save_moves_nothing(sideband, capsys):
+    assert sideband.cli("install", "s", "--source", "dev", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, GONE, "sideband")
+    rc, out = _run(sideband, capsys, "update", "s", "--yes")
+    assert rc != 0 and f"PyPI has no version {GONE}" in out and "nothing changed" in out, out
+    assert (sideband.number(), sideband.selector(), sideband.built) == (NUMBER, "manual", [NUMBER])
+
+
+def test_a_build_of_sideband_that_fails_is_done_by_the_next_update(sideband):
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, NEWER, "sideband")
+    sideband.fails = True
+    assert sideband.cli("update", "s", "--yes") != 0 and sideband.svc().unbuilt_components("s") == ["sideband"]
+    sideband.fails = False
+    assert sideband.cli("update", "s", "--yes") == 0 and sideband.number() == NEWER
+
+
+def test_a_check_for_updates_compares_sidebands_number_too(sideband, capsys):
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    assert _check_detail(sideband, capsys, "sideband")[0] == "as pinned"
+    _pin(sideband, NEWER, "sideband")
+    assert _status_src(sideband, capsys, "sideband") == "unchecked"          # the verdict was the old number's
+    assert _check_detail(sideband, capsys, "sideband")[0] == "pin changed"
+    _pin(sideband, "", "sideband")
+    assert _check_detail(sideband, capsys, "sideband")[0] == "update available"
+    assert sideband.cli("update", "s", "--yes") == 0 and _check_detail(sideband, capsys, "sideband")[0] == "current"
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_sidebands_number_is_part_of_what_the_user_confirms(sideband, capsys, monkeypatch, changed):
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, NEWER, "sideband")
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: _pin(sideband, "2.3.3" if changed else NEWER, "sideband") or True)
+    rc, out = _run(sideband, capsys, "update", "s")
+    assert f"its program: version {NEWER} (your pin)" in out, out
+    assert (rc, sideband.number()) == ((1, NUMBER) if changed else (0, NEWER)), out
+    assert ("nothing was changed" in out and "version 2.3.3 (your pin)" in out) is changed, out
+
+
+def test_sidebands_number_follows_a_source_whose_old_version_could_not_be_put_away(sideband, monkeypatch):
+    from lhpc.core.install import Installer
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, NEWER, "sideband")
+    real = Installer.adopt_source
+
+    def active_but_failed(self, *a, **kw):
+        act = real(self, *a, **kw)
+        act.status, act.detail = "failed", "prior-in-use: the new source is active, its archived prior is kept"
+        return act
+    monkeypatch.setattr(Installer, "adopt_source", active_but_failed)
+    assert sideband.cli("update", "s", "--yes") != 0 and sideband.cli("build", "s", "--yes") == 0
+    assert sideband.number() == NEWER
+
+
+def test_a_number_of_sideband_that_cannot_be_recorded_moves_nothing(sideband, capsys, monkeypatch):
+    from lhpc.core import runtime_fs
+    assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _to_manual(sideband, NUMBER)
+    _pin(sideband, NEWER, "sideband")
+    write = runtime_fs.atomic_write
+
+    def full(paths, path, *a, **k):
+        if path.name == "version-pins.json":
+            raise OSError(28, "No space left on device")
+        return write(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "atomic_write", full)
+    rc, out = _run(sideband, capsys, "update", "s", "--yes")
+    assert rc != 0 and "  [failed] sideband: state/version-pins.json: [Errno 28] No space left on device" in out, out
+    assert sideband.number() == NUMBER
+
+
+@pytest.mark.parametrize("lane", ["dev", "stable"])
+def test_auto_install_takes_sideband_from_another_lane_to_its_number(sideband, capsys, lane):
+    assert sideband.cli("install", "s", "--source", lane, "--yes") == 0 and sideband.cli("build", "s", "--yes") == 0
+    _pin(sideband, NUMBER, "sideband")
+    assert sideband.cli("auto-install", "--source", "manual", "--yes") == 0, capsys.readouterr().out
+    assert (sideband.number(), sideband.selector(), sideband.head()) == (NUMBER, "manual", sideband.c[0])

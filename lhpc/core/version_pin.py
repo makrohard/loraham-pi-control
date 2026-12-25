@@ -259,19 +259,48 @@ def state_on_lane(svc, cid: str, state: dict) -> dict:
     return {**state, "pinned": wanted(svc, cid)[0], "has_update": bool(state["installed"]) and moved, "manual": True}
 
 
-def build_at(svc, cid: str, entry, build) -> ActionResult:
-    """Run `build` with `entry` as the record of `cid` (None: the manifest's number). A build that does not succeed puts
+def build_at(svc, cid: str, entry, build, succeeded=lambda res: res.ok):
+    """Run `build` with `entry` as the record of `cid` (None: the manifest's number). A build that has not `succeeded` puts
     the previous record back, as what it names is what is still installed."""
     before, ok = in_effect(svc._paths).get(cid), False
     if entry != before:
         _write(svc._paths, cid, entry)
     try:
         res = build()
-        ok = res.ok
+        ok = succeeded(res)
         return res
     finally:
         if not ok and entry != before:
             _write(svc._paths, cid, before)
+
+
+def sideband_number(svc) -> str:
+    """The number of Sideband's program that its next build installs."""
+    own = in_effect(svc._paths).get(SIDEBAND, {}).get("version")
+    return own or known_working(manifest_part(svc, SIDEBAND), SIDEBAND)
+
+
+def on_manual(svc, comp) -> str:
+    """What a plan of the lane Manual says of Sideband's program, behind the commit of its source; "" for every other part."""
+    return "; its program: version {} ({})".format(*wanted(svc, SIDEBAND)) if comp.id == SIDEBAND else ""
+
+
+def adopt(svc, comp, lane: str, fetch):
+    """`fetch`, which brings the source of `comp` to `lane` and answers as `Installer.adopt_source` does. The number of
+    Sideband's program goes with its source: one that cannot be installed moves neither, and the build that follows an
+    update installs it. A source that stays where it is keeps its number."""
+    if comp.id != SIDEBAND:
+        return fetch()
+    from .install import PlanAction, new_source_active
+    failed = PlanAction("adopt", comp.source.path, "", status="failed")
+    own = number_of(svc.config(), comp) if lane == LANE else ""
+    if own and (why := lookup(svc._system.runner.run, SIDEBAND, own)[0]):
+        return dataclasses.replace(failed, detail=f"nothing changed: {why}")
+    try:
+        return build_at(svc, SIDEBAND, {"version": own, "sha256": ""} if lane == LANE else None, fetch,
+                        lambda act: act.status == "done" or new_source_active(act))
+    except (OSError, PathContainmentError) as exc:
+        return dataclasses.replace(failed, detail=f"{RECORD}: {exc}")
 
 
 def install(svc, cid: str, apply: bool, build) -> ActionResult:

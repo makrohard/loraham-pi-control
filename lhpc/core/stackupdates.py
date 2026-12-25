@@ -196,8 +196,9 @@ def lane_key(svc, comp, binary: bool, lhpc: tuple[str, str]) -> str:
     if rec is not None and rec.selector == "stable" and not comp.source.artifact:
         return f"stable {remote} {comp.source.branch}"           # the target is the branch's
     if follows_manual(rec, comp):
-        own = manual_pin.pin_of(svc.config(), svc.stacks(), comp)
-        return f"manual {remote} {rec.remote} " + (own or f"- {comp.source.pin_commit} {lhpc[0]} {lhpc[1]}")
+        own = manual_pin.saved(svc.config(), svc.stacks(), comp)
+        number = f"{version_pin.sideband_number(svc)} " if comp.id == version_pin.SIDEBAND else ""
+        return f"manual {remote} {rec.remote} {number}" + (own or f"- {comp.source.pin_commit} {lhpc[0]} {lhpc[1]}")
     return f"pinned {remote} {pin} {lhpc[0]} {lhpc[1]}" if pin else f"dev {remote} {comp.source.dev_branch or 'HEAD'}"
 
 
@@ -214,9 +215,11 @@ def manual_verdict(svc, comp, rec, head: str, remote: str, lhpc: tuple[str, str]
     if not want:
         return {"status": ERROR}
     moved = source_registry.norm_remote(rec.remote) != source_registry.norm_remote(remote)
-    out = {"upstream_head": want, "status": BEHIND if moved or head != want else UP_TO_DATE}
-    if manual_pin.pin_of(svc.config(), svc.stacks(), comp):
-        out["words"] = "pin changed" if head != want else "address changed" if moved else "as pinned"
+    at = head == want and (                                      # Sideband's program: the number of its last update
+        comp.id != version_pin.SIDEBAND or version_pin.sideband_number(svc) == version_pin.wanted(svc, comp.id)[0])
+    out = {"upstream_head": want, "status": BEHIND if moved or not at else UP_TO_DATE}
+    if manual_pin.saved(svc.config(), svc.stacks(), comp):
+        out["words"] = "pin changed" if not at else "address changed" if moved else "as pinned"
     elif out["status"] == UP_TO_DATE and next_lhpc_moves(svc, comp, want, lhpc):
         out["status"] = LHPC_FIRST
     return out

@@ -69,7 +69,7 @@ def leads(svc, comp, lane: str, commit: str) -> bool:
     on Manual for a part that is on Manual already or has a pin, and when only the lane in its record changes."""
     rec = record(svc, comp)
     before = rec.selector if rec is not None else ""
-    if lane == "manual" and (before == "manual" or pin_of(svc.config(), svc.stacks(), comp)):
+    if lane == "manual" and (before == "manual" or saved(svc.config(), svc.stacks(), comp)):
         return True
     return "manual" in (lane, before) and stands_at(rec, commit or comp.source.pin_commit, svc._effective_remote(comp))
 
@@ -90,8 +90,9 @@ def confirmation(config, stacks, comps) -> str:
 
 
 def _confirmed(config, stacks, comp) -> str:
-    """What the user confirms for one part: its folder, address and commit."""
-    return f"{comp.source.path} {config.remotes.get(comp.id) or comp.source.remote} {target(config, stacks, comp)[0]}"
+    """What the user confirms for one part: its folder, address and commit, and the number of Sideband's program."""
+    return (f"{comp.source.path} {config.remotes.get(comp.id) or comp.source.remote} {target(config, stacks, comp)[0]} "
+            f"{version_pin.number_of(config, comp)}")
 
 
 def saved(config, stacks, comp) -> str:

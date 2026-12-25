@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from . import manual_pin, source_fs, stable_lane, stackupdates
+from . import manual_pin, source_fs, stable_lane, stackupdates, version_pin
 from .service_base import ActionResult
 
 
@@ -22,7 +22,7 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
         words = f"{stackupdates.entry_words(svc._update_probe(c, planned=refs.get(path)))} — " if (
             sel[path] == "manual") == (rec is not None and rec.selector == "manual") else ""   # planned: no second read
         if commit:
-            out.append(f"  {c.id}: {words}{_pin_move(svc, c, rec, commit, label, remote)}")
+            out.append(f"  {c.id}: {words}{_pin_move(svc, c, rec, commit, label, remote)}{version_pin.on_manual(svc, c)}")
         else:
             out.append(f"  {c.id}: {words}this update fetches the {sel[path]} version from {remote or 'local checkout'}")
     return out
@@ -52,7 +52,7 @@ def _install_details(svc, stack_id: str | None, source: str) -> list:
     for c in _manual_parts(svc, stack_id, source):
         commit, label = manual_pin.target(svc.config(), svc.stacks(), c)
         if commit and (switch or not source_fs.source_present(svc._paths, svc._paths.resolve_source(c.source.path))):
-            out.append(f"  {c.id}: {label} from {svc._effective_remote(c) or 'local checkout'}")
+            out.append(f"  {c.id}: {label} from {svc._effective_remote(c) or 'local checkout'}{version_pin.on_manual(svc, c)}")
     return out
 
 
