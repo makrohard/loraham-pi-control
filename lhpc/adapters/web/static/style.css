@@ -506,6 +506,14 @@ input.wide { width: 100%; min-width: 16rem; }
 /* These folds look like headings, not like the small capitals of a sub-panel. */
 .advcfg .doctor-out summary, .advcfg .dep-fold > summary,
 .advcfg #ai-run > summary { color: inherit; font-size: inherit; text-transform: none; letter-spacing: normal; }
+/* The Firewall lists' groups: Always, Running, Stopped. */
+.fwgrp { margin: .45rem 0; border: 1px solid var(--line); border-radius: 8px; padding: .3rem .6rem; }
+.advcfg .fwgrp > summary, .fwgrp > .fwhead { color: var(--ink); font-size: .95rem; font-weight: 600; text-transform: none;
+                                             letter-spacing: normal; padding: .15rem 0; }
+.fwgrp > summary .names { font-weight: 400; color: var(--muted); margin-left: .4rem; }
+.fwgrp th .muted, .fwgrp > .fwhead .muted { font-size: .8rem; font-weight: 400; margin-left: .35rem; }
+.fwgrp .paramgrid { margin: .25rem 0 .3rem; width: 100%; }
+.fwgrp .paramgrid td .pill { margin: .1rem .15rem .1rem 0; }
 .doctor-out summary h3 { display: inline; font-size: 1rem; margin: 0; }
 .act { display: inline-block; margin: 0; }
 .act button { background: var(--surface); color: var(--brand); border: 1px solid var(--brand); }

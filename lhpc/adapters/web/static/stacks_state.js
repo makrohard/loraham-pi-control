@@ -3,7 +3,8 @@
 // Model: DEFAULT EVERYTHING CLOSED, at most ONE relevant section open at a time.
 //  - The server renders every <details> closed except: the ones a ?param targets (data-force-open,
 //    plus data-force-scroll for ?inst), active-job rows, and the top-level rows remembered in the
-//    `lhpc_open` cookie (reopened + body inline at first paint, so restore is CLS-safe). This script
+//    `lhpc_open` cookie (reopened + body inline at first paint, so restore is CLS-safe), and the
+//    Running group of the Firewall lists, which the accordions leave alone (PANELS). This script
 //    NEVER closes anything — it only opens the single relevant target, so "close all others" is free.
 //  - A LINK to a section (its #anchor, or a ?cfg/?dp/?inst param) → open only that section (+ the
 //    parents needed to reach it) and JUMP to it.
@@ -17,6 +18,7 @@
 (function () {
   if (!document.querySelector(".stacklist")) { return; }   // only the stacks page (incl. its re-renders)
 
+  var PANELS = "details:not(.fwgrp)";  // what the accordions close: a group of the Firewall lists is no panel
   var AKEY = "lhpc:stacks:act";        // one-shot: { k: pathKey, y: scrollY } of the acted section
 
   function keyFor(el) {
@@ -130,9 +132,9 @@
           document.querySelectorAll(".stacklist .stackrow").forEach(function (o) {
             if (o === row) { return; }
             if (o.open) { o.open = false; }
-            o.querySelectorAll("details").forEach(function (s) { s.open = false; });   // + their sub-panels
+            o.querySelectorAll(PANELS).forEach(function (s) { s.open = false; });   // + their sub-panels
           });
-          row.querySelectorAll("details").forEach(function (s) { s.open = false; });   // own subs start closed
+          row.querySelectorAll(PANELS).forEach(function (s) { s.open = false; });   // own subs start closed
         });
       });
     });
@@ -273,7 +275,7 @@
   window.addEventListener("hashchange", function () {
     var el = elementForHash(), d = detailsForHash();
     if (!d) { return; }
-    document.querySelectorAll("details").forEach(function (x) { x.open = false; });
+    document.querySelectorAll(PANELS).forEach(function (x) { x.open = false; });
     openWithAncestors(d);     // no click: the accordion leaves these opens be
     requestAnimationFrame(function () { el.scrollIntoView(); });
   });

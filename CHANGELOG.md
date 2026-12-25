@@ -104,6 +104,8 @@
 - Home's System box folds in four sections; a folded line still shows a health problem and the time, network and GNSS
   pills
 - Home, the Hardware pages and an opened stack need about a quarter less computing time to show
+- The firewall's **Policy** and **Configure** list the ports by stack and radio, in the groups Always, Running and
+  Stopped; what is open without a password shows in red also on a closed group
 
 How to fix
 

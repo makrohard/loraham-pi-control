@@ -1,4 +1,5 @@
 {% from "_macros.html" import result_slot -%}
+{% from "_fw_group.html" import fw_group -%}
 <details class="advcfg" id="firewall-row--configure">
         <summary>Configure</summary>
         <section class="cfgsec">
@@ -13,19 +14,11 @@
               <label><input type="radio" name="mode" value="secure-default" {{ 'checked' if firewall_view.mode == 'secure-default' }}> Recommended — default-drop (only allowed ports pass)</label><br>
               <label><input type="radio" name="mode" value="compatibility" {{ 'checked' if firewall_view.mode == 'compatibility' }}> Compatibility — only block unwanted stack ports (no default-drop)</label>
             </fieldset>
+            <div class="fwgrp">
+            <div class="fwhead">Always <span class="muted">whatever runs</span></div>
             <table class="paramgrid dptab">
               <tr><th>Auto-allowed</th><td class="muted">the Webserver and stack web proxies you opened to the network</td></tr>
-              {% for e in firewall_view.endpoints %}
-              <tr>
-                <th>{{ e.id }}</th>
-                <td>
-                  <label><input type="checkbox" name="allow_{{ e.id }}" {{ 'checked' if e.selected }}>
-                    Allow direct access ({{ e.proto }}/{{ e.port }})</label>
-                  {% if e.auth == 'none' %}<span class="ver ver-red" title="This port has NO authentication. Allowing direct access exposes it unauthenticated on the network.">unauthenticated — exposes {{ e.port }} to the network</span>{% endif %}
-                </td>
-              </tr>
-              {% endfor %}
-              <tr><th>Access-Point</th><td>
+              <tr><th>Access point</th><td>
                 <label><input type="checkbox" name="ap_enabled" {{ 'checked' if firewall_view.ap.enabled }}> Enable AP DHCP/DNS server rules</label>
                 iface <input aria-label="AP interface" type="text" name="ap_interface" value="{{ firewall_view.ap.interface }}" placeholder="wlan0" size="7">
                 cidr <input aria-label="AP CIDR" type="text" name="ap_cidr" value="{{ firewall_view.ap.cidr }}" placeholder="10.42.0.0/24" size="14">
@@ -50,9 +43,19 @@
             <datalist id="fw-from"><option value="home"><option value="anywhere"></datalist>
             <p class="muted">From: <code>home</code> = private networks (LAN, access point, VPN), <code>anywhere</code> = every
               network, or CIDRs like <code>192.168.1.0/24</code>, comma separated.</p>
+            </div>
+            {% for name, group in (('Running', firewall_view.groups.running), ('Stopped', firewall_view.groups.stopped)) %}
+            {% call(row) fw_group('configure', name, group, quiet=firewall_view.enabled and firewall_view.status.live_ok) %}
+              {% for e in row.ports %}<label><input type="checkbox" name="allow_{{ e.id }}" {{ 'checked' if e.selected }}>
+                Allow direct access ({{ e.proto }}/{{ e.port }})</label>
+              {% if e.auth == 'none' %}<span class="ver ver-red" title="This port has NO authentication. Allowing direct access exposes it unauthenticated on the network.">no password — exposes {{ e.port }} to the network</span>{% endif %}{% if not loop.last %}<br>{% endif %}
+              {% else %}<span class="muted">no direct port; its page follows Web Proxies</span>{% endfor %}
+            {% endcall %}
+            {% endfor %}
             <p><label><input type="checkbox" name="confirm_close_ssh"> Yes, limit or close SSH</label>
               <span class="muted">— needed only when this save lets less in over SSH; you can lock yourself out</span></p>
             <button type="submit" name="_slot" value="slot-fw-save" data-busy-label="Saving…">Save firewall settings</button>
+            <p class="muted">Save takes the ticks of all three groups, also of a group that is closed.</p>
           </form>
           {{ result_slot('slot-fw-save') }}
           <form method="post" action="{{ url_for('firewall_configure') }}" class="cfgreset" data-busy-form>

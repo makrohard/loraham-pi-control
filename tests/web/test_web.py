@@ -2483,8 +2483,8 @@ def test_firewall_settings_section_present(web):
     assert 'name="mode" value="compatibility"' in body
     assert "Use recommended settings" in body
     assert "Refresh status" in body
-    # deny-default endpoints render their unauthenticated-exposure warning
-    assert "unauthenticated" in body
+    # deny-default endpoints render their exposure warning
+    assert "no password — exposes 4403 to the network" in body
 
 
 @pytest.mark.contract

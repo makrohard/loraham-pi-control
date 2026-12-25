@@ -190,7 +190,12 @@ stay as they are. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
 anywhere turns it to a warning.
 
-Web: **Firewall › Configure**, the **Open ports** table; its last row adds one, **Remove** drops a
+Web: **Firewall › Policy** and **Configure** list the ports in three groups: **Always** (the console, SSH, your open
+ports, the access point), **Running** and **Stopped**, by stack and radio. A stopped stack's rules count all the same.
+The headline of Running and Stopped names in red what is open there without a password, also while the group is
+closed.
+
+**Firewall › Configure**, the **Open ports** table; its last row adds one, **Remove** drops a
 row at **Save firewall settings**, and **Yes, limit or close SSH** is the confirm, also beside **Switch on** and
 **Use recommended settings**. A switched-on row other
 than SSH that is open from anywhere is marked red (`open to anywhere`) in the table and the Policy

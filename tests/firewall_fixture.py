@@ -9,6 +9,8 @@ import os
 import time
 
 import radios_fixture
+from seams import entry_args, exe
+
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
@@ -331,3 +333,23 @@ def _boot(monkeypatch, svc):
     r = svc.firewall_boot_gate()
     assert r.ok, r.summary
     return r.summary, promoted.get("bind")
+
+
+NET = "192.168.0.0/16"                                       # the networks the console lets in
+
+
+def meshtastic_svc(tmp_path, running=(), radio_named=True, exposed=True):
+    """r1 (433) and r2 (868); meshtastic runs on the radios of `running`, each process with its radio in its command
+    line unless not `radio_named`."""
+    radios_fixture.write(tmp_path, radios_fixture.RADIOS)
+    paths = Paths(runtime_root=tmp_path)
+    if exposed:
+        cfgmod.save_webserver_config(paths, remote_exposed=True, bind="0.0.0.0", allowed_cidrs=(NET,))
+    plain = ControllerService(system=FakeSystem().system, paths=paths)
+    comp, table = plain.stack("meshtastic").component("meshtastic"), {}
+    for n, rid in enumerate(running):
+        inst = instances.parse_target(plain, f"meshtastic@{rid}", "start")[1]
+        opt, val = instances._token(plain, comp, inst, inst.band)
+        table[900 + n] = [exe(comp.process, comp.process.exec_name), *entry_args(comp.process),
+                          *[a for a in comp.process.all_args if a != opt], *([opt, val] if radio_named else [])]
+    return ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=paths)
