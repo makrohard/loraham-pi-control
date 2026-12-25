@@ -133,20 +133,21 @@ def look_when_due(svc, conns: list) -> str:
     return f"joined '{joined}'" if joined else "no network could be joined"
 
 
-def look(svc, needs: list, ap: dict, card: str) -> str:
-    """Try to join; the name of the network the box is on then, "" when it is the access point again. A failed try leaves
-    the choice to NetworkManager: it knows by then what is in range, and starts the access point when there is nothing.
-    Only when it settles for nothing, as with a network that gives no address, the next one gets its try."""
+def look(svc, needs: list, ap: dict, card: str) -> str | None:
+    """Try to join; the name of the network the box is on then, "" when it is the access point again, None when that did
+    not start either. A failed try leaves the choice to NetworkManager: it knows by then what is in range, and starts the
+    access point when there is nothing. Only when it settles for nothing, as with a network that gives no address, the
+    next one gets its try."""
     _note(svc, looked=_uptime(svc))
     for c in needs:
         up = svc._nmcli(["connection", "up", c["uuid"], "ifname", card], timeout=UP_S)[0] == 0
         if name := c["name"] if up else _settled_on(svc, card):
             break
     else:
-        name = ap["name"]
-        svc._nmcli(["connection", "up", ap["uuid"], "ifname", card], timeout=UP_S)
+        started = svc._nmcli(["connection", "up", ap["uuid"], "ifname", card], timeout=UP_S)[0] == 0
+        name = ap["name"] if started else _settled_on(svc, card)
     svc._net_view_invalidate()
-    return "" if name == ap["name"] else name
+    return "" if name == ap["name"] else name or None
 
 
 def look_now(svc, ask: bool) -> ActionResult:
@@ -186,7 +187,11 @@ def finish_look(svc, outcome: dict) -> int:
     if not (ap and needs and act.get("uuid") == ap["uuid"]):
         outcome["error"] = "the networks changed meanwhile; look again"
         return 1
-    outcome.update(ok=True, ssid=look(svc, needs, ap, act["device"]))
+    name = look(svc, needs, ap, act["device"])
+    if name is None:
+        outcome["error"] = "none of your networks could be joined, and the access point did not start again: switch it off and on"
+        return 1
+    outcome.update(ok=True, ssid=name)
     return 0
 
 

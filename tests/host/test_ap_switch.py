@@ -2121,6 +2121,14 @@ def test_look_now_does_not_wait_for_the_devices_on_the_access_point(pc, ups, joi
     assert ends_on == HOME or _minute(svc, nm, 600) == []                          # it was a look: the next one waits
 
 
+def test_a_look_after_which_the_access_point_does_not_start_says_so(pc):
+    svc, nm, _ = pc
+    _away(svc, nm, "hangs", "hangs")                                              # the network gives no address, then the card is stuck
+    assert svc.network_look_now().ok
+    out = _helper(svc)
+    assert not out["ok"] and "did not start again" in out["error"]
+
+
 @pytest.mark.parametrize("bound, needed", [("", False), (STICK, True)], ids=["free for the other card", "bound to the access point's"])
 def test_with_two_cards_the_page_offers_a_look_only_for_a_network_that_needs_the_access_points_card(two, bound, needed):
     svc, nm, _ = two
