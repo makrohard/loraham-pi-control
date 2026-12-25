@@ -64,6 +64,8 @@
 - The RF log of MeshCore shows return paths with 2- or 3-byte hashes right
 - The MeshCore chat node writes its contacts, channels and settings to the SD card only when they changed; before, all of
   them every 30 s
+- The MeshCore chat node keeps 512 messages for an app that is away, as openHop does: the oldest channel messages go
+  first; before, it kept all of them
 
 How to fix
 
