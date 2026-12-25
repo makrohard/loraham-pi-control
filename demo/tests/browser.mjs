@@ -603,6 +603,26 @@ try {
   await shows("pi", "demo-wifi");
   ok("the chosen Box shows its Network panel, also after a reload; Reset demo shows the first box");
 
+  // A save the box refuses keeps what was typed, marked as not saved (the product's keep.js runs in the demo's page as
+  // on a box). Discard changes puts the stored value back, so the checks after this one meet the stored form.
+  await render(page, "/stacks?open=kiss&cfg=kiss&radio=r1", 'input[name="c_rx_freq"]');
+  const storedFreq = await page.evaluate(() => {
+    const f = doc().querySelector('input[name="c_rx_freq"]'), was = f.value;
+    f.dataset.old = "1"; f.value = "nonsense"; f.dispatchEvent(new Event("input", { bubbles: true }));
+    doc().querySelector('button[form="cfg-form-kiss"]').click(); return was; });
+  await page.waitForFunction(() => { const d = doc(), f = d.querySelector('input[name="c_rx_freq"]');
+    return d.readyState === "complete" && !!f && !f.dataset.old && !!d.querySelector(".depnote.panel-result"); },
+    { timeout: 30000 });
+  const kept = await page.evaluate(() => { const d = doc(), f = d.querySelector('input[name="c_rx_freq"]');
+    const note = d.querySelector(".unsaved-note");
+    const seen = { value: f.value, marked: f.classList.contains("unsaved"), note: note ? note.textContent : "" };
+    if (note) note.querySelector("button").click();
+    return { ...seen, after: f.value, noteGone: !d.querySelector(".unsaved-note") }; });
+  if (kept.value !== "nonsense" || !kept.marked || !/Not saved: 1 changed value/.test(kept.note)
+      || kept.after !== storedFreq || !kept.noteGone)
+    throw new Error("a refused save does not keep the typed value: " + JSON.stringify(kept));
+  ok("a refused save keeps the typed value, marked as not saved; Discard changes shows the stored one");
+
   // The notice of a failed set-up step, on the first load and on Reset: shown only when a step failed, and Home opens either
   // way. A stand-in gives the bridge's answer and passes the pages through. The page keeps it, so this is the last check.
   if (notices.length) throw new Error("a notice although every set-up step worked: " + JSON.stringify(notices));
