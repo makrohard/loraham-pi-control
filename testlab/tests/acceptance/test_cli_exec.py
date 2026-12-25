@@ -1,7 +1,7 @@
-"""Every public CLI verb through the REAL installed executable: a success (or honest
-plan/refusal) case, a malformed-input case (argparse rc 2), and web/CLI agreement on
-shared state. The lab root keeps everything hermetic; slow lifecycle verbs are covered
-by the chain test, not duplicated here."""
+"""Every public CLI verb through the REAL installed executable: one case each that succeeds or
+refuses honestly (`--help` alone shows only that the verb starts and parses), malformed input for
+the verbs in MALFORMED (argparse rc 2), and web/CLI agreement on shared state. The lab root keeps
+everything hermetic; install, build, start, stop and restart run for real in the chain test."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from lhpc_testlab.testing import run_lab, run_lhpc
 
 from lhpc.adapters.cli.main import build_parser
 
-# verb -> (argv, acceptable rcs). rc 2 = argparse refusal (malformed) asserted for all.
+# verb -> (argv, acceptable rcs)
 SUCCESS = {
     "list": (["list"], (0,)),
     "status": (["status"], (0,)),
