@@ -91,6 +91,7 @@ def test_bad_entry_is_dropped_but_siblings_survive(tmp_path):
             "bad-status": _entry("totally-made-up"),
             "bad-head": _entry(su.UP_TO_DATE, at="zz-not-hex"),
             "bad-checked-at": {**_entry(su.BEHIND), "checked_at": True},
+            "bad-words": {**_entry(su.BEHIND), "words": ["pin changed"]},
         }}))
     comps = su.view(_paths(tmp_path))["components"]
     assert set(comps) == {"good"}

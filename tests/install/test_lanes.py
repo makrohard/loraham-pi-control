@@ -2893,3 +2893,68 @@ def test_a_lane_that_is_none_names_no_commit(box):
     svc = box.svc()
     (sha, _), why = svc._frozen_ref(svc.stack("s").main_component, "nightly")
     assert sha is None and "nightly" in why and box.api_calls == []
+
+
+def _reads(box, capsys, web, words, pill, profile="installed-unvalidated"):
+    """The check, `lhpc status`, `status --versions`, the info card and the update's plan name the source with `words`,
+    the pill with its verdict."""
+    assert _check_detail(box, capsys)[0] == words
+    assert _status_src(box, capsys) == words
+    assert words in _versions_line(box, capsys)
+    assert _info_card(box, web) == f"{words} / {profile}"
+    assert _install_pill(box, web) == pill
+    capsys.readouterr()
+    box.cli("update", "s")
+    assert f"app: {words} —" in capsys.readouterr().out
+
+
+def test_a_source_at_the_users_pin_reads_as_pinned(box, capsys, web):
+    _pin(box, box.c[1])                              # neither the pin of LHPC nor the branch tip
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    _reads(box, capsys, web, "as pinned", "current")
+
+
+@pytest.mark.parametrize("to", ["newer", "older", "pull request"])
+def test_another_pin_reads_pin_changed_also_back_to_an_older_commit(box, pull, capsys, web, to):
+    _pin(box, box.c[1])
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    _pin(box, {"newer": box.c[2], "older": box.c[0], "pull request": pull}[to])
+    assert _status_src(box, capsys) == "unchecked"   # never the verdict on the pin before
+    _reads(box, capsys, web, "pin changed", "update available", "candidate-available")
+
+
+def test_a_cleared_pin_reads_update_available_until_the_source_is_at_known_working(box, capsys, web):
+    _pin(box, box.c[1])
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert _check_detail(box, capsys)[0] == "as pinned"
+    (box.rt / "config" / "local.toml").write_text("")
+    assert _status_src(box, capsys) == "unchecked"
+    _reads(box, capsys, web, "update available", "update available", "candidate-available")
+
+
+def test_the_same_pin_at_another_address_reads_address_changed(box, capsys, web):
+    _pin(box, box.c[1])
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert _check_detail(box, capsys)[0] == "as pinned"
+    local = box.rt / "config" / "local.toml"
+    local.write_text(f'[remotes]\napp = "{GH}/"\n[pins]\napp = "{box.c[1]}"\n')
+    assert _check_detail(box, capsys)[0] == "as pinned"       # the same address, written another way
+    local.write_text(f'[remotes]\napp = "https://github.com/me/app.git"\n[pins]\napp = "{box.c[1]}"\n')
+    assert _status_src(box, capsys) == "unchecked"
+    _reads(box, capsys, web, "address changed", "update available", "candidate-available")
+
+
+def test_manual_without_a_pin_reads_like_known_working(box, capsys, git, make_repo, monkeypatch, web):
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    _reads(box, capsys, web, "current", "current")
+    _lhpc_upstream(box, git, make_repo, monkeypatch, box.c[1])
+    assert _status_src(box, capsys) == "unchecked"
+    _reads(box, capsys, web, "update LHPC first", "update LHPC first")
+
+
+def test_the_next_lhpc_says_nothing_about_a_source_at_the_users_pin(box, capsys, git, make_repo, monkeypatch):
+    _pin(box, box.c[0])
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    _lhpc_upstream(box, git, make_repo, monkeypatch, box.c[1])
+    assert _check_detail(box, capsys)[0] == "as pinned"
+    assert box.status() == su.UP_TO_DATE

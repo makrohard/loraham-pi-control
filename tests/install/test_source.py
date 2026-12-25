@@ -217,14 +217,14 @@ def test_update_status_is_the_live_verdict_behind_same_error_and_no_component(tm
     comp = _svc(tmp_path).stack("daemon").component("loraham-daemon")
 
     behind = {**_ls_remote(DAEMON_REMOTE, DAEMON_BRANCH, B), **_git_src(src, A)}
-    assert _svc(tmp_path, behind).update_status(comp) == su.BEHIND
+    assert _svc(tmp_path, behind)._update_probe(comp)["status"] == su.BEHIND
 
     same = {**_ls_remote(DAEMON_REMOTE, DAEMON_BRANCH, A), **_git_src(src, A)}
-    assert _svc(tmp_path, same).update_status(comp) == su.UP_TO_DATE
+    assert _svc(tmp_path, same)._update_probe(comp)["status"] == su.UP_TO_DATE
 
     fail = {("git", "ls-remote", DAEMON_REMOTE, DAEMON_BRANCH): CR(1, "", "boom")}
-    assert _svc(tmp_path, fail).update_status(comp) == su.ERROR       # "could not check", no longer "unknown"
-    assert _svc(tmp_path).update_status(None) == su.UNKNOWN
+    assert _svc(tmp_path, fail)._update_probe(comp)["status"] == su.ERROR  # "could not check", no longer "unknown"
+    assert _svc(tmp_path)._update_probe(None)["status"] == su.UNKNOWN
 
 
 # --- the source-parent transaction and its filesystem primitives -----------------------------------
@@ -1738,7 +1738,7 @@ def test_update_status_malformed_remote_never_reaches_git(tmp_path, recording_sy
     (tmp_path / "config" / "local.toml").write_text('[remotes]\nx = "--upload-pack=evil"\n')
     comp = Component(id="x", name="x", kind=ComponentKind.SERVICE,
                      source=SourceSpec(path="src/x", remote="https://github.com/a/b.git"))
-    assert svc.update_status(comp) == "unknown"                 # blocked, no check
+    assert svc._update_probe(comp)["status"] == "unknown"      # blocked, no check
     assert not any("ls-remote" in c for c in calls)             # git ls-remote NEVER invoked
 
 
@@ -1750,7 +1750,7 @@ def test_update_status_override_for_a_manifest_without_a_remote_never_reaches_gi
     (tmp_path / "config").mkdir(parents=True)
     (tmp_path / "config" / "local.toml").write_text('[remotes]\nx = "https://github.com/a/b.git"\n')
     comp = Component(id="x", name="x", kind=ComponentKind.SERVICE, source=SourceSpec(path="src/x", remote=""))
-    assert svc.update_status(comp) == "unknown"
+    assert svc._update_probe(comp)["status"] == "unknown"
     assert not any("ls-remote" in c for c in calls)
 
 

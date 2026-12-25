@@ -85,7 +85,7 @@ def _valid_entry(e) -> bool:
     for k in ("local_head_at_check", "upstream_head"):
         if k in e and not (_is_str(e[k]) and (e[k] == "" or _HEX.match(e[k]))):
             return False
-    for k in ("remote", "source_path", "lane_key"):
+    for k in ("remote", "source_path", "lane_key", "words"):
         if k in e and not _is_str(e[k]):
             return False
     return not ("checked_at" in e and not _is_stamp(e["checked_at"]))
@@ -183,8 +183,9 @@ def lane_key(svc, comp, binary: bool, lhpc: tuple[str, str]) -> str:
     """The ONE identity of every input a verdict of `comp` is computed from besides its head, for the probe and every
     reader (opaque): the binary lane's installed artifact; for a source the remote (an invalid one leaves nothing to
     compare) and its lane: stable and its branch; the pinned lane's pin and both LHPC heads (the next LHPC's pins come from the
-    fetched commit itself); the dev lane's branch."""
-    from . import source_registry
+    fetched commit itself); manual: the address it was installed from and the user's pin, without one as pinned; the dev
+    lane's branch."""
+    from . import manual_pin, source_registry
     if binary:
         rec = svc.binary_receipt_state(svc.stack_of(comp.id) or comp.id)[1]
         return f"binary {rec.artifact_sha256 if rec else ''}"
@@ -194,18 +195,46 @@ def lane_key(svc, comp, binary: bool, lhpc: tuple[str, str]) -> str:
         svc._effective_remote(comp)
     if rec is not None and rec.selector == "stable" and not comp.source.artifact:
         return f"stable {remote} {comp.source.branch}"           # the target is the branch's
+    if follows_manual(rec, comp):
+        own = manual_pin.pin_of(svc.config(), svc.stacks(), comp)
+        return f"manual {remote} {rec.remote} " + (own or f"- {comp.source.pin_commit} {lhpc[0]} {lhpc[1]}")
     return f"pinned {remote} {pin} {lhpc[0]} {lhpc[1]}" if pin else f"dev {remote} {comp.source.dev_branch or 'HEAD'}"
 
 
-def source_words(lane: str, status, why: str = "", ahead: bool = False) -> tuple[str, str]:
+def follows_manual(rec, comp) -> bool:
+    """The source of `comp` with the record `rec` is on the lane Manual."""
+    return rec is not None and rec.selector == "manual" and not comp.source.artifact
+
+
+def manual_verdict(svc, comp, rec, head: str, remote: str, lhpc: tuple[str, str]) -> dict:
+    """The lane Manual's part of an entry: the source is current only AT its target, commit and address, since an Update
+    also goes back to an older pin. The words name the user's own pin; without one it reads like Known working."""
+    from . import manual_pin, source_registry
+    want = manual_pin.target(svc.config(), svc.stacks(), comp)[0]
+    if not want:
+        return {"status": ERROR}
+    moved = source_registry.norm_remote(rec.remote) != source_registry.norm_remote(remote)
+    out = {"upstream_head": want, "status": BEHIND if moved or head != want else UP_TO_DATE}
+    if manual_pin.pin_of(svc.config(), svc.stacks(), comp):
+        out["words"] = "pin changed" if head != want else "address changed" if moved else "as pinned"
+    elif out["status"] == UP_TO_DATE and next_lhpc_moves(svc, comp, want, lhpc):
+        out["status"] = LHPC_FIRST
+    return out
+
+
+def entry_words(entry: dict) -> str:
+    """The words for a fresh entry: its own, else its verdict's."""
+    return entry.get("words") or label(entry["status"])
+
+
+def source_words(lane: str, status, why: str = "", words: str = "") -> tuple[str, str]:
     """(source, profile) for `lhpc status`, `status --versions` and the info card: a clean checkout reads its lane
     verdict, a binary install `binary, <verdict>`, with the check's reason when it has one; a candidate only on
-    "update available"; a Known working checkout that contains its pin but is not at it (`ahead`) "ahead of the pin"
-    (no update). The probe's own facts (dirty, missing) stay."""
+    "update available"; `words` replace the verdict's own. The probe's own facts (dirty, missing) stay."""
     state = status.source_state.value
     if state not in ("match", "differs", "binary"):
         return state, status.profile_state.value
-    words = ("binary, " if state == "binary" else "") + ("ahead of the pin" if ahead else label(lane)) + (
+    words = ("binary, " if state == "binary" else "") + (words or label(lane)) + (
         f" — {why}" if why else "")
     return words, "candidate-available" if lane == BEHIND else status.profile_state.value
 
@@ -218,9 +247,10 @@ def verdicts(svc, snapshot) -> dict:
         for comp in ss.stack.components:
             st, entry = ss.components[comp.id], comps.get(comp.id) or {}
             v = effective_status(entry, st.source_head or "", lane_key(svc, comp, st.source_state.value == "binary", lhpc))
-            ahead = v == UP_TO_DATE and st.source_state.value == "differs" and entry.get("lane_key", "").startswith(
-                "pinned ")                                # contains the pin, HEAD elsewhere
-            out[comp.id] = (v, *source_words(v, st, entry.get("why", "") if v == ERROR else "", ahead))
+            words = "" if v == UNCHECKED else entry.get("words", "")
+            if v == UP_TO_DATE and st.source_state.value == "differs" and entry.get("lane_key", "").startswith("pinned "):
+                words = "ahead of the pin"                # contains the pin, HEAD elsewhere: no update
+            out[comp.id] = (v, *source_words(v, st, entry.get("why", "") if v == ERROR else "", words))
     return out
 
 
@@ -278,6 +308,11 @@ def record(paths: Paths, results: dict, now: int | None = None) -> dict:
         out = {"schema_version": CACHE_SCHEMA_VERSION, "checked_at": stamp, "components": comps}
         write_cache(paths, out)
     return out
+
+
+def next_lhpc_moves(svc, comp, pin: str, lhpc: tuple[str, str]) -> bool:
+    """The fetched next LHPC pins `comp`, at this LHPC's `pin`, at another commit."""
+    return next_lhpc_pins(svc._paths, svc._system.runner.run, lhpc).get(comp.id, pin) != pin
 
 
 def next_lhpc_pins(paths: Paths, run, lhpc: tuple[str, str]) -> dict:

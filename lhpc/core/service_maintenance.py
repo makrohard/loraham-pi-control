@@ -125,6 +125,8 @@ class MaintenanceOpsMixin:
         if unsafe:                                     # the start refuses it too: could not check, at the clone's head
             return {**entry, "status": stackupdates.ERROR}
         stable = planned is not None or (rec is not None and rec.selector == "stable" and not comp.source.artifact)
+        if not stable and stackupdates.follows_manual(rec, comp):
+            return {**entry, **stackupdates.manual_verdict(self, comp, rec, local_sha, remote, lhpc)}
         pinned = "" if stable else stackupdates.pinned_target(self._paths, comp)
         target, branch = stable_target or stable_lane.resolver(run, self._paths), comp.source.branch   # one per both
         if stable:
@@ -142,14 +144,9 @@ class MaintenanceOpsMixin:
         entry["upstream_head"] = want
         has = stable_lane.contains(run, mirror and Path(mirror), src, local_sha, want)
         entry["status"] = stackupdates.ERROR if has is None else stackupdates.UP_TO_DATE if has else stackupdates.BEHIND
-        if pinned and local_sha == pinned and stackupdates.next_lhpc_pins(self._paths, run, lhpc).get(comp.id, pinned) != pinned:
+        if pinned and local_sha == pinned and stackupdates.next_lhpc_moves(self, comp, pinned, lhpc):
             entry["status"] = stackupdates.LHPC_FIRST              # only for a pinned source
         return entry
-
-    def update_status(self, comp, stable_ref=None) -> str:
-        """The live verdict for the dry run of `update()`. `stable_ref`, the operation's stable target, is used whatever
-        lane is recorded."""
-        return self._update_probe(comp, planned=stable_ref)["status"]
 
     def _source_check_targets(self, target: str):
         """(components, error) for a source check. Chosen by their source, not by `run_argv`: a library like `radiolib`
@@ -195,7 +192,7 @@ class MaintenanceOpsMixin:
         for c in comps:
             entry = results[c.id] = self._update_probe(c, stable_target)
             counts[entry["status"]] = counts.get(entry["status"], 0) + 1
-            note = stackupdates.label(entry["status"]) + (f" — {entry['why']}" if entry.get("why") else "")
+            note = stackupdates.entry_words(entry) + (f" — {entry['why']}" if entry.get("why") else "")
             if c.id in excused:
                 if entry["status"] in excused_counts:
                     excused_counts[entry["status"]] += 1
@@ -1428,8 +1425,8 @@ class MaintenanceOpsMixin:
             for _, c in items:
                 if c.source.path in kept:
                     continue
-                fresh = self.update_status(c, stable_refs.get(c.source.path))   # the gate's target, no second read
-                details.append(f"  {c.id}: {stackupdates.label(fresh)} — this update fetches the "
+                fresh = self._update_probe(c, planned=stable_refs.get(c.source.path))   # the gate's target, no second read
+                details.append(f"  {c.id}: {stackupdates.entry_words(fresh)} — this update fetches the "
                                f"{sel[c.source.path]} version from {c.source.remote or 'local checkout'}")
             return ActionResult(
                 True, f"Update plan for '{target or 'all'}': refresh {len(items)} source(s) from the remote.",
