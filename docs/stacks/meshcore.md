@@ -162,6 +162,9 @@ node log is the truth.
   `[identity] key`, else mints one. The public key survives restart, rebuild, update and reinstall.
 - TX is allowed only after the connect handshake verified the daemon READY and MANAGED.
 - MeshCore clients read the chat node's noise floor as 0 dBm: it reports none.
+- The chat node keeps up to 512 messages that no client has fetched yet. After that, the oldest channel message makes
+  room for a new one; when all of them are direct messages, the new one is dropped. Direct messages above 512 from an
+  earlier version stay until a client has fetched them.
 - A stop can take about a minute and a half on a Pi Zero 2 W; that is not a hang.
 
 ## Conflicts

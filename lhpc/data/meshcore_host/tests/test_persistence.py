@@ -8,6 +8,7 @@ empty and destroy valid state on the next flush.
 
 import asyncio
 import contextlib
+import json
 import os
 from types import SimpleNamespace
 
@@ -434,3 +435,46 @@ async def test_a_flush_names_the_columns_it_fills(tmp_path):
     store.close()
     with contextlib.closing(sqlite3.connect(db_path(tmp_path))) as conn:
         assert conn.execute("SELECT name, secret FROM channels WHERE idx=1").fetchone() == ("Lab", bytes(range(16)))
+
+
+def test_a_full_store_keeps_what_openhops_own_queue_keeps(tmp_path, monkeypatch):
+    """While no app fetches them, messages pile up: the store takes openHop's limit and its rule for a full queue."""
+    from openhop_core.companion.message_queue import MessageQueue
+    from openhop_core.companion.models import QueuedMessage
+
+    store, own = CompanionStore(db_path(tmp_path)), MessageQueue(4)
+    store.open()
+
+    def receive(text):                                      # c.. a channel message, d.. a direct one
+        queue = MessageQueue()
+        queue.push(QueuedMessage(sender_key=b"\x01" * 32, text=text, is_channel=text[0] == "c"))
+        own.push(queue.peek())
+        store.drain_message_queue(SimpleNamespace(message_queue=queue))
+        assert queue.is_empty()                             # a dropped one too: it must not wait in memory instead
+        return " ".join(json.loads(row[0])["text"] for row in store._db().execute("SELECT data FROM messages ORDER BY id"))
+
+    for text in ("d0", "c1", "c2", "d3", "c4"):             # one more than the limit below: kept by an older LHPC
+        backlog = receive(text)
+    assert backlog == "d0 c1 c2 d3 c4"
+    monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 4, raising=False)
+    assert receive("d5") == "d0 d3 c4 d5"
+    assert receive("c6") == "d0 d3 d5 c6"
+    assert receive("d7") == "d0 d3 d5 d7"
+    assert receive("c8") == receive("d9") == "d0 d3 d5 d7"
+    assert " ".join(m.text for m in iter(own.pop, None)) == "d0 d3 d5 d7"
+    monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 2)
+    assert receive("d10") == "d0 d3 d5 d7"                  # more direct messages than the limit: kept until fetched
+    store.close()
+
+
+def test_a_message_that_cannot_be_stored_evicts_none(tmp_path, monkeypatch):
+    store = CompanionStore(db_path(tmp_path))
+    store.open()
+    monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 1)
+    assert store.push_message({"text": "old", "is_channel": True})
+    store._db().execute("CREATE TRIGGER disk_full BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'full'); END")
+    assert not store.push_message({"text": "new", "is_channel": True})
+    assert store.pop_message()["text"] == "old"
+    store._db().execute("DROP TRIGGER disk_full")
+    assert store.push_message({"text": "newer", "is_channel": True}) and store.pop_message()["text"] == "newer"
+    store.close()

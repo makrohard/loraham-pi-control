@@ -30,7 +30,10 @@ from pathlib import Path
 from typing import Any
 
 from openhop_core.companion.companion_radio import CompanionRadio
-from openhop_core.companion.constants import DEFAULT_PUBLIC_CHANNEL_SECRET
+from openhop_core.companion.constants import (
+    DEFAULT_OFFLINE_QUEUE_SIZE,
+    DEFAULT_PUBLIC_CHANNEL_SECRET,
+)
 from openhop_core.companion.frame_server.server import CompanionFrameServer
 from openhop_core.companion.models import Channel, QueuedMessage
 
@@ -359,8 +362,11 @@ class CompanionStore:
     _MSG_BYTES_FIELDS = ("sender_key", "channel_data_payload", "sender_prefix")
 
     def push_message(self, msg_dict: dict) -> bool:
-        """Persist one queued message. Returns False when the write failed (the
-        caller must then leave the in-memory entry alone)."""
+        """Persist one queued message, as many and by the same rule as openHop's
+        own queue (MessageQueue.push): when full, the oldest channel message makes
+        room; with only direct messages left, the new one is dropped. False: the write
+        failed and changed nothing (the caller must then leave the in-memory entry
+        alone); True: stored or dropped by that rule, the caller is done with it."""
         record = {}
         for key in self._MSG_FIELDS:
             if key not in msg_dict or msg_dict[key] is None:
@@ -370,10 +376,19 @@ class CompanionStore:
                 value = value.hex()
             record[key] = value
         try:
-            with self._lock:
-                self._db().execute(
-                    "INSERT INTO messages (data) VALUES (?)", (json.dumps(record),)
-                )
+            row = (json.dumps(record),)
+            with self._lock, self._db() as db:      # commits, or rolls back on an exception
+                db.execute("BEGIN")
+                excess = self.queued_message_count() + 1 - DEFAULT_OFFLINE_QUEUE_SIZE
+                if excess > 0:
+                    made_room = db.execute(
+                        "DELETE FROM messages WHERE id IN (SELECT id FROM messages"
+                        " WHERE json_extract(data, '$.is_channel') ORDER BY id LIMIT ?)", (excess,)
+                    ).rowcount
+                    if made_room < excess:
+                        logger.warning("Message queue full of direct messages: a new message was dropped")
+                        return True
+                db.execute("INSERT INTO messages (data) VALUES (?)", row)
             return True
         except (sqlite3.Error, TypeError, ValueError):
             logger.exception("Persisting queued message failed")
