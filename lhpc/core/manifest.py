@@ -244,7 +244,8 @@ def _require_module(value, cid: str) -> str:
     return s
 
 
-REQUIRE_SOURCES = ("pinned", "stable", "dev", "binary")   # the `--source` values a require's `sources` may name
+REQUIRE_SOURCES = ("pinned", "stable", "dev", "binary")   # the `--source` values a require's `sources` may name (manual needs what
+#                                                      pinned needs: `Requirement.holds_on`)
 
 
 def _require_sources(value, cid: str) -> tuple[str, ...]:

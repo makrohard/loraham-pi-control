@@ -191,6 +191,7 @@ other saved value is the operator's.
 - **`pinned-verified`**: `HEAD` is exactly the pin (or the planned) commit.
 - **`signature-verified`**: pin verified **and** signed by a configured trusted signer.
 - **`signature-unavailable`**: pin verified, signers configured, but no valid trusted signature: refused.
+- **`user-pin`**: `HEAD` is exactly the commit you pinned (`--source manual`), not the manifest's (not production-safe).
 - **`mutable-dev` / `mutable-stable`**: explicit mutable selection (not production-safe).
 - **`unverified-blocked`**: no pin, or `HEAD != pin`, and no explicit mutable choice.
 - **`artifact-head`**: a declared artifact source.

@@ -1000,7 +1000,7 @@ def test_update_source_help_names_the_real_default(capsys):
 
     update = help_of("update")
     assert "keep the stack's current channel" not in update
-    assert "--source {pinned,dev,stable,binary}" in update and "each source was installed from" in update \
+    assert "--source {pinned,dev,stable,manual,binary}" in update and "each source was installed from" in update \
         and "pinned if unknown" in update, update                         # U2: a bare update keeps the lane
     # K1b: auto-install's --source help named "else dev"; default_channel() returns binary where
     # published, else pinned.

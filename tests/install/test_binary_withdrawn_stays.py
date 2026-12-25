@@ -357,7 +357,8 @@ def test_a_failed_install_leaves_the_binary_and_its_checkout_as_before(tmp_path,
     assert bi.read_journal(svc._paths)[1] == "absent"
 
 
-def test_an_install_interrupted_after_the_checkout_move_is_moved_back_by_the_next_install(tmp_path, monkeypatch,
+@pytest.mark.parametrize("lane", ["pinned", "manual"])
+def test_an_install_interrupted_after_the_checkout_move_is_moved_back_by_the_next_install(tmp_path, monkeypatch, lane,
                                                                                          binary_receipt):
     # A run died after journaling and moving the checkout: another command leaves the journal (it cannot move a
     # checkout without the install's locks); the next binary install moves it back, then decides.
@@ -365,7 +366,7 @@ def test_an_install_interrupted_after_the_checkout_move_is_moved_back_by_the_nex
     _installed(svc, binary_receipt, "meshcom")
     state = _moving_clone(monkeypatch, svc, "a" * 40)
     bi.open_txn(svc._paths, "meshcom", "t" * 16, old_receipt=brx.read_raw(svc._paths, "meshcom"), auth={})
-    bi.record_clone(svc._paths, svc.stack("meshcom").component("meshcom-qemu"), "b" * 40)
+    bi.record_clone(svc._paths, svc.stack("meshcom").component("meshcom-qemu"), "b" * 40, lane)
     ok, why = svc.binary_recover()
     assert not ok and "lhpc install meshcom --source binary --yes" in why
     assert bi.read_journal(svc._paths)[1] == "valid" and state["commit"] == "a" * 40

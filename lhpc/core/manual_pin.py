@@ -34,6 +34,14 @@ def pin_of(config, stacks, comp) -> str:
     return ""
 
 
+def target(config, stacks, comp) -> tuple[str, str]:
+    """(commit, label) that the lane Manual installs for `comp`: the pin of its repository, without one the manifest's;
+    ("", "") for a source that has neither (a declared artifact: the plan takes its default branch, as every lane)."""
+    if pin := pin_of(config, stacks, comp):
+        return pin, f"your pin {pin[:9]}"
+    return (comp.source.pin_commit, "no pin set: Known working") if comp.source.pin_commit else ("", "")
+
+
 def normalize(stacks, target: str, components, remotes: dict, pins: dict) -> tuple[dict, dict, list, list]:
     """A submission of addresses and pins for `components`, the ones of the stack `target` → (remote patch, pin patch, notes,
     errors): each spread to every component of its repository."""

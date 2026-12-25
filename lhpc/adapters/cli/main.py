@@ -21,7 +21,7 @@ import stat
 import sys
 import threading
 
-from lhpc.core import commands, known_bands
+from lhpc.core import commands, known_bands, source_registry
 from lhpc.core.services import ActionResult, ControllerService
 from lhpc.version import __version__
 
@@ -707,10 +707,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_install.add_argument("stack", nargs="?", help="Limit to one stack")
     p_install.add_argument("--check", action="store_true", help="Dry run (plan only)")
     p_install.add_argument("--yes", action="store_true", help="Apply without confirmation")
-    p_install.add_argument("--source", choices=("pinned", "dev", "stable", "binary"),
+    p_install.add_argument("--source", choices=source_registry.CHANNELS,
                            default="",
                            help="Channel: binary (prebuilt, where published — the default for "
-                                "those stacks) | pinned | dev | stable")
+                                "those stacks) | pinned | dev | stable | manual (your pins)")
     # Internal (web-job only): record a green/red task-banner result under this run's job-result marker,
     # gated on the parent's identity tracking. STRICTLY bound to install-<stack>.log + attempt id.
 
@@ -721,7 +721,7 @@ def build_parser() -> argparse.ArgumentParser:
                           help="Install/update, build and test ALL stacks in one guided "
                                "run (this can take several minutes)")
     p_ia.add_argument("--yes", action="store_true", help="Apply without confirmation")
-    p_ia.add_argument("--source", choices=("pinned", "dev", "stable", "binary"), default="",
+    p_ia.add_argument("--source", choices=source_registry.CHANNELS, default="",
                       help="Channel for every stack (default: each stack's own — binary where "
                            "published, else pinned)")
     p_ia.add_argument("--tests", action="store_true",
@@ -1021,9 +1021,10 @@ def build_parser() -> argparse.ArgumentParser:
             # "binary" belongs here too: an operator on the source channel must be able to
             # move a stack BACK to the published artifact with `update --source binary`,
             # exactly as install offers it (the service validates it per stack).
-            sp.add_argument("--source", choices=("pinned", "dev", "stable", "binary"),
+            sp.add_argument("--source", choices=source_registry.CHANNELS,
                             default="",
-                            help="Version to fetch: prebuilt binary / latest dev / latest stable / pinned (default: "
+                            help="Version to fetch: prebuilt binary / latest dev / latest stable / pinned / manual = your pins "
+                                 "(default: "
                                  "the channel each source was installed from; pinned if unknown)")
             # An alias of `--source stable` for a fetched package (graywolf); accepted, not listed.
             sp.add_argument("--upstream", action="store_true", help=argparse.SUPPRESS)

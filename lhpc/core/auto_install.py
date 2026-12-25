@@ -28,6 +28,7 @@ import time
 
 from . import runtime_fs, utcstamp
 from .paths import PathContainmentError, Paths
+from .source_registry import CHANNELS
 
 RUN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -44,7 +45,7 @@ STACK_STATUSES = ("pending", "downloading", "building", "testing",
                   "success", "fail", "blocked", "skipped")
 # Per-row channel selectors the marker/plan may record; a row with any other selector makes
 # `valid_marker` refuse the whole marker, so a binary row's "binary" is listed too.
-SELECTORS = ("pinned", "dev", "stable", "binary")
+SELECTORS = CHANNELS
 TX_STATUSES = ("skipped", "pending", "running", "success", "fail")
 
 # Terminal run states: a NEW run may start over these without acknowledgement. `aborted` is a clean

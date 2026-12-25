@@ -364,6 +364,14 @@ def test_install_gate_holds_each_requirement_on_its_lanes(tmp_path, monkeypatch,
 
 
 @pytest.mark.no_default_hardware
+@pytest.mark.parametrize("stack", list(_LANES["install_gate"]))
+def test_manual_needs_the_packages_of_known_working(tmp_path, monkeypatch, stack):
+    """A pin is built like the manifest's: a forgotten lane word would leave out every build package."""
+    gate = _lane_box(tmp_path, monkeypatch, stack, "manual").install_dep_gate(stack)
+    assert gate == _LANES["install_gate"][stack]["pinned"]
+
+
+@pytest.mark.no_default_hardware
 @pytest.mark.parametrize("lane, blocked", [
     ("pinned", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
     ("stable", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),

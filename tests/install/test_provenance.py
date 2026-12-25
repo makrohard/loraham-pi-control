@@ -60,6 +60,16 @@ def test_pinned_verified_without_signers():
     assert r.status == pv.PINNED_VERIFIED and r.ok and r.production_safe and not r.signed
 
 
+def test_the_users_own_pin_has_its_own_status():
+    own = "1" * 40
+    r = pv.evaluate(_Runner(head=own), "/d", _Spec(pin_commit=PIN), "manual", expected_commit=own)
+    assert r.status == pv.USER_PIN and r.ok and not r.production_safe
+    at_pin = pv.evaluate(_Runner(head=PIN), "/d", _Spec(pin_commit=PIN), "manual", expected_commit=PIN)
+    assert at_pin.status == pv.PINNED_VERIFIED                                    # no pin set: Known working
+    for head, trusted in ((PIN, ()), (own, (FPR,))):                              # another commit; not signed
+        assert not pv.evaluate(_Runner(head=head), "/d", _Spec(pin_commit=PIN), "manual", trusted, expected_commit=own).ok
+
+
 def test_signature_verified_with_trusted_signer():
     good = CommandResult(0, "", f"[GNUPG:] VALIDSIG {FPR} 2020-01-01 0 4 0 1 8 00 {FPR}\n")
     r = pv.evaluate(_Runner(head=PIN, verify=good), "/d", _Spec(pin_commit=PIN), "pinned",

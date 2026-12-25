@@ -165,6 +165,20 @@ def test_an_interrupted_operation_recovers_and_retries(tmp_path, box, git, op, p
     assert newest == max(versions.values())
 
 
+def test_a_stop_in_a_move_to_the_users_own_pin_is_recovered_too(tmp_path, box, git):
+    root = tmp_path / "rt"
+    inst, _, versions = box(root, "update")
+    newest = git(root / "local" / "app", "rev-parse", "HEAD")
+    run = lambda: inst.adopt_source(COMP, force=True, source="manual", pinned_expected=(newest, "your pin"))  # noqa: E731
+    run_interrupted(root, run, fail_at=UPDATE.index(("source_fs.carry_extras", "?")), exc=KeyboardInterrupt, raw=RAW)
+    inst.recover_source_activations()
+    assert not inst._pending_journals()
+    _assert_one_whole_source(root, inst, git, versions, "update", allow_absent=False)
+    assert run().status == "done"
+    rec = source_registry.read_record(inst.paths, "src/app")
+    assert (rec.selector, rec.resolved_commit) == ("manual", newest)
+
+
 def test_a_stop_before_the_quarantine_is_recorded_retains_it(tmp_path, box):
     """The process stops right after the archived prior was renamed to its quarantine, before the
     journal names it: the journal still holds the prior's identity from before the rename, whose

@@ -15,14 +15,16 @@ from . import runtime_fs, validators
 from .paths import PathContainmentError, Paths
 
 REGISTRY_VERSION = 2
-_SELECTORS = ("pinned", "dev", "stable")
+# The lanes a source is installed on; "manual": the commit the user pinned (manual_pin.py), without one the manifest pin.
+SOURCE_LANES = ("pinned", "dev", "stable", "manual")
+CHANNELS = (*SOURCE_LANES, "binary")          # what `--source` names: a binary install has no source record
 
 
 @dataclass(frozen=True)
 class RegistryRecord:
     source_rel: str            # runtime-relative path of the source, e.g. "src/RadioLib"
     remote: str                # the remote URL configured for the component, "" = none
-    selector: str              # pinned | dev | stable
+    selector: str              # one of SOURCE_LANES
     resolved_commit: str       # the checked-out commit, "" when git could not read it
     adopted_at: float
     txn_id: str                # source-transaction id
@@ -49,7 +51,7 @@ def _valid(d: object, source_rel: str) -> bool:
             return False
     if d["source_rel"] != source_rel:
         return False
-    if d["selector"] not in _SELECTORS:
+    if d["selector"] not in SOURCE_LANES:
         return False
     if not isinstance(d.get("adopted_at"), (int, float)) or isinstance(d.get("adopted_at"), bool):
         return False

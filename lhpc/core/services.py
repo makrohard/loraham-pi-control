@@ -28,6 +28,7 @@ from . import config as _cfgmod
 from . import manifest as manifest_mod
 from . import meshcore_mode as _meshcore_mode
 from . import reticulum_members as _reticulum_members
+from . import source_registry as _source_registry
 from .config import (
     HW_SETUPS,
     Config,
@@ -1814,7 +1815,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         have = list(self.radio_bands())
         return [radio] if radio in have else have
 
-    SOURCE_CHOICES = ("pinned", "dev", "stable")   # pinned = production-safe default
+    SOURCE_CHOICES = _source_registry.SOURCE_LANES   # pinned = production-safe default
     # Not in SOURCE_CHOICES: a binary install has no ref to resolve, so `adopt_source` and the git planners must not see
     # it.
     BINARY_CHANNEL = "binary"

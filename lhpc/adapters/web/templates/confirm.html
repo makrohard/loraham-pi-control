@@ -84,7 +84,6 @@
             <input type="hidden" name="stop_owners" value="yes">
           {% endif %}
           {% if source_choices %}
-            {% set lane_names = {'dev':'Development','stable':'Latest stable','pinned':'Known working','binary':'Binary (prebuilt)'} %}
             {# An update that names no lane, as the terminal's bare update: the plan above is the one of this entry. #}
             {% set as_installed = op == 'update' and source not in source_choices %}
             <h3>Version to install</h3>
@@ -102,7 +101,8 @@
             <span class="muted">{% if as_installed %}As installed = each source keeps the version type it was installed as · {% endif %}Binary = download a prebuilt, sha256-verified artifact built
               from the pinned commits (minutes instead of hours; build and host tests then need
               a source channel) · Known working = the manifest pin · Development = configured branch tip · Latest stable =
-              newest release tag, else newest tag, else the default branch</span>
+              newest release tag, else newest tag, else the default branch · Manual = your pins, Known working where
+              none is set</span>
             <br>
           {% endif %}
           <hr class="sep">
@@ -145,8 +145,7 @@
               <select name="source">
                 {% for ch in source_choices if ch != 'binary' %}
                   <option value="{{ ch }}" {% if ch=='pinned' %}selected{% endif %}>
-                    {{ {'dev':'Development','stable':'Latest stable',
-                        'pinned':'Known working'}.get(ch, ch) }}</option>
+                    {{ lane_names.get(ch, ch) }}</option>
                 {% endfor %}
               </select>
             </label>

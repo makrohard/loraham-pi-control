@@ -12,6 +12,7 @@ from . import (
     build_plan,
     commands,
     instances,
+    manual_pin,
     power,
     restart_required,
     runtime_fs,
@@ -334,29 +335,8 @@ class MaintenanceOpsMixin:
         return ("", "")
 
     def _frozen_ref(self, comp, source: str) -> tuple:
-        """Resolve the commit of a dev, stable or artifact source at plan time, without touching the checkout (`git
-        ls-remote`; stable also fetches its history mirror): ((sha, label), "") or ((None, None), reason)."""
-
-        from . import validators
-        spec = comp.source
-        remote = self.config().remotes.get(comp.id) or spec.remote
-        try:
-            remote = validators.remote_url(remote or "", field="remote")
-        except validators.ValidationError as exc:
-            return (None, None), f"invalid remote ({exc})"
-        if not remote:
-            return (None, None), "no remote configured"
-        run = self._system.runner.run
-        if spec.artifact or source == "dev":
-            # An artifact uses HEAD, dev the configured branch or HEAD.
-            ref = "HEAD" if spec.artifact else (spec.dev_branch or "HEAD")
-            sha = stable_lane.remote_tip(run, remote, ref, 15.0, again=True)
-            if not sha:
-                return (None, None), f"could not resolve {ref!r} on {remote}"
-            label = ("declared artifact (default branch)" if spec.artifact
-                     else f"development branch {ref}")
-            return (sha, f"frozen: {label} @ {sha[:9]}"), ""
-        return stable_lane.resolve(run, remote, spec.branch, self._paths, again=True).frozen()   # stable: the lane's target
+        """`stable_lane.planned` of this component at its effective remote."""
+        return stable_lane.planned(self._system.runner.run, self._paths, comp, source, self._effective_remote(comp))
 
     def _plan_source_groups(self, items, source: str, freeze: bool = False,
                             stable_refs: dict | None = None) -> tuple:
@@ -372,7 +352,8 @@ class MaintenanceOpsMixin:
         for st, comp in items:
             spec = comp.source
             sel = _sel(st.id, comp)
-            resolved = ("", "")                           # pinned: the manifest pin
+            # manual: the user's pin, else the manifest pin; ("", "") for pinned: the manifest pin
+            resolved = manual_pin.target(self.config(), self.stacks(), comp) if sel == "manual" else ("", "")
             ident = (sel, bool(spec.artifact),                # the branch too: one path, one line of history
                      source_registry.norm_remote(self._effective_remote(comp)), spec.branch, resolved)
             by_path.setdefault(spec.path, []).append((st, comp, sel, ident, resolved))

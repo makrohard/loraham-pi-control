@@ -78,7 +78,7 @@ def _enclosing(node, parent) -> str:
 def test_every_network_command_under_core_keeps_to_the_request_budget():
     census = _census()
     assert census["open"] == [], f"network calls outside netbudget (wrap them or list them in EXEMPT): {census['open']}"
-    assert (len(census["budgeted"]), len(census["exempt"])) == (8, 4), census
+    assert (len(census["budgeted"]), len(census["exempt"])) == (8, 5), census
 
 
 def test_the_only_urllib_opener_under_core_is_the_binary_channels_door():

@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
-from . import netbudget
+from . import netbudget, validators
 
 STABLE_TAG_RE = re.compile(r"^v?(\d+(?:\.\d+){0,2})$")                        # major[.minor[.patch]]
 # A version: one to three numbers; after exactly three, a 4th dot part of 7-40 hex is the commit suffix, never a number.
@@ -260,6 +260,29 @@ def _api(run, url: str, again: bool = False) -> tuple[str, str]:
     if again and (not code or code.startswith("5")) and netbudget.wait_to_try_again():
         return _api(run, url)
     return code, body
+
+
+def planned(run, paths, comp, lane: str, remote: str) -> tuple:
+    """Resolve the commit of a dev, stable or artifact source at plan time, without touching the checkout (`git ls-remote`;
+    stable also fetches its history mirror): ((sha, label), "") or ((None, None), reason). Any other lane is refused: it
+    never means the newest release."""
+    spec = comp.source
+    try:
+        remote = validators.remote_url(remote, field="remote")
+    except validators.ValidationError as exc:
+        return (None, None), f"invalid remote ({exc})"
+    if not remote:
+        return (None, None), "no remote configured"
+    if spec.artifact or lane == "dev":                 # an artifact uses HEAD, dev the configured branch or HEAD
+        ref = "HEAD" if spec.artifact else (spec.dev_branch or "HEAD")
+        sha = remote_tip(run, remote, ref, 15.0, again=True)
+        if not sha:
+            return (None, None), f"could not resolve {ref!r} on {remote}"
+        label = "declared artifact (default branch)" if spec.artifact else f"development branch {ref}"
+        return (sha, f"frozen: {label} @ {sha[:9]}"), ""
+    if lane != "stable":
+        return (None, None), f"the lane {lane!r} names no commit here"
+    return resolve(run, remote, spec.branch, paths, again=True).frozen()
 
 
 def resolver(run, paths, *, again: bool = False):

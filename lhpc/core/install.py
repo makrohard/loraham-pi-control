@@ -379,6 +379,7 @@ class Installer:
         """Install a component's source. `source` selects the version:
           * "pinned" (default) — the manifest pin;
           * "dev"    — newest commit on the configured branch;
+          * "manual" — the user's own pin, which the plan resolved (`manual_pin.target`);
           * "stable" — the commit the plan resolved (`stable_ref`): newest version tag or latest release.
         Clones from the remote; a local checkout under `[install].adopt_search_root` is used only
         when that is configured and provably satisfies the selector.
@@ -899,7 +900,7 @@ class Installer:
             return source_registry.head(self.system.runner, local) == expected_pin
         if spec.artifact:
             return True
-        if source == "pinned":
+        if source in ("pinned", "manual"):        # manual: the plan names its pin (above), else the manifest's
             pin = spec.pin_commit
             if not pin:                           # no provable expectation -> cannot prove
                 return False
@@ -1059,7 +1060,7 @@ class Installer:
         for f in ("selector", "resolved_commit", "remote"):
             if not isinstance(meta.get(f), str):
                 return False
-        if meta["selector"] not in ("pinned", "dev", "stable"):
+        if meta["selector"] not in source_registry.SOURCE_LANES:
             return False
         if not isinstance(meta.get("had_prior"), bool):
             return False
@@ -2578,6 +2579,11 @@ class Installer:
             if clone(["git", "clone", remote, str(dest)],
                      timeout=self._CLONE_TIMEOUT_S).returncode == 0 \
                     and dest.exists():
+                git = ["git", "-C", str(dest)]
+                if run([*git, "cat-file", "-e", f"{expected_pin}^{{commit}}"], 15.0).returncode != 0:
+                    # On no branch and no tag (a pull request, say): the remote is asked for that very commit.
+                    step([*git, "fetch", "--no-tags", "origin", expected_pin], self._CLONE_TIMEOUT_S,
+                         f"fetch {expected_pin[:12]}")
                 ok = step(["git", "-C", str(dest), "checkout", expected_pin],
                           self._CHECKOUT_TIMEOUT_S, f"checkout {expected_pin[:12]}").returncode == 0
                 if ok:
@@ -2634,7 +2640,7 @@ class Installer:
         action.provenance = post.status
         action.status = "done"
         action.detail = f"{source_desc}: {probe.state.value} (version {version}) [provenance: {post.status}]"
-        if source == "pinned" and kw_label:
+        if source in ("pinned", "manual") and kw_label:
             # 'Known working' truthfulness: why the planned commit is the one (e.g. the dev fallback).
             action.detail += f" [{kw_label}]"
         if signer_diags:

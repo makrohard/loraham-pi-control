@@ -551,7 +551,7 @@ def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, csr
     doc = htmlq.parse(client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "s"}).get_data(as_text=True))
     form, chosen = _update_form(doc)
     assert " ".join(chosen.text.split()) == label
-    assert [o["value"] for o in form.find("option")] == ["", "binary", "pinned", "dev", "stable"]
+    assert [o["value"] for o in form.find("option")] == ["", "binary", "pinned", "dev", "stable", "manual"]
     client.post("/action", data=_sent(doc))
     assert (box.head(), box.selector()) == (tip, "dev")
     assert not lib or box.selector(LIB) == lib
@@ -2841,3 +2841,55 @@ def test_one_operation_fetches_a_remote_branch_once_for_its_stable_target_and_it
     assert get(GH, "main").why == "offline"
     assert get.history(GH, "main") == (None, "offline")
     assert calls == [(GH, "main")]                     # RED before: fetched twice
+
+
+# --- the lane Manual: the user's own pins (`[pins]` in local.toml) ---
+
+def _pin(box, sha, cid="app"):
+    (box.rt / "config" / "local.toml").write_text(f'[pins]\n{cid} = "{sha}"\n')
+
+
+@pytest.fixture
+def pull(box, git):
+    """A commit that only a pull request of the upstream holds, on no branch and no tag."""
+    sha = box.side(box.c[0], "topic")
+    git(box.work, "push", "-q", "origin", f"{sha}:refs/pull/1/head", ":refs/heads/topic")
+    return sha
+
+
+@pytest.mark.parametrize("command", ["install", "auto-install"])
+@pytest.mark.parametrize("which", ["older", "pull request"])
+def test_manual_installs_the_users_pin_and_never_the_newest_release(box, pull, capsys, command, which):
+    box.release = "v2.8.0.7239fe8"
+    want = pull if which == "pull request" else box.c[1]
+    _pin(box, want)
+    target = ["s"] if command == "install" else []
+    assert box.cli(command, *target, "--source", "manual", "--yes") == 0, capsys.readouterr().out
+    assert (box.head(), box.selector()) == (want, "manual")
+    assert box.api_calls == []
+
+
+def test_manual_without_a_pin_installs_known_working(box, capsys):
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert (box.head(), box.selector()) == (box.c[0], "manual")
+    assert "no pin set: Known working" in capsys.readouterr().out
+
+
+def test_a_pin_that_is_gone_upstream_installs_nothing(box, capsys):
+    _pin(box, "1" * 40)                                      # saved while the commit was there
+    assert box.cli("install", "s", "--source", "manual", "--yes") != 0
+    assert not box.dest.exists() and "fetch 111111111111" in "".join(
+        p.read_text() for p in (box.rt / "logs").glob("adopt-app*"))
+
+
+def test_a_pin_that_the_clone_already_holds_is_not_fetched_again(box):
+    _pin(box, box.c[1])
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert not [c for c in box.git_calls if "fetch" in c]
+
+
+def test_a_lane_that_is_none_names_no_commit(box):
+    """A forgotten lane word must not end as "the newest release"."""
+    svc = box.svc()
+    (sha, _), why = svc._frozen_ref(svc.stack("s").main_component, "nightly")
+    assert sha is None and "nightly" in why and box.api_calls == []

@@ -1,7 +1,7 @@
 """Binary CHANNEL resolution + coverage predicates.
 
 The channel is a fourth selector, never a persisted preference: declaration + platform decide
-availability, a valid receipt decides "is it on binary now", and SOURCE_CHOICES stays 3-valued
+availability, a valid receipt decides "is it on binary now", and SOURCE_CHOICES stays without it
 so the git planners can never see "binary"."""
 
 
@@ -144,8 +144,8 @@ def test_a_pc_offers_the_binary_for_every_binary_stack(tmp_path, monkeypatch, ta
 
 def test_channel_choices_keep_source_choices_pure():
     # adopt_source/the git planners must never be handed "binary".
-    assert ControllerService.SOURCE_CHOICES == ("pinned", "dev", "stable")
-    assert ControllerService.CHANNEL_CHOICES == ("pinned", "dev", "stable", "binary")
+    assert ControllerService.SOURCE_CHOICES == ("pinned", "dev", "stable", "manual")
+    assert ControllerService.CHANNEL_CHOICES == ("pinned", "dev", "stable", "manual", "binary")
 
 
 @pytest.mark.parametrize("channel,stack,ok", [

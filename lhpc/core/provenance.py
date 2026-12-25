@@ -4,6 +4,8 @@
                               is configured.
   * ``signature-verified``    ...and the pin is signed by a configured trusted signer.
   * ``signature-unavailable`` at the pin, but signers are configured and none verified: refused.
+  * ``user-pin``              HEAD is exactly the commit that the user pinned (lane "manual"), not the manifest's; no
+                              trusted signer is configured. Allowed, not production-safe.
   * ``mutable-dev`` / ``mutable-stable``  the operator chose a mutable branch: allowed, not production-safe.
   * ``artifact-head``         a declared artifact source: the same default-branch artifact for every selector.
   * ``unverified-blocked``    no pin, HEAD not at the pin, or HEAD not at the planned commit: refused.
@@ -51,6 +53,7 @@ def load_trusted_signers(config) -> tuple[list[str], list[str]]:
 PINNED_VERIFIED = "pinned-verified"
 SIGNATURE_VERIFIED = "signature-verified"
 SIGNATURE_UNAVAILABLE = "signature-unavailable"
+USER_PIN = "user-pin"
 MUTABLE_DEV = "mutable-dev"
 MUTABLE_STABLE = "mutable-stable"
 UNVERIFIED_BLOCKED = "unverified-blocked"
@@ -94,9 +97,9 @@ def verify_signature(runner, dest: str, ref: str, trusted_fingerprints,
 def evaluate(runner, dest: str, spec, source: str,
              trusted_fingerprints=(), expected_commit: str = "") -> ProvenanceResult:
     """Provenance of the activated source at `dest` for the requested `source`
-    selection ('pinned' | 'dev' | 'stable'). `spec` is the component's source spec
+    selection ('pinned' | 'dev' | 'stable' | 'manual'). `spec` is the component's source spec
     (with `pin_commit` / `pin_tag`). `expected_commit`, when given, is the planned commit: HEAD must equal it for
-    every selector, and it replaces the manifest pin for the 'pinned' check."""
+    every selector, and it replaces the manifest pin for the 'pinned' and 'manual' check."""
     frozen_note = ""
     if expected_commit and (getattr(spec, "artifact", False) or source in ("dev",
                                                                            "stable")):
@@ -131,7 +134,7 @@ def evaluate(runner, dest: str, spec, source: str,
         return ProvenanceResult(MUTABLE_STABLE, True, False,
                                 "explicit mutable stable branch — NOT production-safe"
                                 + frozen_note)
-    # 'pinned' (Known working): HEAD must equal the planned commit, else the manifest pin.
+    # 'pinned' (Known working) and 'manual': HEAD must equal the planned commit, else the manifest pin.
     pin = expected_commit or (getattr(spec, "pin_commit", "") if spec else "")
     label = "planned commit" if expected_commit else "pinned commit"
     if not pin:
@@ -144,6 +147,8 @@ def evaluate(runner, dest: str, spec, source: str,
                                 f"HEAD {head or '?'} != {label} {pin} (not at the pin)"
                                 + ("" if expected_commit else "; to go back to it: choose Known working "
                                    "(lhpc update <stack> --source pinned)"))
+    if not trusted_fingerprints and source == "manual" and pin != spec.pin_commit:
+        return ProvenanceResult(USER_PIN, True, False, f"at your pin {pin[:12]} (no trusted signer configured)")
     if not trusted_fingerprints:
         return ProvenanceResult(PINNED_VERIFIED, True, True,
                                 f"at {label} {pin[:12]} (no trusted signer configured)")

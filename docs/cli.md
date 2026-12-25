@@ -137,7 +137,7 @@ takes it as well. A refused target (unknown, exit 1) prints no lists.
 `lhpc bootstrap [--yes]` — create the runtime root and a starter config.
 
 ### install
-`lhpc install [<stack>] [--check] [--source binary|pinned|dev|stable] [--yes]`
+`lhpc install [<stack>] [--check] [--source binary|pinned|dev|stable|manual] [--yes]`
 — download the published **binary** artifact, or install or verify managed sources in the runtime
 root. Channels and defaults: [provenance](provenance.md#selections); the binary channel in
 operation: [operations](operations.md#install-channels).
@@ -153,7 +153,7 @@ operation: [operations](operations.md#install-channels).
   `[warning]` naming what the PC cannot run ([doctor](#doctor)).
 
 ### auto-install
-`lhpc auto-install [--source binary|pinned|dev|stable] [--tests] [--tx] [--status]
+`lhpc auto-install [--source binary|pinned|dev|stable|manual] [--tests] [--tx] [--status]
 [--recover [--confirm-orphan]] [--yes]` — install/update, build and test **all** stacks in one run.
 
 - `--tests` runs host tests (off by default); `--tx` implies `--tests` and transmits one bounded
@@ -394,7 +394,7 @@ is a host test too; it runs against the pinned upstream in the built environment
 ([policy](maintenance.md#running-on-a-pi)).
 
 ### update
-`lhpc update [<target>] [--source binary|pinned|dev|stable] [--yes]`
+`lhpc update [<target>] [--source binary|pinned|dev|stable|manual] [--yes]`
 — update a stack/component. Which command for which situation:
 [keeping stacks current](operations.md#keeping-stacks-current).
 

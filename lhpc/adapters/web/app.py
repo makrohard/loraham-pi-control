@@ -965,7 +965,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return jsonify(ok=bool(ok)), (200 if ok else 409)
 
     _SRC_LABELS = (("binary", "Binary (prebuilt)"), ("pinned", "Known working"),
-                   ("dev", "Development"), ("stable", "Latest stable"))
+                   ("dev", "Development"), ("stable", "Latest stable"), ("manual", "Manual"))
 
     def _auto_install_ctx() -> dict:
         """The auto-install view's context: ONE builder for the /auto-install page and the Install Stacks level's body
@@ -2587,6 +2587,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             missing_deps=(_gate["block"] if _gate else None),
             optional_deps=(_gate["warn"] if _gate else None),
             frm=frm, cancel_href=cancel_href,
+            lane_names=dict(_SRC_LABELS),
             source_choices=(web_client.SELECTORS if target == web_client.COMPONENT and op == "update" else
                             service.allowed_channels(service.stack_of(target) or target)
                             if op in ("install", "update") else None),

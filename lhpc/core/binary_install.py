@@ -617,7 +617,7 @@ def read_journal(paths: Paths):
     clones = d.get("clones", {})                # {component: {commit, path, selector}} (`record_clone`)
     if not isinstance(clones, dict) or not all(
             isinstance(v, dict) and isinstance(v.get("commit"), str) and validators.safe_rel(v.get("path"))
-            and v.get("selector", "pinned") in CLONE_SELECTORS for v in clones.values()):
+            and v.get("selector", "pinned") in source_registry.SOURCE_LANES for v in clones.values()):
         return None, "unsafe"
     made = d.get("created_dirs", [])
     if not isinstance(made, list) or not all(isinstance(x, str) and validators.safe_rel(x) for x in made):
@@ -653,9 +653,6 @@ def _journal_update(paths: Paths, **fields) -> dict:
     if not write_journal(paths, j):
         raise BinaryInstallError("could not update state/binary/install.journal.json")
     return j
-
-
-CLONE_SELECTORS = ("pinned", "stable", "dev")   # a journaled checkout's lane; a journal without one: pinned
 
 
 def record_clone(paths: Paths, comp, commit: str | None, selector: str = "pinned") -> None:
