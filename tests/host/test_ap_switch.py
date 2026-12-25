@@ -820,7 +820,7 @@ def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc,
     assert any("[warn]" in line and says in line for line in svc.power_action("reboot").details) is warns
 
 
-@pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect"])
+@pytest.mark.parametrize("op", ["ap-off", "ap-remove", "forget", "connect", "password"])
 def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_not_say_what_is_on(pc, web, csrf, op):
     svc, nm, _ = pc
     if op.startswith("ap-"):
@@ -833,6 +833,7 @@ def test_the_panel_does_nothing_without_its_question_when_networkmanager_does_no
     assert "NetworkManager did not say which Wi-Fi is on now. Try again in a minute" in " ".join(said.text.split())
     assert not svc._net_pending_path().exists() and nm.did("down", "delete") == [] and nm.where == before
     nm.mute = set()
+    svc._net_view_invalidate()
     asked, _form = _question(c, sent, f"/network/{op}")
     assert "[warn]" in asked.text or asked.find("div", class_="depnote-bad")
 

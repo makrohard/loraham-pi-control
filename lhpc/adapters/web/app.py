@@ -2218,7 +2218,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             view = service.network_view()
             name = next((c["name"] for c in view["stored"] if c["uuid"] == uuid), "")
             res = service.network_password(uuid, request.form.get("psk", "")) if confirmed or not name else None
-            if res is None or (name and not res.ok):
+            if res is None and not view["read"]:                        # the question would leave its warning out
+                res = _ap_switch.ap_network.unread_refusal(f"change the password of '{name}'")
+            elif res is None or (name and not res.ok):
                 gone = _ap_switch.no_way_in(view, name)
                 return render_template("network_confirm.html", op_target=op, uuid=uuid, refused=res, question=f"Change the password of '{name}'?",
                                        details=[*([f"[warn] A wrong password shows only when the box joins '{name}' again. {gone}."] if gone else []),

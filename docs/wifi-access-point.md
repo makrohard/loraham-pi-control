@@ -142,7 +142,8 @@ the box: without the AP, it has no cable, modem, USB network or second Wi-Fi car
 in. A VPN does not count. To get back in, use the box itself: over SSH on a network cable, or with a screen and keyboard.
 After **Off**, `lhpc network --ap start` there starts the AP again. `lhpc network --ap off` and `--ap remove` show the same
 warning and ask. While NetworkManager does not say which Wi-Fi is on, **Off**, **Remove access point**, **Forget**,
-**Join** and switching **Auto-join** off do nothing and say so, instead of asking without the warning: try again in a minute.
+**Join**, **Change password** and switching **Auto-join** off do nothing and say so, instead of asking without the warning:
+try again in a minute.
 
 ## Two Wi-Fi cards
 
