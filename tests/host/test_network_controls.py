@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 import pytest
+import radios_fixture
 
 import htmlq
 import nginx_fixture
@@ -1199,6 +1200,33 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     assert swc is not None and swc.enabled and swc.remote        # fixture really is exposable
     assert "192.168.178.0/24" in swc.allowed_cidrs               # proxy allowlist extended
     assert "10.42.0.0/24" in swc.allowed_cidrs                   # existing scope kept
+
+
+@pytest.mark.parametrize("access_mode, opened", [("local-open-remote-auth", True), ("auth-everywhere", True), ("no-auth", False)])
+def test_a_join_opens_only_pages_with_a_client_certificate_to_the_new_network(tmp_path, monkeypatch, access_mode, opened):
+    """What nginx would get, and what the question before the join says. A page that asks for no client certificate
+    stays with the networks it was opened to."""
+    from lhpc.core import config as _config
+    from lhpc.core import webserver
+    from lhpc.core.services import ActionResult
+    svc = _svc(tmp_path)
+    radios_fixture.write(tmp_path)
+    page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith("meshcom"))
+    _fake_nmcli(svc, _std_replies())
+    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.42.0.0/24"],
+                                  access_mode="local-open-remote-auth")
+    _config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode=access_mode,
+                                 allowed_cidrs=["10.42.0.0/24"])
+    svc._invalidate_config()
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(True, "applied"))
+    asked = "\n".join(svc.network_connect(ssid="Hotel", allow_console=True).details)
+    unticked = "\n".join(svc.network_connect(ssid="Hotel", allow_console=False).details)
+    assert svc._network_extend_console("172.20.5.0/24")[0] == "applied"
+    config = svc.config()
+    conf = webserver.render_nginx_config(svc._paths, config.webserver, svc._stack_web_proxies())
+    assert conf.count("allow 172.20.5.0/24;") == (2 if opened else 1)        # the console, and the page
+    assert config.stackweb[page].allowed_cidrs == (("10.42.0.0/24", "172.20.5.0/24") if opened else ("10.42.0.0/24",))
+    assert ("MeshCom" in asked) is not opened and "MeshCom" not in unticked
 
 
 def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch):

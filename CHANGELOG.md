@@ -6,6 +6,8 @@
   can switch an access point on. It stays off until you do; the headless image keeps its own as before
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
+- Joining a Wi-Fi with "allow console from that network" no longer opens stack pages without a certificate login (access
+  mode `no-auth`) to that network; the question before the join names them
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused
@@ -131,6 +133,11 @@ mv -T state/graywolf state/r1/graywolf                  # Graywolf
 
 If a line says "Directory not empty", the stack was started already: stop it, look into both folders and keep a copy
 of each before you decide. Never copy one over the other.
+
+Only if you joined a Wi-Fi with "allow console from that network" and have a stack page with access mode `no-auth`: the
+join put that network into the page's list, where an update leaves it. To look, and to take it out: Apps, the stack,
+**Web Proxies**, the page's **Settings**: remove the network from **Allowed CIDRs**, type `enable-remote-danger` into
+**Confirm** and press **Apply**.
 
 ## 0.17.3
 

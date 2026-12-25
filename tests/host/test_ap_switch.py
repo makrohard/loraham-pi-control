@@ -8,6 +8,7 @@ import os
 import types
 
 import pytest
+import radios_fixture
 
 from lhpc.adapters.cli import main as cli_main
 from lhpc.core import ap_network, config, net_devices, service_network, webserver
@@ -618,6 +619,16 @@ def test_the_boxs_own_access_point_goes_off_but_is_never_removed(pc):
     assert not refused.ok and "cannot be removed" in refused.summary
     assert "comes back after a restart" in "\n".join(svc.network_ap_off().details)
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and nm.on != HOTSPOT
+
+
+def test_the_questions_name_the_pages_without_a_client_certificate_that_stay_closed(pc):
+    svc, *_ = pc
+    radios_fixture.write(svc._paths.runtime_root)
+    page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith("meshcom"))
+    config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode="no-auth", allowed_cidrs=["192.168.1.0/24"])
+    svc._invalidate_config()
+    for asked in (svc.network_connect(ssid="Club"), svc.network_ap_now()):
+        assert "MeshCom" in "\n".join(asked.details)
 
 
 @pytest.mark.parametrize("fault", ["", "fails", "no address"])

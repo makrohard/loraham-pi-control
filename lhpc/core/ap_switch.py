@@ -29,7 +29,7 @@ def question(svc) -> ActionResult:
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], set(_comes_back(view))))), {})
-    return ActionResult(True, "Switch the access point on?", data={
+    return ActionResult(True, "Switch the access point on?", details=ap_network.no_certificate(svc), data={
         "restart": False, "own": True, "make": not name, "ssid": view["ap_ssid"] or socket.gethostname(),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
@@ -164,6 +164,7 @@ def join_details(svc, label: str, new: bool, find: str, allow_console: bool, car
             "  [console] allowed from the joined network automatically — the nginx allowlist and your client "
             "certificate stay the gate" if allow_console else
             "  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already",
+            *(ap_network.no_certificate(svc) if allow_console else ()),
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
             "  [fails] the box's own access point is not touched" if home else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]

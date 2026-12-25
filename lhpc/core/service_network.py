@@ -507,6 +507,7 @@ class NetworkOpsMixin:
                  if allow_console else
                  "  [console] NOT allowed from the joined network (checkbox off) — SSH "
                  "port 22 stays reachable; the AP returns if the join fails"),
+                *(ap_network.no_certificate(self) if allow_console else ()),
                 "  [self-heal] wrong password / network gone -> the box is back as its "
                 "own AP within about a minute",
             ]
@@ -841,13 +842,12 @@ class NetworkOpsMixin:
                                               remote_exposed=True,
                                               allowed_cidrs=union, ip_sans=ip_sans,
                                               dns_sans=dns_sans, hold_lock=False)
-                # The STACK PROXIES (ports from 8444 on) carry their OWN per-stack allowlists —
-                # extending only the console would leave every proxy answering 403
-                # from the joined network. Union the joined CIDR into each enabled remote
-                # proxy under the same held lock.
+                # The STACK PROXIES carry their OWN allowlists: without the joined CIDR each would
+                # answer 403 there. One with access `no-auth` keeps the networks it
+                # has (`ap_network.no_certificate`). Under the same held lock.
                 full = _config.load_config(self._paths)
                 for sid, swc in (full.stackweb or {}).items():
-                    if swc.enabled and swc.remote and cidr not in swc.allowed_cidrs:
+                    if swc.enabled and swc.remote and swc.access_mode != "no-auth" and cidr not in swc.allowed_cidrs:
                         _config.save_stackweb_config(
                             self._paths, sid,
                             allowed_cidrs=list(dict.fromkeys([*swc.allowed_cidrs, cidr])),
