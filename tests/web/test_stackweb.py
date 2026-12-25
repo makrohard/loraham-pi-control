@@ -1629,6 +1629,26 @@ def test_reset_proves_cessation_when_the_restart_removes_the_console_and_a_stack
     assert res.data["effective"]["remote_cessation_proven"] is True
 
 
+def test_reset_keeps_the_consoles_port_while_another_program_holds_the_default_one(tmp_path, monkeypatch):
+    # nginx cannot move to a port that another program holds: a reload would change nothing, a restart would leave nginx
+    # down. What a reset is for, the end of remote access, needs no other port.
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    svc = _reset_svc(tmp_path)
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=9000, remote_exposed=True, allowed_cidrs=["192.168.0.0/24"])
+    other = Listener("ipv4", "127.0.0.1", 8443, 5)
+    fake = _NginxRebindsOnlyOnRestart(commands=dict(svc._system.runner.commands), owners={5: 4194999},     # above pid_max
+                                      listeners=[Listener("ipv4", "0.0.0.0", 9000, 7), other])
+    fake.after_restart = [Listener("ipv4", "127.0.0.1", 9000, 8), other]
+    svc = ControllerService(system=fake.system, paths=svc._paths)
+    _with_a_remote_stack_proxy(svc)
+    res = svc.webserver_reset_defaults()
+    assert res.ok and "stays on port 9000" in res.summary and "8443 is in use" in res.summary, res.summary
+    saved = svc.config()
+    assert (saved.webserver.bind, saved.webserver.port, saved.webserver.remote_exposed) == ("127.0.0.1", 9000, False)
+    assert not saved.stackweb["meshcom@r1"].enabled
+    assert webserver.read_applied(svc._paths)["console"]["port"] == 9000
+
+
 def test_reset_does_not_claim_cessation_while_a_stack_proxy_listener_survives(tmp_path, monkeypatch):
     # A stack proxy still listening off-loopback after the restart is a remote listener: reset
     # re-reads it instead of trusting the disabled config.

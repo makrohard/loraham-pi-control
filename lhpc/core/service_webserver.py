@@ -1535,9 +1535,15 @@ class WebserverOpsMixin:
         config, applied = self.config(), _ws.read_applied(self._paths)
         console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
         old_ports = {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}
+        # Another program on the default port: nginx could not move there and would keep its old config, remote pages too.
+        # So the console stays where nginx has it.
+        port, kept = _config.WEBSERVER_DEFAULT_PORT, ""
+        if (hit := _ws.port_in_use(self._system, self._paths, _config.WebserverConfig(), (), self._owner_map)) is not None:
+            port = console_ports[-1]
+            kept = f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
         # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
         # console on http could not be reset.
-        _config.save_webserver_config(self._paths, bind="127.0.0.1", port=8443, scheme="https",
+        _config.save_webserver_config(self._paths, bind="127.0.0.1", port=port, scheme="https",
                                       access_mode="local-open-remote-auth",
                                       remote_exposed=False, allowed_cidrs=[])
         # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
@@ -1607,7 +1613,7 @@ class WebserverOpsMixin:
                     self._record_applied(before, _ws.render_nginx_config(self._paths, cfg, proxies),
                                          self._ws_policy(proxies, config))
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
-                                        "(loopback-only config reloaded and proven)",
+                                        f"(loopback-only config reloaded and proven){kept}",
                                         details=detail, data=ev)
                 if unread and not (remaining or console_exposed):
                     return ActionResult(False, "config reset and nginx reloaded, but the listeners can't be read — remote "
