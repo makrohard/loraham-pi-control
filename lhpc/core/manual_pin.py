@@ -90,7 +90,10 @@ def confirmation(config, stacks, comps) -> str:
 
 
 def _confirmed(config, stacks, comp) -> str:
-    """What the user confirms for one part: its folder, address and commit, and the number of Sideband's program."""
+    """What the user confirms for one part: its folder, address and commit, and the number of Sideband's program; the number
+    alone for a part that is a download."""
+    if version_pin.is_downloaded(comp.id):
+        return f"{comp.id} {version_pin.number_of(config, comp)}"
     return (f"{comp.source.path} {config.remotes.get(comp.id) or comp.source.remote} {target(config, stacks, comp)[0]} "
             f"{version_pin.number_of(config, comp)}")
 

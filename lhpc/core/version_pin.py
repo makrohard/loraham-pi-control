@@ -354,6 +354,85 @@ def update_release(svc, target: str, source: str, apply: bool, build: bool, on_a
         next_commands=[f"lhpc update {target} --source {s} --yes" for s in (svc.BINARY_CHANNEL, "stable")])
 
 
+# ---- an app whose web client and command line tool are downloaded on their own (Meshtastic) ------
+
+def installed(svc, cid: str) -> str:
+    """The version of the web client or the tool that is on the box, "" without one."""
+    from . import web_client
+    return tool_version(svc._paths) if cid == TOOL else web_client.read_provenance(svc._paths).get("web_version", "")
+
+
+def _from_a_channel(svc, cid: str) -> bool:
+    """The web client is on Latest stable or Development: the same version number is another build there."""
+    from . import web_client
+    return cid == WEB and web_client.selector(web_client.read_provenance(svc._paths)) in ("stable", "dev")
+
+
+def _target(svc, cid: str, lane: str) -> tuple[str, str]:
+    return wanted(svc, cid) if lane == LANE else (known_working(manifest_part(svc, _CARRIER.get(cid, cid)), cid), "Known working")
+
+
+def app_moves(svc, app: str, lane: str, auto: bool = False) -> list:
+    """[(part, its lane)]: what an install or update of `app` does with the parts that have a number of their own. `lane`:
+    the one asked for, "" = as installed. Manual takes all of them, every other lane brings back the ones on Manual.
+    `auto`, Auto-install, moves on its own only what the user pinned: a web client from Latest stable or Development
+    without a pin stays, and so does a part on Manual when another lane is chosen, unless it is at Known working already."""
+    out, on_lane = [], in_effect(svc._paths)
+    for cid in (WEB, TOOL) if app == _CARRIER[TOOL] else ():
+        if lane == LANE or (not lane and cid in on_lane):
+            now = installed(svc, cid) or on_lane.get(cid, {}).get("version") or _target(svc, cid, "")[0]
+            pinned = number_of(svc.config(), manifest_part(svc, cid))
+            if (cid not in on_lane or now != wanted(svc, cid)[0]) and not (
+                    auto and not pinned and _from_a_channel(svc, cid)):
+                out.append((cid, LANE))
+        elif lane and cid in on_lane and not (auto and installed(svc, cid) != _target(svc, cid, lane)[0]):
+            out.append((cid, svc.BINARY_CHANNEL))
+    return out
+
+
+def app_plan(svc, moves: list) -> list:
+    """The lines of `moves` in the plan of their app."""
+    out = []
+    for cid, lane in moves:
+        have, (number, origin) = installed(svc, cid), _target(svc, cid, lane)
+        out.append(f"  {cid}: " + (f"at {number} ({origin}), nothing is downloaded" if have == number and not _from_a_channel(svc, cid)
+                                   else f"{f'from {have} to' if have else 'installs'} {number} ({origin})"))
+    return out
+
+
+def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
+    """`res`, the result of an install or update of the app, with that of `moves` behind it. A part that is not on the box yet
+    gets its number put in effect: the build of its app brings it."""
+    for cid, lane in moves if res.ok else ():
+        try:
+            part = _move(svc, cid, lane)
+        except (reslock.ResourceBusy, OSError, PathContainmentError) as exc:
+            part = ActionResult(False, f"not changed: {exc}", next_commands=[f"lhpc update {cid} --source {lane} --yes"])
+        res = dataclasses.replace(
+            res, ok=res.ok and part.ok, details=[*res.details, f"  [{'done' if part.ok else 'failed'}] {cid}: {part.summary}",
+                                                 *part.details], next_commands=res.next_commands if part.ok else part.next_commands)
+    return res
+
+
+def _move(svc, cid: str, lane: str) -> ActionResult:
+    from . import web_client
+    have, number = installed(svc, cid), _target(svc, cid, lane)[0]
+    if have and (have != number or _from_a_channel(svc, cid)):
+        return web_client.install(svc, lane, apply=True) if cid == WEB else update_tool(svc, lane, apply=True)
+    return _put_in_effect(svc, cid, lane, have, number)
+
+
+def _put_in_effect(svc, cid: str, lane: str, have: str, number: str) -> ActionResult:
+    from . import web_client
+
+    def record() -> ActionResult:
+        if have and cid == WEB:
+            with web_client.lock(svc._paths):
+                web_client.record_binary(svc)
+        return ActionResult(True, f"at {number}, nothing was downloaded." if have else f"its build installs {number}.")
+    return install(svc, cid, True, record) if lane == LANE else build_at(svc, cid, None, record)
+
+
 # ---- the Meshtastic command line tool alone -----------------------------------------------------
 
 def tool_version(paths) -> str:

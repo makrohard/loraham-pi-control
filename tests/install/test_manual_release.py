@@ -11,11 +11,22 @@ import pytest
 from htmlq import parse
 
 from lhpc.adapters.cli import main as cli_main
+from lhpc.core import (
+    binary_install,
+    jobresult,
+    jobs,
+    manual_pin,
+    procident,
+    runtime_fs,
+    stackupdates,
+    version_pin,
+    web_client,
+)
 from lhpc.core import binary_receipt as binary_receipt_mod
-from lhpc.core import binary_install, jobresult, jobs, procident, runtime_fs, stackupdates, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
 SHA = "c" * 64
@@ -415,3 +426,102 @@ def test_an_uninstalled_app_takes_the_lane_of_its_tool_with_it(box):
     assert res.ok, res.details
     assert box.installed("meshtastic-cli") == ""
     assert sorted(version_pin.in_effect(box.svc._paths)) == ["graywolf", "meshtastic-web"]     # both are still there
+
+
+# --- the web client and the tool go with Meshtastic ---
+
+BOTH = ["meshtastic-web", "meshtastic-cli"]
+
+
+def _follow(box, lane, auto=False):
+    """What an update of Meshtastic on `lane` does with its two parts: the lines of its plan, after it was carried out."""
+    box.fetched.clear()
+    moves = version_pin.app_moves(box.svc, "meshtastic", lane, auto)
+    plan = version_pin.app_plan(box.svc, moves)
+    res = version_pin.follow_app(box.svc, moves, ActionResult(True, "Meshtastic"))
+    assert res.ok, res.details
+    return plan
+
+
+def _pins(box, web="", tool=""):
+    (box.svc._paths.runtime_root / "config" / "local.toml").write_text(
+        f'[pins]\nmeshtastic-web = "{web}"\nmeshtastic-cli = "{tool}"\n')
+
+
+def _state(box):
+    return [(box.installed(p), box.lane(p), box.built(p)) for p in BOTH]
+
+
+def test_meshtastic_on_manual_brings_its_parts_to_their_numbers(box):
+    known = [box.known(p) for p in BOTH]
+    assert box.update(BOTH[0], "binary") and box.update(BOTH[1], "pinned")
+    assert _follow(box, "manual") == [f"  {p}: at {k} (no pin set: Known working), nothing is downloaded" for p, k in zip(BOTH, known, strict=True)]
+    assert box.fetched == [] and _state(box) == [(k, "manual", True) for k in known]
+    _pins(box, web=OWN, tool=OTHER)                                             # followed from now on, also without a lane
+    assert _follow(box, "") == [f"  {p}: from {k} to {n} (your pin)" for p, k, n in zip(BOTH, known, (OWN, OTHER), strict=True)]
+    assert _state(box) == [(OWN, "manual", True), (OTHER, "manual", True)]
+    assert _follow(box, "") == _follow(box, "manual") == [] and box.fetched == []
+    assert _follow(box, "binary") == [f"  {p}: from {n} to {k} (Known working)" for p, k, n in zip(BOTH, known, (OWN, OTHER), strict=True)]
+    assert _state(box) == [(k, "binary", True) for k in known]
+    assert _follow(box, "") == _follow(box, "pinned") == []                     # not on Manual: as before this lane
+
+
+@pytest.mark.parametrize("app", ["daemon", "graywolf", "reticulum"])
+def test_another_app_brings_no_part(box, app):
+    assert version_pin.app_moves(box.svc, app, "manual") == []
+
+
+def test_parts_that_are_not_there_yet_are_built_at_their_numbers(box):
+    _pins(box, web=OWN, tool=OTHER)
+    assert _follow(box, "manual") == [f"  {p}: installs {n} (your pin)" for p, n in zip(BOTH, (OWN, OTHER), strict=True)] and box.fetched == []
+    assert box.svc.build("meshtastic-web", apply=True).ok and box.installed(BOTH[0]) == OWN
+    steps = [t for s in box.svc.stack("meshtastic").component("meshtastic").build_steps for t in s["argv"]]
+    assert f"meshtastic=={OTHER}" in steps
+
+
+@pytest.mark.parametrize("pin, lane, want", [("", "manual", "stable"), (OWN, "manual", "manual"), (OWN, "binary", "stable")])
+def test_auto_install_leaves_a_web_client_from_latest_stable_without_a_pin(box, pin, lane, want):
+    assert box.update(BOTH[0], "binary")
+    path = box.svc._paths.under("build", "tools", "meshtastic-web", "web.provenance")
+    path.write_text(path.read_text().replace("selector=binary", "selector=stable"))
+    _pins(box, web=pin)
+    _follow(box, lane, auto=True)
+    assert web_client.selector(web_client.read_provenance(box.svc._paths)) == want
+    assert box.installed(BOTH[0]) == (OWN if want == "manual" else box.known(BOTH[0]))
+
+
+def test_auto_install_takes_no_part_from_the_users_number_on_its_own(box):
+    assert box.update(BOTH[0], "binary") and box.update(BOTH[1], "pinned")
+    _pins(box, tool=OWN)
+    _follow(box, "manual", auto=True)
+    before = _state(box)
+    assert before == [(box.known(BOTH[0]), "manual", True), (OWN, "manual", True)]
+    _follow(box, "pinned", auto=True)
+    assert _state(box) == [(box.known(BOTH[0]), "binary", True), before[1]]     # at Known working only its lane changes
+
+
+def test_the_same_number_from_latest_stable_is_another_build(box):
+    assert box.update(BOTH[0], "binary")
+    path = box.svc._paths.under("build", "tools", "meshtastic-web", "web.provenance")
+    path.write_text(path.read_text().replace("selector=binary", "selector=stable"))
+    assert "nothing" not in _follow(box, "manual")[0] and len(box.fetched) == 1
+
+
+def test_a_part_that_fails_is_named_and_the_next_one_still_goes(box):
+    assert box.update(BOTH[0], "binary") and box.update(BOTH[1], "pinned")
+    _pins(box, web=GONE, tool=OWN)
+    res = version_pin.follow_app(box.svc, version_pin.app_moves(box.svc, "meshtastic", "manual"), ActionResult(True, "Meshtastic"))
+    assert not res.ok and any("[failed] meshtastic-web" in d and f"no version {GONE}" in d for d in res.details), res.details
+    assert res.next_commands == ["lhpc update meshtastic-web --source manual --yes"]
+    assert _state(box) == [(box.known(BOTH[0]), "binary", True), (OWN, "manual", True)]
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_the_number_of_a_download_is_part_of_what_is_confirmed(box, part):
+    def confirmed():
+        return manual_pin.confirmation(box.svc.config(), box.svc.stacks(), [version_pin.manifest_part(box.svc, part)])
+    box.pin(part, OWN)
+    before = confirmed()
+    assert before == confirmed()
+    box.pin(part, OTHER)
+    assert confirmed() != before
