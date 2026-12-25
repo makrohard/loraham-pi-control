@@ -138,6 +138,19 @@ def test_the_health_pill_goes_when_all_is_well_again_or_nothing_answers(box):
     assert _pill(page, _HEAD) is None
 
 
+@pytest.mark.parametrize("answer", ["status 500", "none"])
+def test_the_health_pill_goes_when_the_open_sections_request_fails(box, answer):
+    """Managed is open, so its fast poll also feeds the pill of the folded Health."""
+    page, _api, _asked = box(("sysbox", "sys-managed"), {"/api/system": {**_OK, "health": _HOT}},
+                             allowed_errors=(("Failed to load resource", r"/api/system"),))
+    text = "t => document.querySelector('#sys-health > summary .sys-health-pill').textContent === t"
+    page.wait_for_function(text, arg=_HOT["text"])
+    page.route("**/api/system", lambda route: route.abort() if answer == "none" else route.fulfill(status=500, body=""))
+    page.clock.run_for(2000)
+    page.wait_for_function(text, arg="")
+    assert _pill(page, _LINE) is None
+
+
 def test_the_managed_line_shows_the_pins_of_its_rows_while_it_is_folded(box):
     page, _api, _asked = box(("sysbox",), {"/api/health": {"time": _TIME, "info": {"hostname": "box-1"}, "uptime_s": 60,
                                                            "cpu": {"cores": 4}}, "/api/gps/state": {"state": "no-fix", "label": "no fix"}})
