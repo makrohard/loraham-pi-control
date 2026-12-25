@@ -761,6 +761,28 @@ def _rules(svc):
     return fw.ap_enabled, fw.ap_interface, fw.ap_cidr
 
 
+@pytest.mark.parametrize("before, kept", [("none", False), ("off", False), ("on", True)],
+                         ids=["the first start", "a start after Off", "its switch is on"])
+def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypatch, before, kept):
+    """With them on, the firewall would let every address reach the console's port and the pages'."""
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    _shared_with(svc, "192.168.1.0/24", page=["192.168.1.0/24"])
+
+    def console_from():
+        return next(e["allow_cidrs"] for e in svc.firewall_candidate()["proxy_ingress"] if e["port"] == 8443)
+    if before != "none":
+        _made(svc, nm)
+    if before == "off":
+        assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+    nm.ups = ["fails"]
+    assert (_on(svc) if before == "none" else _again(svc)).ok and not _helper(svc)["ok"]
+    assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
+
+
 @pytest.mark.parametrize("name", ["lhpc-ap", "lhpc-hotspot"])
 @pytest.mark.parametrize("on, starts_itself, rules", [(HOTSPOT, "no", True), (HOME, "yes", True), (HOME, "no", False)],
                          ids=["on and running", "on, the box on another Wi-Fi", "off"])

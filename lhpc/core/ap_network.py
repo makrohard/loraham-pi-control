@@ -583,8 +583,10 @@ def put_back(svc, uuid: str, card: str, armed: bool) -> str:
 def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: str = "",
           armed: bool = False) -> int:
     """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, or puts it back on
-    the card it `was` on (`put_back`), and NetworkManager joins the box's usual Wi-Fi by itself. `approved`: the subnet the
-    gate let go on, from the pending record."""
+    the card it `was` on (`put_back`), and NetworkManager joins the box's usual Wi-Fi by itself. The firewall's AP rules,
+    saved before the start, go off with it unless its switch is on. `approved`: the subnet the gate let go on, from the
+    pending record."""
+    iface = _ap_interface(svc)
     rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc == 0:
         svc._safe_unlink(unfinished(svc))
@@ -595,6 +597,8 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
         outcome["error"] += drop_profile(svc, uuid)
     elif was:
         outcome["error"] += put_back(svc, uuid, was, armed)
+    if rc and switched_on(svc) is None and (left := ap_rules_follow(svc, False, iface, approved)) is not None:
+        outcome["error"] += f"; {left.summary}"
     return rc
 
 
