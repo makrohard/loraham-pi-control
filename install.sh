@@ -35,6 +35,7 @@ MANUAL_STEPS=""          # mandatory operator commands, printed as ONE block at 
 ROLLBACK_ARMED=0
 TARGET_CREATED=0
 PRE_ENTRIES=""
+PRE_STATE=""
 CREATED_LINK=""
 CREATED_UNITS=""
 
@@ -171,6 +172,8 @@ note "target safe: $TARGET_DIR"
 # Space-separated: the rollback matches " $PRE_ENTRIES " on spaces, not on ls -A's newlines.
 [ -e "$TARGET_DIR" ] || TARGET_CREATED=1
 [ ! -d "$TARGET_DIR" ] || PRE_ENTRIES="$(cd "$TARGET_DIR" && ls -A 2>/dev/null | tr '\n' ' ' || true)"
+# state/ of a remainder holds the stacks' app data: the names in it, so the rollback can tell what this run adds there.
+[ ! -d "$TARGET_DIR/state" ] || PRE_STATE="$(cd "$TARGET_DIR/state" && ls -A 2>/dev/null | tr '\n' ' ' || true)"
 
 rollback() {
 	local ec=$?
@@ -190,6 +193,12 @@ rollback() {
 			[ -e "$_e" ] || continue
 			_b="$(basename "$_e")"
 			case " $PRE_ENTRIES " in *" $_b "*) : ;; *) rm -rf "$_e" ;; esac
+		done
+		# A state/ that was there stays, without what this run made in it (the started console's run/ and locks/):
+		# the next install and the uninstall both refuse a state/ entry that is not app data.
+		for _e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do
+			[ -e "$_e" ] || [ -L "$_e" ] || continue
+			case " $PRE_STATE " in *" ${_e##*/} "*) : ;; *) rm -rf "$_e" ;; esac
 		done
 		[ "$TARGET_CREATED" -eq 1 ] && rmdir "$TARGET_DIR" 2>/dev/null || true
 	fi
