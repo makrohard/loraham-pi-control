@@ -9,6 +9,7 @@
       {# One Apply for all fields. `bind` decides remote_exposed; remote access needs the typed confirmation below. #}
       <form method="post" action="{{ url_for('webserver_configure') }}" data-busy-form id="ws-console-form" data-keep>
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+        <input type="hidden" name="shown_cidrs" value="{{ mon.desired.allowed_cidrs|join(',') }}">
         <table class="paramgrid dptab">
           <tr><th>Bind</th>
             <td><input aria-label="Bind" name="bind" value="{{ mon.desired.bind }}" autocomplete="off"></td>

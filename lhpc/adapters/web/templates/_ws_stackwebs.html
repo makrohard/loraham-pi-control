@@ -15,6 +15,7 @@
           {% endfor %}</ul>
         <form method="post" action="{{ url_for('stack_webs_configure') }}" data-busy-form data-keep>
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+          <input type="hidden" name="shown_cidrs" value="{{ ws_stackwebs.current.cidrs }}">
           <table class="paramgrid dptab">
             <tr><th>Access</th>
               <td><select name="mode" aria-label="Access">

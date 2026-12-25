@@ -205,6 +205,19 @@ def test_console_a_change_between_the_applies_shows_the_replacement_again(tmp_pa
     assert _snapshot(paths) == before
 
 
+def test_console_the_second_step_does_not_take_back_what_a_join_allowed_meanwhile(tmp_path, monkeypatch, web, csrf):
+    svc, paths = _box(tmp_path, monkeypatch)
+    c = web(service_factory=lambda: svc)
+    shown = ",".join(svc.config().webserver.allowed_cidrs)
+    asked = parse(_post(c, csrf, _form(shown_cidrs=shown)).get_data(as_text=True))
+    config.save_webserver_config(paths, allowed_cidrs=["10.1.0.0/16"])
+    svc._invalidate_config()
+    before = _snapshot(paths)
+    carried = {n: v for n in ("shown_cidrs", "replacement_digest") if (v := asked.field_default(n)) is not None}
+    r = _post(c, csrf, _form(**carried))
+    assert r.status_code == 302 and _snapshot(paths) == before
+
+
 def test_console_an_explicit_san_removal_is_not_unioned_back(tmp_path, monkeypatch, web, csrf):
     svc, paths = _box(tmp_path, monkeypatch, dns=("pi.local", "box.lan"))
     c = web(service_factory=lambda: svc)
