@@ -112,7 +112,7 @@ _CONSOLE = {"kind": "console", "name": "LHPC", "port": "8770", "logs_component":
     ("ok", "blocked by firewall", "pill-ok"), ("bad", "public · firewall not verified", "pill-bad")])
 def test_dashboard_port_line_colour_and_logs(web, tmp_path, monkeypatch, level, label, color):
     rows = [_CONSOLE,
-            {"kind": "port", "name": "KISS TNC", "sid": "kiss", "port": "8001",
+            {"kind": "port", "name": "KISS TNC", "sid": "kiss", "rid": "", "port": "8001",
              "exposure": {"level": level, "label": label}, "logs_component": "loraham-kiss-tnc"}]
     body = _dash_body(web, tmp_path, monkeypatch, rows)
     pill = _port_pill(body)
@@ -123,7 +123,7 @@ def test_dashboard_port_line_colour_and_logs(web, tmp_path, monkeypatch, level, 
 
 def test_dashboard_meshtastic_api_line_is_public_without_logs(web, tmp_path, monkeypatch):
     rows = [_CONSOLE,
-            {"kind": "port", "name": "Meshtastic", "sid": "meshtastic", "port": "4403",
+            {"kind": "port", "name": "Meshtastic", "sid": "meshtastic", "rid": "", "port": "4403",
              "exposure": {"level": "bad", "label": "public"}, "logs_component": None}]
     body = _dash_body(web, tmp_path, monkeypatch, rows)
     pill = _port_pill(body)
@@ -136,7 +136,7 @@ def test_dashboard_loopback_port_shows_127_and_exposed_shows_reached_host(web, t
     # whose saved policy reads "public" but is actually bound loopback (MeshCom QEMU, no bind knob)
     # must stay 127.0.0.1; only a genuinely exposed live listener uses the reached host.
     rows = [_CONSOLE,
-            {"kind": "port", "name": "KISS TNC", "sid": "kiss", "port": "8001",
+            {"kind": "port", "name": "KISS TNC", "sid": "kiss", "rid": "", "port": "8001",
              "live_scope": "loopback", "exposure": {"level": "bad", "label": "public"},
              "logs_component": "loraham-kiss-tnc"}]
     body = _dash_body(web, tmp_path, monkeypatch, rows)
@@ -157,7 +157,7 @@ def _dash_body_h(web, tmp_path, monkeypatch, rows, headers):
 
 def _port_row(scope):
     return [_CONSOLE,
-            {"kind": "port", "name": "Meshtastic", "sid": "meshtastic", "port": "4403",
+            {"kind": "port", "name": "Meshtastic", "sid": "meshtastic", "rid": "", "port": "4403",
              "scheme": "tcp", "live_scope": scope, "exposure": {"level": "bad", "label": "public"},
              "logs_component": None}]
 
@@ -200,7 +200,7 @@ def _proxy_row(listen_scope):
     posture = {"auth": "open", "auth_level": "ok", "iface": listen_scope, "iface_level": "ok",
                "scheme": "https", "scheme_level": "ok", "run": "up", "run_level": "ok"}
     return [_CONSOLE,
-            {"kind": "stack", "name": "MeshCom", "sid": "meshcom", "enabled": True, "port": 8444,
+            {"kind": "stack", "name": "MeshCom", "sid": "meshcom", "rid": "", "enabled": True, "port": 8444,
              "listen_scope": listen_scope, "posture": posture,
              "direct_port": "", "direct_scheme": "", "direct_scope": "absent"}]
 
@@ -225,7 +225,7 @@ def test_proxy_pin_absent_has_no_service_link_even_for_local_viewer(web, tmp_pat
 
 def _direct_row(direct_scope):
     return [_CONSOLE,
-            {"kind": "stack", "name": "MeshCom", "sid": "meshcom", "enabled": False, "port": None,
+            {"kind": "stack", "name": "MeshCom", "sid": "meshcom", "rid": "", "enabled": False, "port": None,
              "posture": None, "listen_scope": None,
              "direct_port": "18083", "direct_scheme": "http", "direct_scope": direct_scope}]
 
