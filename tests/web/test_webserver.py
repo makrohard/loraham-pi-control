@@ -3013,9 +3013,10 @@ def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, 
     assert kw["unix_socket_perms"] == "600" and not {"host", "port", "listen"} & set(kw)
 
 
-def test_the_console_cookies_follow_the_scheme_an_apply_leaves_nginx_on(monkeypatch, tmp_path: Path):
+def test_the_console_cookies_follow_the_scheme_of_the_request(monkeypatch, tmp_path: Path):
     """An Apply restarts nginx, not the console: a browser drops a Secure cookie that came over plain http and lets no
-    http page replace a Secure one of the same name, and without a session every button is refused."""
+    http page replace a Secure one of the same name, and without a session every button is refused. The record of the
+    last Apply that succeeded says https or http; nginx can serve the other one after a failed Apply."""
     import types
     fake, apps = types.ModuleType("waitress"), []
     fake.serve = lambda app, **kw: apps.append(app)
@@ -3030,19 +3031,16 @@ def test_the_console_cookies_follow_the_scheme_an_apply_leaves_nginx_on(monkeypa
         assert run_server(socket=True) == 0
     webserver.write_evidence(paths, {"checked_at": "T"})                     # a setup writes it; the applied record joins it
 
-    def session_cookie():
-        """(name, Secure) of the session cookie a new browser gets."""
-        r = apps[0].test_client().get("/hardware/add", headers={"Host": "localhost"})
+    def session_cookie(verify):
+        """(name, Secure) of the session cookie a new browser gets; `verify`: nginx's $ssl_client_verify, "" over http."""
+        r = apps[0].test_client().get("/hardware/add", headers={"Host": "localhost", "X-LHPC-Client-Verify": verify})
         (cookie,) = r.headers.getlist("Set-Cookie")
         return cookie.partition("=")[0], "Secure" in [p.strip() for p in cookie.split(";")]
-    seen = [session_cookie()]                                                # nothing applied yet: the saved https
-    for scheme in ("http", "https"):
+    for scheme in ("https", "http"):
         config.save_webserver_config(paths, scheme=scheme, access_mode="no-auth")
-        seen.append(session_cookie())                                        # saved only: nginx still runs the old one
         webserver.record_applied(paths, webserver.applied_snapshot_of(config.load_config(paths).webserver))
-        seen.append(session_cookie())
-    https, http = ("session", True), ("session_http", False)
-    assert seen == [https, http, http, http, https]
+        assert [session_cookie(v) for v in ("NONE", "SUCCESS", "FAILED:expired")] == [("session", True)] * 3, scheme
+        assert session_cookie("") == ("session_http", False), scheme
 
 
 def _console_start(monkeypatch, tmp_path: Path, *, stale: bool) -> tuple[Path, list]:

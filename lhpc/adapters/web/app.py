@@ -476,7 +476,7 @@ def _doctor_report(findings: list) -> dict:
 _SLOT_ID = _re.compile(r"[a-z0-9][a-z0-9@._-]{0,159}")
 
 class _SessionCookie(SecureCookieSessionInterface):
-    """The session cookie. Behind nginx it follows the scheme nginx serves (`secure()`), its name too: a browser lets no
+    """The session cookie. Behind nginx it follows the scheme of the request (`secure()`), its name too: a browser lets no
     plain-http page replace a Secure cookie of the same name, and drops a Secure one that came over http."""
 
     def __init__(self, secure: Callable[[], bool]) -> None:
@@ -514,18 +514,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                       SESSION_COOKIE_SECURE=False, LHPC_BEHIND_NGINX=False)
 
     def _cookies_secure() -> bool:
-        """Whether this request's cookies are Secure: behind nginx, while it serves this console over https. An Apply
-        changes that under this process, so each request reads the applied settings, or the saved ones without a record."""
+        """Whether this request's cookies are Secure: behind nginx, when the browser came over https. An Apply changes that
+        under this process. nginx sets this header itself: "NONE", "SUCCESS" or "FAILED:…" over https, none over http."""
         if not app.config["LHPC_BEHIND_NGINX"]:
             return app.config["SESSION_COOKIE_SECURE"]
-        if "cookies_secure" not in _g:
-            try:
-                ran = _webserver.read_applied(service.paths).get("console") or {}
-                scheme = ran.get("scheme") or service.config().webserver.scheme
-            except Exception:
-                scheme = "https"
-            _g.cookies_secure = scheme != "http"
-        return _g.cookies_secure
+        return bool(request.headers.get("X-LHPC-Client-Verify"))
 
     app.session_interface = _SessionCookie(_cookies_secure)
     # The p12 passphrase, shown once: never in the session cookie (oneshot.py).
