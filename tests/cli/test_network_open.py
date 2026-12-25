@@ -118,3 +118,22 @@ def test_the_status_names_what_is_closed_in_each_network(box):
     _rc, out = box.run()
     assert f"Web pages in {HOME}: open" in out
     assert f"Web pages in {CAMP}: closed there: LHPC and Graywolf APRS @r1. To open: lhpc network --open {CAMP}" in out
+
+
+@pytest.mark.parametrize("devices", [(WIFI,), (CABLE, WIFI)])
+def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypatch, devices):
+    box.at(*devices)
+    gate = (False, "the firewall waits", ["sudo bash firewall-apply.sh"])
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": gate)
+    for _again in range(2):
+        rc, out = box.run("--open", "--yes")
+        assert rc == 1 and "not let in yet" in out and "sudo bash firewall-apply.sh" in out and box.camp() == 0
+        out = box.run()[1]
+        assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in out and f"{CAMP}: open" not in out
+
+
+def test_the_status_says_when_the_saved_settings_are_not_applied(box):
+    box.lists(HOME, CAMP, page=(HOME, CAMP), apply=False)
+    assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in box.run()[1] and box.camp() == 0
+    box.apply()
+    assert f"Web pages in {CAMP}: open" in box.run()[1] and box.camp() == 2

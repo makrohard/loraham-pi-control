@@ -363,9 +363,11 @@ def _network_status(svc) -> int:
                 or ("connected, no address" if not wifi and d["link"] == "1" else "not connected"))
         print(f"  {d['label']:<13} {d['device']:<16} {what}")
     if open_network.counted(svc):
+        waits = open_network.why_not(svc) or svc.webserver_apply_pending()
         for n in open_network.networks(svc, view):
             print(f"  Web pages in {n['cidr']}: " + (f"closed there: {n['opens']}. To open: lhpc network --open {n['cidr']}"
-                                                     if n["closed"] else "open"))
+                                                     if n["closed"] else "allowed, but a saved change is not applied yet. To "
+                                                     "apply it: lhpc webserver apply" if waits else "open"))
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (
         f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
@@ -483,6 +485,8 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
     except ValueError:
         return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
     hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"])]
+    if not (hit or cidr) and svc.webserver_apply_pending():     # saved, not let in yet: the Apply names the firewall step again
+        hit = nets[:1]
     if not hit:
         if not nets:
             return _render(ActionResult(False, "This box is in no network by cable or Wi-Fi now"))
