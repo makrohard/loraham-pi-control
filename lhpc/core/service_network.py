@@ -470,7 +470,7 @@ class NetworkOpsMixin:
                 f"  [self-heal] wrong password / network gone -> {ap_switch.BACK}",
             ]
             if not runs:
-                details = ap_switch.join_details(self, label, bool(ssid), details[2], act, home)
+                details = ap_switch.join_details(self, label, bool(ssid), details[2], act, card)
             return ActionResult(True, f"Join Wi-Fi network '{label}'{f' on the Wi-Fi card {card}' if card else ''}?",
                                 data={"own_ap": runs, "card": card, "label": label, **open_network.tick(self)}, details=details)
         if "connect" not in ap_switch.actions(self):
@@ -672,10 +672,8 @@ class NetworkOpsMixin:
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
             home = self.network_supported()
             made = rec.get("made") is True and not home
-            own_card = net_devices.wifi_card(self) if home or not card else ""
-            card = card or own_card
-            back = ("the box's own access point was not touched" if home and card != own_card else
-                    ap_switch.BACK if ap_switch.own_ap_waits(self) else
+            card = card or net_devices.wifi_card(self)
+            back = (ap_switch.way_back(self, card) or
                     "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range")
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.

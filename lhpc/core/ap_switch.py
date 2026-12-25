@@ -224,26 +224,30 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, runs
         f". The console was not opened to it: {left}" if left else ""))
 
 
-def own_ap_waits(svc) -> bool:
-    """Whether the box has its own access point, and it starts by itself when no network has its card."""
-    return svc.network_supported() and net_devices.ap_starts(svc, svc._nm_connections())
-
-
 BACK = "the box is back within about a minute: on a network it joins by itself, or as its own AP when none is in range"
 
 
-def join_details(svc, label: str, new: bool, find: str, act: dict, its_card: bool) -> list:
+def way_back(svc, card: str) -> str:
+    """What the box's own access point, `lhpc-ap` or the panel's, is for a network on `card` ("": the only one) that ends or
+    cannot be joined: `BACK`, "the box's own access point is not touched" when it is on another card, or "" when it does not
+    start by itself."""
+    if not net_devices.ap_starts(svc, svc._nm_connections()):
+        return ""
+    own = net_devices.wifi_card(svc) if svc.network_supported() else ap_network._ap_interface(svc)
+    return BACK if not (card and own) or card == own else "the box's own access point is not touched"
+
+
+def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) -> list:
     """What the question before a join says while the box's own access point does not run on that card, or the box has none.
-    `act`: what is on there now. `its_card`: that access point's card is the one that joins."""
-    home, view = svc.network_supported(), svc.network_view()
+    `act`: what is on there now."""
+    view, back = svc.network_view(), way_back(svc, card)
     alone = act and not view["ap_auto"] and not any(c["name"] != label for c in joins(view)) \
         and net_devices.only_connection(view["devices"], act["device"], set())
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
               else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
-            *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
-            "  [fails] the box's own access point is not touched" if home and not its_card else
-            f"  [fails] {BACK}" if own_ap_waits(svc) else
+            *([f"  [later] from then on the box joins '{label}' by itself"] if new and not view["home"] else []),
+            f"  [fails] {back}" if back else
             "  [warn] if the join fails, this box has no connection: it joins " + (
                 f"{person} only while somebody is logged in at it" if (person := _with_login(view, label)) else
                 "no other network by itself") if alone else
@@ -318,7 +322,7 @@ def forget_question(svc, name: str, uuid: str) -> ActionResult | None:
     if not (act := svc._nm_active(listed, only=uuid)):
         return None
     card, view = act["device"], svc.network_view()
-    then = ("the box is back as its own AP then" if card == net_devices.wifi_card(svc) and own_ap_waits(svc) else
+    then = ("the box is back as its own AP then" if way_back(svc, card) == BACK else
             "it is the box's only connection" if net_devices.only_connection(view["devices"], card, set()) else "")
     here = [d for d in view["devices"] if net_devices.connects(d)]
     closed = _console_closed(svc, next((d["address"] for d in here if d["device"] == card), ""),

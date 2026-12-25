@@ -1624,12 +1624,16 @@ def test_a_network_whose_card_changed_after_the_question_is_not_joined(two):
     assert not res.ok and f"on the Wi-Fi card {CARD} now" in res.summary and not spawned
 
 
-def test_a_failed_join_on_the_other_card_does_not_speak_of_the_access_point_coming_back(two):
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "the panel's own"])
+def test_a_join_on_the_other_card_does_not_speak_of_the_access_point_coming_back(two, home):
     svc, nm, _ = two
     _home_box(nm)
+    if not home:
+        nm.profiles[HOTSPOT]["connection.id"] = "lhpc-hotspot"
+    assert "own access point is not touched" in "\n".join(svc.network_connect(uuid=HOME).details)
     nm.ups = ["fails"]
     assert svc.network_connect(uuid=HOME, allow_console=False, apply=True).ok
-    assert "was not touched" in _helper(svc)["error"] and nm.where == {CARD: HOTSPOT, STICK: ""}
+    assert "own access point is not touched" in _helper(svc)["error"] and nm.where == {CARD: HOTSPOT, STICK: ""}
 
 
 def test_the_scan_asks_the_card_without_the_access_point(two):
@@ -1701,11 +1705,12 @@ def test_forget_names_the_access_point_only_for_a_network_on_its_card(two):
     assert "own AP" in "\n".join(svc.network_forget(HOME, ask=True).details)
 
 
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "the panel's own"])
 @pytest.mark.parametrize("switch", ["on", "off"])
-def test_the_boxs_own_access_point_is_promised_as_the_way_back_only_while_its_switch_is_on(pc, switch):
+def test_the_boxs_own_access_point_is_promised_as_the_way_back_only_while_its_switch_is_on(pc, switch, home):
     """After Off nothing starts it before the next restart: Forget, the question before a join and a failed join say so."""
     svc, nm, _ = pc
-    _home_box(nm)
+    _home_box(nm) if home else _made(svc, nm)
     if switch == "off":
         assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     nm.profiles[HOME]["connection.autoconnect"], nm.where = "yes", {CARD: HOME}
@@ -1734,10 +1739,11 @@ def test_another_known_network_is_named_before_the_boxs_own_access_point(pc, aut
     assert any("if Club is in range, the box joins it by itself instead" in line for line in forget) is (auto == "yes")
 
 
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "the panel's own"])
 @pytest.mark.parametrize("on", [HOME, HOTSPOT], ids=["on another network", "on its own AP"])
-def test_a_join_that_fails_promises_a_known_network_before_the_own_access_point(pc, on):
+def test_a_join_that_fails_promises_a_known_network_before_the_own_access_point(pc, on, home):
     svc, nm, _ = pc
-    _home_box(nm)
+    _home_box(nm) if home else _made(svc, nm)
     nm.profiles[HOME][AUTO], nm.on = "yes", on
     _fresh(svc)
     asked = "\n".join(svc.network_connect(ssid="Club").details)
