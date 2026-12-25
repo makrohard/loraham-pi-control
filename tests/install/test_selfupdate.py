@@ -506,6 +506,54 @@ def test_a_late_helpers_venv_sync_gets_only_what_is_left(env, monkeypatch):
     assert seen == [7.0, 2.0], seen
 
 
+def _two_real_steps(monkeypatch, tmp_path, sig: str):
+    """The venv sync as two real steps of the real runner: the first sends `sig` to this process (as the terminal's
+    Ctrl-C reaches LHPC and not the step, which has its own process group), each writes its line when it ends."""
+    out = tmp_path / "steps.txt"
+    monkeypatch.setattr(selfupdate, "venv_sync_argvs", lambda python, root: [
+        ["sh", "-c", f"kill -{sig} {os.getpid()}; echo one >> {shlex.quote(str(out))}"],
+        ["sh", "-c", f"echo two >> {shlex.quote(str(out))}"]])
+    return out
+
+
+def test_ctrl_c_during_the_venv_sync_is_taken_after_its_last_step(monkeypatch, tmp_path, capsys):
+    """Ctrl-C while pip runs: both steps run to their end (a step would go on alone, and the console is started on
+    the venv again), one line says so, then the interrupt takes its usual way out."""
+    import signal
+    from lhpc.core.probes.backends import RealCommandRunner
+    out, before = _two_real_steps(monkeypatch, tmp_path, "INT"), signal.getsignal(signal.SIGINT)
+    with pytest.raises(KeyboardInterrupt):
+        selfupdate.venv_sync(RealCommandRunner(), sys.executable, tmp_path, 60.0)
+    assert out.read_text() == "one\ntwo\n"                  # read at the moment the interrupt left venv_sync
+    assert "finishing" in capsys.readouterr().err
+    assert signal.getsignal(signal.SIGINT) is before
+
+
+def test_an_ignored_ctrl_c_stays_ignored_during_the_venv_sync(monkeypatch, tmp_path):
+    import signal
+    from lhpc.core.probes.backends import RealCommandRunner
+    out = _two_real_steps(monkeypatch, tmp_path, "INT")
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        assert selfupdate.venv_sync(RealCommandRunner(), sys.executable, tmp_path, 60.0).returncode == 0
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert out.read_text() == "one\ntwo\n"
+
+
+def test_the_venv_sync_runs_outside_the_main_thread(env, monkeypatch):
+    """A caller on another thread: no signal handler can be set there, the steps run as before."""
+    import threading
+    monkeypatch.setattr(env["sys"].runner, "run", lambda argv, timeout=None, *a, **k: CommandResult(0, "", ""))
+    got = []
+    t = threading.Thread(target=lambda: got.append(
+        selfupdate.venv_sync(env["sys"].runner, sys.executable, env["work"], 600.0)))
+    t.start()
+    t.join()
+    assert got and got[0].returncode == 0
+
+
 def test_the_advance_runs_under_the_generous_limit_and_the_reads_keep_theirs(env, monkeypatch):
     real_git = selfupdate._git
     seen = []

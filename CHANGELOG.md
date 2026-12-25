@@ -9,6 +9,8 @@
   earlier no longer makes Home and the stack page fail with an error 500
 - A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
   source changes, with what to do
+- Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
+  console no longer starts on packages that are still being replaced
 
 ## 0.17.4
 
