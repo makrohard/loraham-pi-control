@@ -104,6 +104,22 @@ def test_the_join_page_names_what_its_tick_opens_and_the_tick_is_off(svc, asked,
     assert ["the AP goes down" in b.text for b in doc.find("button") if "Yes, join now" in b.text] == [own_ap]
 
 
+@pytest.mark.parametrize("own_ap", [True, False], ids=["on the access point's card", "beside it"])
+@pytest.mark.parametrize("access", ["auth-everywhere", "no-auth"])
+def test_the_join_page_says_in_red_that_the_tick_does_not_open_the_console_when_it_opens_pages_only(svc, asked, monkeypatch, own_ap, access):
+    monkeypatch.setattr(svc, "network_supported", lambda: own_ap)
+    if own_ap:
+        monkeypatch.setattr(svc, "_nm_active", lambda *a, **k: {"uuid": "A", "name": svc.AP_PROFILE, "device": "wlan0", "address": ""})
+    _page_open(svc, access)
+    nginx_fixture.console_open(svc, "192.168.1.7/32")                                   # one device, no network
+    doc, _tick, _text = asked(ssid="Camp")
+    [red] = [e for e in doc.find("div") if "depnote-bad" in (e["class"] or "").split() and "tick" in e.text.lower()]
+    said = " ".join(red.text.split())
+    assert "unless-ticked" not in red["class"].split() and "the console and" not in said      # it stays while the box is ticked
+    assert ("but not the console" if access == "no-auth" else "With and without the tick LHPC does not open itself to Camp") in said
+    assert ("get in only at the box itself" in said) is own_ap
+
+
 @pytest.mark.parametrize("console, page, label, names", [
     (HOME, None, "Also open LHPC and my", "That is LHPC, with its login"), (None, "auth-everywhere", "Also open my", "That is Graywolf APRS @r1, with its login")])
 def test_lhpc_is_named_only_when_it_opens_itself(svc, asked, console, page, label, names):

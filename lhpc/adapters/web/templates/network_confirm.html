@@ -3,14 +3,14 @@
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi', 'autojoin': 'Auto-join', 'password': 'Change Wi-Fi password', 'look': 'Look for networks'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
 {# The one tick, right under what it would open. `without_login` tells the last step what was named here. #}
-{% macro no_login(names, who, tick, ticked, otherwise, why_not='') %}
+{% macro no_login(names, who, tick, ticked, otherwise, why_not='', lhpc=true) %}
   <div class="depnote depnote-bad" id="without-login">
     <p><strong>No login: everybody {{ who }} could open {{ names.values()|join(', ') }}.</strong></p>
     <input type="hidden" name="without_login" value="{{ names|join(' ') }}">
     <label><input type="checkbox" name="allow_console" value="1"{% if ticked %} checked{% endif %}{% if why_not %} disabled{% endif %}> {{ tick }}</label>
     {% if why_not %}<p id="tick-why-not">{{ why_not }}</p>{% endif %}
-    <p>Ticked: they are opened there without a login, and the console and stack pages with a login too. Not ticked:
-      nothing is opened there; {{ otherwise }}, unless its pages already allow that network.</p>
+    <p>Ticked: they are opened there without a login, and {{ 'the console and ' if lhpc }}stack pages with a login too{{ ', but not the console' if not lhpc }}. Not ticked:
+      nothing is opened there{{ '; ' if lhpc else '. Either way ' }}{{ otherwise }}, unless its pages already allow that network.</p>
   </div>
 {% endmacro %}
 {% block content %}
@@ -101,17 +101,18 @@
             <p><label for="network-join-psk">Wi-Fi password</label>
             {{ pwfield("network-join-psk", "psk", {"size": 24, "autocomplete": "off", "placeholder": "empty = open network"}) }}</p>
           {% endif %}
-          {% set tick = 'Also open ' ~ ('LHPC and my opened stacks' if lhpc or not opens else 'my opened stacks') ~ ' to this network' %}
+          {% set itself = lhpc or not opens %}
+          {% set tick = 'Also open ' ~ ('LHPC and my opened stacks' if itself else 'my opened stacks') ~ ' to this network' %}
           {% set only = 'get in only at the box itself, over a cable, over SSH, or when ' ~ label ~ ' is gone' %}
           {% if without_login %}
             {{ no_login(without_login, 'in this Wi-Fi', tick, false, 'you then ' ~ only if own_ap else
-                        'you may then reach the console only at the box itself', why_not) }}
+                        'you may then reach the console only at the box itself', why_not, itself) }}
           {% else %}
           <input type="checkbox" name="allow_console" value="1" id="open-tick"{% if why_not %} disabled{% endif %}>
           <label for="open-tick">{{ tick }}</label>
           <p class="muted" id="open-names">{% if why_not %}{{ why_not }}{% else %}That is {{ opens }}, {{ 'each ' if ' and ' in opens }}with its login. The
             tick opens nothing else, and the networks you opened before stay allowed.{% endif %}</p>
-          <div class="depnote depnote-bad unless-ticked"><strong>Without the tick LHPC does not open itself to {{ label }}.</strong>
+          <div class="depnote depnote-bad{{ ' unless-ticked' if itself }}"><strong>{{ 'Without the tick' if itself else 'With and without the tick' }} LHPC does not open itself to {{ label }}.</strong>
             {% if own_ap %}The access point ends when the join works. Unless the addresses of {{ label }} are allowed already, you then {{ only }}.{% else %}
             Its devices reach LHPC only if their addresses are allowed already.{% endif %}</div>
           {% endif %}
