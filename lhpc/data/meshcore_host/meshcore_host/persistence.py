@@ -386,6 +386,7 @@ class CompanionStore:
                         " WHERE json_extract(data, '$.is_channel') ORDER BY id LIMIT ?)", (excess,)
                     ).rowcount
                     if made_room < excess:
+                        db.execute("ROLLBACK")          # what is stored stays, the channel messages too
                         logger.warning("Message queue full of direct messages: a new message was dropped")
                         return True
                 db.execute("INSERT INTO messages (data) VALUES (?)", row)

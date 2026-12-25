@@ -464,6 +464,10 @@ def test_a_full_store_keeps_what_openhops_own_queue_keeps(tmp_path, monkeypatch)
     assert " ".join(m.text for m in iter(own.pop, None)) == "d0 d3 d5 d7"
     monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 2)
     assert receive("d10") == "d0 d3 d5 d7"                  # more direct messages than the limit: kept until fetched
+    monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 5)
+    kept = receive("c11")
+    monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 2)
+    assert receive("d12") == kept == "d0 d3 d5 d7 c11"      # no channel message goes when the new one gets no room by it
     store.close()
 
 
