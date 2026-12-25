@@ -210,6 +210,7 @@ binary channel is not affected.
 
 A per-component remote override (`[remotes]` in `local.toml`) must be `https://` or scp-style
 `git@host:path`; it is validated before any Git use, and a non-string value is dropped at config
-load. It changes only where the source comes from, never the pin/signature policy: a `pinned`
-install of a fork also needs the pin moved to a commit of the fork, a manifest change
-([moving a pin](maintenance.md#moving-a-pin)).
+load. One repository has one address: an override counts for every component whose manifest names the same
+repository, the daemon and Chat for example, from the next save of either. It changes only where the source
+comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a commit
+of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)).

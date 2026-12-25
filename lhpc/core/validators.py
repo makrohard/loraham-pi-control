@@ -358,6 +358,14 @@ def remote_url(value, *, field: str = "remote") -> str:
     raise ValidationError(f"{field}: only https:// or git@host:path remotes are allowed")
 
 
+def commit_sha(value, *, field: str = "Manual Pin") -> str:
+    """One full commit sha (40 characters), "" for a blank. A branch, a tag and a short sha are refused."""
+    s = str(value).strip().lower()
+    if s and not is_hex(s, 40):
+        raise ValidationError(f"{field}: please enter the full commit sha (40 characters)")
+    return s
+
+
 def path_component(value, *, field: str = "id") -> str:
     """A single logical id used to build a filename: no separators, no traversal,
     no NUL/control. Used for stack/component ids, band, job-log names."""

@@ -1628,6 +1628,17 @@ def test_non_string_remote_value_dropped(tmp_path):
     assert any("bad" in d for d in cfg.diagnostics)
 
 
+def test_pins_drop_what_is_no_string_and_a_table_of_the_wrong_type(tmp_path):
+    (tmp_path / "config").mkdir(parents=True)
+    local = tmp_path / "config" / "local.toml"
+    local.write_text('[pins]\ngood = "abc"\nbad = 123\n')
+    cfg = load_config(Paths(runtime_root=tmp_path))
+    assert cfg.pins == {"good": "abc"} and any("pin 'bad'" in d for d in cfg.diagnostics)
+    local.write_text('pins = "x"\n')
+    cfg = load_config(Paths(runtime_root=tmp_path))
+    assert cfg.pins == {} and any("[pins]" in d for d in cfg.diagnostics)
+
+
 def test_operator_non_string_field_is_unset(tmp_path):
     (tmp_path / "config").mkdir(parents=True)
     (tmp_path / "config" / "local.toml").write_text('[operator]\ncallsign = 12345\n')

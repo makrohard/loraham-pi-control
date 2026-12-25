@@ -111,60 +111,67 @@ def fill_blanks(changes: list, *, switches, default_of) -> list:
             for ch in changes]
 
 
-def normalize_remotes(remotes: dict, *, target: str, allowed, stacks,
-                      declarers) -> tuple[dict, list, list]:
+def normalize_remotes(remotes: dict, *, target: str, allowed, stacks, repository) -> tuple[dict, list, list]:
     """Validate a remote-override submission → (patch, notes, errors).
 
     `allowed` the component ids of `target` that declare a source remote; `stacks()` every stack
-    (read only when a remote validated); `declarers(source_path)` every component id that declares
-    that checkout."""
+    (read only when a remote validated); `repository(comp)` every component of the same repository: it has one address,
+    whatever folder its components use."""
+    return _normalize_shared(
+        remotes, allowed=allowed, stacks=stacks, validate=lambda url: validators.remote_url(url, field="remote"),
+        repository=repository,
+        foreign=lambda vid: f"remote override not allowed for {vid!r} — not a source component of '{target}'",
+        differ=lambda ids: f"conflicting remotes submitted for one repository ({ids}): it has ONE remote",
+        spread=lambda ids: f"one repository, one remote: it counts for {ids} too")
+
+
+def normalize_pins(pins: dict, *, target: str, allowed, stacks, repository) -> tuple[dict, list, list]:
+    """Validate a submission of manual pins → (patch, notes, errors), as `normalize_remotes`."""
+    return _normalize_shared(
+        pins, allowed=allowed, stacks=stacks, validate=validators.commit_sha,
+        repository=repository,
+        foreign=lambda vid: f"no pin can be set for {vid!r}: not a source component of '{target}'",
+        differ=lambda ids: f"different pins submitted for one repository ({ids}): it has ONE pin",
+        spread=lambda ids: f"one repository, one pin: it counts for {ids} too")
+
+
+def _normalize_shared(values: dict, *, allowed, stacks, validate, repository, foreign, differ, spread) -> tuple[dict, list, list]:
+    """The steps of both: a submission is a PATCH for the target's own source components (`allowed`; any other id is
+    refused): a value is set, a blank clears. The components of one repository have ONE value: two
+    different ones are refused, and a coherent one is spread to every member, in other stacks too, and disclosed."""
     errors: list[str] = []
-    # A remote submission is a PATCH for THIS stack's own source components only (enforced in
-    # the service, not the web form): validated non-blank -> set, blank -> clear that
-    # component's override. A component id not declared by `target` (unknown, another stack's,
-    # or one without a source remote) is REJECTED. Other stacks' overrides are untouched.
-    remote_patch: dict = {}
-    for cid, url in remotes.items():
+    patch: dict = {}
+    for cid, value in values.items():
         try:
             vid = validators.path_component(cid, field="component id")
         except validators.ValidationError as exc:
             errors.append(str(exc))
             continue
         if vid not in allowed:
-            errors.append(f"remote override not allowed for {vid!r} — not a source "
-                          f"component of '{target}'")
+            errors.append(foreign(vid))
             continue
         try:
-            remote_patch[vid] = validators.remote_url(url or "", field="remote")   # "" clears
+            patch[vid] = validate(value or "")                                         # "" clears
         except validators.ValidationError as exc:
             errors.append(str(exc))
-    # ONE remote per shared checkout: a submission giving two components of the same
-    # source path DIFFERENT remotes is rejected whole; a coherent value is expanded
-    # ATOMICALLY to every declarer of that path (explicitly disclosed), so divergence
-    # can never be saved — not even for consumers in other stacks.
-    remote_notes: list = []
-    if remote_patch:
+    notes: list = []
+    if patch:
         comp_index = {c.id: c for st in stacks() for c in st.components}
-        by_path: dict = {}
-        for vid, vurl in remote_patch.items():
+        groups: dict = {}
+        for vid, value in patch.items():
             c = comp_index.get(vid)
             if c is None or c.source is None:
                 continue
-            by_path.setdefault(c.source.path, {})[vid] = vurl
-        for pth, vals in by_path.items():
+            groups.setdefault(tuple(d.id for d in repository(c)), {})[vid] = value
+        for ids, vals in groups.items():
             if len(set(vals.values())) > 1:
-                errors.append(f"conflicting remotes submitted for shared source {pth!r} "
-                              f"({', '.join(sorted(vals))}) — one checkout has ONE remote")
+                errors.append(differ(", ".join(sorted(vals))))
                 continue
-            url = next(iter(vals.values()))
-            group = declarers(pth)
-            extra = sorted(set(group) - set(vals))
-            for did in group:
-                remote_patch[did] = url
+            extra = sorted(set(ids) - set(vals))
+            patch.update(dict.fromkeys(ids, next(iter(vals.values()))))
             if extra:
-                remote_notes.append(f"shared checkout {pth}: the same remote was applied "
-                                    f"to {', '.join(extra)}")
-    return remote_patch, remote_notes, errors
+                notes.append(spread(", ".join(extra)))
+    return patch, notes, errors
 
 
 def plan_store(changes, autostart: dict, *, key_of, default_of, switches, stacks,

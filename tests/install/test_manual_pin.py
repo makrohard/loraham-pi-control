@@ -1,0 +1,152 @@
+"""The user's own pins (`[pins]` in config/local.toml): what a save accepts, looks up and stores.
+
+Through `save_config_bundle`, the save behind the page and the command. The repositories are local bare ones behind git's
+`insteadOf` rewrite (the remote policy admits https:// only); nothing reaches the network."""
+import tomllib
+
+import pytest
+
+from lhpc.core import config, manual_pin
+from lhpc.core.paths import Paths
+from lhpc.core.probes import backends
+from lhpc.core.probes.backends import RealSystem
+from lhpc.core.services import ControllerService
+
+HOME = "https://github.com/up/app"
+FORK = "https://github.com/me/app"
+AWAY = "https://github.com/up/gone"               # no repository behind it
+OLD = "0" * 40
+
+
+@pytest.fixture
+def box(tmp_path, git, make_repo, monkeypatch):
+    """Stack s: `app` and `tool` in one folder of HOME; stack t: `chat` in its own folder of HOME, and `lib` elsewhere.
+    HOME has main, a branch `side` and a commit that only a pull request holds; FORK has main and one commit more."""
+    work = tmp_path / "up"
+    main = make_repo(work, {"f": "1\n"})
+    git(work, "branch", "-M", "main")
+
+    def commit(name):
+        git(work, "checkout", "-q", "-b", name, main)
+        (work / "g").write_text(name)
+        git(work, "add", "g")
+        git(work, "commit", "-qm", name)
+        return git(work, "rev-parse", "HEAD")
+    side, pull, fork = commit("side"), commit("pull"), commit("fork")
+    git(work, "tag", "-a", "-m", "v1", "v1", main)
+    for name, refs in (("home", ["main", "side", "v1", "pull:refs/pull/1/head"]), ("fork", ["main", "fork"])):
+        git(tmp_path, "init", "-q", "--bare", str(tmp_path / f"{name}.git"))
+        git(work, "push", "-q", str(tmp_path / f"{name}.git"), *refs)
+    cfg = tmp_path / "gitconfig"
+    cfg.write_text("".join(f'[url "file://{tmp_path}/{name}.git"]\n\tinsteadOf = {url}\n\tinsteadOf = {url}.git\n'
+                           for name, url in (("home", HOME), ("fork", FORK), ("gone", AWAY)))
+                   + '[protocol "file"]\n\tallow = always\n')
+    monkeypatch.setitem(backends._FIXED_ENV, "GIT_CONFIG_GLOBAL", str(cfg))
+    monkeypatch.setitem(backends._FIXED_ENV, "GIT_CONFIG_SYSTEM", "/dev/null")
+
+    def comp(cid, path, remote, kind="service"):
+        return (f'[[stack.component]]\nid = "{cid}"\nname = "{cid}"\nkind = "{kind}"\ntx_capable = false\n'
+                + ('run_argv = ["true"]\nreadiness = "process"\n' if kind == "service" else "")
+                + f'[stack.component.source]\npath = "{path}"\nremote = "{remote}"\nbranch = "main"\npin_commit = "{main}"\n')
+    (tmp_path / "m.toml").write_text(
+        '[[stack]]\nid = "s"\nname = "s"\nmain = "app"\n' + comp("app", "src/app", HOME) + comp("tool", "src/app", HOME, "library")
+        + '[[stack]]\nid = "t"\nname = "t"\nmain = "chat"\n' + comp("chat", "src/chat", HOME + ".git")
+        + comp("lib", "src/lib", AWAY, "library"))
+    (tmp_path / "rt" / "config").mkdir(parents=True)
+
+    class Box:
+        asked: list = []
+        paths = Paths(runtime_root=tmp_path / "rt")
+        local = tmp_path / "rt" / "config" / "local.toml"
+        svc = ControllerService(manifest_path=tmp_path / "m.toml", system=RealSystem(), paths=paths)
+
+        def save(self, stack="s", **submitted):
+            return self.svc.save_config_bundle(stack, **submitted)
+
+        def pins(self):
+            return tomllib.loads(self.local.read_text()).get("pins", {}) if self.local.exists() else {}
+    b = Box()
+    b.asked = []
+    b.main, b.side, b.pull, b.fork, b.tag = main, side, pull, fork, git(work, "rev-parse", "v1")
+    real_run = backends.RealCommandRunner.run
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        if "fetch" in argv:
+            b.asked.append(argv[-2:])
+            with config.config_lock(b.paths, timeout=0):      # raises when the save holds it: a lookup never does
+                pass
+        return real_run(self, argv, timeout, cwd=cwd, env=env)
+    monkeypatch.setattr(backends.RealCommandRunner, "run", run)
+    return b
+
+
+def test_a_pin_counts_for_every_part_of_its_repository_and_a_blank_clears_it(box):
+    box.local.write_text('keep = 1\n[remotes]\nlib = "https://github.com/x/y"\n')
+    saved = box.save(pins={"app": box.side.upper()})
+    assert saved.ok, saved.details
+    assert box.pins() == {"app": box.side, "tool": box.side, "chat": box.side}      # one folder, and another stack's
+    assert any("chat, tool" in line for line in saved.details)                      # the parts it was not entered for
+    kept = tomllib.loads(box.local.read_text())
+    assert kept["keep"] == 1 and kept["remotes"] == {"lib": "https://github.com/x/y"}
+    assert box.save("t", pins={"chat": ""}).ok and box.pins() == {}
+
+
+@pytest.mark.parametrize("which", ["side", "pull"])
+def test_a_commit_of_any_branch_or_pull_request_can_be_pinned(box, which):
+    assert box.save(pins={"app": getattr(box, which)}).ok and box.pins()["app"] == getattr(box, which)
+
+
+@pytest.mark.parametrize("value, why", [
+    ("main", "full commit sha (40 characters)"), ("v1", "full commit sha (40 characters)"),
+    ("SHORT", "full commit sha (40 characters)"), (OLD, "has no commit 000000000"), ("TAG", "is no commit in")])
+def test_what_is_no_commit_there_is_refused_and_nothing_is_saved(box, value, why):
+    value = {"SHORT": box.side[:12], "TAG": box.tag}.get(value, value)
+    refused = box.save(pins={"app": value})
+    assert not refused.ok and any(why in line for line in refused.details), refused.details
+    assert not box.local.exists()
+
+
+def test_a_repository_that_does_not_answer_saves_nothing(box):
+    refused = box.save("t", pins={"lib": box.main})
+    assert not refused.ok and any("lib: " in line and "try again later" in line for line in refused.details)
+    assert not box.local.exists()
+
+
+def test_an_address_that_changes_is_asked_for_the_saved_pin(box):
+    assert box.save(pins={"app": box.side}).ok
+    before = box.local.read_text()
+    refused = box.save(remotes={"app": FORK})                  # the fork has no such commit
+    assert not refused.ok and any(f"{FORK} has no commit" in line for line in refused.details)
+    assert box.local.read_text() == before
+    assert box.save(remotes={"app": FORK}, pins={"app": box.fork}).ok and box.asked[-1] == [FORK, box.fork]
+
+
+def test_a_repository_has_one_address_from_the_next_save_of_any_of_its_parts(box):
+    box.local.write_text(f'[remotes]\nchat = "{FORK}"\n')    # saved when each folder had its own
+    assert box.svc._effective_remote(box.svc.stack("s").main_component) == HOME
+    refused = box.save(pins={"app": box.side})                 # a pin alone: it must be in both
+    assert not refused.ok and any(line.startswith("chat: ") and FORK in line for line in refused.details)
+    saved = box.save(pins={"app": box.fork}, remotes={"app": FORK})
+    assert saved.ok, saved.details
+    assert tomllib.loads(box.local.read_text())["remotes"] == {"app": FORK, "tool": FORK, "chat": FORK}
+
+
+def test_a_save_that_changes_neither_asks_nobody_and_a_lookup_leaves_nothing_behind(box):
+    assert box.save(pins={"app": box.side}).ok
+    assert box.asked == [[HOME, box.side]]                     # chat's address is the same one, with .git
+    assert box.save(pins={"app": box.side}, remotes={"app": ""}).ok and len(box.asked) == 1
+    assert not list(box.paths.under("state").glob("lhpc-pin-*"))
+
+
+def test_two_pins_for_one_repository_and_another_stacks_part_are_refused(box):
+    refused = box.save(pins={"app": box.main, "tool": box.side, "lib": box.main})
+    assert not refused.ok and len(refused.details) == 2 and box.asked == []
+    assert "'lib'" in refused.details[0] and "app, tool" in refused.details[1]
+    assert not box.local.exists()
+
+
+def test_a_hand_edited_value_that_is_no_full_sha_is_no_pin(box):
+    box.local.write_text(f'[pins]\napp = "main"\ntool = "{box.side}"\nlib = "v1"\n')
+    svc = box.svc
+    pin = {c.id: manual_pin.pin_of(svc.config(), svc.stacks(), c) for st in svc.stacks() for c in st.components}
+    assert pin == {"app": box.side, "tool": box.side, "chat": box.side, "lib": ""}

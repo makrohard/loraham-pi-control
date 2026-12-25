@@ -89,7 +89,7 @@ def test_bundle_save_expands_single_value_to_shared_group(tmp_path):
     res = svc.save_config_bundle("kiss", values={},
                                  remotes={"loraham-kiss-tnc": _URL_A})
     assert res.ok, res.details
-    assert any("shared checkout" in d and "loraham-kiss-serial" in d for d in res.details)
+    assert any("one remote" in d and "loraham-kiss-serial" in d for d in res.details)
     cfg = _svc(tmp_path).config()
     assert cfg.remotes.get("loraham-kiss-serial") == _URL_A
 

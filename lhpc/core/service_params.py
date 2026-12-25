@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from . import commands, config_save, listeners, validators
+from . import commands, config_save, listeners, manual_pin, validators
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
@@ -528,8 +528,9 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def save_config_bundle(self, target: str, *, values: dict | None = None,
-                           band: str = "", remotes: dict | None = None, inst=None, chosen: bool = False,
-                           confirm_ssh_port: bool = False, _allow_managed_params: frozenset = frozenset()) -> ActionResult:
+                           band: str = "", remotes: dict | None = None, pins: dict | None = None,
+                           inst=None, chosen: bool = False, confirm_ssh_port: bool = False,
+                           _allow_managed_params: frozenset = frozenset()) -> ActionResult:
         """Validate a whole Config-page submission, then write it as one transaction: with one bad value or unknown
         field nothing is written. `_allow_managed_params` names the HMAC-managed run params (`password_file`) this call
         may write (`hmac_set_secret`); they are refused from other submissions, where a blank one would bring back open
@@ -551,13 +552,9 @@ class ParamsConfigMixin:
                                   if self._is_hmac_managed_param(c, p)
                                   and p.name not in _allow_managed_params
                                   else f"{p.name}: derived: LHPC computes it" if _derived(p) else ""))
-        # The global operator callsign is not among these (`set_operator_identity`); in local.toml this save writes
-        # `[remotes]`.
-        remote_patch, remote_notes, remote_errors = config_save.normalize_remotes(
-            remotes or {}, target=target,
-            allowed=({c.id for c in owner.components if c.source and c.source.remote}
-                     if is_stack_target else set()),
-            stacks=self.stacks, declarers=lambda pth: [d.id for d in self._path_declarers(pth)])
+        # Not the global operator callsign (`set_operator_identity`): of local.toml this save writes `[remotes]` and `[pins]`.
+        remote_patch, pin_patch, source_notes, source_errors = manual_pin.normalize(
+            self.stacks(), target, owner.components if is_stack_target else (), remotes or {}, pins or {})
         inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)   # a band caller's: its band's
         if values and (_why := _instances.no_radio(self, sid, inst)):
             return ActionResult(False, f"Config not saved for '{target}': {_why}", next_commands=["lhpc hardware"],
@@ -566,8 +563,10 @@ class ParamsConfigMixin:
         def _filled(changes):
             return config_save.fill_blanks(changes, switches=_STACK_SWITCHES, default_of=lambda p: self._param_default_canon(
                 p, cfg_band, band, inst))
-        errors += remote_errors + listeners.param_conflicts(self, _filled(clean_params), inst)   # its instance's
+        errors += source_errors + listeners.param_conflicts(self, _filled(clean_params), inst)   # its instance's
         errors = errors or ([] if confirm_ssh_port else listeners.ssh_port_warning(self, _filled(clean_params), inst))
+        # A new pin, or one whose address is new, is looked up here: the config lock never waits for the network.
+        errors = errors or manual_pin.refused(self._system.runner.run, self._paths, self.config(), self.stacks(), pin_patch, remote_patch)
         if errors:                                  # reject the whole bundle — zero mutation
             return ActionResult(False, f"Config not saved for '{target}'.", details=errors)
         _ohs_pending = _openhop_store.pending_rows(clean_params)
@@ -576,15 +575,16 @@ class ParamsConfigMixin:
             return _no
         clean_params = _filled(clean_params)               # after the split: openHop's file refuses a blank row
         local_path = self._paths.runtime_root / "config" / "local.toml"
-        if remotes is not None:
-            def _render_local(p, patch=remote_patch):
+        if remotes is not None or pins is not None:
+            def _render_local(p, remote_patch=remote_patch, pin_patch=pin_patch):
                 # Read inside the transaction lock and merged: the other tables and remotes stay. A malformed local.toml
                 # raises, and the transaction rolls back.
                 existing = _load_runtime_toml(self._paths, local_path)   # no-follow; ConfigError on corrupt
                 data = dict(existing)                     # keep root scalars + every other table
-                # The named components' keys alone (None clears). A `remotes` that is no table raises.
-                _patch_local_table(data, "remotes",
-                                   {vid: (vurl or None) for vid, vurl in patch.items()})
+                # The named components' keys alone (None clears). A `remotes` or `pins` that is no table raises.
+                for table, asked, patch in (("remotes", remotes, remote_patch), ("pins", pins, pin_patch)):
+                    if asked is not None:
+                        _patch_local_table(data, table, {vid: (val or None) for vid, val in patch.items()})
                 return render_local_tables(data)          # type-safe, preserves root scalars
             targets.append(("local", local_path, _render_local, 0o600))
         # The apply modes for the hints: the marker decision fills them in inside the transaction
@@ -690,7 +690,7 @@ class ParamsConfigMixin:
         self._invalidate_config()               # saved operator/remotes visible immediately
         return ActionResult(True, f"Config saved for '{target}'.",
                             details=self._apply_hints(target, modes,
-                                                      live=_live_seen.get("v")) + remote_notes
+                                                      live=_live_seen.get("v")) + source_notes
                             + _reticulum_members.after_save(self, target, inst),
                             next_commands=[f"lhpc stack start {_instances.named(self, target, inst)}"])
 
@@ -773,13 +773,13 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def save_component_remote(self, component_id: str, url: str) -> ActionResult:
-        """Override a component's git remote, or clear it when `url` is blank. A source path is one checkout with one
-        remote, so every component that declares the same path gets the change, in one locked write, and the result
+        """Override a component's git remote, or clear it when `url` is blank. One repository has one
+        remote, so every component of the same repository gets the change, in one locked write, and the result
         names the others."""
         from .config import save_component_remotes
         comp = next((c for st in self.stacks() for c in st.components
                      if c.id == component_id), None)
-        group = ([d.id for d in self._path_declarers(comp.source.path)]
+        group = ([d.id for d in manual_pin.repository(self.stacks(), comp)]
                  if comp is not None and comp.source else [component_id])
         try:
             save_component_remotes(self._paths, dict.fromkeys(group, url))
@@ -792,7 +792,7 @@ class ParamsConfigMixin:
                                 details=[f"local.toml is malformed and was preserved: {exc}"])
         self._invalidate_config()               # new remote visible to the next read
         extra = sorted(set(group) - {component_id})
-        details = ([f"  shared checkout — the same remote was applied to: {', '.join(extra)}"]
+        details = ([f"  one repository, one remote: it counts for {', '.join(extra)}"]
                    if extra else [])
         return ActionResult(True, "Remote override saved." if url.strip()
                             else "Remote override cleared.", details=details)

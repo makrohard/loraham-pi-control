@@ -1,0 +1,86 @@
+"""The user's own pins: `[pins]` in config/local.toml, one per repository, a full commit sha that the lane Manual installs.
+
+One repository has one pin and one address: every component whose manifest names the same address shares them, also from
+another folder (the daemon and Chat). A box that gave one of them its own address earlier keeps both until the next save
+of either; a pin is then looked up at both. A pin is looked up at its address before it is saved."""
+from __future__ import annotations
+
+import shutil
+import tempfile
+
+from . import config_save, netbudget, runtime_fs, source_registry, validators
+from .paths import PathContainmentError
+
+LOOKUP_S = 30.0     # one lookup; on a console request the request's budget cuts it further (netbudget)
+
+
+def repository(stacks, comp) -> list:
+    """The components, in manifest order, whose manifest address is the one of `comp`."""
+    if comp.source is None or not comp.source.remote:
+        return [comp]
+    home = source_registry.norm_remote(comp.source.remote)
+    return [c for st in stacks for c in st.components
+            if c.source and c.source.remote and source_registry.norm_remote(c.source.remote) == home]
+
+
+def pin_of(config, stacks, comp) -> str:
+    """The commit saved for the repository of `comp`, "" without one. A value that is no full sha (edited by hand) is none."""
+    for c in repository(stacks, comp):
+        try:
+            if pin := validators.commit_sha(config.pins.get(c.id, "")):
+                return pin
+        except validators.ValidationError:
+            continue
+    return ""
+
+
+def normalize(stacks, target: str, components, remotes: dict, pins: dict) -> tuple[dict, dict, list, list]:
+    """A submission of addresses and pins for `components`, the ones of the stack `target` → (remote patch, pin patch, notes,
+    errors): each spread to every component of its repository."""
+    allowed = {c.id for c in components if c.source and c.source.remote}
+    same = {"target": target, "allowed": allowed, "stacks": lambda: stacks, "repository": lambda c: repository(stacks, c)}
+    remote_patch, remote_notes, remote_errors = config_save.normalize_remotes(remotes, **same)
+    pin_patch, pin_notes, pin_errors = config_save.normalize_pins(pins, **same)
+    return remote_patch, pin_patch, remote_notes + pin_notes, remote_errors + pin_errors
+
+
+def lookup(run, paths, remote: str, sha: str) -> str:
+    """Why `sha` cannot be pinned at `remote`, "" when it is a commit there. Asks for that one commit (no files), in a
+    repository that is removed again."""
+    try:
+        runtime_fs.mkdir(paths, "state")
+        tmp = tempfile.mkdtemp(prefix="lhpc-pin-", dir=str(paths.under("state")))
+    except (OSError, PathContainmentError, ValueError) as exc:
+        return f"the commit could not be looked up ({exc})"
+    try:
+        if run(["git", "init", "--quiet", "--bare", tmp], timeout=10.0).returncode != 0:
+            return "the commit could not be looked up (git init failed)"
+        got = netbudget.run(run, ["git", "-C", tmp, "fetch", "--quiet", "--depth", "1", "--filter=tree:0", "--no-tags",
+                                  "--end-of-options", remote, sha], LOOKUP_S)
+        if "not our ref" in got.stderr:
+            return f"{remote} has no commit {sha[:9]}"
+        if got.returncode != 0:
+            return f"{remote} could not be asked for the commit {sha[:9]}, try again later"
+        kind = run(["git", "-C", tmp, "cat-file", "-t", sha], timeout=10.0)
+        return "" if kind.returncode == 0 and kind.stdout.strip() == "commit" else f"{sha[:9]} is no commit in {remote}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def refused(run, paths, config, stacks, pins: dict, remotes: dict) -> list:
+    """The lines that refuse a save: each pin that it leaves set is looked up at every address of its repository, when the
+    save changes the pin or that address. `pins`, `remotes`: the normalized patches ("" clears)."""
+    out, asked = [], set()
+    for st in stacks:
+        for c in st.components:
+            if c.source is None or not (pin := pins[c.id] if c.id in pins else pin_of(config, stacks, c)):
+                continue
+            before = config.remotes.get(c.id) or c.source.remote
+            remote = (remotes[c.id] or c.source.remote) if c.id in remotes else before
+            if (pin == pin_of(config, stacks, c) and remote == before) or (
+                    one := (source_registry.norm_remote(remote), pin)) in asked:
+                continue
+            asked.add(one)
+            if why := lookup(run, paths, remote, pin):
+                out.append(f"{c.name}: {why}")
+    return out

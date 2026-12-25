@@ -73,15 +73,15 @@ def _stacks(*comps):
     return [Stack("s", "S", components=comps)]
 
 
-def test_normalize_remotes_expands_a_shared_checkout_and_names_the_others():
+def test_normalize_remotes_expands_a_shared_repository_and_names_the_others():
     a = Component("a", "A", ComponentKind.LIBRARY, source=SourceSpec("src/x", remote="https://h/x"))
     b = Component("b", "B", ComponentKind.LIBRARY, source=SourceSpec("src/x", remote="https://h/x"))
     patch, notes, errors = config_save.normalize_remotes(
         {"a": "https://example.invalid/x.git"}, target="s", allowed={"a"},
-        stacks=lambda: _stacks(a, b), declarers=lambda pth: ["a", "b"])
+        stacks=lambda: _stacks(a, b), repository=lambda c: [a, b])
     assert errors == []
     assert patch == {"a": "https://example.invalid/x.git", "b": "https://example.invalid/x.git"}
-    assert notes == ["shared checkout src/x: the same remote was applied to b"]
+    assert notes == ["one repository, one remote: it counts for b too"]
 
 
 def test_normalize_remotes_refuses_foreign_invalid_and_diverging_remotes():
@@ -91,13 +91,12 @@ def test_normalize_remotes_refuses_foreign_invalid_and_diverging_remotes():
         {"../a": "", "zz": "", "a": "https://one.invalid/x", "b": "https://two.invalid/x",
          "c": "file:///x"},
         target="s", allowed={"a", "b", "c"}, stacks=lambda: _stacks(a, b),
-        declarers=lambda pth: ["a", "b"])
+        repository=lambda c: [a, b])
     assert errors == [
         "component id: path separator not allowed in '../a'",
         "remote override not allowed for 'zz' — not a source component of 's'",
         "remote: only https:// or git@host:path remotes are allowed",
-        "conflicting remotes submitted for shared source 'src/x' (a, b) — one checkout has ONE "
-        "remote",
+        "conflicting remotes submitted for one repository (a, b): it has ONE remote",
     ]
     assert notes == []
     assert patch == {"a": "https://one.invalid/x", "b": "https://two.invalid/x"}

@@ -635,6 +635,7 @@ class Config:
     boot: BootConfig = field(default_factory=BootConfig)
     gps: GpsConfig = field(default_factory=GpsConfig)   # THE position source for every stack
     remotes: dict = field(default_factory=dict)   # per-component GitHub remote overrides
+    pins: dict = field(default_factory=dict)      # per-component pins of the lane Manual (manual_pin.py)
     diagnostics: list = field(default_factory=list)   # config-parse problems (non-fatal)
 
     def get(self, section: str, key: str, default=None):
@@ -984,19 +985,18 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
         hardware = HW_DEFAULT
     radio = RadioConfig(hardware=hardware)
 
-    remotes_raw = local.get("remotes", {})   # runtime-local only, never tracked
-    if not isinstance(remotes_raw, dict):
-        diagnostics.append(f"ignored non-table [remotes] (got {type(remotes_raw).__name__}); using none")
-        remotes = {}
-    else:
-        # Drop any non-string remote value here so a malformed hand-edit can never reach
-        # Git (URL syntax is validated separately at save/use time).
-        remotes = {}
-        for k, v in remotes_raw.items():
-            if isinstance(v, str):
-                remotes[k] = v
-            else:
-                diagnostics.append(f"ignored non-string remote '{k}' ({type(v).__name__})")
+    # Runtime-local only, never tracked. A non-string value from a hand edit is dropped here, so it can never reach Git
+    # (the syntax is validated separately at save/use time).
+    def _strings(table: str, one: str) -> dict:
+        raw = local.get(table, {})
+        if not isinstance(raw, dict):
+            diagnostics.append(f"ignored non-table [{table}] (got {type(raw).__name__}); using none")
+            return {}
+        diagnostics.extend(f"ignored non-string {one} '{k}' ({type(v).__name__})" for k, v in raw.items()
+                           if not isinstance(v, str))
+        return {k: v for k, v in raw.items() if isinstance(v, str)}
+
+    remotes, pins = _strings("remotes", "remote"), _strings("pins", "pin")
 
     webserver = _parse_webserver(merged, diagnostics)
     stackweb = _parse_stackweb(merged, diagnostics)
@@ -1035,6 +1035,7 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
         boot=boot,
         gps=gps,
         remotes=remotes,
+        pins=pins,
         diagnostics=diagnostics,
     )
 
