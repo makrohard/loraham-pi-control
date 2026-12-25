@@ -441,7 +441,7 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     ssh = "this ends the SSH session you are in" if goes and _ssh_device(view) == goes else ""
     for line in [*asked.details, *(f"  [warn] {w}" for w in (ssh, warn) if w)]:
         print(line)
-    if (warn or ssh) and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
+    if (warn or ssh or asked.data.get("warns")) and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
         return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
     # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
     if not on:                                              # not asked about the last way: the service checks it again

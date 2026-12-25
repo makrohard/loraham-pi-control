@@ -2260,7 +2260,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return back
         if op in ("ap-off", "ap-remove"):
             res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed, at_box=peer_is_loopback())
-            if res.ok and not confirmed and op == "ap-off" and res.data.get("runs") is False:       # it waits: nothing is cut
+            if res.ok and not confirmed and op == "ap-off" and res.data.get("runs") is False and not res.data.get("warns"):
                 res = service.network_ap_off(apply=True, at_box=peer_is_loopback())
             elif res.ok and not confirmed and not res.data.get("done"):
                 return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)

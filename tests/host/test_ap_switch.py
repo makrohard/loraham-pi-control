@@ -1499,6 +1499,36 @@ def test_a_join_that_fails_promises_a_known_network_before_the_own_access_point(
         assert "on a network it joins by itself, or as its own AP when none is in range" in text
 
 
+@pytest.mark.parametrize("auto, cable, warns", [("no", "", True), ("yes", "", False), ("no", "192.168.7.2/24", False)],
+                         ids=["Auto-join off", "Auto-join on", "a cable too"])
+def test_a_wifi_that_does_not_come_back_by_itself_is_named_before_its_last_help_goes(pc, auto, cable, warns):
+    """On such a Wi-Fi the waiting access point is the only way back after a restart: Off, Remove, and Reboot without it."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.on, nm.cable = auto, HOME, cable
+    _fresh(svc)
+    for asked in (svc.network_ap_off(), svc.network_ap_off(remove=True)):
+        assert asked.data["runs"] is False and bool(asked.data.get("warns")) is warns
+        assert any("[warn]" in line and "does not join HomeWiFi by itself" in line for line in asked.details) is warns
+
+    def reboot():
+        return any("[warn]" in line and "HomeWiFi" in line for line in svc.power_action("reboot").details)
+    assert not reboot()                                                     # the access point starts then
+    assert svc.network_ap_off(apply=True, at_box=True).ok and _helper(svc)["ok"]
+    _fresh(svc)
+    assert reboot() is warns
+
+
+@pytest.mark.parametrize("auto, club, warns", [("no", "no", True), ("yes", "no", False), ("no", "yes", False)],
+                         ids=["none joins by itself", "the one in use does", "a third one does"])
+def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, warns):
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = auto, {"connection.id": "Club", AUTO: club}
+    _fresh(svc)
+    asked = "\n".join(svc.network_connect(ssid="Field").details)
+    assert ("[warn] if the join fails, this box has no connection" in asked, "goes back to a Wi-Fi it knows" in asked) == (warns, not warns)
+
+
 def test_a_switched_off_access_point_can_be_removed_with_only_a_cable(pc):
     svc, nm, _ = pc
     _made(svc, nm)

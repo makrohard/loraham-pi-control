@@ -40,7 +40,8 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 `--no-network-controls`); the panel shows the install command when it is missing.
 
 - **Access point: On / Off.** **On** ends no connection: the AP starts by itself when no network with **Auto-join** can be
-  joined. **Start it now** starts it at once and asks first. **Off** asks first while the AP runs.
+  joined. **Start it now** starts it at once and asks first. **Off** asks first while the AP runs, or when the
+  box does not join the network it is in by itself.
 - **Join** (SSID + password). With one Wi-Fi card, **Scan for networks** shows only while the box is not hosting its AP (the
   card cannot survey other channels then). A confirm page comes first, because a join on the access point's card
   ends your AP session; a detached helper then activates the profile, waits for the lease and records the outcome the

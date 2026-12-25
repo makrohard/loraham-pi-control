@@ -396,6 +396,12 @@ def test_on_and_off_while_it_waits_need_no_question(switched):
     assert [(name, apply) for name, apply, _ in switched.calls] == [("off", False)]
 
 
+def test_off_while_it_waits_asks_when_the_box_could_be_gone_later(switched):
+    switched.answers = {"off": {"runs": False, "warns": True}}
+    assert "Yes, switch it off now" in switched("ap-off").get_data(as_text=True)
+    assert [(name, apply) for name, apply, _ in switched.calls] == [("off", False)]
+
+
 def test_the_first_on_asks_for_name_and_password_and_says_a_refusal_there(panel, switched):
     switched.answers = {"on": {"make": True, "own": True, "ssid": "shack-pc", "cards": [], "cuts": {}}}
     doc = parse(switched("ap-on").get_data(as_text=True))

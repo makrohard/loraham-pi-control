@@ -213,12 +213,16 @@ def join_details(svc, label: str, new: bool, find: str, card: str, its_card: boo
     """What the question before a join says while the box's own access point does not run on that card, or the box has none.
     `its_card`: that access point's card is the one that joins."""
     act, home = svc._nm_active(only=card), svc.network_supported()
+    view = svc.network_view()
+    alone = act and not view["ap_auto"] and not any(c["name"] != label for c in _joins(view)) \
+        and net_devices.only_connection(view["devices"], act["device"], set())
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
               else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
             "  [fails] the box's own access point is not touched" if home and not its_card else
             f"  [fails] {BACK}" if own_ap_waits(svc) else
+            "  [warn] if the join fails, this box has no connection: it joins no other network by itself" if alone else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
 
 
@@ -238,6 +242,16 @@ def _joins(view: dict) -> list[dict]:
     cards = {d["device"] for d in view["devices"] if d["kind"] == "wifi"}
     return [c for c in view["stored"] if c["autoconnect"] and (not c["card"] or c["card"] in cards)
             and c["password"] != "asked"]  # noqa: S105  # where it is kept, not a password
+
+
+def only_until_lost(view: dict) -> str:
+    """The warning that the box is connected only by Wi-Fi networks it does not join by itself, and joins no other: gone
+    after a restart. "" otherwise, and with `lhpc-ap`, which is back then."""
+    here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != view["ap"]}
+    if view["home"] or not here or _joins(view) or here - {c["name"] for c in view["stored"]}:
+        return ""
+    return (f"the box does not join {' or '.join(sorted(here))} by itself: once that connection is lost, or after a restart, it "
+            "cannot be reached without a cable")
 
 
 def no_way_in(view: dict, goes: str) -> str:
@@ -344,6 +358,8 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
                                           "if none of these is in range," if back else "from then on")
                            + " this box cannot be reached over a network"
                            + (" until you restart it" if view["home"] else ""))
+    if gone := only_until_lost(view):
+        details.append(f"  [warn] {gone}")
     if remove:
         details.append("  [remove] its name and password are deleted, its network is taken out of the Allowed CIDRs of the "
                        "console and of the stack pages (a wider entry stays, and so does an address range it had before: take that "
@@ -352,7 +368,7 @@ def _off_question(view: dict, remove: bool, on: bool) -> ActionResult:
         details.append("  [note] it is on again after a restart" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details,
-                        data={"runs": on})
+                        data={"runs": on, "warns": bool(gone)})
 
 
 def finish_off(svc, uuid: str, remove: bool, outcome: dict) -> int:
