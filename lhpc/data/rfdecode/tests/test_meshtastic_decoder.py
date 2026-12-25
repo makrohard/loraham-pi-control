@@ -140,6 +140,21 @@ def test_a_text_that_is_not_utf8_damages_a_file_for_pure_python_protobuf_too(tmp
     assert r.returncode == 3 and "channels.proto" in r.stderr, r.stderr[-300:]
 
 
+@pytest.mark.parametrize("primary_psk, primary_key", [(TEST_KEY, TEST_KEY), (b"\x01", LONGFAST_KEY), (b"\x00", b"")],
+                         ids=["own key", "default key", "no encryption"])
+def test_a_secondary_channel_without_a_key_uses_the_primarys(tmp_path, primary_psk, primary_key):
+    """Channels::getKey of the pinned firmware (v2.8.3); a key of one zero byte is "no encryption", not "no key"."""
+    decode = dec.make_decoder(_prefs(tmp_path, [("Main", primary_psk, channel_pb2.Channel.Role.PRIMARY),
+                                                ("Side", b"", channel_pb2.Channel.Role.SECONDARY),
+                                                ("Open", b"\x00", channel_pb2.Channel.Role.SECONDARY)]))
+    data = mesh_pb2.Data(portnum=portnums_pb2.TEXT_MESSAGE_APP, payload=b"hello").SerializeToString()
+    for name, key in (("Main", primary_key), ("Side", primary_key), ("Open", b"")):
+        ct = _encrypt(key, 42, 0x11223344, data) if key else data
+        r = decode("k", _line(bytes=ct.hex(), channel=_channel_hash(name, key), **{"from": 0x11223344}, id=42, size=len(ct),
+                              to=0xFFFFFFFF))
+        assert (r["status"], r["decoded"]) == ("ok", f"[{name}] hello")
+
+
 def test_a_generated_channel_key_decodes_text_position_and_nodeinfo(tmp_path):
     prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY),
                               ("Lab", TEST_KEY, channel_pb2.Channel.Role.SECONDARY)])

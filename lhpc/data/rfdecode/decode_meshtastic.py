@@ -95,10 +95,12 @@ def _load_channels(prefs: str, unnamed: str) -> list:
     except (OSError, ValueError, DecodeError) as exc:
         _proto.fail(f"meshtastic channel store unreadable: {path}: {exc}")
     out = []
+    # A channel without a PSK uses the primary's (Channels::getKey); a PSK of one zero byte is no encryption.
+    primary_psk = next((bytes(ch.settings.psk) for ch in cf.channels if ch.role == channel_pb2.Channel.Role.PRIMARY), b"")
     for ch in cf.channels:
         if ch.role == channel_pb2.Channel.Role.DISABLED:
             continue
-        key = _expand_psk(bytes(ch.settings.psk))
+        key = _expand_psk(bytes(ch.settings.psk) or primary_psk)
         if key is None:
             continue
         name = ch.settings.name or unnamed      # the firmware hashes the channel NAME
