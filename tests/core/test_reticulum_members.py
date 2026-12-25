@@ -291,6 +291,37 @@ def test_a_declined_join_leaves_no_intent_behind(box, monkeypatch, capsys):
     assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
 
 
+def test_ctrl_c_at_the_joins_question_leaves_no_intent_behind(box, monkeypatch):
+    def ctrl_c(prompt=""):
+        raise KeyboardInterrupt
+    _owner_up(box)
+    monkeypatch.setattr("builtins.input", ctrl_c)
+    assert cli.main(["stack", "start", "reticulum@r1", "--join"]) == 130
+    assert _intent(box, "r1") == ""
+
+
+def test_ctrl_c_right_after_the_joins_save_leaves_no_intent_behind(box, monkeypatch):
+    from lhpc.core import reticulum_members
+    saved = []
+
+    def ctrl_c_in_the_save(paths, sid, values, **kw):
+        real(paths, sid, values, **kw)
+        saved.append(values)
+        if len(saved) == 1:                                     # not the clean-up's own write
+            raise KeyboardInterrupt
+    _owner_up(box)
+    real = reticulum_members.update_stack_config
+    monkeypatch.setattr(reticulum_members, "update_stack_config", ctrl_c_in_the_save)
+    assert cli.main(["stack", "start", "reticulum@r1", "--join"]) == 130
+    assert saved[0] and _intent(box, "r1") == ""
+
+
+def test_a_join_of_the_owners_own_radio_is_refused_and_leaves_the_node_alone(box):
+    _owner_up(box)
+    assert cli.main(["stack", "start", "reticulum@r2", "--join"]) == 1
+    assert _sections(box) == ["[[LoRa r2]]"] and not [c for c in box.node.calls if c[:1] == ("detach_interface",)]
+
+
 def test_a_section_the_interface_refuses_is_never_written_or_attached(box):
     from lhpc.core import reticulum_members
     _owner_up(box)

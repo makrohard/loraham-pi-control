@@ -31,6 +31,8 @@
   there is no key
 - The RF log of MeshCore shows return paths with 2- or 3-byte hashes right
 - The RF log of Meshtastic still decodes when a settings file of the node is damaged; before, it decoded nothing
+- Ctrl-C at the question of `lhpc stack start reticulum@<rid> --join` no longer leaves the radio marked as connected; it
+  then joined the node at its next start
 
 ## 0.17.3
 
