@@ -47,7 +47,8 @@ _TOPICS = {
         "Source versions: the 'Known working' install/update selector\n"
         "(--source pinned) is this LHPC's manifest pin for each source;\n"
         "'Development' (--source dev) follows the configured branch and\n"
-        "'Latest stable' (--source stable) the newest release or version tag."
+        "'Latest stable' (--source stable) the newest release or version tag;\n"
+        "'Manual' (--source manual) installs your own pins (lhpc pin)."
     ),
 }
 
@@ -385,6 +386,19 @@ def _cmd_open_port(svc, args) -> int:
         rows[hit[0]] = {**rows[hit[0]], "on": act == "on"}
     r = svc.firewall_configure(open_ports=rows, confirm_close_ssh=args.confirm_phrase == _op.SSH_CLOSE_CONFIRM)
     return _render(_ssh_confirm(r, f'lhpc firewall open-port {act} "{name}"'))
+
+
+def _cmd_pin(svc, args) -> int:
+    from lhpc.core import pin_command
+    if args.clear and (args.pin is not None or not args.part):
+        print("ERR   usage: lhpc pin <part> --clear")
+        return 2
+    if args.pin is not None and not args.pin.strip():
+        print(f"ERR   the pin is empty; to remove it: lhpc pin {args.part} --clear")
+        return 2
+    if args.clear or args.pin is not None:
+        return _render(pin_command.save(svc, args.part, args.pin or ""))
+    return _render(pin_command.show(svc, args.part))
 
 
 def _cmd_config(svc, args) -> int:
@@ -750,6 +764,12 @@ def build_parser() -> argparse.ArgumentParser:
                       help="With --recover: confirm a run whose child process may still be running "
                            "(ORPHAN RISK) — find and stop it FIRST")
     p_ia.add_argument("--run-id", default="", help=argparse.SUPPRESS)
+
+    p_pin = sub.add_parser("pin", help="Show, set or clear your own pins, which the lane Manual installs")
+    p_pin.add_argument("part", nargs="?", default="", help="A part or a stack; omit to list all")
+    p_pin.add_argument("pin", nargs="?", help="A full commit sha (40 characters), or a version number for a part that is "
+                                              "downloaded; it is looked up before it is saved")
+    p_pin.add_argument("--clear", action="store_true", help="Remove the pin: Known working again")
 
     p_hmac = sub.add_parser("hmac",
                             help="MeshCom HMAC password: status, or enable/disable/renew "
@@ -1770,6 +1790,8 @@ def _run(argv: list[str] | None = None) -> int:
                            yes=args.yes)
     if args.command == "config":
         return _cmd_config(svc, args)
+    if args.command == "pin":
+        return _cmd_pin(svc, args)
     if args.command == "autostart":
         if args.run_service:
             refused = _unit_plumbing_refusal(

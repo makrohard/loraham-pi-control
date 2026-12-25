@@ -6,6 +6,7 @@ import tomllib
 
 import pytest
 
+from lhpc.adapters.cli import main as cli
 from lhpc.core import manual_pin, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
@@ -123,6 +124,29 @@ def test_a_number_edited_by_hand_that_is_none_counts_as_no_pin(box):
 def test_a_number_belongs_to_the_page_of_its_app(box):
     refused = box.save("graywolf", sideband="2.3.1")
     assert not refused.ok and any("sideband" in line for line in refused.details) and box.asked == []
+
+
+@pytest.mark.parametrize("stack, part, number", RIGHT)
+def test_the_terminal_sets_shows_and_clears_a_number(box, monkeypatch, capsys, stack, part, number):
+    monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)
+    assert cli.main(["pin", part, number]) == 0 and box.pins() == {part: number}
+    where = stack if part == "sideband" else part                                # its source comes with the app
+    assert f"  lhpc install {where} --source manual\n" in capsys.readouterr().out
+    assert cli.main(["pin", part]) == 0 and f"pin:     version {number}\n" in capsys.readouterr().out
+    assert cli.main(["pin", part, "77.1.1"]) == 1 and "has no version 77.1.1" in capsys.readouterr().out
+    assert cli.main(["pin", part, "--clear"]) == 0 and box.pins() == {}
+    capsys.readouterr()
+    known = version_pin.wanted(box.svc, part)[0]
+    assert cli.main(["pin", part]) == 0 and f"none (Known working: version {known})\n" in capsys.readouterr().out
+
+
+def test_the_terminal_names_the_part_that_builds_the_meshcom_firmware(box, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)
+    box.local.write_text(f'[pins]\nmeshcom-firmware = "{SHA}"\n')                # saved already: nobody is asked
+    node = box.svc.stack("meshcom").component("meshcom-qemu").source.path
+    box.svc._paths.resolve_source(node).mkdir(parents=True)
+    assert cli.main(["pin", "meshcom-firmware", SHA]) == 0
+    assert "  lhpc update meshcom-qemu --source manual\n" in capsys.readouterr().out
 
 
 # ---- the number in effect ----------------------------------------------------------------------

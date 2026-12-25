@@ -1,12 +1,13 @@
 """The user's own pins (`[pins]` in config/local.toml): what a save accepts, looks up and stores.
 
-Through `save_config_bundle`, the save behind the page and the command. The repositories are local bare ones behind git's
-`insteadOf` rewrite (the remote policy admits https:// only); nothing reaches the network."""
+Through `save_config_bundle`, the save behind the page and the command, and through `lhpc pin`. The repositories are local
+bare ones behind git's `insteadOf` rewrite (the remote policy admits https:// only); nothing reaches the network."""
 import tomllib
 
 import pytest
 
-from lhpc.core import config, manual_pin
+from lhpc.adapters.cli import main as cli
+from lhpc.core import config, manual_pin, service_params
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import RealSystem
@@ -159,3 +160,69 @@ def test_a_hand_edited_value_that_is_no_full_sha_is_no_pin(box):
     svc = box.svc
     pin = {c.id: manual_pin.pin_of(svc.config(), svc.stacks(), c) for st in svc.stacks() for c in st.components}
     assert pin == {"app": box.side, "tool": box.side, "chat": box.side, "lib": ""}
+
+
+# ---- `lhpc pin` --------------------------------------------------------------------------------
+
+@pytest.fixture
+def pin(box, monkeypatch, capsys):
+    """Runs `lhpc pin ...` on the box: (exit code, what it printed)."""
+    monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)
+
+    def run(*args):
+        capsys.readouterr()
+        rc = cli.main(["pin", *args])
+        return rc, capsys.readouterr().out
+    return run
+
+
+def test_the_terminal_sets_shows_and_clears_a_pin(box, pin):
+    rc, out = pin("tool", box.side)
+    assert rc == 0 and box.pins() == dict.fromkeys(("app", "tool", "chat"), box.side)
+    assert "it counts for app, chat too" in out and out.endswith("Next:\n  lhpc install s --source manual\n")
+    (box.paths.runtime_root / "src" / "app").mkdir(parents=True)
+    assert "  lhpc update tool --source manual\n" in pin("tool", box.pull)[1]
+    rc, out = pin()
+    assert rc == 0 and "1 set, 1 empty" in out
+    assert out.split("\n", 1)[1] == (
+        f"  app, tool, chat\n      pin:     commit {box.pull}\n      address: {HOME}\n"
+        f"  lib\n      pin:     none (Known working: commit {box.main})\n      address: {AWAY}\n")
+    rc, out = pin("chat", "--clear")
+    assert rc == 0 and box.pins() == {} and "cleared" in out and "Next:" not in out
+
+
+@pytest.mark.parametrize("target, shown", [("s", ["app"]), ("t", ["app", "lib"]), ("chat", ["app"]), ("lib", ["lib"])])
+def test_the_terminal_shows_the_repositories_of_a_stack_or_a_part(pin, target, shown):
+    rc, out = pin(target)
+    assert rc == 0 and [ln.split(",")[0].strip() for ln in out.splitlines()[1:] if not ln.startswith("   ")] == shown
+
+
+def test_the_terminal_names_an_own_address(box, pin):
+    box.local.write_text(f'[remotes]\nchat = "{FORK}"\n')    # saved when each folder had its own
+    assert f"address: {HOME} for app, tool\n      address: {FORK} (your own) for chat\n" in pin("app")[1]
+    assert box.save(remotes={"app": FORK}).ok
+    assert f"address: {FORK} (your own)\n" in pin("app")[1]
+    assert pin("s", box.fork)[0] == 0 and box.pins()["chat"] == box.fork        # one repository: the stack's name will do
+
+
+@pytest.mark.parametrize("args, rc, why", [
+    (("app", OLD), 1, "has no commit 000000000"), (("app", "main"), 1, "full commit sha"), (("lib", OLD), 1, "could not be asked"),
+    (("t", OLD), 1, "name one of its parts"), (("nix", OLD), 1, "'nix' has no pin"), (("nix",), 1, "'nix' has no pin"),
+    (("nix", "--clear"), 1, "'nix' has no pin"), (("app", ""), 2, "lhpc pin app --clear"), (("--clear",), 2, "usage"),
+    (("app", OLD, "--clear"), 2, "usage")])
+def test_the_terminal_refuses_what_the_page_refuses_and_saves_nothing(box, pin, args, rc, why):
+    assert pin("app", box.side)[0] == 0
+    before = box.pins()
+    got, out = pin(*args)
+    assert got == rc and why in out and out.startswith("ERR"), out
+    assert box.pins() == before
+
+
+@pytest.mark.parametrize("reason, words", [
+    ("", "Pin of 'tool' not saved."), (config.SAVED_NOT_SAFE, "Pin of 'tool' saved, but not safely on disk.")])
+def test_the_terminal_says_whether_a_save_that_failed_is_in_place(pin, monkeypatch, reason, words):
+    def commit(*a, **kw):
+        raise config.ConfigError("the disk is full", reason=reason)
+    monkeypatch.setattr(service_params, "_commit_config", commit)
+    rc, out = pin("tool", "--clear")
+    assert rc == 1 and out == f"ERR   {words}\n  the disk is full\n"

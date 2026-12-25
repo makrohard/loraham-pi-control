@@ -13,7 +13,7 @@ the same service layer ([architecture](architecture.md#package-layout)).
 - Plan-first commands (`bootstrap`, `install`, `auto-install`, `stack`, `kill`, `build`, `test`, `update`,
   `uninstall`, `clean`, `daemon --set`) print a **dry-run plan** and apply only after a `[y/N]`
   confirmation, or at once with `--yes`.
-- Setting commands (`config <stack> <param> <value>`, `hardware`, `gps`, `autostart on|off`) apply at
+- Setting commands (`config <stack> <param> <value>`, `pin`, `hardware`, `gps`, `autostart on|off`) apply at
   once; `firewall` and `webserver` save at once: the firewall is applied by LHPC or its command
   ([firewall](#firewall)), the webserver by its own apply step ([webserver](#webserver)).
 - Read-only commands (`list`, `status`, `explain`, `doctor`, `config <stack>`) change nothing;
@@ -30,7 +30,7 @@ the same service layer ([architecture](architecture.md#package-layout)).
 ## Commands
 
 - [list](#list) · [status](#status) · [explain](#explain) · [doctor](#doctor) · [deps](#deps) · [source-check](#source-check)
-- [bootstrap](#bootstrap) · [install](#install) · [auto-install](#auto-install)
+- [bootstrap](#bootstrap) · [install](#install) · [auto-install](#auto-install) · [pin](#pin)
 - [config](#config) · [hardware](#hardware) · [gps](#gps) · [autostart](#autostart) · [network](#network) · [firewall](#firewall) · [hmac](#hmac) · [meshtastic](#meshtastic)
 - [stack](#stack) · [kill](#kill) · [build](#build) · [test](#test) · [update](#update) · [uninstall](#uninstall) · [clean](#clean)
 - [daemon](#daemon) · [logs](#logs) · [rflog](#rflog)
@@ -163,6 +163,23 @@ operation: [operations](operations.md#install-channels).
 - `--status` — print the run state and any recovery reason.
 - `--recover` — acknowledge a crashed run and clear its leftover state. `--confirm-orphan` only
   when a spawned child's termination could not be proven (inspect and terminate it first).
+
+### pin
+Show, set or clear your own pins, which the lane `manual` installs. A save checks the same as the console's.
+
+```
+lhpc pin                       # every repository and download: its parts, your pin, its address
+lhpc pin <stack>|<part>        # the same for one stack or part
+lhpc pin <part> <commit>       # a repository: the full commit sha (40 characters), of any branch or pull request
+lhpc pin <part> <version>      # graywolf, meshtastic-web, meshtastic-cli, sideband: a version number
+lhpc pin <part> --clear        # no pin: the lane manual installs Known working
+```
+
+- One repository has one pin: it counts for every part of it, in other stacks too (the daemon and Chat). The name of a
+  stack will do when it has one repository.
+- The commit or version is looked up at its address before it is saved (network). Not there, or no answer: nothing is
+  saved, exit 1.
+- A pin changes nothing on the box until `lhpc install` or `lhpc update` with `--source manual`; the answer names the command.
 
 ---
 
