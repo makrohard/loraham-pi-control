@@ -43,4 +43,9 @@ ACTIONS = [
     ("not allowed", "on", REFUSED, "may not change the network"),
     ("not allowed", "start", REFUSED, "may not change the network"),
     ("not allowed", "remove", REFUSED, "may not change the network"),
+    ("on, a stored Wi-Fi", "look", GOES, "Looking for HomeWiFi"),
+    ("on, nothing else", "look", REFUSED, "no network with Auto-join"),
+    ("waits, cable", "look", REFUSED, "looks by itself"),
+    ("no access point", "look", REFUSED, "not available on this box"),
+    ("not allowed", "look", REFUSED, "may not change the network"),
 ]

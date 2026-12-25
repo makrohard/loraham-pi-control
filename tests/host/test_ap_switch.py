@@ -1395,12 +1395,13 @@ def _put(cli, *, made=True, on=True, runs=True, cable="192.168.7.2/24", joins="y
 @pytest.mark.parametrize("state, action, answer, words", network_actions.ACTIONS)
 def test_the_command_answers_as_the_table_says(cli, state, action, answer, words):
     _put(cli, **network_actions.STATES[state])
-    rc, out = cli.run("--ap", action, answer="n")
+    args = ("--look",) if action == "look" else ("--ap", action)
+    rc, out = cli.run(*args, answer="n")
     assert words in out and cli.asked() is (answer == network_actions.GOES)
     assert rc == (0 if answer in (network_actions.GOES, network_actions.DONE) else 1)
     if answer == network_actions.ASKS:
         assert "Nothing was switched" in out
-        rc, out = cli.run("--ap", action, answer="y")
+        rc, out = cli.run(*args, answer="y")
         assert rc == 0 and cli.asked()
     if cli.asked():
         assert _helper(cli.svc)["ok"] and (cli.nm.on == HOTSPOT) is (action == "start")
@@ -1465,6 +1466,24 @@ def test_switching_on_the_access_point_that_runs_ends_no_ssh_session(cli, monkey
     monkeypatch.setenv("SSH_CONNECTION", "10.42.0.20 50000 10.42.0.1 22")
     rc, out = cli.run("--ap", "on", answer="n")
     assert rc == 0 and "SSH session" not in out and cli.nm.profiles[HOTSPOT][AUTO] == "yes" and cli.nm.on == HOTSPOT
+
+
+@pytest.mark.parametrize("server, asks", [("10.42.0.1", True), ("192.168.7.2", False)], ids=["the access point", "the cable"])
+def test_a_look_asks_only_in_an_ssh_session_over_the_access_point(cli, monkeypatch, server, asks):
+    _put(cli)
+    monkeypatch.setenv("SSH_CONNECTION", f"192.0.2.5 50000 {server} 22")
+    rc, out = cli.run("--look", answer="n")
+    assert ("ends the SSH session you are in" in out, rc, cli.asked()) == (asks, int(asks), not asks)
+    if asks:
+        rc, out = cli.run("--look", "--yes")
+        assert rc == 0 and "ends the SSH session you are in" in out and "Looking for HomeWiFi" in out and cli.asked()
+
+
+def test_a_look_on_a_joined_wifi_ends_no_ssh_session(cli, monkeypatch):
+    _put(cli, runs=False)                                                       # the session came in on the Wi-Fi the box is on
+    monkeypatch.setenv("SSH_CONNECTION", "192.168.1.9 50000 192.168.1.40 22")
+    rc, out = cli.run("--look", answer="n")
+    assert rc == 1 and "looks by itself" in out and "SSH session" not in out and not cli.asked()
 
 
 def test_removing_an_access_point_that_is_off_ends_no_ssh_session(cli, monkeypatch):

@@ -448,6 +448,19 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     return _render(res)
 
 
+def _network_look(svc, yes: bool) -> int:
+    """`lhpc network --look`: the Network panel's look for the box's networks. It switches the access point off for a while,
+    so it asks first in an SSH session that came in over it."""
+    view = svc.network_view()
+    if not view["authorized"]:
+        return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
+    if view["mode"] == "ap" and _ssh_device(view) == view["active"].get("device"):
+        print("  [warn] this ends the SSH session you are in")
+        if not yes and not _confirm("\nLook for your networks now? [y/N] "):
+            return _render(ActionResult(False, "Nothing was switched. --yes looks without this question"))
+    return _render(svc.network_look_now())
+
+
 def _cmd_open_port(svc, args) -> int:
     """`lhpc firewall open-port`: the console's Open ports table. A change saves the whole row list through
     `firewall_configure` (row checks, the SSH guard, the scripts), as the console's Save does."""
@@ -1101,13 +1114,15 @@ def build_parser() -> argparse.ArgumentParser:
     # NA: the console's Network panel in a terminal. --ap-cidr stores the setting (network_set_ap_cidr: the phrase
     # first, then the value); the AP takes it at its next start.
     p_net = sub.add_parser("network", help="The box's network devices and its access point: status, on, off, start, remove, "
-                                           "IPv4 subnet",
+                                           "look for networks, IPv4 subnet",
                            description="The box's network devices and its access point. Joining a network, its password and "
                                        "Auto-join are the system's own Wi-Fi settings: use nmcli or nmtui.")
     net_do = p_net.add_mutually_exclusive_group()
     net_do.add_argument("--ap", choices=("on", "off", "start", "remove"),
                         help="on: the access point starts when no network can be joined; off; start: now; remove. The first "
                              "time, on and start ask for its name and password")
+    net_do.add_argument("--look", action="store_true",
+                        help="Look now for the networks with Auto-join while the access point has their Wi-Fi card")
     net_do.add_argument("--ap-cidr", metavar="CIDR|default",
                         help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
     p_net.add_argument("--yes", action="store_true",
@@ -1964,6 +1979,8 @@ def _run(argv: list[str] | None = None) -> int:
     if args.command == "network":
         if args.ap_cidr is not None:
             return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
+        if args.look:
+            return _network_look(svc, args.yes)
         return _network_ap(svc, args.ap, args.yes) if args.ap else _network_status(svc)
     if args.command == "firewall":
         import json as _json
