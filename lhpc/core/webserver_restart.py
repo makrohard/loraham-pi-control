@@ -22,12 +22,13 @@ _TIMES_REL = ("state", "nginx-restart.times")
 
 def _recent_starts(paths: Paths) -> list:
     """The noted starts of the last `WINDOW_S`, oldest first: `time.monotonic()`, one clock for every process
-    of a boot. A time from an earlier boot can lie in the future and is left out. No readable note: []."""
+    of a boot. A time from an earlier boot can lie in the future and is left out. No note or a damaged one: []. One that
+    cannot be read raises OSError: the starts in it still count."""
     try:
         noted = json.loads(runtime_fs.read_text_regular(paths, paths.under(*_TIMES_REL)))
         now = time.monotonic()
         return sorted(float(t) for t in noted if 0 <= now - float(t) < WINDOW_S)
-    except (OSError, ValueError, TypeError):
+    except (FileNotFoundError, ValueError, TypeError):
         return []
 
 
@@ -44,25 +45,26 @@ def note_start(paths: Paths) -> None:
         pass
 
 
-def pause_s(paths: Paths) -> float:
-    """How long the next restart request has to wait so that the helper stays within its start limit."""
-    starts = _recent_starts(paths)
+def pause_s(paths: Paths, starts: list | None = None) -> float:
+    """How long the next restart request has to wait so that the helper stays within its start limit. `starts`: what the
+    caller read already."""
+    starts = _recent_starts(paths) if starts is None else starts
     return max(0.0, starts[-STARTS] + WINDOW_S - time.monotonic()) if len(starts) >= STARTS else 0.0
 
 
-def leave_request(paths: Paths, wait: bool = True, at_once: bool = False) -> bool:
+def leave_request(paths: Paths, wait: bool = True) -> bool:
     """Ask the restart watcher for a restart, after the pause that the restarts of the last minute demand. False: that
-    pause is due and the caller does not `wait`. `at_once`: without a pause, but noted all the same. The lock
-    makes the look at the noted starts and the new request one step for every process. The start is noted before the
-    request: without the note there is no request."""
+    pause is due and the caller does not `wait`. The lock makes the look at the noted starts and the new request one step
+    for every process. The start is noted before the request: without the note there is no request."""
     request = paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
     while True:
         with reslock.operation_lock(paths, "nginx-restart", "nginx-restart-request", blocking=True):
             if request.exists():                           # a restart is already queued: ride it
                 return True
-            pause = 0.0 if at_once else pause_s(paths)
+            starts = _recent_starts(paths)
+            pause = pause_s(paths, starts)
             if not pause:
-                _note(paths, [*_recent_starts(paths), time.monotonic()])
+                _note(paths, [*starts, time.monotonic()])
                 runtime_fs.open_marker_excl(paths, request, "restart\n").close()
                 return True
         if not wait:

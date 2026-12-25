@@ -12,7 +12,7 @@ import pytest
 import re
 import sys
 import threading
-from lhpc.core import webserver, pki, proxy_rerender, runtime_fs, validators, config, webserver_restart
+from lhpc.core import webserver, pki, proxy_rerender, runtime_fs, validators, config, service_selfupdate, webserver_restart
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem, Listener, CommandResult as CR
 from lhpc.core.service_base import ActionResult
@@ -678,8 +678,9 @@ def test_two_processes_that_ask_at_once_share_the_last_start_of_the_minute(movin
     assert len(starts) == 4 and starts[3] - starts[0] >= 60
 
 
-def test_the_restart_that_a_console_start_asks_for_counts_and_does_not_wait(moving, monkeypatch, fake_clock):
+def test_the_restart_that_a_console_start_asks_for_counts_and_waits_its_turn(moving, monkeypatch, fake_clock):
     starts = _systemd(moving, monkeypatch, fake_clock)
+    monkeypatch.setattr(service_selfupdate, "time", fake_clock)
     svc = ControllerService(system=moving.fake.system, paths=moving.paths)
     monkeypatch.setattr(svc, "self_update_incomplete", lambda: ("units-stale", ""))
     webserver_restart.leave_request(moving.paths)
@@ -689,9 +690,39 @@ def test_the_restart_that_a_console_start_asks_for_counts_and_does_not_wait(movi
     webserver_restart.leave_request(moving.paths)
     webserver_restart.leave_request(moving.paths)                  # the fourth waits for the first to be a minute old
     assert starts[:3] == [1000.0, 1020.0, 1030.0] and starts[3] >= 1060.0
-    asked = fake_clock.now
-    svc.self_update_request_repair()                               # a pause is due: it asks all the same
-    assert moving.req.exists() and fake_clock.now == asked
+    assert "asked for one nginx restart" in svc.self_update_request_repair()
+    assert len(starts) == 5 and starts[4] - starts[1] >= 60
+
+
+def test_a_unit_repair_done_during_the_pause_needs_no_restart(moving, monkeypatch, fake_clock):
+    """Each start of nginx starts the repair, also the three that made the pause due."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    monkeypatch.setattr(service_selfupdate, "time", fake_clock)
+    svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+    monkeypatch.setattr(svc, "self_update_incomplete", lambda: ("units-stale" if fake_clock.now < 1030 else "", ""))
+    _note_starts(moving, [998.0, 999.0, 1000.0])
+    assert svc.self_update_request_repair() == ""
+    assert starts == [] and not moving.req.exists()
+
+
+def test_starts_that_cannot_be_read_are_not_forgotten(moving, monkeypatch, fake_clock):
+    """A failed read looked like "no start yet": the next note then dropped the earlier starts, and a fourth one ran."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    _note_starts(moving, [998.0, 999.0])
+    real = runtime_fs.read_text_regular
+
+    def unread(paths, path, **k):
+        if path.name == "nginx-restart.times":
+            raise OSError("input/output error")
+        return real(paths, path, **k)
+    monkeypatch.setattr(runtime_fs, "read_text_regular", unread)
+    with pytest.raises(OSError, match="input/output"):
+        webserver_restart.leave_request(moving.paths)
+    assert starts == [] and not moving.req.exists()
+    monkeypatch.setattr(runtime_fs, "read_text_regular", real)
+    webserver_restart.leave_request(moving.paths)
+    webserver_restart.leave_request(moving.paths)                  # the fourth waits for the first to be a minute old
+    assert starts[0] < 1001 and starts[1] >= 1058
 
 
 def test_a_start_that_cannot_be_noted_is_not_asked_for(moving, monkeypatch, fake_clock):
@@ -2860,7 +2891,7 @@ def _console_start(monkeypatch, tmp_path: Path, *, stale: bool) -> tuple[Path, l
     fake.serve = lambda app, **kw: None
     monkeypatch.setitem(sys.modules, "waitress", fake)
     monkeypatch.setattr(tempfile, "tempdir", None)            # restored after the test
-    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(threading.Thread, "start", lambda self: self.run() if self.name == "lhpc-repair-request" else None)
     request, at_reconcile = tmp_path.joinpath(*updater_units.NGINX_RESTART_REQUEST_REL), []
     monkeypatch.setattr(ControllerService, "firewall_post_update_reconcile",
                         lambda self: at_reconcile.append(request.exists()) or [])

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import time
 from os.path import exists as _op_exists
 from os.path import join as _op_join
 from typing import ClassVar
@@ -1597,12 +1598,13 @@ class SelfUpdateOpsMixin:
     @invalidates_snapshot
     def self_update_request_repair(self) -> str:
         """The console's start: while *units-stale* is recorded, leave the nginx-restart request (a queued one counts),
-        so nginx's pre-start starts the unit repair. The line to print, "" without the record; a failed write raises."""
-        if self.self_update_incomplete()[0] != "units-stale":
-            return ""
+        after a due pause: nginx's pre-start starts the unit repair. The line to print, "" when no record is left."""
         from . import webserver_restart
-        webserver_restart.leave_request(self._paths, at_once=True)          # the console's start sits out no pause
-        return "units-stale is recorded: asked for one nginx restart, which starts the unit repair"
+        while self.self_update_incomplete()[0] == "units-stale":
+            if webserver_restart.leave_request(self._paths, wait=False):
+                return "units-stale is recorded: asked for one nginx restart, which starts the unit repair"
+            time.sleep(webserver_restart.pause_s(self._paths))
+        return ""
 
     @invalidates_snapshot
     def self_update_repair_integration(self, *, restart: bool = True, bus_check: bool = False) -> ActionResult:

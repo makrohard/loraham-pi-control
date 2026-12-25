@@ -4199,13 +4199,18 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         except Exception:
             pass
         # After the reconcile (it can write the nginx unit itself): an update that left units-stale asks for one
-        # nginx restart, whose pre-start starts the unit repair. Best-effort: a failed write leaves the record.
-        try:
-            if (_repair_note := ControllerService().self_update_request_repair()):
-                print(f"INFO self-update: {_repair_note}")
-        except Exception as exc:
-            print(f"WARN self-update: could not ask for the unit repair ({type(exc).__name__}: "
-                  f"{' '.join(str(exc).split())}); units-stale stays recorded")
+        # nginx restart, whose pre-start starts the unit repair. Best-effort: a failed write leaves the record. In its own
+        # thread: after three restarts within a minute it waits, and the console does not.
+
+        def _request_repair():
+            try:
+                if (note := ControllerService().self_update_request_repair()):
+                    print(f"INFO self-update: {note}")
+            except Exception as exc:
+                print(f"WARN self-update: could not ask for the unit repair ({type(exc).__name__}: "
+                      f"{' '.join(str(exc).split())}); units-stale stays recorded")
+
+        threading.Thread(target=_request_repair, name="lhpc-repair-request", daemon=True).start()
         if socket:
             # PRODUCTIVE mode (behind nginx). Two separate facts, deliberately not one flag:
             #   * the trusted-host policy must be enforced whenever we serve through nginx;
@@ -4225,8 +4230,6 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         # clamped 1..168, 0 = disabled → startup check only). self_update_check serializes
         # via the update lock and defers when busy; failures are swallowed — the footer
         # simply keeps the last cached state.
-        import threading
-
         interval_s = update_check_interval_s()
 
         def _selfcheck_loop():
