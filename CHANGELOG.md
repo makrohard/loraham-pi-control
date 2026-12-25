@@ -30,6 +30,7 @@
 - `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
   instead of stopping with "Could not get lock"
 - Home, the Hardware pages and an opened stack need about a quarter less computing time to show
+- A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
 
 ## 0.17.4
 
