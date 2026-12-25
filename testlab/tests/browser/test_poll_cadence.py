@@ -75,6 +75,18 @@ def test_the_dashboard_checks_for_structural_changes_every_10_s(page):
     assert sig["n"] == 2
 
 
+def test_a_hidden_dashboard_checks_for_no_structural_change(page):
+    sig = _open_dashboard(page)
+    page.evaluate(_HIDE, True)
+    page.clock.run_for(30000)
+    _settle(page)
+    assert sig["n"] == 0
+    page.evaluate(_HIDE, False)
+    page.clock.run_for(10000)
+    _settle(page)
+    assert sig["n"] == 1
+
+
 def test_while_a_start_is_pending_the_dashboard_checks_every_2_s(page):
     sig = _open_dashboard(page, pending=True)
     page.clock.run_for(2100)
