@@ -60,10 +60,17 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 - **Same addresses, same network.** LHPC tells networks apart by their addresses only. What you opened at home to
   192.168.1.0/24 is open in every other network with that range, also without the tick; the panel then says
   "Already open". Your client certificate stays the gate; what has access `no-auth` is open there too.
-- **Something open without a login.** When the console or a stack page has access `no-auth` (`http` always has), the tick
-  stands in a red box that names what everybody in that Wi-Fi could open. Ticked, all of it is opened there, without the
-  Webserver page's confirm phrase; not ticked, nothing is. The join is never refused for the missing login. Graywolf and
-  openHop's dashboard still ask for their own password.
+- **A new network.** When the box is in a network with private addresses that nothing opened lets in, by cable or
+  Wi-Fi and also after a **Join** without the tick, Home asks whether to open to it, once for each such network.
+  **Open** does what the tick does, at once; **Not now** opens nothing. A network with public addresses, a VPN and a
+  modem are never asked about. Of a card with two addresses LHPC sees the first.
+- **To close a network again**, take it out of the Allowed CIDRs on the Webserver page and on each stack page. Home
+  does not ask about it again.
+- **Something open without a login.** When the console or a stack page has access `no-auth` (`http` always has), the
+  tick stands in a red box that names what everybody in that Wi-Fi could open; Home names it in red above **Open**.
+  Ticked or answered with **Open**, all of it is opened there, without the Webserver page's confirm phrase; else
+  nothing is. The join is never refused for the missing login. Graywolf and openHop's dashboard still ask for their
+  own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. A lost WLAN
   or a failed join (wrong password, network gone) brings the AP back within about a minute. On a joined
   network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the AP, the

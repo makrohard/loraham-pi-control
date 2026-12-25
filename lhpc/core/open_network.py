@@ -5,14 +5,18 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import socket
 
 from . import config as _config
 from . import open_ports, runtime_fs
 from . import webserver as _ws
+from .service_base import ActionResult
+from .snapshot_memo import invalidates_snapshot
 
 CONSOLE = "the console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
+ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
 _ASKED_KEPT = 100
 
 
@@ -138,8 +142,8 @@ def let_in(svc, cidr: str, ip: str, names, answer: bool, first: bool) -> tuple[s
 
 def networks(svc, view: dict) -> list[dict]:
     """The networks the box is in by cable or Wi-Fi, from a `network_view`, without its own access point: {device, name,
-    cidr, ip, closed: the names that do not let all of it in, without_login: those of them without a login, new: nothing
-    that counts lets it in}."""
+    cidr, ip, closed: the names that do not let all of it in, opens: the same for a sentence, without_login: those of them
+    without a login, new: nothing that counts lets it in}."""
     rows, out = counted(svc), {}
     for d in view["devices"]:
         if d["kind"] not in ("cable", "wifi") or not d["address"] or (view["ap"] and d["network"] == view["ap"]):
@@ -149,15 +153,54 @@ def networks(svc, view: dict) -> list[dict]:
             continue
         shut = closed(rows, cidr := str(own.network))
         out.setdefault(cidr, {"device": d["device"], "name": d["network"] or d["label"], "cidr": cidr, "ip": str(own.ip),
-                              "closed": [name for _, name, _ in shut], "without_login": without_login(shut),
+                              "closed": [name for _, name, _ in shut], "opens": said(shut), "without_login": without_login(shut),
                               "new": bool(rows) and len(shut) == len(rows)})
     return list(out.values())
+
+
+def questions(svc) -> list[dict]:
+    """What Home asks: each of `networks` with private addresses that nothing lets in and Home has not asked about, with
+    `tick`'s names; none when nothing can be opened now."""
+    done = asked(svc)
+    home = [ipaddress.ip_network(c) for c in open_ports.HOME]
+    new = [n for n in networks(svc, svc.network_view())
+           if n["new"] and open_ports.covered(ipaddress.ip_network(n["cidr"]), home) and _entry(n) not in done]
+    return [{**n, **tick(svc)} for n in new] if new and not why_not(svc) else []
+
+
+@invalidates_snapshot
+def open_to(svc, cidr: str, shown=(), restart_later: bool = False) -> ActionResult:
+    """Open to `cidr`, a network the box is in now, all that counts and does not let it in; then apply. `shown`: the names
+    without a login that the answer was given under; with another one now, nothing opens. `restart_later`: see
+    `webserver_apply`."""
+    svc._net_view_invalidate()
+    here = next((n for n in networks(svc, svc.network_view()) if n["cidr"] == cidr), None)
+    if here is None:
+        return ActionResult(False, f"This box is not in the network {cidr} now. Nothing was opened.")
+    if unseen := [name for name in here["without_login"] if name not in shown]:
+        return ActionResult(False, f"Nothing was opened: everybody in {cidr} could open {', '.join(unseen)} without a login.")
+    host = socket.gethostname()
+    why, note = let_in(svc, cidr, here["ip"], (host, f"{host}.local"), bool(here["without_login"]), False)
+    if why:
+        return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
+
+    def result(ar):
+        more = [note] if note else []
+        if ar.ok:
+            return ActionResult(True, f"Opened to {cidr}: {here['opens']}." if here["closed"] else ALREADY.format(cidr), details=more)
+        return ActionResult(False, f"Saved, but {cidr} is not let in yet: {ar.summary}", details=[*ar.details, *more],
+                            next_commands=ar.next_commands)
+    return svc._apply_saved(result, restart_later)
 
 
 # ---- the networks Home has asked about, or that were opened by an answer: not asked again once one is removed from a list
 
 def _asked_path(svc):
     return svc._paths.under("state", "network-asked.json")
+
+
+def _entry(network: dict) -> str:
+    return f"{network['name']}|{network['cidr']}"
 
 
 def asked(svc) -> list[str]:
@@ -169,13 +212,23 @@ def asked(svc) -> list[str]:
         return []
 
 
-def remember(svc, cidr: str) -> None:
-    """The box's network `cidr` counts as asked about. Best effort."""
+def remember(svc, cidr: str) -> bool:
+    """The box's network `cidr` counts as asked about: is that saved? Never the end of an opening."""
     try:
         svc._net_view_invalidate()
-        now = [f"{n['name']}|{n['cidr']}" for n in networks(svc, svc.network_view()) if n["cidr"] == cidr]
+        now = [_entry(n) for n in networks(svc, svc.network_view()) if n["cidr"] == cidr]
         if now:
             rec = [x for x in asked(svc) if x not in now] + now
             runtime_fs.atomic_write(svc._paths, _asked_path(svc), json.dumps(rec[-_ASKED_KEPT:]), 0o600)
-    except Exception as exc:                    # never the end of an opening that is saved
+        return True
+    except Exception as exc:
         print(f"network-asked: not recorded ({exc})", flush=True)
+        return False
+
+
+def not_now(svc, cidr: str) -> ActionResult:
+    """Home's other answer: nothing opens, and it does not ask again."""
+    if not remember(svc, cidr):
+        return ActionResult(False, "The answer could not be saved, so Home asks again. Nothing was opened.")
+    return ActionResult(True, f"Not opened to {cidr}. To open it later, add it to the Allowed CIDRs on the Webserver page and "
+                        "on each stack page.")

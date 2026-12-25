@@ -79,6 +79,7 @@ from lhpc.core import instances as _instances
 from lhpc.core import kill as _kill
 from lhpc.core import meshcore_mode as _meshcore_mode
 from lhpc.core import netbudget as _netbudget
+from lhpc.core import open_network as _open_network
 from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
@@ -943,6 +944,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                       "poweroff": service.power_supported("poweroff")},
             console_restart_ok=service.console_restart_supported(),
             network_row=_network_row_safe(service),
+            new_networks=_new_networks_safe(service),
             autostart=_autostart_dash_safe(service),
             dash_sig=dash_sig)
 
@@ -1570,6 +1572,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             out["last"] = (f"last run: {st['state']}{ts} — {c.get('succeeded', 0)} restored, "
                            f"{c.get('failed', 0)} failed, {st.get('skipped', 0)} skipped")
         return out
+
+    def _new_networks_safe(svc):
+        """Home's questions, one for each new network; none when the network cannot be read."""
+        try:
+            return _open_network.questions(svc)
+        except Exception:
+            return []
 
     def _network_row_safe(svc):
         """The System card's Network row.
@@ -3688,6 +3697,18 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         here = url_for("webserver_applied", token=token)
         return render_template("updating.html", version=__version__, moved=entry["moved"],
                                pending=pending, here=here, nginx_back=entry["moved"] + here)
+
+    @app.post("/new-network")
+    def new_network():
+        """The answer to one of Home's questions."""
+        if not _csrf_ok():
+            abort(400)
+        cidr, back = request.form.get("cidr", ""), url_for("dashboard")
+        if request.form.get("answer") == "open":
+            return _apply_answer(_open_network.open_to(service, cidr, request.form.getlist("shown"), **_apply_opts()), back)
+        res = _open_network.not_now(service, cidr)
+        flash(res.summary, "ok" if res.ok else "warn")
+        return redirect(back)
 
     @app.get("/webserver/applied/<token>")
     def webserver_applied(token: str):

@@ -9,9 +9,9 @@ from htmlq import parse
 from lhpc.core import ap_switch, config, net_devices, open_network
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
-HOME = "192.168.1.0/24"
+HOME, CAMP = "192.168.1.0/24", "192.168.7.0/24"
 PAGE = "graywolf@r1"
 
 
@@ -101,3 +101,138 @@ def test_the_access_points_tick_is_on_at_first_unless_an_apply_waits(svc, asked,
     assert (open_network.UNAPPLIED in text) is not ready
     assert (doc.by_id("without-login") is not None) is (access == "no-auth")
     assert ("everybody on this access point could open the console." in text) is (access == "no-auth")
+
+
+# ---- Home's question
+
+@pytest.fixture
+def home(tmp_path, monkeypatch, web, csrf):
+    """Home of a box whose console and page are open at home (`access`: the page's), now in the network `address`. `ask`
+    answers its question, `see` reads Home, `at` moves the box."""
+    (tmp_path / "config" / "stacks").mkdir(parents=True)
+    radios_fixture.write(tmp_path)
+    box = nginx_fixture.Box(tmp_path)
+
+    class Home:
+        nginx = box.nginx
+
+        def at(self, address, **more):
+            view = {"ap": "", "mode": "client", "devices": [{"kind": "wifi", "device": "wlan0", "address": address, "network": "Camp", "label": "Wi-Fi"}], **more}
+            monkeypatch.setattr(ControllerService, "network_view", lambda self: view)
+
+        def lists(self, *console, page=(HOME,), access="auth-everywhere", apply=True):
+            config.save_webserver_config(box.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(console))
+            config.save_stackweb_config(box.paths, PAGE, port=8451, mode="lan", access_mode=access, allowed_cidrs=list(page))
+            if apply:
+                box.apply()
+
+        def see(self):
+            """(the page, the question or None)"""
+            doc = parse(self.c.get("/").get_data(as_text=True))
+            return doc, doc.by_id("new-network-1")
+
+        def ask(self, answer, **form):
+            """What the button `answer` of the question sends."""
+            sent = self.form()
+            return self.c.post("/new-network", data={**sent, "answer": answer, **form})
+
+        def form(self):
+            doc, q = self.see()
+            sent, q = {}, doc.within(q)
+            for e in q.find("input"):
+                sent.setdefault(e["name"], []).append(e["value"])
+            assert [b["value"] for b in q.find("button", name="answer")] == ["open", "later"]
+            return sent
+
+        def camp(self):
+            return box.nginx.loaded.count(f"allow {CAMP};")
+
+    out = Home()
+    out.lists(HOME)
+    out.at("192.168.7.50/24")
+    out.c = web(service_factory=box.svc)
+    out.csrf = csrf
+    return out
+
+
+def test_home_asks_once_in_a_new_network_and_not_now_opens_nothing(home):
+    doc, q = home.see()
+    assert f"New network Camp ({CAMP})" in q.text and "No login" not in q.text
+    assert "Open LHPC and your opened stacks to it?" in q.text and "LHPC and Graywolf APRS @r1, each with its login" in " ".join(q.text.split())
+    assert home.ask("later").status_code == 302
+    doc, q = home.see()
+    assert q is None and doc.find("div", **{"data-card": "card-ws"}) and "Not opened to" in doc.text
+    assert home.camp() == 0
+
+
+def test_open_lets_the_network_in_and_home_does_not_ask_again_when_it_is_removed(home):
+    assert home.ask("open").status_code == 302
+    doc, q = home.see()
+    assert q is None and f"Opened to {CAMP}: LHPC and Graywolf APRS @r1." in doc.text and home.camp() == 2
+    home.lists(HOME)                                                       # taken out by hand on the Webserver page
+    assert home.camp() == 0 and home.see()[1] is None
+    home.at("192.168.9.50/24")
+    assert "192.168.9.0/24" in home.see()[1].text
+
+
+@pytest.mark.parametrize("address, page, asks", [
+    ("192.168.1.5/24", (HOME,), False), ("192.168.1.5/24", ("10.5.0.0/16",), False), ("10.5.0.9/24", ("10.5.0.0/16",), False),
+    ("134.61.9.8/16", (HOME,), False), ("172.20.5.50/24", (HOME,), True)],
+    ids=["at home", "at home, a page only in the workshop", "in the workshop", "public addresses", "new"])
+def test_home_asks_only_in_a_private_network_that_nothing_lets_in(home, address, page, asks):
+    home.lists(HOME, page=page)
+    home.at(address)
+    assert (home.see()[1] is not None) is asks
+
+
+def test_a_box_in_two_new_networks_is_asked_about_each(home):
+    """A cable beside the Wi-Fi: an answer leaves the other question."""
+    cable = {"kind": "cable", "device": "eth0", "address": "10.0.2.15/24", "network": "Wired", "label": "Cable"}
+    wifi = {"kind": "wifi", "device": "wlan0", "address": "192.168.7.50/24", "network": "Camp", "label": "Wi-Fi"}
+    home.at("192.168.7.50/24", devices=[cable, wifi])
+    doc, q = home.see()
+    assert "10.0.2.0/24" in q.text and CAMP in doc.by_id("new-network-2").text
+    home.ask("later")
+    assert CAMP in home.see()[1].text and home.see()[0].by_id("new-network-2") is None
+
+
+def test_home_does_not_ask_while_other_settings_wait_for_an_apply(home):
+    home.lists(HOME, "10.0.0.0/8", apply=False)
+    assert home.see()[1] is None
+
+
+def test_a_network_that_cannot_be_read_costs_home_only_the_question(home):
+    assert home.see()[1] is not None
+    home.at("no address")
+    doc, q = home.see()
+    assert q is None and doc.find("div", **{"data-card": "card-ws"})
+
+
+def test_an_answer_needs_the_forms_token(home):
+    assert home.ask("open", _csrf="x").status_code == 400
+    assert home.camp() == 0 and home.see()[1] is not None
+
+
+def test_what_has_no_login_stands_in_red_above_the_buttons_and_opens_with_them(home):
+    home.lists(HOME, access="no-auth")
+    doc, q = home.see()
+    [red] = doc.within(q).find("div", class_="depnote-bad")
+    assert "could open Graywolf APRS @r1." in red.text and "with its login" not in q.text
+    home.ask("open")
+    assert home.camp() == 2
+
+
+def test_an_old_page_does_not_open_what_lost_its_login_since(home):
+    page = home.form()
+    home.lists(HOME, access="no-auth")
+    home.c.post("/new-network", data={**page, "answer": "open"})
+    doc, q = home.see()
+    assert home.camp() == 0 and q is not None and "could open Graywolf APRS @r1 without a login" in doc.text
+
+
+@pytest.mark.parametrize("headers, later", [({"X-LHPC-Peer": "remote"}, True), ({}, False)], ids=["through nginx", "at the box"])
+def test_a_restart_of_nginx_waits_for_the_answer_that_it_would_cut(home, monkeypatch, headers, later):
+    seen = []
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, **kw: seen.append(kw.get("restart_later", False)) or ActionResult(True, "ok"))
+    home.c.post("/new-network", data={**home.form(), "answer": "open"}, headers=headers)
+    assert seen == [later]

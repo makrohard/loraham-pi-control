@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import types
+from unittest.mock import create_autospec
 
 import nginx_fixture
 import pytest
@@ -268,6 +269,92 @@ def test_a_firewall_that_waits_is_said_and_its_apply_finishes_the_opening(box, m
     assert svc.webserver_apply(automatic=True).ok and _lets_in(box) == {"console": [HOME, CAMP]}
 
 
+# ---- the answer to a question
+
+def _camped(svc, monkeypatch, address="192.168.7.50/24"):
+    """The box is in the network Camp; nmcli's own answers are fresh ones."""
+    monkeypatch.setattr(svc, "network_view", lambda: _view(("wifi", "wlan0", address, "Camp")))
+    return svc
+
+
+def test_a_yes_opens_all_that_was_opened_before_and_says_so(box, monkeypatch):
+    svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME), OTHER: (LOGIN, "192.168.1.9/32")}), monkeypatch)
+    res = open_network.open_to(svc, CAMP)
+    assert res.ok and res.summary == f"Opened to {CAMP}: LHPC and Graywolf APRS @r1."
+    assert _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME, CAMP], OTHER: ["192.168.1.9/32"]}
+    assert CAMP_IP in pki.server_cert_names(box.paths)[1][1]
+    again = open_network.open_to(svc, CAMP)
+    assert again.ok and again.summary.startswith("Already open:")
+
+
+def test_a_network_that_the_box_has_left_is_not_opened(box, monkeypatch):
+    """The page still shows the question, from the view it was built with."""
+    svc = _opened(box)
+    monkeypatch.setattr(svc, "_net_view_invalidate", lambda: _camped(svc, monkeypatch, "192.168.9.50/24"))
+    _camped(svc, monkeypatch)
+    assert [q["cidr"] for q in open_network.questions(svc)] == [CAMP]
+    res = open_network.open_to(svc, CAMP)
+    assert not res.ok and "not in the network" in res.summary and _lets_in(box) == {"console": [HOME]}
+
+
+@pytest.mark.parametrize("shown, opens", [((), False), (("Graywolf APRS @r2",), False), (("Graywolf APRS @r1",), True)])
+def test_what_has_no_login_opens_only_under_its_own_name(box, monkeypatch, shown, opens):
+    svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
+    config.save_stackweb_config(box.paths, PAGE, access_mode=NO_LOGIN)               # since the question was shown
+    box.apply()
+    res = open_network.open_to(svc, CAMP, shown)
+    assert res.ok is opens and ("could open Graywolf APRS @r1 without a login" in res.summary) is not opens
+    assert _lets_in(box) == dict.fromkeys(["console", PAGE], [HOME, CAMP] if opens else [HOME])
+
+
+def test_what_loses_its_login_after_the_check_stays_closed(box, monkeypatch):
+    svc, look = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch), open_network.networks
+
+    def changed_right_after(svc, view):
+        found = look(svc, view)
+        config.save_stackweb_config(box.paths, PAGE, access_mode=NO_LOGIN)
+        box.apply()
+        return found
+    monkeypatch.setattr(open_network, "networks", changed_right_after)
+    open_network.open_to(svc, CAMP)
+    assert _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME]}
+
+
+def test_a_yes_leaves_a_console_closed_that_was_never_opened(box, monkeypatch):
+    svc = _camped(_opened(box, console=None, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
+    assert open_network.open_to(svc, CAMP).summary == f"Opened to {CAMP}: Graywolf APRS @r1."
+    assert _lets_in(box) == {PAGE: [HOME, CAMP]}
+
+
+def test_what_has_no_login_and_is_open_there_already_asks_nothing(box, monkeypatch):
+    svc = _camped(_opened(box, pages={PAGE: (NO_LOGIN, HOME, CAMP)}), monkeypatch)
+    assert open_network.open_to(svc, CAMP).ok and _lets_in(box)["console"] == [HOME, CAMP]
+
+
+def test_an_answer_that_cannot_be_saved_is_told(box, monkeypatch):
+    svc = _camped(_opened(box), monkeypatch)
+    with monkeypatch.context() as full:
+        full.setattr(open_network.runtime_fs, "atomic_write", create_autospec(open_network.runtime_fs.atomic_write, side_effect=OSError(28, "No space left")))
+        res = open_network.not_now(svc, CAMP)
+    assert not res.ok and "asks again" in res.summary and [q["cidr"] for q in open_network.questions(svc)] == [CAMP]
+    assert open_network.not_now(svc, CAMP).ok and open_network.questions(svc) == []
+
+
+def test_a_yes_that_waits_for_the_firewall_names_the_command(box, monkeypatch):
+    svc = _camped(_opened(box), monkeypatch)
+    monkeypatch.setattr(svc, "firewall_gate_activation", lambda ports, action_hint="": (False, "waits", ["sudo bash /rt/firewall-apply.sh"]))
+    res = open_network.open_to(svc, CAMP)
+    assert not res.ok and res.summary.startswith("Saved, but") and res.next_commands == ["sudo bash /rt/firewall-apply.sh"]
+    assert _lets_in(box) == {"console": [HOME]}
+
+
+def test_settings_that_wait_for_an_apply_refuse_the_yes(box, monkeypatch):
+    _opened(box)
+    _save(box, console=(HOME, "10.0.0.0/8"))
+    res = open_network.open_to(_camped(box.svc(), monkeypatch), CAMP)
+    assert not res.ok and "Press Apply" in res.summary and CAMP not in box.svc().config().webserver.allowed_cidrs
+
+
 # ---- before the switch
 
 def _switches(svc, monkeypatch):
@@ -281,7 +368,7 @@ def _switches(svc, monkeypatch):
 
 
 @pytest.mark.parametrize("ready", [True, False], ids=["applied", "saved, not applied"])
-@pytest.mark.parametrize("tick", [True, False])
+@pytest.mark.parametrize("tick", [{"allow_console": True}, {"allow_console": False}, {}], ids=["ticked", "not ticked", "not asked"])
 def test_a_tick_that_cannot_work_stops_the_join_before_the_box_leaves_its_network(box, monkeypatch, ready, tick):
     svc = _opened(box)
     if not ready:
@@ -289,8 +376,8 @@ def test_a_tick_that_cannot_work_stops_the_join_before_the_box_leaves_its_networ
         svc = box.svc()
     calls = _switches(svc, monkeypatch)
     monkeypatch.setattr(svc, "_net_console_gate", lambda: (True, "", []))
-    res = svc.network_connect(ssid="Camp", psk="x", allow_console=tick, apply=True)
-    stopped = tick and not ready
+    res = svc.network_connect(ssid="Camp", psk="x", apply=True, **tick)
+    stopped = tick.get("allow_console", False) and not ready
     assert not res.ok and ("Press Apply" in res.summary and "clear the tick" in res.summary) is stopped
     assert any(c[:2] == ["connection", "add"] for c in calls) is not stopped
 

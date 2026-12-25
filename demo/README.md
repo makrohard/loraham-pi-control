@@ -80,10 +80,11 @@ simulated:
   position, nine satellites, seven used). Its synthetic NMEA goes through the real parser
   (`gps.NmeaSnapshot`), which fills the fields, Skyview and NMEA stream. The GPS Settings form
   is the real one.
-- **Network** — `lhpc_demo/network_sim.py` answers the `nmcli` commands of the real Network panel: scan, join, Auto-join,
-  a new password, forget, the access point on, started, off and removed, and its subnet. The switch itself is simulated. **Box** in the demo bar
-  chooses the box: a headless Raspberry Pi with or without a cable, a PC with or without Wi-Fi, a Raspberry Pi desktop
-  with two Wi-Fi cards or without the authorization. A chosen box starts with its first settings; the stacks stay.
+- **Network** — `lhpc_demo/network_sim.py` answers the `nmcli` commands of the real Network panel: scan, join,
+  Auto-join, a new password, forget, the access point on, started, off and removed, and its subnet. The switch itself
+  is simulated. **Box** in the demo bar chooses the box: a headless Raspberry Pi with or without a cable, or in a new
+  network that Home asks about, a PC with or without Wi-Fi, a Raspberry Pi desktop with two Wi-Fi cards or without the
+  authorization. A chosen box starts with its first settings; the stacks stay.
 - **Firewall and web server** — shown as set up: the pages, the checks and Apply are the real
   ones, over a simulated firewall and nginx. The certificates are real, made in the browser, but
   the demo hands out no files. No page opens on the ports they name.

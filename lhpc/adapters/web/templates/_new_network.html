@@ -1,0 +1,20 @@
+{# Home's question in a network that nothing lets in yet (`new_network`, the `nth` of `open_network.questions`), once per network.
+   What has no login stands in red right above the buttons, and the form says which names it showed. #}
+{% from "_macros.html" import banner %}
+{% call(part) banner('info', id='new-network-' ~ nth, title='New network ' ~ new_network.name ~ ' (' ~ new_network.cidr ~ ')') %}
+  {%- if part == 'body' %}
+    <p>Open {{ 'LHPC and your opened stacks' if new_network.lhpc else 'your opened stacks' }} to it?</p>
+    <ul><li>{{ new_network.opens }}{% if not new_network.without_login %}, {{ 'each ' if ' and ' in new_network.opens }}with its login{% endif %}</li>
+      <li>What you never opened stays closed. The networks you opened before stay allowed until you remove them.</li></ul>
+    {% if new_network.without_login %}<div class="depnote depnote-bad"><strong>No login: everybody
+      in this network could open {{ new_network.without_login|join(', ') }}.</strong></div>{% endif %}
+  {%- else %}
+    <form method="post" action="{{ url_for('new_network') }}" class="act">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="cidr" value="{{ new_network.cidr }}">
+      {% for name in new_network.without_login %}<input type="hidden" name="shown" value="{{ name }}">{% endfor %}
+      <button type="submit" name="answer" value="open" data-busy-label="Opening…">Open</button>
+      <button type="submit" name="answer" value="later">Not now</button>
+    </form>
+  {%- endif %}
+{% endcall %}

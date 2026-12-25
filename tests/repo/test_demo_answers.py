@@ -207,9 +207,11 @@ _VIEWS = _BOOT + r'''
 import inspect
 from dataclasses import replace
 from unittest.mock import create_autospec
-from lhpc.core import radios
+from lhpc.core import radios, webserver
 from lhpc.core.services import ControllerService
 from lhpc.core.snapshot_memo import SNAPSHOT_NEUTRAL
+
+CAMP = "192.168.7.0/24"
 
 out = {}
 def part(fn):
@@ -291,6 +293,21 @@ def boxes():
         assert bridge.set_box(name) == "ok"
         svc = bridge._svc
         out[name] = {"first": seen(), "ap_rules": svc.config().firewall.ap_enabled}
+    def home():
+        """Home's question about a new network, and its two buttons."""
+        page = ask("GET", "/")[1]
+        q = page.by_id("new-network-1")
+        return page.text, q and q.text, [s for a, s in buttons(page) if a == "/new-network"]
+    out["question"] = {}
+    for answer in ("later", "open"):
+        bridge.set_box("pi-new")
+        svc = bridge._svc
+        _text, asked, sent = home()
+        status = ask("POST", "/new-network", {**next(s for s in sent if s["answer"] == answer)})[0]
+        saved = svc.config()
+        out["question"][answer] = [asked, status, home()[1],
+                                   [CAMP in x.allowed_cidrs for x in (saved.webserver, *saved.stackweb.values())],
+                                   webserver.live_config(svc.paths).count(f"allow {CAMP};")]
     for name in ("pc", "two"):
         bridge.set_box(name)
         svc = bridge._svc
@@ -554,15 +571,19 @@ def test_the_demos_access_point_goes_on_without_a_start_and_off(views):
 
 def test_every_box_of_the_demo_shows_its_network_panel(views):
     got = views["boxes"]
-    assert list(got["names"]) == ["pi", "pi-cable", "pc", "pc-cable", "two", "not-allowed"]
+    assert list(got["names"]) == ["pi", "pi-cable", "pi-new", "pc", "pc-cable", "two", "not-allowed"]
     first = {name: got[name]["first"] for name in got["names"]}
-    assert [name for name in got["names"] if got[name]["ap_rules"]] == ["pi", "pi-cable"]      # the boxes with their own AP
+    assert [name for name in got["names"] if got[name]["ap_rules"]] == ["pi", "pi-cable", "pi-new"]      # the boxes with their own AP
     assert {n: (f["mode"], f["ap"]) for n, f in first.items()} == {
-        "pi": ("client", "lhpc-ap"), "pi-cable": ("ap", "lhpc-ap"), "pc": ("client", ""), "pc-cable": ("off", ""),
+        "pi": ("client", "lhpc-ap"), "pi-cable": ("ap", "lhpc-ap"), "pi-new": ("client", "lhpc-ap"), "pc": ("client", ""), "pc-cable": ("off", ""),
         "two": ("client", ""), "not-allowed": ("client", "")}
     assert first["pc-cable"]["devices"]["Cable"] == "connected · 192.168.1.23/24 · eth0"
     assert first["pc-cable"]["devices"]["Wi-Fi"] == "no Wi-Fi card found" and first["pc-cable"]["forms"] == []
     assert first["two"]["devices"]["Wi-Fi card 2"] == "demo-wifi · 192.168.1.50/24 · wlan1"
+    for answer, opened in (("later", False), ("open", True)):
+        asked, status, after, lists, served = got["question"][answer]
+        assert "New network demo-workshop (192.168.7.0/24)" in asked and "Reticulum (RNS) @r2, each with its login" in " ".join(asked.split())
+        assert (status, after, lists, served) == (200, None, [opened] * 3, 3 * opened), answer
     assert first["not-allowed"]["forms"] == [] and "49-lhpc-network.rules" in first["not-allowed"]["text"]
     assert all("not set up yet" in first[name]["text"] and "/network/ap-on" in first[name]["forms"] for name in ("pc", "two"))
     assert "this cuts demo-wifi, the only connection" in " ".join(got["pi"]["asked"].split())

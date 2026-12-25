@@ -8,8 +8,8 @@
   **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
-- Joining a Wi-Fi no longer opens LHPC to it by itself: tick it before the join. Only what you had opened to a network
-  before opens; what has no certificate login (access mode `no-auth`) is named in red first
+- Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, or answer Home, which asks once in a new network. Only
+  what you had opened before opens; what has no certificate login (access mode `no-auth`) is named in red first
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused

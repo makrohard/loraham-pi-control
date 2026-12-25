@@ -148,6 +148,7 @@
       {%- else %}<a href="{{ url_for('hardware_add_page') }}">Open Hardware &rarr;</a>{% endif %}
     {% endcall %}
   {% endif %}
+  {% for new_network in new_networks %}{% set nth = loop.index %}{% include "_new_network.html" %}{% endfor %}
   {# The cards in rows: the default is the radio cards, then Webserver and System; dashdnd.js re-orders them by the
      layout this browser saved. dash.js reads the poll signature and the pending start off this container. #}
   <div id="dashcards" data-pending-interactive="{{ '1' if pending_interactive else '0' }}"

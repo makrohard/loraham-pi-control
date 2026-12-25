@@ -20,6 +20,7 @@ SYSFS = "/sys/class/net/"
 BOXES = {
     "pi": {"label": "Raspberry Pi, headless image", "cable": False, "cards": {_DEVICE: "demo-wifi"}, "own_ap": True},
     "pi-cable": {"label": "Raspberry Pi, headless image, with a cable", "cable": True, "cards": {_DEVICE: _AP}, "own_ap": True},
+    "pi-new": {"label": "Raspberry Pi in a new network", "cable": True, "cards": {_DEVICE: "demo-workshop"}, "own_ap": True},
     "pc": {"label": "PC on Wi-Fi", "cable": False, "cards": {_DEVICE: "demo-wifi"}},
     "pc-cable": {"label": "PC without Wi-Fi", "cable": True, "cards": {}},
     "two": {"label": "Raspberry Pi desktop, two Wi-Fi cards", "cable": False, "cards": {_DEVICE: "", "wlan1": "demo-wifi"}},

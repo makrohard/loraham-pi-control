@@ -583,8 +583,14 @@ try:
     _nginx = lambda: _ws_core.live_config(_br._svc.paths).count("allow 192.168.7.0/24;")  # noqa: E731
     assert not _nginx() and _form("/network/connect", uuid=_shop, confirmed="yes", allow_console="1")["status"] == 200
     assert _nginx() == 3 and _br._svc.network_view()["active"]["name"] == "demo-workshop", ("network: the tick of a join", _nginx())
+    _asks = lambda: 'id="new-network-1"' in json.loads(_br.handle("GET", "/"))["body"]  # noqa: E731
+    assert not _asks(), "network: Home asks about a network that the tick opened"
+    for _answer, _open in (("later", 0), ("open", 3)):                       # Home's question, on the box in a new network
+        assert _br.set_box("pi-new") == "ok" and _asks(), "network: Home does not ask in a new network"
+        assert _form("/new-network", cidr="192.168.7.0/24", answer=_answer)["status"] == 200 and not _asks()
+        assert _nginx() == _open, ("network: the answer", _answer, _nginx())
     assert _br.reset_state() == "ok" and _set_up() == _own and "page 8500" not in _stopped(), "set up: Reset"
-    R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
+    R["set_up"] = "firewall active, a certificate, a stack web UI, a new network opened by tick and by answer, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok
     _br.boot(_br.dump_state())
     _home = json.loads(_br.handle("GET", "/"))["body"]
