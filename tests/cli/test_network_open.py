@@ -132,6 +132,18 @@ def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypat
         assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in out and f"{CAMP}: open" not in out
 
 
+@pytest.mark.parametrize("device, args, says", [
+    (WIFI, ("--open", "10.1.1.0/24"), "not in the network 10.1.1.0/24 now"), (("cable", "eth0", "", ""), ("--open",), "in no network")],
+    ids=["a network it is not in", "no network"])
+def test_a_network_the_box_is_not_in_applies_nothing_while_a_saved_change_waits(box, monkeypatch, device, args, says):
+    gate = (False, "the firewall waits", ["sudo bash firewall-apply.sh"])
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": gate)
+    assert "not let in yet" in box.run("--open", "--yes")[1]
+    box.at(device)
+    rc, out = box.run(*args, "--yes")
+    assert rc == 1 and says in out and "the firewall waits" not in out
+
+
 def test_the_status_says_when_the_saved_settings_are_not_applied(box):
     box.lists(HOME, CAMP, page=(HOME, CAMP), apply=False)
     assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in box.run()[1] and box.camp() == 0
