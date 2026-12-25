@@ -8,6 +8,7 @@
 - The online demo: a button beside another one in a form (Apply live, Daemon defaults beside Save) does what it says
 - A power cut right after a prebuilt binary was installed or updated no longer leaves empty program files, with a
   stack that does not start
+- An install cut off by a dropped SSH session is rolled back, so the next install is no longer refused
 
 ## 0.17.3
 

@@ -175,6 +175,7 @@ note "target safe: $TARGET_DIR"
 rollback() {
 	local ec=$?
 	trap - EXIT
+	set +e    # every step runs, whatever fails before it: a message to a terminal that is gone (SSH dropped) too
 	[ "$ROLLBACK_ARMED" -eq 1 ] || exit "$ec"
 	warn "install failed (exit $ec) — rolling back what this run created"
 	for _u in $CREATED_UNITS; do rm -f "$_u"; done

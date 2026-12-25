@@ -138,7 +138,8 @@ def _offline_pip_env(env):
             "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": wheels}
 
 
-def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, offline_pip=False):
+def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, offline_pip=False, stdout=None,
+         stderr=None):
     path = f"{fakebin}:/usr/bin:/bin" if not real_first else f"/usr/bin:/bin:{fakebin}"
     env = {**os.environ, "HOME": str(home), "PATH": path}
     env.pop("VIRTUAL_ENV", None)
@@ -149,8 +150,10 @@ def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, off
     # program the product does not have. uninstall.sh reads the canonical firewall roots
     # (/etc/lhpc, /etc/systemd/system) in its fail-closed preflight — a host that carries real LHPC
     # firewall state is skipped at module level rather than being handed a doctored script.
-    return subprocess.run(["bash", str(script), *args], env=env, cwd=str(home),
-                          capture_output=True, text=True, timeout=600)
+    # `stdout` / `stderr`: an open file in place of the captured pipe (/dev/full: every write fails, as on a
+    # terminal that is gone).
+    return subprocess.run(["bash", str(script), *args], env=env, cwd=str(home), stdout=stdout or subprocess.PIPE,
+                          stderr=stderr or subprocess.PIPE, text=True, timeout=600)
 
 
 def _deployment(root: Path, *, unit_home: Path, unit_target: Path | None = None,
@@ -456,6 +459,20 @@ def test_install_rollback_keeps_an_uninstall_remainder(tmp_path):
     assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"]
     assert (root / "config" / "local.toml").is_file()
     assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
+
+
+def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path):
+    """The SSH session dropped: the terminal is gone and every message fails. The rollback still removes what
+    the run created, so the next install is not refused."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / "loraham-pi-control"
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, clone_fails=True)
+    with open("/dev/full", "w") as gone:
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb, stderr=gone)
+    assert r.returncode != 0, r.stdout
+    assert not root.exists()
 
 
 def test_install_rollback_removes_units_written_before_a_render_failure(tmp_path):
