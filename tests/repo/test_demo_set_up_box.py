@@ -100,9 +100,7 @@ def save(**form):
 out["ui_local"] = save(mode="local", port="8500")
 out["ui_remote"] = save(mode="lan", port="8500", cidrs="192.168.1.0/24", confirm_phrase="enable-remote")
 out["ui_off"] = save(mode="local", port="0")
-svc.start(stack, apply=True)
-out["home_runs"] = page("/")
-svc.stop(stack, apply=True)
+out["runs"] = [svc.start(stack, apply=True).ok, page("/"), svc.stop(stack, apply=True).ok]
 
 
 def doctor():
@@ -211,7 +209,9 @@ def test_a_stack_web_ui_is_saved_and_applied_through_its_form(box):
 
 
 def test_homes_web_server_card_shows_a_running_and_a_stopped_stack(box):
-    home = htmlq.parse(box["home_runs"])
+    started, home, stopped = box["runs"]
+    assert started and stopped
+    home = htmlq.parse(home)
     names = {g["id"]: [n.text for n in home.within(g).find("a", class_="wsname")] for g in home.find("details", class_="wsgrp")}
     assert "Graywolf APRS @r1" in names["wsgrp-running"] and "Meshtastic @r1" in names["wsgrp-stopped"]
 
