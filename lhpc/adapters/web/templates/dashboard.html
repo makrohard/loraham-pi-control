@@ -526,7 +526,7 @@
           {% else %}
             <a class="wsname" href="{{ wl }}">{{ w.name }}</a>
           {% endif %}
-          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page ' ~ w.listens ~ ' — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">stopped</span>{% endif %}
+          {% if w.stopped and not w.quiet %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its port ' ~ w.listens ~ '.' if w.kind == 'port' else ', but its page ' ~ w.listens ~ ' — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">stopped</span>{% endif %}
           {% if w.quiet %}<span class="pill pill-off" data-state="instance-stopped"{% if w.kind == 'stack' %} title="Its page {{ w.listens }} — start the stack, or disable its proxy and Apply."{% endif %}>stopped</span>{% for text in w.quiet %} <span class="pill">{{ text }}</span>{% endfor %}
           {% elif w.kind == 'port' %}{{ raw_pills(w) }}
           {% elif w.posture %}
