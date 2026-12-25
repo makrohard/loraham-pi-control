@@ -31,6 +31,7 @@
   instead of stopping with "Could not get lock"
 - Home, the Hardware pages and an opened stack need about a quarter less computing time to show
 - A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
+- A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
 
 ## 0.17.4
 
