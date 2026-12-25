@@ -531,16 +531,24 @@ def test_install_rollback_keeps_an_uninstall_remainder(tmp_path):
     assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
 
 
-def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path):
-    """The SSH connection dropped: the terminal is gone and every message fails. The rollback still removes what
-    the run created, so the next install is not refused."""
+@pytest.mark.parametrize("gone", ["terminal", "reader"])
+def test_install_rollback_runs_when_its_messages_cannot_be_written(tmp_path, gone):
+    """The SSH connection dropped: the terminal is gone and every message fails; or the output went to a pipe whose
+    reader is gone (`install.sh 2>&1 | tee log`: Ctrl-C ends the tee too), where a message sends SIGPIPE. The rollback
+    still removes what the run created, so the next install is not refused."""
     home = tmp_path / "home"
     home.mkdir()
     root = home / "loraham-pi-control"
     fb = _fake_bin(tmp_path)
     _fake_toolchain(fb, clone_fails=True)
-    with open("/dev/full", "w") as gone:
-        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb, stderr=gone)
+    if gone == "terminal":
+        messages = open("/dev/full", "w")
+    else:
+        reader, writer = os.pipe()
+        os.close(reader)
+        messages = os.fdopen(writer, "w")
+    with messages:
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb, stderr=messages)
     assert r.returncode != 0, r.stdout
     assert not root.exists()
 
@@ -794,12 +802,12 @@ def test_uninstall_default_preserves_config_removes_rest(tmp_path):
 
 
 @pytest.mark.wallclock("the fake rm waits for the test to close the terminal: polled, 10 s at most")
-@pytest.mark.parametrize("cut", ["signal", "terminal-gone"])
+@pytest.mark.parametrize("cut", ["signal", "terminal-gone", "reader-gone"])
 def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
     """Ctrl-C or a dropped connection while the files go: the uninstall still ends with a remainder that install.sh
     and a second uninstall take, never with a half-removed root no command finishes. The fake `rm` that removes
     src/ sends SIGTERM (`signal`), or waits until the test has closed the other end of the script's terminal, so
-    that every later progress line fails (`terminal-gone`)."""
+    that every later progress line fails (`terminal-gone`), or of the pipe it writes to (`reader-gone`: SIGPIPE)."""
     import pty
     import select
     from threading import Thread
@@ -811,7 +819,7 @@ def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
         f'touch "{at_rm}"; for _ in $(seq 100); do [ ! -e "{closed}" ] || break; sleep 0.1; done')
     (fb / "rm").write_text(f'#!/usr/bin/env bash\ncase "$*" in *"/src") {cut_cmd} ;; esac\nexec /bin/rm "$@"\n')
     (fb / "rm").chmod(0o755)
-    master, slave = pty.openpty()
+    master, slave = os.pipe() if cut == "reader-gone" else pty.openpty()
 
     def hang_up():                                    # reads what the script prints until `rm` runs, then hangs up
         while not at_rm.exists():
@@ -819,10 +827,10 @@ def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
                 os.read(master, 4096)
         os.close(master)
         closed.touch()
-    if cut == "terminal-gone":
+    if cut != "signal":
         Thread(target=hang_up, daemon=True).start()
     with os.fdopen(slave, "w") as tty:
-        r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb, stdout=tty if cut == "terminal-gone" else None)
+        r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb, stdout=tty if cut != "signal" else None)
     if cut == "signal":
         os.close(master)
         assert r.returncode == 0, r.stdout + r.stderr
