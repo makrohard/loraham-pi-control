@@ -7,6 +7,7 @@ import json
 import os
 import types
 
+import htmlq
 import pytest
 import radios_fixture
 
@@ -14,7 +15,7 @@ from lhpc.adapters.cli import main as cli_main
 from lhpc.core import ap_network, config, net_devices, service_network, webserver
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
 
 CARD, STICK, PSK = "wlp2s0", "wlx7", "correct horse 7"
@@ -56,7 +57,7 @@ class _Pc:
 
     @staticmethod
     def _res(rc, out):
-        return types.SimpleNamespace(returncode=rc, stdout=out, stderr="" if rc == 0 else "Error: device busy")
+        return CommandResult(returncode=rc, stdout=out, stderr="" if rc == 0 else "Error: device busy")
 
     def _name(self, key):
         return next((u for u, p in self.profiles.items() if key in (u, p["connection.id"])), "")
@@ -303,7 +304,7 @@ def test_the_tick_opens_the_console_to_the_access_points_network(pc, monkeypatch
     svc, _, _ = pc
     opened = []
 
-    def extend(cidr, ip="", extra_dns=()):
+    def extend(cidr, ip="", extra_dns=(), without_login=False):
         opened.append((cidr, ip, list(svc._paths.under("state").glob("network-psk-*"))))       # the password is gone by then
         return "applied", "", "open"
     monkeypatch.setattr(svc, "_network_extend_console", extend)
@@ -621,14 +622,76 @@ def test_the_boxs_own_access_point_goes_off_but_is_never_removed(pc):
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"] and nm.on != HOTSPOT
 
 
-def test_the_questions_name_the_pages_without_a_client_certificate_that_stay_closed(pc):
-    svc, *_ = pc
+def _without_login(svc, console, page_access):
+    """The console and one stack page, open to 192.168.1.0/24 with these access modes. Returns the page's id and name."""
     radios_fixture.write(svc._paths.runtime_root)
-    page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith("meshcom"))
-    config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode="no-auth", allowed_cidrs=["192.168.1.0/24"])
+    page = next(p for p in svc.web_pages() if p.page_id.startswith("meshcom"))
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24"],
+                                 access_mode=console)
+    config.save_stackweb_config(svc._paths, page.page_id, mode="lan", port=8444, access_mode=page_access,
+                                allowed_cidrs=["192.168.1.0/24"])
     svc._invalidate_config()
-    for asked in (svc.network_connect(ssid="Club"), svc.network_ap_now()):
-        assert "MeshCom" in "\n".join(asked.details)
+    return page.page_id, page.label
+
+
+def _question(c, sent):
+    """The page that asks before the access point goes on, and its form's fields: {name: value or, for a tick, on or off}."""
+    asked = htmlq.parse(c.post("/network/ap", data=sent).get_data(as_text=True))
+    form = asked.within(asked.find("form", action="/network/ap")[0])
+    return asked, {e["name"]: e.has_attr("checked") if e["type"] == "checkbox" else e["value"] for e in form.find("input") if e["name"]}
+
+
+@pytest.mark.parametrize("console, page_access, names", [
+    ("local-open-remote-auth", "auth-everywhere", None), ("local-open-remote-auth", "no-auth", "PAGE"),
+    ("no-auth", "auth-everywhere", "the console"), ("no-auth", "no-auth", "the console, PAGE")])
+@pytest.mark.parametrize("tick", [True, False])
+def test_the_access_point_opens_what_has_no_login_only_with_the_tick_beside_its_name(pc, web, csrf, monkeypatch, console,
+                                                                                    page_access, names, tick):
+    """From the question to the access point that runs. The tick is on at first; with something open without a login it
+    stands in a red box, under the names."""
+    svc, *_ = pc
+    page, label = _without_login(svc, console, page_access)
+    monkeypatch.setattr(svc, "webserver_apply", lambda: types.SimpleNamespace(ok=True, summary="", next_commands=[], data={}))
+    monkeypatch.setattr(svc, "_net_console_gate", lambda: (True, "", []))
+    c = web(service_factory=lambda: svc)
+    asked, fields = _question(c, {"_csrf": csrf(c)})
+    red = asked.by_id("without-login")
+    assert (red is not None) is (names is not None) and fields["allow_console"] is True
+    assert len(asked.find("input", name="allow_console")) == 1
+    if names:
+        assert f"everybody on this access point could open {names.replace('PAGE', label)}." in red.text
+        assert [e["name"] for e in asked.within(red).find("input", type="checkbox")] == ["allow_console"]
+    sent = {k: v for k, v in {**fields, "ssid": "shack-pc", "psk": PSK, "allow_console": "1"}.items() if tick or k != "allow_console"}
+    assert c.post("/network/ap", data=sent).status_code in (302, 303)
+    out = _helper(svc)
+    svc._invalidate_config()
+    saved = svc.config()
+    assert out["ok"] and out["console"] == ("applied" if tick else "off")
+    assert ["10.42.0.0/24" in x.allowed_cidrs for x in (saved.webserver, saved.stackweb[page])] == [tick, tick]
+    assert out.get("without_login", []) == (names.replace("PAGE", label).split(", ") if tick and names else [])
+
+
+@pytest.mark.parametrize("typed", [True, False])
+def test_a_refused_access_point_asks_again_with_the_tick_as_it_was_set(pc, web, csrf, typed):
+    """The password is too short."""
+    svc, *_ = pc
+    _without_login(svc, "no-auth", "no-auth")
+    c = web(service_factory=lambda: svc)
+    sent = {"_csrf": csrf(c), "confirmed": "yes", "ssid": "shack-pc", "psk": "short", "without_login": "1",
+            **({"allow_console": "1"} if typed else {})}
+    asked, fields = _question(c, sent)
+    assert asked.by_id("network-refused") is not None and asked.by_id("without-login") is not None
+    assert fields["allow_console"] is typed
+
+
+def test_the_question_before_a_join_on_a_pc_says_what_is_open_without_a_login_once(pc, web, csrf):
+    svc, *_ = pc
+    _, label = _without_login(svc, "local-open-remote-auth", "no-auth")
+    c = web(service_factory=lambda: svc)
+    asked = htmlq.parse(c.post("/network/connect", data={"_csrf": csrf(c), "ssid": "Club", "allow_console": "1"}).get_data(as_text=True))
+    red = asked.by_id("without-login").text
+    assert f"everybody in this Wi-Fi could open {label}." in red and "only at the box itself" in red and "SSH" not in red
+    assert "client certificate" not in asked.text
 
 
 @pytest.mark.parametrize("fault", ["", "fails", "no address"])
@@ -755,7 +818,7 @@ def test_a_join_takes_the_card_without_the_access_point(two, home):
     assert [c["device"] for c in _fresh(svc)["join_cards"]] == [STICK, CARD]
     plan = svc.network_connect(uuid=HOME, allow_console=False)
     text = "\n".join(plan.details)
-    assert plan.data == {"own_ap": False, "card": STICK} and "goes off" not in text and "goes DOWN" not in text
+    assert plan.data == {"own_ap": False, "card": STICK, "without_login": []} and "goes off" not in text and "goes DOWN" not in text
     assert "goes down" not in svc.network_connect(uuid=HOME, allow_console=False, apply=True).summary
     assert _helper(svc)["address"] == "192.168.1.40/24"
     assert nm.where == {CARD: HOTSPOT, STICK: HOME}
@@ -876,7 +939,7 @@ def test_a_join_never_picks_the_access_points_card_by_itself(two):
     assert cards == [{"device": STICK, "label": "connected to HomeWiFi"}, {"device": CARD, "label": "has the access point"}]
     plan = svc.network_connect(ssid="Club")
     text = "\n".join(plan.details)
-    assert plan.data == {"own_ap": False, "card": STICK} and "not touched" in text and "by itself" not in text
+    assert plan.data == {"own_ap": False, "card": STICK, "without_login": []} and "not touched" in text and "by itself" not in text
     assert plan.summary == f"Join Wi-Fi network 'Club' on the Wi-Fi card {STICK}?"
 
 

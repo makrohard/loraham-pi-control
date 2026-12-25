@@ -63,13 +63,13 @@ def first_host(svc) -> str:
     return str(ap_subnet.first_host(ap_subnet.validate(effective(svc))))
 
 
-def no_certificate(svc) -> list[str]:
-    """The line of a question that opens the console to a network, on the stack pages with access `no-auth`:
-    `_network_extend_console` leaves them as they are."""
-    pages = [p.label for p in svc.web_pages() if (s := svc._page_settings(p)) and s.enabled and s.remote
-             and s.access_mode == "no-auth"]
-    return ["  [no certificate login] access mode no-auth, so not opened to that network, unless its own settings already "
-            f"do: {', '.join(pages)}"] if pages else []
+def without_login(svc, cidr: str = "") -> list[str]:
+    """What opening this box to a network opens there without a client certificate, by name: the console with access
+    `no-auth` and the remote stack pages with it. With `cidr`: only those whose saved list lets that network in."""
+    console = svc.config().webserver
+    pages = [(p.label, s) for p in svc.web_pages() if (s := svc._page_settings(p)) and s.enabled and s.remote]
+    return [name for name, s in (("the console", console), *pages) if s.access_mode == "no-auth"
+            and (not cidr or cidr in s.allowed_cidrs or webserver.cidr_set_is_public(s.allowed_cidrs))]
 
 
 def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:

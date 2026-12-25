@@ -317,6 +317,15 @@ def gates():
         did["join" + tick] = [svc.network_view()["active"].get("name"), sorted({*now.allowed_cidrs} - {*was.allowed_cidrs}),
                               sorted({*now.ip_sans} - {*was.ip_sans}),
                               [str(f) for f in svc.paths.runtime_root.rglob("*") if f.is_file() and b"a-demo-wifi-key" in f.read_bytes()]]
+    reset()                                                      # a console without a login: the red box, and its tick
+    assert svc.webserver_configure(access_mode="no-auth", confirm_public=True).ok
+    join = next(s for a, s in buttons(panel()) if a == "/network/connect" and "ssid" in s and "uuid" not in s)
+    asked = ask("POST", "/network/connect", {**join, "ssid": "demo-guest"})[1]
+    confirm = next(s for a, s in buttons(asked) if a == "/network/connect")
+    box = asked.by_id("without-login")
+    ask("POST", "/network/connect", {**confirm, "psk": "x", "allow_console": "1"})
+    did["no login"] = [box.text if box else "", confirm.get("allow_console"), svc.network_view()["outcome"].get("without_login")]
+    reset()
     nmcli = svc._nmcli
     svc._nmcli = create_autospec(nmcli, side_effect=lambda args, **k:
                                  (4, "", "no such secret") if args[:2] == ["connection", "up"] else nmcli(args, **k))
@@ -509,6 +518,8 @@ def test_a_switch_passes_lhpcs_own_gates(views):
     assert did["ap"][:2] == [200, "client"] and "10.99.0.0/24" in did["ap"][2]       # refused, and the page says why
     assert did["join1"] == ["demo-guest", ["192.168.1.0/24"], ["192.168.1.50"], []]
     assert did["join0"] == ["demo-guest", [], [], []]                                # last: the files that hold the password
+    red, ticked, opened = did["no login"]
+    assert "everybody in this Wi-Fi could open the console." in red and ticked is None and opened == ["the console"]
     assert did["failed"][0] is False and "no such secret" in did["failed"][1]
 
 

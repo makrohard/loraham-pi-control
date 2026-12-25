@@ -2217,13 +2217,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if op == "ap":
             # back-to-AP: same two-stage confirm shape as connect (the session dies with
             # the switch, so everything the operator needs is said before the click).
+            # `without_login`, here and below, comes only from a page that named what has no login beside the tick.
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
-                    "card": request.form.get("card", "")}
+                    "without_login": request.form.get("without_login") == "1", "card": request.form.get("card", "")}
             res = service.network_ap_now(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
             if res is None or (not res.ok and not service.network_supported()):
                 # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
                 # and the password empty.
                 plan = service.network_ap_now(apply=False)
+                # The tick is on at first also beside the names of what has no login: this access point is a way to the box.
                 shown = {**plan.data, "allow_console": form["allow_console"] if res else True, "picked": form["card"]}
                 if res and shown.get("make"):
                     shown["ssid"] = form["ssid"]
@@ -2255,7 +2257,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                    allow_console=allow_console, **plan.data,
                                    question=plan.summary, details=plan.details)
         res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card,
-                                      allow_console=allow_console, apply=True)
+                                      allow_console=allow_console, without_login=request.form.get("without_login") == "1",
+                                      apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 

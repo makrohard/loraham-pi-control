@@ -173,7 +173,8 @@ def test_the_question_asks_for_name_and_password_once(ask):
 
 def test_the_answer_switches_with_the_given_name_and_password(ask):
     r = ask({"confirmed": "yes", "ssid": " Shack ", "psk": "a pass word", "allow_console": "1"})
-    assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "card": ""}]
+    assert r.status_code in (302, 303) and ask.done == [{"ssid": "Shack", "psk": "a pass word", "allow_console": True, "without_login": False,
+                                                              "card": ""}]
 
 
 CARDS = [{"device": "wlan1", "label": "free"}, {"device": "wlan0", "label": "connected to HomeWiFi"}]

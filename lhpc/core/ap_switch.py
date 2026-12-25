@@ -29,14 +29,16 @@ def question(svc) -> ActionResult:
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := net_devices.only_connection(
         view["devices"], c["device"], set(_comes_back(view))))), {})
-    return ActionResult(True, "Switch the access point on?", details=ap_network.no_certificate(svc), data={
+    return ActionResult(True, "Switch the access point on?", data={
         "restart": False, "own": True, "make": not name, "ssid": view["ap_ssid"] or socket.gethostname(),
+        "without_login": ap_network.without_login(svc),
         "cards": cards, "cuts": cuts, "url": svc._console_url(ap_network.first_host(svc))})
 
 
-def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str) -> ActionResult:
+def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login: bool) -> ActionResult:
     """Start the access point through the detached helper; `ssid` and `psk` make the panel's own when the box has none,
-    `card` is its Wi-Fi card ("" = the best one). A refusal removes the profile this call made."""
+    `card` is its Wi-Fi card ("" = the best one), `without_login` as in `network_connect`. A refusal removes the profile
+    this call made."""
     if not svc._network_authorized():
         return ActionResult(False, "network controls are not available on this box")
     stack, err = svc._net_op_lock("network-ap", "access point")
@@ -49,13 +51,13 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str) -> Actio
         if not home:
             here = net_devices.read(svc, card)
             card = here["card"]
-            if (refused := _refusal(svc, allow_console, here["can"])) is not None:
+            if (refused := _refusal(svc, allow_console, here["can"], without_login)) is not None:
                 return refused
         ap = next((c for c in svc._nm_connections() if c["name"] == name and c["type"].startswith("802-11-wireless")), None)
         if ap is not None:
             if not home and (why := _move(svc, ap["uuid"], card)):
                 return ActionResult(False, f"Cannot switch the access point on: {why}")
-            return _start(svc, name, ap["uuid"], allow_console=allow_console and not home)
+            return _start(svc, name, ap["uuid"], allow_console=allow_console and not home, without_login=without_login)
         if home:
             return ActionResult(False, "no AP profile found on this box")
         if why := form_problem(ssid, psk):
@@ -63,7 +65,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str) -> Actio
         uuid, why = _create(svc, ssid, card)
         if not uuid:
             return ActionResult(False, f"Cannot create the access point: {why}")
-        res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, made=True)
+        res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
         return res
@@ -79,7 +81,7 @@ def form_problem(ssid: str, psk: str) -> str:
     return ""
 
 
-def _refusal(svc, allow_console: bool, can: str) -> ActionResult | None:
+def _refusal(svc, allow_console: bool, can: str, without_login: bool) -> ActionResult | None:
     """What stands in the way of the panel's access point before anything is changed, else None; `can`: its card's state
     as net_devices.read says it."""
     if (refused := ap_network.config_refusal(svc)) is not None:
@@ -90,7 +92,8 @@ def _refusal(svc, allow_console: bool, can: str) -> ActionResult | None:
         return ActionResult(False, "Cannot switch the access point on: NetworkManager needs the package dnsmasq-base for it, "
                                    "which gives the access point's devices their addresses",
                             next_commands=["sudo apt install -y dnsmasq-base"], data={"reason": "dnsmasq-missing"})
-    if allow_console and (missing := svc._net_exposure(svc.config().webserver, ap_network.effective(svc))[1]):
+    if allow_console and (missing := svc._net_exposure(svc.config().webserver, ap_network.effective(svc),
+                                                       without_login)[1]):
         return ActionResult(False, "Cannot open the console to the access point: " + "; ".join(missing)
                                    + ". Change that on the Webserver page, or clear the checkbox",
                             data={"reason": ap_network.REASON_CONSOLE})
@@ -120,7 +123,8 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
     return (m.group(1), "") if rc == 0 and m else ("", (err or out).strip()[:200])
 
 
-def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, made: bool = False) -> ActionResult:
+def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login: bool = False,
+           made: bool = False) -> ActionResult:
     """The gates, then the hand-over to the detached helper, which also writes the subnet's address into the profile."""
     cidr = ap_network.effective(svc)                        # the subnet that the checks approve, for the helper
     refused = ap_network.ap_start_gate(svc)                 # the candidate subnet first
@@ -142,8 +146,8 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         # after this deliberate switch.
         svc._safe_unlink(svc._net_preferred_path())
         svc._net_apply_preference(svc._nm_connections(), "")
-    why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console, "made": made,
-                              "cidr": cidr}, psk)
+    why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
+                              "without_login": allow_console and without_login, "made": made, "cidr": cidr}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network"
                                    + ("; the preferred-network flag was already cleared" if clears else ""))
@@ -155,16 +159,16 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
                               + (f" and open {url}" if allow_console else ""))
 
 
-def join_details(svc, label: str, new: bool, find: str, allow_console: bool, card: str) -> list:
-    """What the question before a join says on a box without home rules, or for a card beside its access point's."""
+def join_details(svc, label: str, new: bool, find: str, allow_console: bool, named: list, card: str) -> list:
+    """What the question before a join says on a box without home rules, or for a card beside its access point's. Its page
+    says it for what is `named` as open without a login."""
     act, home = svc._nm_active(only=card), svc.network_supported()
     leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
               else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
-            "  [console] allowed from the joined network automatically — the nginx allowlist and your client "
-            "certificate stay the gate" if allow_console else
-            "  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already",
-            *(ap_network.no_certificate(svc) if allow_console else ()),
+            *([] if named else ["  [console] allowed from the joined network automatically — the nginx allowlist and your "
+                                "client certificate stay the gate"] if allow_console else
+              ["  [console] NOT allowed from the joined network (checkbox off), unless its settings allow it already"]),
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not home else []),
             "  [fails] the box's own access point is not touched" if home else
             "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]

@@ -399,7 +399,7 @@ def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
     ext = []
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(): (ext.append(cidr)
+                        lambda self, cidr, ip="", extra_dns=(), without_login=False: (ext.append(cidr)
                                             or ("pending",
                                                 "sudo bash /x/firewall-apply.sh",
                                                 "gated")))
@@ -965,6 +965,7 @@ def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
         assert r2.status_code in (302, 303)
         assert seen["ssid"] == "Other" and seen["apply"] is True
         assert seen["allow_console"] is True and seen["psk"] == "pw123"
+        assert seen["without_login"] is False           # these fields come from a question without the red box
 
 
 # --- CRL clock-jump heal --------------------------------------------------------------------------
@@ -1152,7 +1153,7 @@ def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch, dhcp, dom
     seen = {}
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=():
+                        lambda self, cidr, ip="", extra_dns=(), without_login=False:
                         (seen.update(cidr=cidr, ip=ip, dns=list(extra_dns))
                          or ("applied", "", "ok")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
@@ -1202,31 +1203,136 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     assert "10.42.0.0/24" in swc.allowed_cidrs                   # existing scope kept
 
 
-@pytest.mark.parametrize("access_mode, opened", [("local-open-remote-auth", True), ("auth-everywhere", True), ("no-auth", False)])
-def test_a_join_opens_only_pages_with_a_client_certificate_to_the_new_network(tmp_path, monkeypatch, access_mode, opened):
-    """What nginx would get, and what the question before the join says. A page that asks for no client certificate
-    stays with the networks it was opened to."""
-    from lhpc.core import config as _config
-    from lhpc.core import webserver
+LOGIN, HOTEL = "local-open-remote-auth", "192.168.178.0/24"          # the network `_finalize_svc` joins
+
+
+def _open_box(svc, monkeypatch, console, page_access, networks=("10.42.0.0/24",)):
+    """Console and one stack page open to the AP's network with these access modes. Returns the page's id."""
     from lhpc.core.services import ActionResult
-    svc = _svc(tmp_path)
-    radios_fixture.write(tmp_path)
+    radios_fixture.write(svc._paths.runtime_root)
     page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith("meshcom"))
-    _fake_nmcli(svc, _std_replies())
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
-    _config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode=access_mode,
-                                 allowed_cidrs=["10.42.0.0/24"])
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(networks),
+                                 access_mode=console)
+    config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode=page_access, allowed_cidrs=["10.42.0.0/24"])
     svc._invalidate_config()
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(True, "applied"))
-    asked = "\n".join(svc.network_connect(ssid="Hotel", allow_console=True).details)
-    unticked = "\n".join(svc.network_connect(ssid="Hotel", allow_console=False).details)
-    assert svc._network_extend_console("172.20.5.0/24")[0] == "applied"
-    config = svc.config()
-    conf = webserver.render_nginx_config(svc._paths, config.webserver, svc._stack_web_proxies())
-    assert conf.count("allow 172.20.5.0/24;") == (2 if opened else 1)        # the console, and the page
-    assert config.stackweb[page].allowed_cidrs == (("10.42.0.0/24", "172.20.5.0/24") if opened else ("10.42.0.0/24",))
-    assert ("MeshCom" in asked) is not opened and "MeshCom" not in unticked
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    return page
+
+
+def _opened(svc, page):
+    """[console, page]: does the nginx config LHPC renders let the joined network in?"""
+    from lhpc.core import webserver
+    svc._invalidate_config()
+    saved = svc.config()
+    conf = webserver.render_nginx_config(svc._paths, saved.webserver, svc._stack_web_proxies())
+    lists = [HOTEL in saved.webserver.allowed_cidrs, HOTEL in saved.stackweb[page].allowed_cidrs]
+    assert conf.count(f"allow {HOTEL};") == sum(lists)
+    return lists
+
+
+@pytest.mark.parametrize("console, page_access, names", [
+    (LOGIN, LOGIN, None), (LOGIN, "auth-everywhere", None), (LOGIN, "no-auth", "PAGE"),
+    ("no-auth", LOGIN, "the console"), ("no-auth", "no-auth", "the console, PAGE")])
+@pytest.mark.parametrize("tick", [True, False])
+def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, csrf, tmp_path, monkeypatch, console,
+                                                                          page_access, names, tick):
+    """From the panel's form over the question to the finished join. With a login everywhere the panel has the tick, on at first.
+    Else the question has it, off at first, in a red box with the names, and it opens everything or nothing."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, console, page_access)
+    names = names and names.replace("PAGE", next(p.label for p in svc.web_pages() if p.page_id == page))
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": (True, "", []))
+    helper: list = []
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: helper.append(argv) or 4242)
+    c = web(service_factory=lambda: svc)
+
+    def ticks(form):
+        return [(e["type"], e.has_attr("checked")) for e in form.find("input", name="allow_console")]
+
+    def press(form, **typed):
+        """What a browser sends: the hidden fields, and the tick's box when it is ticked."""
+        sent = {e["name"]: e["value"] for e in form.find("input") if e["name"] and (e["type"] != "checkbox" or tick)}
+        return htmlq.parse(c.post("/network/connect", data={**sent, **typed}).get_data(as_text=True))
+
+    def shown():
+        svc._net_view_invalidate()
+        return htmlq.parse(c.get("/stacks").get_data(as_text=True))
+    panel = shown()
+    [form] = [f for e in panel.find("form", action="/network/connect") if (f := panel.within(e)).find("input", name="ssid")]
+    assert ticks(form) == [("checkbox", True) if names is None else ("hidden", False)]
+    asked = press(form, ssid="", uuid="CL-UUID-2")
+    form = asked.within(asked.find("form", action="/network/connect")[0])
+    assert ticks(form) == [("hidden", False) if names is None else ("checkbox", False)]
+    assert ("client certificate stay the gate" in asked.text) is (names is None and tick)
+    red = form.by_id("without-login")
+    assert (red is not None) is (names is not None)
+    if names:
+        assert f"everybody in this Wi-Fi could open {names}." in red.text and ticks(form.within(red))
+    press(form)
+    [argv] = helper
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id=argv[argv.index("--op-id") + 1], delay=0.0) == 0
+
+    assert _opened(svc, page) == [tick, tick]
+    said = shown().by_id("controller-network").text
+    assert ("Console allowed from" in said) is tick and "NOT extended" not in said
+    assert (f"Allowed from there without a login: {names}." in said) is (tick and names is not None)
+
+
+def _answered(svc, **record):
+    """The record of a join whose tick was set under the red box."""
+    _pend(svc, allow_console=True)
+    svc._net_pending_path().write_text(json.dumps({**json.loads(svc._net_pending_path().read_text()), "without_login": True, **record}))
+
+
+@pytest.mark.parametrize("commands, said", [
+    (["sudo bash /x/firewall-apply.sh"], "That also opens without a login: the console, "), ([], "Console NOT extended")])
+def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, monkeypatch, commands, said):
+    """The lists are saved, nginx does not have them: a firewall step waits, or the apply failed."""
+    from lhpc.core.services import ActionResult
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    _open_box(svc, monkeypatch, "no-auth", "no-auth")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(False, "no", next_commands=commands))
+    _answered(svc)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    shown = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    assert said in shown and "Allowed from there" not in shown and ("without a login:" in shown) is bool(commands)
+
+
+@pytest.mark.parametrize("console, opened", [(LOGIN, [True, False]), ("no-auth", [False, False])])
+def test_a_record_without_the_answer_opens_nothing_without_a_login(tmp_path, monkeypatch, console, opened):
+    """The record of an older version, or of a question that had no red box."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, console, "no-auth")
+    _pend(svc, allow_console=True)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    assert _opened(svc, page) == opened
+    assert json.loads(svc._net_outcome_path().read_text())["without_login"] == []
+
+
+@pytest.mark.parametrize("console", [LOGIN, "no-auth"])
+def test_a_console_open_to_every_network_does_not_keep_its_pages_closed(tmp_path, monkeypatch, console):
+    """The step adds nothing to such a console's list, and opens the pages the question named."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, console, "no-auth", networks=("0.0.0.0/0",))
+    _answered(svc)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    assert _opened(svc, page) == [False, True] and svc.config().webserver.allowed_cidrs == ("0.0.0.0/0",)
+    out = json.loads(svc._net_outcome_path().read_text())
+    assert out["console"] == "applied" and ("the console" in out["without_login"]) is (console == "no-auth")
+
+
+@pytest.mark.parametrize("console", [LOGIN, "no-auth"])
+def test_the_answer_never_makes_the_console_public(tmp_path, monkeypatch, console):
+    """The joined network and the saved list together cover the whole address space: refused, nothing saved."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, console, "no-auth", networks=("0.0.0.0/1",))
+    assert svc._network_extend_console("128.0.0.0/1", without_login=True)[0] == "refused"
+    svc._invalidate_config()
+    assert svc.config().webserver.allowed_cidrs == ("0.0.0.0/1",) and svc.config().stackweb[page].allowed_cidrs == ("10.42.0.0/24",)
 
 
 def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch):
@@ -1346,7 +1452,7 @@ def test_finalize_requires_a_matching_record(tmp_path, monkeypatch):
     _pend(svc, op_id="tok1", allow_console=False)
     called = []
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=():
+                        lambda self, cidr, ip="", extra_dns=(), without_login=False:
                         (called.append(True) or ("applied", "", "x")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 0 and not called                          # record decides: console off
@@ -1422,6 +1528,9 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
                 {"pwfile": "/etc/shadow"},               # record-supplied path
                 {"op": "bogus"},
                 {"op": "ap", "allow_console": True},
+                {"allow_console": True, "without_login": "true"},
+                {"without_login": True},                 # the answer without the tick
+                {"op": "ap", "without_login": True},
                 {"op": "ap", "pwfile": str(tmp_path / "state" / "network-psk-tok1")}):
         rec(**bad)
         assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1, bad

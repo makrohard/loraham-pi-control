@@ -2,6 +2,16 @@
 {% from "_macros.html" import cmdbox %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}{{ {'connect': 'Join Wi-Fi', 'forget': 'Forget Wi-Fi'}.get(op_target, 'Access point') }} — LoRaHAM Pi Control{% endblock %}
+{# The one tick, right under what it would open. `without_login` tells the last step that this was shown. #}
+{% macro no_login(names, who, tick, ticked, otherwise) %}
+  <div class="depnote depnote-bad" id="without-login">
+    <p><strong>No login: everybody {{ who }} could open {{ names|join(', ') }}.</strong></p>
+    <input type="hidden" name="without_login" value="1">
+    <label><input type="checkbox" name="allow_console" value="1"{% if ticked %} checked{% endif %}> {{ tick }}</label>
+    <p>Ticked: they are opened there without a login, and the console and stack pages with a login too. Not ticked:
+      nothing is opened there; {{ otherwise }}, unless its pages already allow that network.</p>
+  </div>
+{% endmacro %}
 {% block content %}
   {# Dedicated network confirm (power_confirm pattern): the AP drops with the session, so
      everything the operator needs afterwards is said HERE, before the click. The Wi-Fi
@@ -46,11 +56,18 @@
               <input type="text" name="psk" id="network-ap-psk" value="" minlength="8" maxlength="63" autocomplete="off"
                      autocapitalize="none" spellcheck="false" placeholder="8 characters or more" required>
             {% endif %}
-            <label class="wide"><input type="checkbox" name="allow_console" value="1"{% if plan.allow_console %} checked{% endif %}>
-              allow console from the access point</label>
+            {% if not plan.without_login %}
+              <label class="wide"><input type="checkbox" name="allow_console" value="1"{% if plan.allow_console %} checked{% endif %}>
+                allow console from the access point</label>
+            {% endif %}
           </div>
+          {% if plan.without_login %}
+            {{ no_login(plan.without_login, 'on this access point', 'allow console from the access point', plan.allow_console,
+                        'you may then reach the console only at the box itself') }}
+          {% else %}
           <p class="muted">With the tick the console listens on the network, and devices on the access point can open it.
             Without it you may reach the console only at the box itself.</p>
+          {% endif %}
           <h3>How to reach it then</h3>
           <ol><li>On your phone or laptop, join the Wi-Fi {% if plan.make %}by this name, with this password{% else %}<strong>{{ plan.ssid }}</strong>{% endif %}.</li>
             <li>Open <code>{{ plan.url }}</code>.</li></ol>
@@ -68,7 +85,13 @@
                      placeholder="leave empty for an open network">
             </label>
           {% endif %}
+          {% if without_login %}
+            {{ no_login(without_login, 'in this Wi-Fi', 'allow console from that network', false,
+                        'this box is then reached over SSH only' if own_ap else
+                        'you may then reach the console only at the box itself') }}
+          {% else %}
           <input type="hidden" name="allow_console" value="{{ '1' if allow_console else '0' }}">
+          {% endif %}
           <button type="submit" class="warnbtn">Yes, join now{{ ' — the AP goes down' if own_ap }}</button>
         {% elif op_target != 'ap' %}
           {% if uuid %}<input type="hidden" name="uuid" value="{{ uuid }}">{% endif %}

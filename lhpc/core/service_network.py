@@ -376,6 +376,7 @@ class NetworkOpsMixin:
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
         view["ap_cidr_confirm"] = ap_network.AP_CIDR_CONFIRM
+        view["without_login"] = ap_network.without_login(self)      # the question asks for the tick then
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
@@ -482,16 +483,18 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
-                        allow_console: bool = True, apply: bool = False, card: str = "") -> ActionResult:
+                        allow_console: bool = True, without_login: bool = False, apply: bool = False,
+                        card: str = "") -> ActionResult:
         """Join a WLAN: new (ssid [+psk]) or a stored profile (uuid), on the Wi-Fi card `card` ("" = the best one).
-        Respond-first: the operator's session dies with the AP, so the detached finalize helper performs the
-        activation and writes the outcome the panel shows afterwards."""
+        Respond-first: the detached finalize helper performs the activation and writes the outcome the panel shows.
+        `without_login`: the question named what has no login (its `data`), and `allow_console` was ticked under that."""
         host = socket.gethostname()
         card, no_card = net_devices.join_card(self, card, uuid)
         label, home = ssid or uuid, self.network_supported() and card in ("", net_devices.wifi_card(self))
         if no_card:
             return ActionResult(False, f"Cannot join '{label}': {no_card}")
         if not apply:
+            named = ap_network.without_login(self) if allow_console else []
             details = [
                 f"  [warn] this box's AP goes DOWN the moment it joins '{label}' — your "
                 "session ends",
@@ -502,18 +505,17 @@ class NetworkOpsMixin:
                 "asks your router for its local DNS name during the join (works on most "
                 "home routers, whatever their domain) — the exact phone address appears "
                 "in the join outcome on this panel, with the plain IP as the fallback",
-                ("  [console] allowed from the joined network automatically — the nginx "
-                 "allowlist and your client certificate stay the gate"
-                 if allow_console else
-                 "  [console] NOT allowed from the joined network (checkbox off) — SSH "
-                 "port 22 stays reachable; the AP returns if the join fails"),
-                *(ap_network.no_certificate(self) if allow_console else ()),
+                *([] if named else ["  [console] allowed from the joined network automatically — the nginx allowlist and "
+                                    "your client certificate stay the gate"] if allow_console else
+                  ["  [console] NOT allowed from the joined network (checkbox off) — SSH port 22 stays reachable; the AP "
+                   "returns if the join fails"]),
                 "  [self-heal] wrong password / network gone -> the box is back as its "
                 "own AP within about a minute",
             ]
+            if not home:
+                details = ap_switch.join_details(self, label, bool(ssid), details[2], allow_console, named, card)
             return ActionResult(True, f"Join Wi-Fi network '{label}'{f' on the Wi-Fi card {card}' if card else ''}?",
-                                data={"own_ap": home, "card": card},
-                                details=details if home else ap_switch.join_details(self, label, bool(ssid), details[2], allow_console, card))
+                                data={"own_ap": home, "card": card, "without_login": named}, details=details)
         if "connect" not in ap_switch.actions(self):
             return ActionResult(False, "network controls are not available on this box")
         if not self._network_authorized():
@@ -526,9 +528,8 @@ class NetworkOpsMixin:
                                 details=["  install the authorization, then retry:",
                                          *(f"    {ln}" for ln in fix.splitlines())])
         # Joining drops the AP: if the firewall is not live-verified for the current console
-        # intent, the console would be unreachable on the new network (SSH-only). Refuse BEFORE
-        # dropping the AP; the gate names the exact command. Checkbox-off joins skip this (the
-        # operator explicitly accepted an SSH-only box).
+        # intent, the console would be unreachable on the new network. Refuse BEFORE dropping the AP;
+        # the gate names the exact command. Checkbox-off joins skip this (an SSH-only box, accepted).
         if allow_console:
             allowed, gate_msg, gate_cmds = self._net_console_gate()
             if not allowed:
@@ -574,7 +575,7 @@ class NetworkOpsMixin:
                 return ActionResult(False, msg)
 
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
-                                       "made": created, "card": card}, psk)
+                                       "without_login": bool(allow_console and without_login), "made": created, "card": card}, psk)
             if why:
                 return _fail(f"Cannot join: {why} — nothing was changed")
             self._net_view_invalidate()
@@ -646,12 +647,9 @@ class NetworkOpsMixin:
         time.sleep(max(0.0, delay))
         deadline = time.monotonic() + self.NET_HELPER_BUDGET_S
         marker = self._net_pending_path()
-        # The gate must REQUIRE a record that this helper OWNS — op_id
-        # AND uuid must both match (absence is a refusal, never a pass) — and it
-        # must be FRESH and CURRENT-BOOT, checked HERE (never via _net_pending_blocked,
-        # which PRUNES stale records and passes — a revived helper past the TTL must not
-        # act). Every option, including the secrets-file path, comes from the record —
-        # never from argv. A helper that does not own a fresh record touches NOTHING.
+        # The gate must REQUIRE a record that this helper OWNS (op_id AND uuid match), FRESH and of the
+        # CURRENT BOOT, checked HERE: _net_pending_blocked PRUNES stale records and passes. Every option,
+        # including the secrets-file path, comes from the record, never from argv. Else it touches NOTHING.
         try:
             rec = json.loads(runtime_fs.read_text_regular(self._paths, marker,
                                                           max_bytes=4096) or "")
@@ -672,15 +670,14 @@ class NetworkOpsMixin:
                 or isinstance(up0, bool) or not isinstance(up0, (int, float))
                 or not (0.0 <= now_up - float(up0) < self.NET_PENDING_TTL_S)):
             return 1                          # stale / other-boot / malformed: never act
-        # The record is the only source of pwfile and allow_console, so its shape is
-        # validated strictly — no coercion (bool("false") is True), no record-supplied
-        # secrets path (it rides nmcli and gets unlinked; only the canonical per-op path
-        # this service itself writes is acceptable), and only the two known ops.
+        # Its shape is validated strictly: no coercion (bool("false") is True), no secrets path but the per-op
+        # one this service writes (it gets unlinked). No `without_login` (an older record) = no.
         op, own = rec.get("op"), rec.get("ssid") == self.HOTSPOT_PROFILE
-        allow_console = rec.get("allow_console")
+        allow_console, without_login = rec.get("allow_console"), rec.get("without_login", False)
         pwfile = rec.get("pwfile", "")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
         if (op not in ("connect", "ap", "off", "remove") or not isinstance(allow_console, bool)
+                or not isinstance(without_login, bool) or (without_login and not allow_console)
                 or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
                 or (op in ("off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
                 or (op == "ap" and not own and (allow_console or pwfile))):
@@ -703,7 +700,7 @@ class NetworkOpsMixin:
                 rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
                                       made=own and rec.get("made") is True)
                 if rc == 0 and allow_console:
-                    self._net_open_console(outcome)
+                    self._net_open_console(outcome, without_login)
                 return rc
             if op in ("off", "remove"):
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
@@ -765,7 +762,7 @@ class NetworkOpsMixin:
             except Exception:
                 pass
             if allow_console:
-                self._net_open_console(outcome)
+                self._net_open_console(outcome, without_login)
             return 0
         except Exception as exc:  # a detached helper must never die silently
             outcome["error"] = f"finalize failed: {exc}"
@@ -785,25 +782,31 @@ class NetworkOpsMixin:
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
             _lockstack.close()
 
-    def _net_open_console(self, outcome: dict) -> None:
+    def _net_open_console(self, outcome: dict, without_login: bool) -> None:
         """Open the console to the network `outcome` names, and say there what came of it."""
         host = socket.gethostname()
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(outcome["cidr"], ip=outcome["address"].split("/")[0],
-                                                               extra_dns=names)
+                                                               extra_dns=names, without_login=without_login)
+        outcome["without_login"] = ap_network.without_login(self, outcome["cidr"])      # as saved now
         outcome["console"] = state               # applied | pending | refused | error
         outcome["console_detail"] = msg
         if state == "pending" and pending_cmd:
             outcome["firewall_cmd"] = pending_cmd
 
-    def _net_exposure(self, cfg, cidr: str) -> tuple[list, list]:
-        """(the console's allowed networks with `cidr` added, what forbids opening the console `cfg` to them)."""
+    def _net_exposure(self, cfg, cidr: str, without_login: bool = False) -> tuple[list, list]:
+        """(the console's allowed networks with `cidr` added, what forbids opening the console `cfg` to them). One that is
+        open to every network already stays as it is. `without_login`: the red question was answered with yes, which
+        stands for the strong phrase here, except for a public range."""
         from . import webserver as _ws
         from .config import WebserverConfig
+        if cfg.remote_exposed and _ws.cidr_set_is_public(cfg.allowed_cidrs):
+            return list(cfg.allowed_cidrs), []
         union = list(dict.fromkeys([*cfg.allowed_cidrs, cidr]))
         plan = _ws.plan_exposure(WebserverConfig(bind="0.0.0.0", port=cfg.port, scheme=cfg.scheme, remote_exposed=True,
                                                  access_mode=cfg.access_mode, allowed_cidrs=tuple(union)))
-        return union, self._exposure_missing(plan, confirm=True, confirm_public=False, cidr_flag="(console checkbox)")
+        return union, self._exposure_missing(plan, confirm=True, confirm_public=without_login and not plan["public"],
+                                             cidr_flag="(console checkbox)")
 
     def _net_console_gate(self) -> tuple[bool, str, list]:
         """The firewall's (allowed, message, commands) for the console on a network the box is about to be reached from."""
@@ -815,21 +818,18 @@ class NetworkOpsMixin:
             return False, f"firewall state unverifiable ({exc})", []
 
     def _network_extend_console(self, cidr: str, ip: str = "",
-                                extra_dns=()) -> tuple[bool, str, str]:
-        """(applied, pending_sudo_cmd, message). Phase 1 under the RAW config lock: fresh
-        load -> union (CIDRs AND the joined address/names as certificate SANs —
-        so a phone reaching the box by LAN IP or router name finds a matching SAN) -> exposure
-        gate -> save via the lock-aware
-        `hold_lock=False` save (neither `_config_stable` nor a re-acquiring save — they
-        would self-contend). Between phases: reissue the server certificate for the new
-        SANs (fail-soft). Phase 2 OUTSIDE any lock: `webserver_apply()`, which serves the
-        fresh cert and fails closed at the firewall gate while the firewall is not verified for
-        the current intent."""
+                                extra_dns=(), without_login: bool = False) -> tuple[bool, str, str]:
+        """(applied, pending_sudo_cmd, message). Phase 1 under the RAW config lock: fresh load -> union
+        (CIDRs, and the joined address/names as certificate SANs, so that a phone finds the name it used)
+        -> exposure gate -> save with `hold_lock=False` (a re-acquiring save would self-contend). Between
+        phases: reissue the server certificate (fail-soft). Phase 2 OUTSIDE any lock: `webserver_apply()`,
+        which fails closed at the firewall gate while the firewall is not verified for the current intent.
+        A `no-auth` listener gets the network only with `without_login` (`_net_exposure`)."""
         from . import config as _config
         try:
             with _config.config_lock(self._paths):
                 cfg = _config.load_config(self._paths).webserver
-                union, missing = self._net_exposure(cfg, cidr)
+                union, missing = self._net_exposure(cfg, cidr, without_login)
                 ip_sans = list(dict.fromkeys([*cfg.ip_sans, *( [ip] if ip else [] )]))
                 dns_sans = list(dict.fromkeys([*cfg.dns_sans,
                                                *(d for d in extra_dns if d)]))
@@ -843,11 +843,11 @@ class NetworkOpsMixin:
                                               allowed_cidrs=union, ip_sans=ip_sans,
                                               dns_sans=dns_sans, hold_lock=False)
                 # The STACK PROXIES carry their OWN allowlists: without the joined CIDR each would
-                # answer 403 there. One with access `no-auth` keeps the networks it
-                # has (`ap_network.no_certificate`). Under the same held lock.
+                # answer 403 there. Under the same held lock.
                 full = _config.load_config(self._paths)
                 for sid, swc in (full.stackweb or {}).items():
-                    if swc.enabled and swc.remote and swc.access_mode != "no-auth" and cidr not in swc.allowed_cidrs:
+                    if (swc.enabled and swc.remote and (without_login or swc.access_mode != "no-auth")
+                            and cidr not in swc.allowed_cidrs):
                         _config.save_stackweb_config(
                             self._paths, sid,
                             allowed_cidrs=list(dict.fromkeys([*swc.allowed_cidrs, cidr])),
@@ -934,11 +934,11 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
-                       card: str = "") -> ActionResult:
+                       without_login: bool = False, card: str = "") -> ActionResult:
         """Switch the access point on (operator ruling: client mode needs a way home), or restart the running one on the set
         subnet. A switch to `lhpc-ap` clears a preferred network of its card first, else the watchdog would join it again
         within the retry interval. The other arguments are for the panel's own access point. Respond-first, as a join."""
-        return ap_switch.switch_on(self, ssid, psk, allow_console, card) if apply else ap_switch.question(self)
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self)
 
     @invalidates_snapshot
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, at_box: bool = False) -> ActionResult:

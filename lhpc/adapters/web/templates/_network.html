@@ -3,6 +3,11 @@
    show on a box with the lhpc-ap profile (`nv.home`), the access point's also where the card can be one. The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
+{# With something open without a login, the tick stands on the next page, beside the names. #}
+{% macro console_tick(later, class='') -%}
+{% if later %}<input type="hidden" name="allow_console" value="1">{% else %}<label{% if class %} class="{{ class }}"{% endif %}><input type="checkbox" name="allow_console" value="1" checked
+  aria-label="Allow console from the joined network"> allow console from that network</label>{% endif %}
+{%- endmacro %}
 {% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
 {% set cards = nv.devices|default([])|selectattr('kind', 'equalto', 'wifi')|list %}
 {% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
@@ -88,6 +93,9 @@
           {% endif %}
           {% if nv.outcome.console in ('refused', 'error') %}
             Console NOT extended: {{ nv.outcome.console_detail }}
+          {% endif %}
+          {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
+            {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
           {% if nv.outcome.console == 'off' and not (ap_start or ended) %}Console not opened to that network (checkbox was off).{% endif %}
         {% endif %}
@@ -229,9 +237,7 @@
             {% if join_cards|length > 1 %}<label for="network-join-card">Wi-Fi card</label>{{ join_card('network-join-card') }}{% endif %}
             <label for="network-join-ssid">Network name</label>
             <input type="text" name="ssid" id="network-join-ssid" autocomplete="off" required>
-            <label class="wide"><input type="checkbox" name="allow_console" value="1" checked
-                          aria-label="Allow console from the joined network">
-              allow console from that network</label>
+            {{ console_tick(nv.without_login, 'wide') }}
           </div>
         </form>
         {% if not can_scan %}<p class="muted">Scanning works while the access point is off. Type the name.</p>{% endif %}
@@ -254,9 +260,7 @@
                   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                   <input type="hidden" name="ssid" value="{{ s.ssid }}">
                   {% if join_cards|length > 1 %}{{ join_card('network-join-card-' ~ slot_key(s.ssid), 'Wi-Fi card for ' ~ s.ssid) }}{% endif %}
-                  <label><input type="checkbox" name="allow_console" value="1" checked
-                                aria-label="Allow console from the joined network">
-                    allow console from that network</label>
+                  {{ console_tick(nv.without_login) }}
                   <button type="submit" class="act" name="_slot" value="slot-net-scan-{{ slot_key(s.ssid) }}">Join…</button>
                 </form>
                 {{ result_slot('slot-net-scan-' ~ slot_key(s.ssid)) }}

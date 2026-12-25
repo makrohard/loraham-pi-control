@@ -43,8 +43,7 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
   records the outcome the panel shows. The password reaches NetworkManager through a 0600 file
   (never argv, logs or state); NM stores it root-owned. Profiles are identified by NM UUID.
 - **Allow console from that network** (checkbox, default on): the helper adds the joined subnet
-  to the allow-list of the console and of every remote stack page that asks for a client certificate
-  (one with access `no-auth` keeps its networks; the question names it), and the joined
+  to the allow-list of the console and of every remote stack page, and the joined
   address and names to the server certificate (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
   firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
   for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
@@ -53,6 +52,11 @@ too, but not **Prefer**. The actions need `nmcli` and the polkit rule `bootstrap
   blocked by an unverified firewall is refused *before* the AP drops. With the checkbox off the
   console is not allowed from there; SSH and the other switched-on
   [open ports](firewall.md#open-ports) still are, as far as their From allows.
+- **Something open without a login.** When the console or a remote stack page has access `no-auth` (`http` always has),
+  the checkbox moves to the confirm page, off at first, into a red box that names what everybody in that Wi-Fi could
+  open. Ticked, all of it is opened there, without the Webserver page's confirm phrase; not ticked, nothing is. The join
+  is never refused for the missing login. **Reconnect** shows neither box nor checkbox, and opens nothing new. Graywolf
+  and openHop's dashboard still ask for their own password.
 - **AP fallback.** Client profiles are created `autoconnect no`, so after a reboot the box is
   its AP again; a lost WLAN brings the AP back within seconds, a failed join (wrong password,
   network gone) within about a minute. On a joined network, the console uses the configured
@@ -82,7 +86,8 @@ network that connects automatically still does. If the first start fails, the pr
 - When the card carries the box's only connection, a red warning says so first. The switch cuts that connection, and
   nothing switches back by itself. After a restart the box joins it again if that network connects automatically.
 - **allow console from the access point** adds its network to the console's Allowed CIDRs, as after a **Join**. Without
-  the tick, the console may be reachable only at the box itself.
+  the tick, the console may be reachable only at the box itself. When something has no login, a red box around the tick
+  names it, as for a **Join**; here the tick is on at first.
 - **Switch access point off** ends it, and the box joins its usual Wi-Fi by itself if that connects automatically.
   **Remove access point** also deletes its name and password, takes its network out of the Allowed CIDRs of the console
   and of the stack pages, and switches the firewall's AP rules for it off. A page that let only this network in goes
