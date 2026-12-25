@@ -1217,7 +1217,7 @@ def test_an_ap_that_runs_outside_the_firewalls_subnet_is_named(tmp_path, monkeyp
     cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=fw_cidr)
     svc._invalidate_config()
     said = [line for line in svc.doctor().details if "restart the AP" in line]
-    assert len(said) == named and all(w in line for line in said for w in (OLD, NEW, "lhpc network --ap on"))
+    assert len(said) == named and all(w in line for line in said for w in (OLD, NEW, "lhpc network --ap start"))
     gap = svc.ap_firewall_gap()
     assert (gap is not None) is named and not (gap or {}).get("commands")
 

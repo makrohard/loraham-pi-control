@@ -166,7 +166,7 @@ def _bring_to_the_ap(svc) -> str:
     """The stored subnet on its way to the box's Wi-Fi, in words."""
     waits, act = follow_subnet(svc), svc._nm_active()
     if due := restart_due(svc, act):                        # one that runs keeps its own until it is started again
-        return f"the box's Wi-Fi stays on {due['old']} until you restart the AP: `lhpc network --ap on`, or the Network panel"
+        return f"the box's Wi-Fi stays on {due['old']} until you restart the AP: `lhpc network --ap start`, or the Network panel"
     if act.get("name") == _name(svc):
         return ("the box's Wi-Fi already runs on it" if act.get("address") else
                 "the address that the box's Wi-Fi has now is not known: look at the Network panel in a minute")
@@ -347,7 +347,7 @@ def restart_gap(svc, iface: str, cidr: str) -> dict | None:
         return None
     return {"interface": iface, "cidr": cidr, "saved": True, "live": True, "commands": [],
             "line": f"the box's Wi-Fi still runs on {due['old']}, but the firewall's AP rules are for {cidr}: AP clients get "
-                    "no DHCP/DNS until you restart the AP: `lhpc network --ap on`, or the Network panel"}
+                    "no DHCP/DNS until you restart the AP: `lhpc network --ap start`, or the Network panel"}
 
 
 def firewall_subnet(svc, on_profile: str) -> str:
