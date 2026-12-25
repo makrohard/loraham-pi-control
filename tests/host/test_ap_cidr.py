@@ -1136,6 +1136,17 @@ def test_the_network_panel_shows_the_subnet_at_once_after_the_apply(tmp_path, mo
     assert svc.network_view()["ap_cidr"] == ("10.43.0.0/24" if firewall_follows else TODAY)
 
 
+def test_a_range_the_firewall_cannot_follow_for_a_broken_stack_file_is_not_kept(tmp_path, monkeypatch):
+    svc, _, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)
+    cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr=TODAY)
+    (tmp_path / "config" / "stacks" / "reticulum.toml").write_text("this is no TOML")
+    svc._invalidate_config()
+    res = svc.network_set_ap_cidr("10.43.0.0/24", _phrase(svc))
+    assert not res.ok and res.summary.startswith("Not changed: ") and "reticulum.toml" in res.summary
+    cfg = cfgmod.load_config(svc._paths)
+    assert (cfg.network.ap_cidr, cfg.firewall.ap_cidr) == (TODAY, TODAY)
+
+
 _CLI_NM: list = []
 
 

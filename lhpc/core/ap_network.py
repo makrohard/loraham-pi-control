@@ -104,7 +104,10 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     fw = svc.config().firewall
     details, live = [f"  [setting] network.ap_cidr = {stored}"], False
     if fw.ap_cidr and fw.ap_cidr == previous:
-        res = svc.firewall_configure(ap_enabled=fw.ap_enabled, ap_interface=fw.ap_interface, ap_cidr=stored)
+        try:
+            res = svc.firewall_configure(ap_enabled=fw.ap_enabled, ap_interface=fw.ap_interface, ap_cidr=stored)
+        except cfgmod.ConfigError as exc:       # a stack's settings file that does not read
+            res = ActionResult(False, str(exc))
         svc._invalidate_config()
         if not res.ok:                          # the setting goes back, so the two never disagree
             try:
