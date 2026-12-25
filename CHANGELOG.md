@@ -75,7 +75,8 @@
   that network in
 - Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
 - **Use recommended settings** (firewall) no longer cuts devices off from the box's own access point: its rules stay on
-- The REVERT line that `bootstrap-deps.sh` prints for Wi-Fi power-save brings it back: it also names the connection
+- The REVERT line that `bootstrap-deps.sh` prints for Wi-Fi power-save brings it back: it also names the connection, and
+  works when its file is gone already. When only the connection could be changed, it no longer says "UNCHANGED"
 - An update from source cut off while it deletes the old version: the next install, update or build finishes that,
   instead of refusing for every stack until you delete two things by hand
 - `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
