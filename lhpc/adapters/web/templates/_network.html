@@ -20,11 +20,11 @@
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <span class="bandswitch" role="group" aria-label="Access point">
           <button type="submit" name="_slot" value="slot-net-ap" aria-label="Access point on"{% if ap_is_on %} class="sel" aria-pressed="true" disabled{% endif %}>On</button>
-          <button type="submit" name="_slot" value="slot-net-off" aria-label="Access point off"{% if not ap_is_on %} class="sel" aria-pressed="true" disabled{% else %} formaction="{{ url_for('network_action', op='ap-off') }}"{% endif %}>Off</button>
+          <button type="submit" name="_slot" value="slot-net-off" aria-label="Access point off"{% if not (ap_is_on or nv.ap_gone) %} class="sel" aria-pressed="true" disabled{% else %} formaction="{{ url_for('network_action', op='ap-off') }}"{% endif %}>Off</button>
         </span>
       </form>
     {% endif %}
-    <span>{% if nv.mode == 'ap' %}<strong>Running</strong>{% elif nv.ap_auto %}<strong>Waiting</strong>{% elif nv.ap %}Off{% else %}Off · not set up yet{% endif %}
+    <span>{% if nv.mode == 'ap' %}<strong>Running</strong>{% elif nv.ap_auto %}<strong>Waiting</strong>{% elif nv.ap_gone %}On, but its Wi-Fi card is not there{% elif nv.ap %}Off{% else %}Off · not set up yet{% endif %}
       {%- if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}
       {%- if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{{ ' · ' ~ nv.active.device if cards|length > 1 }}{% endif %}</span>
   </div>
@@ -52,7 +52,7 @@
     {% elif nv.mode != 'ap' %}<span class="pill pill-warn">offline</span>{% endif %}
     {% if nv.mode == 'ap' %}<span class="pill pill-ok">AP running</span>
     {% elif nv.can == 'none' and not nv.home %}<span class="pill pill-off">no Wi-Fi</span>
-    {% else %}<span class="pill pill-off">{{ 'AP on, waiting' if nv.ap and nv.ap_auto else 'AP off' }}</span>{% endif %}
+    {% else %}<span class="pill pill-off">{{ 'AP on, waiting' if nv.ap and nv.ap_auto else 'AP on, no card' if nv.ap_gone else 'AP off' }}</span>{% endif %}
     {% if needs_right and not nv.authorized %}<span class="pill pill-warn">not authorized</span>{% endif %}
     {% if nv.pending %}<span class="pill pill-warn">working…</span>{% endif %}
   </summary>

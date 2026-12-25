@@ -1965,6 +1965,13 @@ def test_the_command_says_what_stands_in_the_way(cli):
         assert rc == 1 and "49-lhpc-network.rules" in out and not cli.asked()
 
 
+def test_the_command_says_that_the_card_of_a_switched_on_access_point_is_not_there(cli):
+    _put(cli, runs=False)
+    cli.nm.profiles[HOTSPOT]["connection.interface-name"] = "wlan9"
+    rc, out = cli.run()
+    assert rc == 0 and "on · name shack-pc, but its Wi-Fi card is not there" in out
+
+
 def test_the_command_says_a_running_access_point_is_on_whatever_its_card_reports(cli):
     _made(cli.svc, cli.nm)
     cli.nm.can_ap = "no"

@@ -127,7 +127,7 @@ def _ops(seg):
     ({**HOTSPOT, "ap_auto": True}, "Waiting · name shack-pc Starts by itself when no network", ["ap", "ap-cidr", "ap-on", "ap-remove", "connect", "scan", "ap-off"],
      ["Start it now…"]),
     ({**HOTSPOT}, "Off · name shack-pc Stays off", ["ap-cidr", "ap-on", "ap-remove", "connect", "scan"], []),
-    ({**HOTSPOT, "ap_gone": True}, "and it starts only on that one. On moves it to a card that is there.", ["ap-cidr", "ap-on", "ap-remove", "connect", "scan"], []),
+    ({**HOTSPOT, "ap_gone": True}, "On, but its Wi-Fi card is not there · name shack-pc", ["ap-cidr", "ap-on", "ap-remove", "connect", "scan", "ap-off"], []),
     ({**HOTSPOT, "mode": "ap", "active": {"name": "lhpc-hotspot", "device": "wlan0", "address": "10.42.0.1/24"}},
      "Running · name shack-pc · 10.42.0.1/24", ["ap-cidr", "ap-on", "ap-remove", "connect", "ap-off"], []),
     ({**HOTSPOT, "mode": "ap", "ap_restart": {"old": "10.42.0.0/24", "new": "10.43.0.0/24"}},
@@ -137,9 +137,12 @@ def test_a_pc_whose_card_can_be_an_access_point_offers_it(panel, csrf, over, say
     seg = panel(_view(devices=[_row("wifi", "wlan0")], **over))
     assert says in " ".join(seg.within(seg.by_id("network-ap")).text.split())
     assert _ops(seg) == forms and set(forms) <= ap_switch.actions(panel.svc)                 # every button is answered
-    is_on = "ap-off" in forms                                    # of the switch's two sides, only the other one can be pressed
+    off = "ap-off" in forms                                      # of the switch's two sides, only the other one can be pressed
+    is_on = off and not over.get("ap_gone")                      # but both when its card is gone: On moves it to another one
     assert [(b.text, b.has_attr("disabled"), b["aria-pressed"]) for b in seg.within(seg.by_id("network-ap")).find("button")][:2] == [
-        ("On", is_on, "true" if is_on else None), ("Off", not is_on, None if is_on else "true")]
+        ("On", is_on, "true" if is_on else None), ("Off", not off, None if off else "true")]
+    if over.get("ap_gone"):
+        assert "On moves it to a card that is there." in seg.text and "AP on, no card" in seg.text and "AP off" not in seg.text
     assert [b.text for b in seg.find("button", value="slot-net-ap")][1:] == button
     if not over:
         assert panel.client.post("/network/look", data={"_csrf": csrf(panel.client)}).status_code == 404

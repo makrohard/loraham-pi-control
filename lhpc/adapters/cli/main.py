@@ -370,6 +370,7 @@ def _network_status(svc) -> int:
     print("  Access point: " + (
         f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
         f"on{named} · waiting: it starts when no network with Auto-join can be joined" if view["ap_auto"] else
+        f"on{named}, but its Wi-Fi card is not there" if view["ap_gone"] else
         f"off{named}" if view["ap"] else
         f"not possible: {NOT_POSSIBLE[view['can']]}" if view["can"] in NOT_POSSIBLE else
         "off, not set up yet: the Network panel asks for its name and password"))
