@@ -808,10 +808,14 @@ def test_a_stored_network_is_not_called_gone_when_networkmanager_does_not_list_t
     assert not res.ok and res.data == {"reason": "wifi-state-unread"} and "did not list" in res.summary and nm.did("modify", "delete", "edit") == []
 
 
-def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc):
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+@pytest.mark.parametrize("mute", ["active", "profiles"])
+def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc, mute, home):
     svc, nm, _ = pc
-    _made(svc, nm)
-    nm.mute = {"active"}
+    _home_box(nm) if home else _made(svc, nm)
+    svc._net_cap_cache = None
+    assert svc._ap_profile()                                               # the page that has the button was read before
+    nm.mute = {mute}
     res = svc.network_look_now(ask=True)
     assert not res.ok and res.data == {"reason": "wifi-state-unread"}
 

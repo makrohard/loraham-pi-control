@@ -159,8 +159,9 @@ def look_now(svc, ask: bool) -> ActionResult:
     if err:
         return ActionResult(False, f"Cannot look for your networks: {err}")
     with stack:
-        conns = svc._nm_connections()
         from . import ap_network  # it imports this module
+        if (conns := net_devices.connections(svc)) is None:
+            return ap_network.unlisted_refusal("look for your networks")
         ap, act = net_devices.ap_profile(svc, conns), ap_network.active(svc)
         if act is None:
             return ap_network.unread_refusal("look for your networks")
