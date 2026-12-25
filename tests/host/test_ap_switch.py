@@ -40,6 +40,7 @@ HOME, HOTSPOT = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222
 CLUB = "33333333-3333-3333-3333-333333333333"
 ACTIONS = ControllerService._NET_ACTIONS
 RANK, AUTO, USED = "connection.autoconnect-priority", "connection.autoconnect", "connection.timestamp"
+FLAGS = "802-11-wireless-security.psk-flags"                                    # nmcli leaves it out for an open network
 NOBODY, SOMEBODY = (0, ""), (0, "Station aa:bb:cc:dd:ee:ff (on wlp2s0)\n")      # iw: who is on the access point
 
 
@@ -126,11 +127,12 @@ class _Pc:
             case ["-t", "-f", _, "connection", "show", "--active"]:
                 return 0, "".join(f"{u}:{self.profiles[u]['connection.id']}:802-11-wireless:{c}\n"
                                   for c, u in self.where.items() if u)
-            case ["-t", "-f", "connection.uuid,connection.interface-name,connection.timestamp", "connection", "show", *uuids]:
+            case ["-t", "-f", fields, "connection", "show", *uuids] if fields.startswith("connection.uuid,connection.interface-name,"):
                 gone = self.silent in uuids or any(u not in self.profiles for u in uuids)
                 return 10 if gone else 0, "\n".join(f"connection.uuid:{u}\nconnection.interface-name:"
                                                     f"{self.profiles[u].get('connection.interface-name', '')}\n"
                                                     f"connection.timestamp:{self.profiles[u].get('connection.timestamp', '0')}\n"
+                                                    + "".join(f"{k}:{v}\n" for k, v in self.profiles[u].items() if k == FLAGS and k in fields)
                                                     for u in uuids if u in self.profiles)
             case ["-t", "-f", fields, "connection", "show", *_] if fields.startswith("connection.uuid,connection.permissions,") and "details" in self.mute:
                 return 8, ""
@@ -2874,6 +2876,16 @@ def test_after_a_failed_try_networkmanager_chooses_and_only_when_it_finds_nothin
     nm.profiles[HOME][USED] = "20"
     nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes", USED: "10"}
     assert _minute(svc, nm, 800) == started and nm.on == ends_on
+
+
+@pytest.mark.parametrize("flags, looks", [("0", True), ("1", True), ("2", False), ("4", False)],
+                         ids=["stored", "in a keyring", "asked at every join", "not required"])
+def test_a_look_is_not_for_a_network_that_asks_for_its_password_at_every_join(pc, flags, looks):
+    svc, nm, _ = pc
+    _away(svc, nm)
+    nm.profiles[HOME][FLAGS] = flags
+    assert svc.network_look_now(ask=True).ok is looks
+    assert _minute(svc, nm, 800) == [HOME] * looks
 
 
 @pytest.mark.parametrize("home, club, first", [(("0", "10"), ("0", "20"), CLUB), (("0", "20"), ("0", "10"), HOME),

@@ -74,7 +74,7 @@ def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireles
     return {
         "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show": (0, conns, ""),
         "connection show --active": (0, active, ""),
-        "connection.uuid,connection.interface-name,connection.timestamp connection show": (0, _DETAILS, ""),
+        "connection.uuid,connection.interface-name,connection.timestamp,802-11-wireless-security.psk-flags connection show": (0, _DETAILS, ""),
         "general permissions": (0, perms, ""),
         "IP4.ADDRESS device show": (0, addr, ""),
         "station dump": (0, "", ""),                   # idle AP: no associated station

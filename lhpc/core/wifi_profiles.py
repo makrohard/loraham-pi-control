@@ -9,9 +9,9 @@ from . import ap_network, ap_switch, net_devices
 from .service_base import ActionResult
 
 _SECURITY = "802-11-wireless-security"
-_FLAGS = f"{_SECURITY}.psk-flags"
+FLAGS = f"{_SECURITY}.psk-flags"
 _PASSWORD = re.compile(r"[!-~][ -~]{6,61}[!-~]|[0-9A-Fa-f]{64}")
-_KEPT = {"0": "system", "1": "keyring", "2": "asked", "4": "asked"}      # NetworkManager's flags; 4: not required
+KEPT = {"0": "system", "1": "keyring", "2": "asked", "4": "asked"}      # NetworkManager's flags; 4: not required
 
 
 def wifi_details(svc, uuids: list) -> dict[str, dict]:
@@ -21,17 +21,17 @@ def wifi_details(svc, uuids: list) -> dict[str, dict]:
     for a network of the whole box. `card`: the device it is bound to, "" for any."""
     if not uuids:
         return {}
-    fields = f"connection.uuid,connection.permissions,connection.interface-name,{_SECURITY}.key-mgmt,{_FLAGS}"
+    fields = f"connection.uuid,connection.permissions,connection.interface-name,{_SECURITY}.key-mgmt,{FLAGS}"
     _rc, out, _err = svc._nmcli(["-t", "-f", fields, "connection", "show", *uuids])
     found: dict[str, dict] = {}
     for block in out.split("\n\n"):
         got = {name: value for name, *rest in map(svc._nm_split, block.splitlines()) for value in [":".join(rest)]}
-        key, flags = got.get(f"{_SECURITY}.key-mgmt", ""), got.get(_FLAGS, "").split(" ")[0]
+        key, flags = got.get(f"{_SECURITY}.key-mgmt", ""), got.get(FLAGS, "").split(" ")[0]
         if uuid := got.get("connection.uuid", ""):
             found[uuid] = {"flags": flags, "card": got.get("connection.interface-name", ""),
                            "user": got.get("connection.permissions", "").removeprefix("user:").split(":")[0],
                            "password": "none" if key in ("", "owe") else
-                           _KEPT.get(flags, "other") if key in ("wpa-psk", "sae") else "other"}
+                           KEPT.get(flags, "other") if key in ("wpa-psk", "sae") else "other"}
     return found
 
 
@@ -86,12 +86,12 @@ def set_password(svc, uuid: str, psk: str) -> ActionResult:
             return ActionResult(False, f"'{name}' has no Wi-Fi password to change here: {why}")
         # The editor keeps a password that belongs to a keyring out of the system, so the flags change first.
         moved = got["flags"] != "0"
-        if moved and svc._nmcli(["connection", "modify", uuid, _FLAGS, "0"])[0] != 0:
+        if moved and svc._nmcli(["connection", "modify", uuid, FLAGS, "0"])[0] != 0:
             return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager refused it")
         stored = ap_network.store_password(svc, uuid, psk)
         svc._net_view_invalidate()
         if stored:
             return ActionResult(True, f"The password of '{name}' is changed. The box uses it at the next join")
-        back = not moved or svc._nmcli(["connection", "modify", uuid, _FLAGS, got["flags"]])[0] == 0
+        back = not moved or svc._nmcli(["connection", "modify", uuid, FLAGS, got["flags"]])[0] == 0
     return ActionResult(False, f"The password of '{name}' was not changed: NetworkManager did not store it" + (
         "" if back else ". The network has no password now: enter it again"))
