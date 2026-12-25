@@ -489,8 +489,8 @@ def _off_question(svc, view: dict, remove: bool, on: bool) -> ActionResult:
         details.append(f"  [warn] {gone}")
     if remove:
         details.append("  [remove] its name and password are deleted, its network is taken out of the Allowed CIDRs of the "
-                       "console and of the stack pages (a wider entry stays, and so does an address range it had before: take that "
-                       "out by hand), and the firewall's AP rules for it are switched off")
+                       "console and of the stack pages (a wider entry stays, and so does its own while another connection of "
+                       "the box is in that network; an address range it had before stays too: take that out by hand), and the firewall's AP rules for it are switched off")
     else:
         details.append("  [note] it is on again after a restart" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")

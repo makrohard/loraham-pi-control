@@ -3523,3 +3523,10 @@ def test_a_look_that_loses_the_access_point_says_so(pc, ap_comes):
     svc._system.fs.files["/proc/uptime"] = "701 0.0\n"
     ok, said = svc._network_watch_tick()
     assert ok and "no network could be joined" in said and ("did not start again" in said) is not ap_comes, said
+
+
+def test_remove_says_when_its_own_range_stays(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    said = "\n".join(svc.network_ap_off(remove=True).details)
+    assert "its own while another connection of the box is in that network" in said
