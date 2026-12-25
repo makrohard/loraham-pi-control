@@ -144,7 +144,7 @@ def read(svc, card: str = "") -> dict:
         link = fs.read_text(f"{_SYS}/{dev}/carrier", 8).strip()
         # A device inside a bridge or bond has its address there, also while its own cable is out.
         # The kernel keeps the fixed address of a port whose cable is out: nobody reaches the box there.
-        address = "" if kind == "cable" and link == "0" else addresses.get(dev, "") or (
+        address = "" if kind in ("cable", "usb") and link == "0" else addresses.get(dev, "") or (
             addresses.get(fs.readlink(f"{_SYS}/{dev}/master").rpartition("/")[2], "") if link == "1" else "")
         if kind not in ("cable", "wifi") and not address and not (kind in ("modem", "usb") and link == "1"):
             continue

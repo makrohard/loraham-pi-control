@@ -80,12 +80,13 @@ def test_an_unplugged_port_inside_a_bridge_does_not_carry_the_bridges_address(tm
     assert got["uplink"]["device"] == "eth1"
 
 
-@pytest.mark.parametrize("carrier, address", [("0", ""), ("1", "192.168.1.9/24")], ids=["cable out", "cable in"])
-def test_a_port_that_keeps_its_address_without_its_cable_is_no_connection(tmp_path, carrier, address):
-    svc, _ = _box(tmp_path, {"eth0": {**PORT, "carrier": carrier}}, addresses=[("eth0", "192.168.1.9/24")])
+@pytest.mark.parametrize("dev, rows_without_cable", [("eth0", [("eth0", "")]), ("usb0", [])], ids=["a port", "the box's USB port"])
+@pytest.mark.parametrize("plugged", [False, True], ids=["cable out", "cable in"])
+def test_a_port_that_keeps_its_address_without_its_cable_is_no_connection(tmp_path, dev, rows_without_cable, plugged):
+    svc, _ = _box(tmp_path, {dev: {**PORT, "carrier": str(int(plugged))}}, addresses=[(dev, "192.168.1.9/24")])
     got = net_devices.read(svc)
-    assert [(r["device"], r["address"]) for r in got["devices"]] == [("eth0", address)]
-    assert (got["uplink"] is not None) == net_devices.connects(got["devices"][0]) == bool(address)
+    assert [(r["device"], r["address"]) for r in got["devices"]] == ([(dev, "192.168.1.9/24")] if plugged else rows_without_cable)
+    assert (got["uplink"] is not None) == any(map(net_devices.connects, got["devices"])) == plugged
 
 
 @pytest.mark.parametrize("devices, addresses, uplink", [
