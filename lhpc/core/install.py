@@ -1086,7 +1086,8 @@ class Installer:
     # candidate/prior naming patterns. An invalid journal is RETAINED, never
     # followed or deleted blindly, and blocks source changes (`_pending_journals`).
 
-    _VALID_STATES = ("planned", "prior-archived", "carrying", "activated", "prior-dirty-retained")
+    _VALID_STATES = ("planned", "prior-archived", "carrying", "activated", "prior-removing",
+                     "prior-dirty-retained")
 
     def _valid_journal(self, j) -> bool:
         """The one test status and recovery read a journal by: v5, a known state, valid ownership metadata and
@@ -1324,7 +1325,8 @@ class Installer:
                 continue
             pi = pi if state == "activated" or not isinstance(pi, list) else pi[:2]
             where, held = (self._prior_left(dest, prev, staging, pi)
-                           if state in ("prior-dirty-retained", "activated") else ("", []))
+                           if state in ("prior-dirty-retained", "activated", "prior-removing")
+                           else ("", []))
             if where == "gone":
                 continue                            # only the journal: cleared by the next command
             if where == "quarantine-unproven":
@@ -1776,8 +1778,9 @@ class Installer:
         moved; a swapped or unprovable active leaf retains `.prev`. With `dest`, `.prev` is first renamed
         aside, checked for holders and scanned again (the directory's ident does not see an edit
         to a file inside it), and removed only if still clean; otherwise it is retained, renamed
-        back when its name is free. `record(ident)` journals the renamed-aside tree's full
-        identity; an OSError there lets the removal go on."""
+        back when its name is free. `record(ident, state)` journals the renamed-aside tree's full
+        identity, and `prior-removing` once that scan found nothing to keep, so recovery can finish
+        a removal that was stopped halfway; an OSError there lets the removal go on."""
         if txn.leaf_kind(prev.name) == "absent":
             return True
         if ident is None:
@@ -1787,7 +1790,7 @@ class Installer:
             name, aident = active
             if aident is None or not source_fs.ident_matches(txn.fd, name, aident):
                 return False                       # active leaf swapped/unprovable -> RETAIN
-        target, bound = prev.name, ident
+        target, bound, moved = prev.name, ident, None
         if dest is not None:
             # The full (v5) ident is proven at the name; the detach then moves the ctime, so
             # the quarantined leaf is bound by dev+ino (the same re-proof `remove_bound` uses
@@ -1802,7 +1805,8 @@ class Installer:
             if record is not None:
                 try:
                     st = os.stat(target, dir_fd=txn.fd, follow_symlinks=False)
-                    record([st.st_dev, st.st_ino, st.st_ctime_ns])
+                    moved = [st.st_dev, st.st_ino, st.st_ctime_ns]
+                    record(moved, "activated")
                 except OSError:
                     pass                           # unrecorded: see the docstring
             scan = {}
@@ -1830,6 +1834,11 @@ class Installer:
                 if dirty and why is not None:
                     why.update(scan, dirty=True)
                 return False                       # late change/unprovable -> RETAIN
+        if moved is not None:
+            try:
+                record(moved, "prior-removing")
+            except OSError:
+                pass                               # unrecorded: see the docstring
         # `allow_ipc`: `.prev` is this transaction's own inode-bound quarantine, and a checkout a
         # stack runs from can hold a runtime socket (meshcom's `.run/gps-uart1.sock`).
         ok, _why = source_fs.remove_bound(txn.fd, target, bound, allow_ipc=True)
@@ -1926,14 +1935,23 @@ class Installer:
             (journal marked operator-only); an unprovable or substituted prior is retained.
             A removal that was interrupted after the prior was renamed to its quarantine is put
             back first — only when the quarantine has the FULL identity the journal recorded
-            after that rename — and finished the same way; any other is retained."""
+            after that rename — and finished the same way; any other is retained. One that had begun
+            to delete (`prior-removing`) is finished where it is."""
             pident = idents.get("prev")
             if txn.leaf_kind(prev.name) == "absent":
                 qname = self._prev_quarantine(prev, staging)
                 if txn.leaf_kind(qname) == "absent":
                     return None
                 why = "not provably the archived prior"
-                if pident is not None and source_fs.ident_matches(txn.fd, qname, pident):
+                if state == "prior-removing" and pident is not None:
+                    # Scanned clean before its first delete, which moved the ctime: dev+ino at this
+                    # transaction's own quarantine name, and the rest of it goes too.
+                    ok, why = source_fs.remove_bound(txn.fd, qname, list(pident[:2]),
+                                                     allow_ipc=True)
+                    if ok:
+                        txn.fsync()
+                        return None
+                elif pident is not None and source_fs.ident_matches(txn.fd, qname, pident):
                     try:
                         txn.rename_noreplace(qname, prev.name)
                         txn.fsync()
@@ -1953,8 +1971,8 @@ class Installer:
             if not dirty and not self._prev_cleanup_ok(
                     txn, prev, pident, active=(dest.name, active_ident),
                     dest=dest, why=prev_why, qname=self._prev_quarantine(prev, staging),
-                    record=lambda q: marker.rewrite(self._journal_payload(
-                        dest, prev, staging, "activated", txn_id, meta, {**idents, "prev": q}))):
+                    record=lambda q, word: marker.rewrite(self._journal_payload(
+                        dest, prev, staging, word, txn_id, meta, {**idents, "prev": q}))):
                 if not prev_why.get("dirty"):
                     return (f"recovery-required for {dest.name}: archived prior "
                             "could not be removed or was substituted (journal + "
@@ -2436,9 +2454,9 @@ class Installer:
                     return "recovery-required"
                 active = ((dest.name, [handle.st_dev, handle.st_ino])
                           if handle is not None else None)
-                def record(q):
+                def record(q, word):
                     jh["idents"] = {**jh["idents"], "prev": q}
-                    return self._update_journal(jh, dest, prev, staging, "activated")
+                    return self._update_journal(jh, dest, prev, staging, word)
                 if not dirty and not self._prev_cleanup_ok(
                         txn, prev, prior_ident, active=active, dest=dest, why=prev_why,
                         qname=self._prev_quarantine(prev, staging), record=record):

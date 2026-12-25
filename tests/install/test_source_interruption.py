@@ -15,6 +15,8 @@ archived prior, journal or staging record — and the same operation succeeds.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from interrupts import FAILURES, durable_writes, run_interrupted
@@ -83,6 +85,7 @@ UPDATE = [
     ("write_marker", "state/source-registry/app-*.json"),          # the ownership record
     ("source_fs._rename_noreplace_at", ".app.prev"),     # prior -> quarantine
     ("OwnedMarker.rewrite", "app-*.json"),                         # the quarantine's identity
+    ("OwnedMarker.rewrite", "app-*.json"),                         # nothing to keep: removing
     ("source_fs.remove_bound", "..app.prev.quarantine-*-*"),
     ("OwnedMarker.remove", "app-*.json"),
     ("OwnedMarker.remove", STAGING),
@@ -234,6 +237,56 @@ def test_a_power_loss_after_the_carry_wrote_is_recovered_and_retried(tmp_path, b
     assert _assert_one_whole_source(root, inst, git, versions, "update", allow_absent=False) == b"v1\n"
     assert run().status == "done"
     assert _assert_one_whole_source(root, inst, git, versions, "update", allow_absent=False) == b"v2\n"
+
+
+def _stopped_while_deleting_the_prior(root, box, monkeypatch, last):
+    """An update stopped right after it deleted the entry `last` of the archived prior (entries go in
+    name order here): (installer, run, versions, the half-deleted quarantine)."""
+    inst, run, versions = box(root, "update")
+    real, listdir = source_fs._rmtree_fd, os.listdir
+
+    def power_loss(parent_fd, name, **kw):
+        real(parent_fd, name, **kw)
+        if name == last:
+            raise _PowerLoss()
+    with monkeypatch.context() as faults:
+        faults.setattr(os, "listdir", lambda *a: sorted(listdir(*a)))
+        faults.setattr(source_fs, "_rmtree_fd", power_loss)
+        with pytest.raises(_PowerLoss):
+            run()
+    [q] = (root / "src").glob("..app.prev.quarantine-*-*")
+    assert not (q / ".git" / "HEAD").exists() and (q / "notes.txt").exists()      # half of it is gone
+    return inst, run, versions, q
+
+
+@pytest.mark.parametrize("last", ["HEAD", ".git"])
+def test_a_stop_while_the_prior_is_deleted_is_finished_by_the_next_command(tmp_path, box, git,
+                                                                            monkeypatch, last):
+    # The removal began only after the last scan found nothing to keep, and the journal says so:
+    # recovery deletes the rest, and nothing blocks the next source command. Without that word a stop
+    # inside `.git` read as local changes of the operator, one after a whole entry as another folder.
+    root = tmp_path / "rt"
+    inst, run, versions, q = _stopped_while_deleting_the_prior(root, box, monkeypatch, last)
+    [(_rel, word, how)] = inst.pending_states()
+    assert word == "update-interrupted" and "lhpc update app --yes" in how
+    q.rename(tmp_path / "aside")                              # as when all of it is gone:
+    assert inst.pending_states() == []                        # only the journal is left, not shown
+    (tmp_path / "aside").rename(q)
+    inst.recover_source_activations()
+    assert not inst._pending_journals() and inst.pending_states() == []
+    assert _assert_one_whole_source(root, inst, git, versions, "update", allow_absent=False) == b"v2\n"
+    assert run().status == "done"
+
+
+def test_another_folder_at_the_name_of_a_half_deleted_prior_is_kept(tmp_path, box, monkeypatch):
+    root = tmp_path / "rt"
+    inst, _run, _versions, q = _stopped_while_deleting_the_prior(root, box, monkeypatch, ".git")
+    q.rename(tmp_path / "elsewhere")                          # keeps the recorded inode in use
+    q.mkdir()
+    (q / "theirs.txt").write_text("not this transaction's\n")
+    msgs = inst.recover_source_activations()
+    assert (q / "theirs.txt").read_text() == "not this transaction's\n" and inst._pending_journals()
+    assert any(str(q) in m and "recovery-required" in m for m in msgs), msgs
 
 
 def test_a_directory_on_a_recycled_inode_in_carrying_is_never_removed(tmp_path, box, monkeypatch):
