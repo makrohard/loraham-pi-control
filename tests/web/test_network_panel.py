@@ -424,10 +424,15 @@ def test_the_yes_to_off_carries_the_warning_it_was_given_for_and_another_one_ask
 
 
 def test_off_asks_when_a_waiting_access_point_starts_before_it_is_switched_off(switched, monkeypatch):
-    answers = iter([{"runs": False, "warns": ""}, {"runs": True, "warns": "the only way"}])
-    monkeypatch.setattr(ControllerService, "network_ap_off", lambda self, **kw: ActionResult(True, "Off?", data=next(answers)))
+    calls = []
+
+    def off(self, **kw):                               # the second call has the warning that was shown: none
+        calls.append(kw)
+        warns = "the only way" if kw.get("apply") and kw["warned"] == "" else ""
+        return ActionResult(True, "Off?", data={"runs": bool(warns), "warns": warns})
+    monkeypatch.setattr(ControllerService, "network_ap_off", off)
     page = parse(switched("ap-off").get_data(as_text=True))
-    assert "Yes, switch it off now" in [b.text for b in page.find("button")]
+    assert "Yes, switch it off now" in [b.text for b in page.find("button")] and len(calls) == 2
 
 
 def test_the_first_on_asks_for_name_and_password_and_says_a_refusal_there(panel, switched):

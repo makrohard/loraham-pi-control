@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import threading
 import types
 
 import htmlq
@@ -826,6 +827,46 @@ def test_a_yes_to_off_counts_for_the_warning_that_was_shown(pc, pulled, remove):
     if pulled:
         assert "the only way to this box" in " ".join(res.details) and res.data["warns"]
         assert svc.network_ap_off(remove=remove, apply=True, warned=res.data["warns"]).ok and svc._net_pending_path().exists()
+
+
+def test_off_and_auto_join_off_at_once_leave_a_way_in(pc, monkeypatch):
+    """Off's yes was given for "unless HomeWiFi is in range"; HomeWiFi's Auto-join goes off between that check and the switch."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO] = "yes"
+    _fresh(svc)
+    shown = svc.network_ap_off().data["warns"]
+    assert "unless HomeWiFi is in range" in shown
+    real, other = ap_switch._off_question, []
+
+    def between(*args):
+        asked = real(*args)
+        if not other:
+            other.append(None)
+            thread = threading.Thread(target=lambda: other.__setitem__(0, svc.network_autojoin(HOME, False, ask=True)))
+            thread.start()
+            thread.join(20)
+        return asked
+    monkeypatch.setattr(ap_switch, "_off_question", between)
+    res = svc.network_ap_off(apply=True, warned=shown)
+    assert res.ok and svc._net_pending_path().exists()
+    assert not other[0].ok and "another network operation" in other[0].summary and nm.profiles[HOME][AUTO] == "yes"
+
+
+@pytest.mark.parametrize("remove", [False, True], ids=["off", "remove"])
+def test_a_yes_goes_on_while_networkmanager_does_not_say_what_is_on(two, remove):
+    """The question that it would ask then has lost the red warning about the access point."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.where = "no", {CARD: HOME, STICK: HOTSPOT}
+    _console(svc, "10.42.0.0/24")
+    _fresh(svc)
+    shown = svc.network_ap_off(remove=remove).data["warns"]
+    assert "the console does not let" in shown and "does not join HomeWiFi by itself" in shown
+    nm.mute = {"active"}
+    svc._net_view_invalidate()
+    res = svc.network_ap_off(remove=remove, apply=True, warned=shown)
+    assert res.ok and "NOW" in res.summary and svc._net_pending_path().exists()
 
 
 def test_off_goes_on_when_nothing_is_left_to_warn_of(pc):
@@ -2663,6 +2704,20 @@ def test_off_in_the_terminal_goes_on_with_yes_whatever_it_warns_of(cli):
     cli.nm.profiles[HOME][AUTO] = "no"
     rc, out = cli.run("--ap", "off", "--yes")
     assert rc == 0 and "the only way to this box" in out and cli.asked()
+
+
+def test_yes_in_the_terminal_is_a_yes_to_a_new_warning_too(cli, monkeypatch):
+    _made(cli.svc, cli.nm)
+    cli.nm.profiles[HOME][AUTO], cli.nm.cable = "no", "192.168.7.2/24"
+    _console(cli.svc, "192.168.7.0/24")
+    _fresh(cli.svc)
+
+    def pulled(*_args):                                     # looked at between the question and the switch
+        cli.nm.cable = ""
+        return ""
+    monkeypatch.setattr("lhpc.adapters.cli.main._ends_ssh", pulled)
+    rc, out = cli.run("--ap", "off", "--yes")
+    assert rc == 0 and cli.asked()
 
 
 def test_the_command_shows_devices_access_point_and_the_last_failure(cli):

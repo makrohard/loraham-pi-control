@@ -460,21 +460,21 @@ def switch_off(svc, *, remove: bool, apply: bool, warned: str | None = None) -> 
         return ActionResult(False, "network controls are not available on this box")
     if remove and name == svc.AP_PROFILE:
         return ActionResult(False, "the box's own access point cannot be removed")
-    svc._net_view_invalidate()
-    view = svc.network_view()
-    if not ((view["read"] and view["ap"]) or apply):          # the question would warn of nothing
-        return ap_network.unread_refusal("remove the access point" if remove else "switch the access point off")
-    on = view["mode"] == "ap"
-    if view["read"] and not (on or view["ap_auto"] or view["ap_gone"] or remove):
-        return ActionResult(True, "The access point is off already", data={"done": True})
-    if not apply or (view["read"] and warned is not None):
-        asked = _off_question(svc, view, remove, on)
-        if not apply or asked.data["warns"] not in ("", warned):
-            return asked
     stack, err = svc._net_op_lock("network-ap-off", name)
     if err:
         return ActionResult(False, f"Cannot switch the access point off: {err}")
-    with stack:
+    with stack:                                             # also the question, see wifi_profiles.set_autojoin
+        svc._net_view_invalidate()
+        view = svc.network_view()
+        if not ((view["read"] and view["ap"]) or apply):    # the question would warn of nothing
+            return ap_network.unread_refusal("remove the access point" if remove else "switch the access point off")
+        on = view["mode"] == "ap"
+        if view["read"] and not (on or view["ap_auto"] or view["ap_gone"] or remove):
+            return ActionResult(True, "The access point is off already", data={"done": True})
+        if not apply or (view["read"] and warned is not None):
+            asked = _off_question(svc, view, remove, on)
+            if not apply or asked.data["warns"] not in ("", warned):
+                return asked
         uuid = next((c["uuid"] for c in svc._nm_connections() if c["name"] == name), "")
         why = "its profile is gone" if not uuid else svc._net_hand_over(
             {"op": "remove" if remove else "off", "uuid": uuid, "ssid": name, "allow_console": False}, "")
