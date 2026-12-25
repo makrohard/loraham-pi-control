@@ -200,6 +200,31 @@ jobs:
           cat "$report"
           exit "$rc"
 
+      # The stacks' own version lists. Their versions follow other projects, which may not allow the repaired one yet, so
+      # a hit is a warning on the run, never a red step; a list that got no answer is a warning too, never silence.
+      - name: Known vulnerabilities in the stacks' version lists (warnings only)
+        # it reads the lists, not the interpreter: one matrix leg is enough
+        if: ${{ !cancelled() && matrix.python-version == '3.11' }}
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          report="$RUNNER_TEMP/pip-audit-list.json"
+          list_answers() {
+            rm -f "$report"
+            pip-audit -r "$list" --no-deps --disable-pip --strict --progress-spinner=off -f json -o "$report" || true
+            [ -s "$report" ]
+          }
+          list_warnings() {
+            python3 - "$list" "$report" <<'PY'
+          import json, sys
+          for p in json.load(open(sys.argv[2]))["dependencies"]:
+              if p["vulns"]:
+                  print(f"::warning::{sys.argv[1]}: {p['name']} {p['version']}, known vulnerabilities: {len(p['vulns'])}")
+          PY
+          }
+          for list in lhpc/data/*-constraints.txt; do
+            { retry 3 list_answers && list_warnings; } || echo "::warning::$list: not checked, no usable answer from pip-audit"
+          done
+
   # The two suite guards as their own named check, so a red one reads as what it is: a fake of a
   # production function called in a way the real one refuses (tests/conftest.py checks every
   # monkeypatch.setattr), or a changed systemd unit template (frozen until the staged unit
