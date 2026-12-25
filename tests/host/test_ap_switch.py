@@ -886,7 +886,7 @@ def test_a_network_that_is_not_described_is_not_said_to_stay_away(pc, web, csrf,
     view, c = _fresh(svc), web(service_factory=lambda: svc)
     page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
     said, never = " ".join(page.text.split()), "does not join HomeWiFi by itself"
-    assert "this cuts HomeWiFi" in said and never not in said and "returns to HomeWiFi" not in said
+    assert "this cuts HomeWiFi" in said and never not in said and "joins HomeWiFi" not in said
     assert ap_switch.on_warning(view) == "this cuts HomeWiFi, the only connection of this box"
     off = " ".join(svc.network_ap_off().details)
     assert never not in off and ("cannot say whether the box connects by itself" in off) is not home
@@ -1109,8 +1109,22 @@ def test_the_page_before_start_it_now_says_that_the_way_back_needs_somebody_logg
     c = web(service_factory=lambda: svc)
     page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
     said = " ".join(page.text.split())
-    assert "returns to HomeWiFi by itself" in said and ("only while somebody is logged in at it" in said) is login
+    assert "the box joins HomeWiFi" in said and ("only while somebody is logged in at it" in said) is login
     assert svc.network_ap_now().data["cuts"].get("login", False) is login
+
+
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "the panel's own"])
+def test_the_page_before_start_it_now_names_no_single_way_back_when_another_network_comes_first(pc, web, csrf, home):
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    nm.profiles[HOME] |= {AUTO: "yes", RANK: "0"}
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes", RANK: "5"}
+    nm.on = HOME
+    _fresh(svc)
+    page, _sent = _question(c := web(service_factory=lambda: svc), {"_csrf": csrf(c)}, "/network/ap")
+    said = " ".join(page.text.split())
+    assert [n["uuid"] for n in ap_network.ap_fallback.needs_ap_card(svc, svc._nm_connections())] == [CLUB, HOME]
+    assert "joins HomeWiFi or another network with Auto-join" in said and "Auto-join off for each of them" in said
 
 
 def test_an_access_point_on_a_pulled_stick_does_not_wait_and_on_takes_the_card_that_is_there(two):

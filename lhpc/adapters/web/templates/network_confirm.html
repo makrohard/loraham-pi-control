@@ -83,11 +83,12 @@
         {% endif %}
         {% if op_target == 'ap' and not restart %}
           <h3>How to get back</h3>
-          <p>{% if cut.joins %}The box returns to {{ cut.network }} by itself{% if cut.login %}, but only
-            while somebody is logged in at it,{% endif %} when nobody has used the access point for 10 minutes and no cable or modem
-            is connected. To stay on the access point, switch Auto-join of {{ cut.network }} off first.{% else %}On the
-            Network panel: join a network, or switch the access point off.{% endif %} In a terminal on the box:
+          <p>On the Network panel: join a network, or switch the access point off. In a terminal on the box:
             <code>lhpc network --ap off</code>.</p>
+          <p>When nobody has used the access point for 10 minutes and no cable or modem is connected, the box joins
+            {% if cut.joins %}{{ cut.network }}{% if cut.login %} (only while somebody is logged in at it){% endif %} or another{% else %}a{% endif %}
+            network with Auto-join that needs this Wi-Fi card, if one is in range. To stay on the access point, switch
+            Auto-join off for each of them first.</p>
         {% endif %}
         {% if op_target == 'connect' %}
           <input type="hidden" name="ssid" value="{{ ssid }}">
