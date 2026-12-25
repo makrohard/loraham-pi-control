@@ -17,6 +17,7 @@ CONSOLE, CONSOLE_ID = "the console", "console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
+SAVED = "; {} is saved in the Allowed CIDRs and is let in at the next Apply that works"
 _ASKED_KEPT = 100
 
 

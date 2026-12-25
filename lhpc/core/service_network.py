@@ -857,7 +857,7 @@ class NetworkOpsMixin:
         # The lists ARE saved here: "pending" means "saved, apply gate-blocked", and the watchdog may retry the apply. No
         # fabricated fallback command: only the gate's real rendered command, or nothing.
         cmd = next((c for c in (res.next_commands or []) if "firewall-apply" in c), "")
-        return "pending" if cmd else "error", cmd, res.summary + note
+        return "pending" if cmd else "error", cmd, res.summary + note + ("" if cmd else open_network.SAVED.format(cidr))
 
     def ap_cidr(self) -> str:                                         # the setting, else the default
         return ap_network.effective(self)
