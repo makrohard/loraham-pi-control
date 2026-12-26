@@ -836,6 +836,14 @@ def test_a_number_changed_before_the_yes_leaves_a_built_app_as_it_is(box, built,
     assert _state(box) == before and box.fetched == [] and built.calls == 0
 
 
+def test_the_way_back_from_manual_does_not_ask_for_the_pin_again(box, built, monkeypatch):
+    _pins(box, web=OWN)
+    assert built.move("update", "manual")[0][:2] == (OWN, "manual")
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: _pins(box, web=OTHER) or True)
+    assert cli_main.main(["update", "meshtastic", "--source", "pinned"]) == 0
+    assert _state(box)[0] == (box.known(BOTH[0]), "binary", True)
+
+
 def test_a_built_app_whose_sources_fail_brings_no_part(box, built):
     _pins(box, web=OWN, tool=OWN)
     built.fails = True
