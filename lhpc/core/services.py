@@ -1048,7 +1048,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 continue
             state, _rec, why = self.binary_receipt_state(s.id)
             if state in ("unsafe", "superseded"):
-                _cmd = f"lhpc install {s.id} --yes"
+                _cmd = f"lhpc install {s.id} --source binary --yes"
                 add("packages", "binary-receipt", "warn", f"{s.id}: binary install {state} — {why}",
                     more=[f"    | run yourself: {_cmd}"], fixes=[run_fix(_cmd)])
                 _add_cmd(_cmd)

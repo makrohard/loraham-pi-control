@@ -302,7 +302,7 @@ def test_doctor_names_a_broken_binary_install(tmp_path, monkeypatch, binary_rece
     out = svc.doctor()
     line = next((d for d in out.details if "binary install unsafe" in d), "")
     assert line and "daemon" in line
-    assert any("lhpc install daemon --yes" in d for d in out.details)
+    assert any("lhpc install daemon --source binary --yes" in d for d in out.details)      # bare, it may start on Manual
 
 
 def test_doctor_is_quiet_for_a_healthy_binary_install(tmp_path, monkeypatch, binary_receipt):

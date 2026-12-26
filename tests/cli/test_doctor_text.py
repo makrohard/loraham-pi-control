@@ -86,7 +86,7 @@ runtime root: present (<tmp>/rt)
     [build] alpha's build — not built | run yourself: lhpc install alpha --yes
   (not executed by LHPC — run it yourself)
   alpha: binary install unsafe — files of the receipt are missing on disk
-    | run yourself: lhpc install alpha --yes
+    | run yourself: lhpc install alpha --source binary --yes
   meshtastic: installed, unproven since the daemon changed (re-pair it)
  !maintenance crl-refresh: FAILED at 2026-12-01T10:00:00Z — disk full
   maintenance firewall: ok at 2026-12-01T10:00:00Z

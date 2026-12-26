@@ -142,7 +142,7 @@ FIX_ROWS = [
     ("B", "boot-restore-compatible", "", [_copy(REPAIR)]),
     ("A", "stack-deps", "", [_copy("sudo apt-get install -y libfoo"), _run("lhpc install alpha --yes",
                                                                            ("install", "alpha"))]),
-    ("A", "binary-receipt", "", [_run("lhpc install alpha --yes", ("install", "alpha"))]),
+    ("A", "binary-receipt", "", [_run("lhpc install alpha --source binary --yes", ("install", "alpha"))]),
     ("A", "spi-user", "", [_run("lhpc update alpha --yes", ("update", "alpha"))]),
     ("H", "spi-user", "", []),
     ("A", "controller-dep", "git", [_copy("sudo apt-get install -y git")]),
