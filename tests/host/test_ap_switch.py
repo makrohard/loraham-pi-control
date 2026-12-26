@@ -3735,6 +3735,7 @@ def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, join
     assert _fresh(svc)["ap_auto"] is waits
     asked = "\n".join(svc.network_connect(ssid=joined).details)
     assert ("cannot go back to 'HomeWiFi', this box has no connection" in asked, "  [fails] " in asked) == (warns, not warns)
+    assert ("no connection" in asked) is warns, "with a cable in it has one"
     assert (ap_switch.BACK in asked) is waits
 
 
