@@ -238,10 +238,11 @@ the radio chips the stack's `spi` drives, on the SPI bus or a USB stick; without
 A `require` with a `backend` may add `needs_if = "spi"` or `"usb"`: it is needed only when a radio on that backend has that
 transport (`/dev/spidev0.0` is not, with a USB stick alone), and also while no radio is on that backend or the hardware
 list cannot be read.
-`backend_marker = { <value> = "<text>" }` with `marker_path` (runtime-root relative, may have a `*`) and `marker_note`:
+`backend_marker = { <value> = "<text>" }` with `marker_path` (runtime-root relative) and `marker_note`:
 that backend needs the text inside that file; the start refuses it otherwise
 (`<stack>@<rid>: backend <value> needs <marker_note>`), and an unsaved instance's first start saves the param's default
-only when its marker is found. Nothing else reads the file.
+only when its marker is found. Nothing else reads the file. `<venv>/lib/python3*/` in the path is the folder of the Python
+that `<venv>/bin/python` runs.
 
 A `require` may name the install sources it holds on with `sources = [...]` (`pinned`, `stable`, `dev`, `binary`; no
 key = every source). The install gate, the start gate, the stack page's System dependencies section and `lhpc doctor`

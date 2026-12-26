@@ -254,11 +254,17 @@ def _marker_comp(stack):
     return next((c for c in stack.components if keyed(c) and c.backend_marker), None) if stack is not None else None
 
 
+def _marker_file(root, path: str):
+    """The file `marker_path` names. In a venv (`<venv>/lib/python3*/...`) it is the one of the Python that the venv runs
+    now: after a system upgrade the folder of the Python before it is still there, with an older or a newer build."""
+    venv, sep, rest = path.partition("/lib/python3*/")
+    return root / venv / "lib" / (root / venv / "bin/python").resolve().name / rest if sep else root / path
+
+
 def _marker_present(svc, comp, backend: str) -> bool:
-    """`backend`'s marker of `comp` is inside a file that `marker_path` names, which may have a `*` (a backend without a
-    marker: True)."""
+    """`backend`'s marker of `comp` is inside the file that `marker_path` names (a backend without a marker: True)."""
     needle = dict(comp.backend_marker).get(backend)
-    return not needle or any(marker_ok(f, needle) for f in svc._paths.runtime_root.glob(comp.marker_path))
+    return not needle or marker_ok(_marker_file(svc._paths.runtime_root, comp.marker_path), needle)
 
 
 def first_start_backend(svc, sid: str, rid: str) -> str:

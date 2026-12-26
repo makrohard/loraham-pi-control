@@ -247,11 +247,21 @@ def _named(svc, rid):
     assert svc.save_config_bundle("meshcore", values={"file_node_name": "Chat 1"}, inst=_inst(svc, "meshcore", rid)).ok
 
 
+def _venv(root):
+    """The host's file for the Python that MeshCore's venv runs (3.13) and for another one that ran it before."""
+    venv = root / "src/openhop-core/.venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").symlink_to("/usr/bin/python3.13")
+    files = [venv / f"lib/python3.{minor}/site-packages/meshcore_host/config.py" for minor in (13, 12)]
+    for f in files:
+        f.parent.mkdir(parents=True)
+    return files
+
+
 @pytest.mark.parametrize("op", ["start", "restart"])
 def test_a_build_from_before_the_backend_is_refused_on_spi_only(tmp_path, plugged_in, op):
     """The host of an older build ignores `backend` and waits for the daemon for ever, with nothing said."""
-    host = tmp_path / "src/openhop-core/.venv/lib/python3.13/site-packages/meshcore_host/config.py"
-    host.parent.mkdir(parents=True)
+    host, _other = _venv(tmp_path)
     shipped = (Path(__file__).resolve().parents[2] / "lhpc/data/meshcore_host/meshcore_host/config.py").read_text()
     with _box(tmp_path, spi=("r1",)) as svc:
         for rid in ("r1", "r2"):
@@ -264,3 +274,14 @@ def test_a_build_from_before_the_backend_is_refused_on_spi_only(tmp_path, plugge
         assert (asked("r1"), asked("r2")) == ((False, True), (True, False))
         host.write_text(shipped)
         assert asked("r1") == (True, False)
+
+
+@pytest.mark.parametrize("runs_the_new_one", [True, False])
+def test_the_build_that_counts_is_the_one_of_the_python_the_venv_runs(tmp_path, plugged_in, runs_the_new_one):
+    """An upgrade of the system leaves the folder of the Python before it in the venv, with the host built then."""
+    runs, left_over = _venv(tmp_path)
+    runs.write_text("spi_txpower" if runs_the_new_one else "an older host")
+    left_over.write_text("an older host" if runs_the_new_one else "spi_txpower")
+    with _box(tmp_path, spi=("r1",)) as svc:
+        _named(svc, "r1")
+        assert svc.start("meshcore", inst=_inst(svc, "meshcore", "r1")).ok == runs_the_new_one
