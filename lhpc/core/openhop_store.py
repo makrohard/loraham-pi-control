@@ -398,6 +398,11 @@ def login_address(svc, page_id: str, host: str) -> tuple[str, str]:
     return f"{view['posture']['scheme']}://{host}:{view['live_port']}/lhpc/login", login_ticket(svc._paths, view["rid"])
 
 
+def login_secret_path(svc, page_id: str) -> Path:
+    """The file with the login-signing secret of the openHop dashboard `page_id`."""
+    return _mci.secret_path(svc._paths, _mci.REPEATER_JWT_FILENAME, svc.stack_web_view(page_id)["rid"])
+
+
 def start_warnings(svc, target: str, inst) -> list:
     """The `[warning]` lines of a repeater-mode start for two values in openHop's file: a repeater name equal to the
     operator callsign, a plain-text dashboard password outside LHPC's rule. [] when the file is missing or cannot be

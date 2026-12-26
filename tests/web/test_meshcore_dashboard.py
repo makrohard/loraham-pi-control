@@ -239,4 +239,6 @@ def test_the_console_opens_the_proxied_dashboard_logged_in(tmp_path, web):
     for broken in (lambda: secret.write_text("short"), secret.unlink):     # unusable, then missing: said, not sent to a login that fails
         broken()
         r = client.get(url)
-        assert (r.status_code, r.headers.get("Location")) == (503, None) and "signing secret" in r.get_data(as_text=True)
+        said = r.get_data(as_text=True)
+        assert (r.status_code, r.headers.get("Location")) == (503, None) and "signing secret" in said
+        assert str(secret) in said                                   # a restart alone never replaces an unusable file

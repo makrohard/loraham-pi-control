@@ -2514,8 +2514,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not address:
             abort(404)
         if not ticket:
+            secret = _openhop_store.login_secret_path(service, page_id)
             return render_template("error.html", code=503, message="No automatic login: the login-signing secret of this "
-                                   "openHop is missing or unreadable. Restart MeshCore, or log in with the password."), 503
+                                   "openHop is missing or unusable. Log in with the password. For a new secret remove "
+                                   f"the file {secret} if it is there, then restart MeshCore."), 503
         return redirect(f"{address}#{ticket}", 303)
 
     @app.get("/stacks/<stack_id>")
