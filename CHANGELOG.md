@@ -39,6 +39,8 @@
   LHPC stops sending the HSTS rule and clears a kept one on the next `https://` visit; `http://` still leads there
 - Apply refuses a web port that another program on the box uses and offers the next free one with a button, instead of
   saying "applied" while nginx kept its old settings, or taking nginx and the console down
+- Webserver, **Apply**: when the certificate for a new address of the box cannot be made, nothing is applied and the
+  message says so; before, the console opened to the network with the old certificate
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A new Wi-Fi whose join fails, for example with a wrong password, leaves no entry behind on a headless Pi either;

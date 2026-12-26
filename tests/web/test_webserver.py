@@ -3609,6 +3609,28 @@ def test_expose_survives_an_uninitialized_pki(tmp_path, monkeypatch):
     assert any("lhpc webserver init" in d for d in res.details)
 
 
+def test_a_replacement_certificate_that_fails_stops_the_apply(tmp_path, monkeypatch):
+    # The console is open to one network; the Apply adds the box's own address, which the installed certificate lacks.
+    monkeypatch.setattr(webserver, "local_ip", lambda: "192.168.178.66")
+    svc = _console_apply(tmp_path, access_mode="auth-everywhere")
+    paths, wanted = svc._paths, dict(bind="0.0.0.0", allowed_cidrs=["192.168.178.0/24"], confirm=True)
+    due = svc.webserver_configure_apply(**wanted).data["replacement"]["digest"]
+    live, applied, names = webserver.live_config(paths), webserver.read_applied(paths), pki.server_cert_names(paths)
+
+    def fails(*a, **k):
+        raise pki.PKIError("the CA key cannot be read")
+    with monkeypatch.context() as m:
+        m.setattr(pki, "issue_server_cert", fails)
+        r = svc.webserver_configure_apply(**wanted, replace_digest=due)
+    assert not r.ok and "not applied" in r.summary and "the CA key cannot be read" in r.summary
+    assert any("lhpc webserver tls-renew" in d for d in r.details)
+    assert (webserver.live_config(paths), webserver.read_applied(paths), pki.server_cert_names(paths)) == (live, applied, names)
+    assert load_config(paths).webserver.allowed_cidrs == ("192.168.178.0/24",)         # saved: the page asks for the Apply
+
+    assert svc.webserver_tls_renew(accept_unverified=True).ok and svc.webserver_apply().ok       # the way out it names
+    assert "192.168.178.66" in pki.server_cert_names(paths)[1][1] and webserver.live_config(paths) != live
+
+
 def test_expose_does_not_call_an_open_console_loopback_only(tmp_path):
     res = _console_apply(tmp_path).webserver_expose(["10.0.0.0/24"], confirm=True, confirm_public=True,
                                                     replace_certificate=True)

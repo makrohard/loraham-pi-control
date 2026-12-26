@@ -101,8 +101,8 @@ Flags: [CLI](cli.md#webserver).
    lhpc webserver tls-renew
    ```
    Adding an address later needs **both lines**: `lhpc webserver apply` never re-issues the
-   certificate (the console's Apply does only to add the box's own LAN address), so a SAN without
-   `tls-renew` is saved but not served (the browser reports a name mismatch while status reports
+   certificate (the console's Apply does only to add the box's own LAN address, and stops there if that
+   fails), so a SAN without `tls-renew` is saved but not served (the browser reports a name mismatch while status reports
    the config as applied). The command only writes the new certificate and the next `apply` serves
    it; the console's **Renew server certificate** also requests an nginx reload. Installed client credentials keep
    working; only `init` recreates the CAs. **Never re-run `init` on a box with a PKI**, except to

@@ -1439,8 +1439,8 @@ class WebserverOpsMixin:
     def _expose_add_san_and_reissue(self, ip: str, accept_unverified: bool = False, *,
                                     submitted=None, expected_digest: str | None = None,
                                     save: dict | None = None) -> tuple:
-        """The certificate step of an exposure. Returns (saved, detail lines): `saved` says whether `save` (the
-        exposure's own fields) was written; without `save` the caller wrote them already and only the lines matter.
+        """The certificate step of an exposure. Returns (go on, detail lines): not when `save` (its own fields) was not
+        written or a due replacement failed; without `save` the caller wrote them already and only the lines matter.
 
         `ip` is the address `_exposure_reissue_decision` judged; it is not looked up again.
 
@@ -1449,7 +1449,8 @@ class WebserverOpsMixin:
         gate again, unless it gets the fixed window. The server key decides too: absent makes a new one, present is
         kept, unreadable refuses.
 
-        An issuance that fails after the save (e.g. no server CA) leaves the exposure saved and says so in the lines."""
+        An issuance that fails after the save (e.g. no server CA) leaves the exposure saved and says so in the lines. A
+        failed replacement stops there: an Apply would open the console with a certificate that lacks its address."""
         if not ip:
             return False, ["  SAN: this host's LAN address could not be determined — no SAN added; add "
                            "it by hand to [webserver] ip_sans, then: lhpc webserver tls-renew"]
@@ -1505,8 +1506,10 @@ class WebserverOpsMixin:
                                            ip_sans=list(cfg.ip_sans), days=cfg.server_cert_days,
                                            validity=validity, keep_key=(key == "present"))
                 except Exception as exc:
-                    return True, [f"  SAN: {ip} added to ip_sans, but the certificate was NOT reissued "
-                                  f"({exc})",
+                    if state == "due":
+                        return False, [f"  saved, not applied: the certificate was NOT replaced ({exc})",
+                                       "       run: lhpc webserver tls-renew   # then: lhpc webserver apply"]
+                    return True, [f"  SAN: {ip} added to ip_sans, but the certificate was NOT reissued ({exc})",
                                   "       run: lhpc webserver init   # then: lhpc webserver tls-renew"]
                 new = _pki.server_cert_names(self._paths)
         except ResourceBusy:
