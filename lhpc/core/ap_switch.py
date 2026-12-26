@@ -236,6 +236,7 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, page
         f". The console was not opened to it: {left}" if left else ""))
 
 
+KNOWN = "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"
 BACK = "the box is back within about a minute: on a network it joins by itself, or as its own AP when none is in range"
 
 
@@ -249,16 +250,17 @@ def way_back(svc, card: str) -> str:
     return BACK if not (card and own) or card == own else "the box's own access point is not touched"
 
 
-def leave_without_address(svc, uuid: str, made: bool, act: dict, back: str) -> str:
-    """After a join of `uuid` that got no address: remove it when the join `made` it, end a stored one when the access point
-    comes back then. It can stay connected with IPv6 alone, and LHPC opens to IPv4 networks only. `act`: what is on the
-    card, `back`: `way_back`. "" or what to add to the join's message."""
-    if made:
-        return svc._net_drop_made(uuid)
-    if back != BACK or act.get("uuid") != uuid or not act["address_read"]:
+def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None = None) -> str:
+    """After a join of `uuid` that failed: the profile that the join `made` is removed. A stored one that is connected
+    (`act`: what is on the card) is ended when the box has something to go back to: it can stay with IPv6 alone, and LHPC
+    opens to IPv4 networks only. That is the access point (`back`: `way_back`), else `was`, the Wi-Fi that the join ended,
+    which NetworkManager joins again by itself only with Auto-join. What to add to the join's message."""
+    if act and not made and (not (back == BACK or was) or act.get("uuid") != uuid or not act["address_read"]):
         return ""
-    ended = svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] == 0
-    return f" — {back if ended else 'the box could not leave that network'}"
+    if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0:
+        return " — the box could not leave that network"
+    left = svc._net_drop_made(uuid) if made else ""
+    return (ap_network.join_again(svc, uuid, was) or f" — {back or KNOWN}") + left
 
 
 def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) -> list:
@@ -272,11 +274,11 @@ def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) ->
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not view["home"] else []),
             f"  [fails] {back}" if back else
-            "  [warn] if the join fails, this box has no connection" + (
+            f"  [warn] if the join fails and LHPC cannot go back to '{act['name']}', this box has no connection" + (
                 f": it joins {person} only while somebody is logged in at it" if (person := _with_login(view, label)) else
                 " unless it joins another network by itself, which NetworkManager does not tell" if _undescribed(view, label) else
                 ": it joins no other network by itself") if alone else
-            "  [fails] the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"]
+            f"  [fails] {KNOWN}"]
 
 
 def actions(svc) -> set:

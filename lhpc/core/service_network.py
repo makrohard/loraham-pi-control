@@ -639,8 +639,8 @@ class NetworkOpsMixin:
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
             made = rec.get("made") is True
             card = card or net_devices.wifi_card(self)
-            back = (ap_switch.way_back(self, card) or
-                    "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range")
+            back = ap_switch.way_back(self, card)
+            was = {} if back == ap_switch.BACK else self._nm_active(only=card)       # nothing else brings that one back
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
             args = ["connection", "up", uuid, "ifname", card]
@@ -654,12 +654,12 @@ class NetworkOpsMixin:
                     self._safe_unlink(_P(pwfile))
             # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
             if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
-                outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}{self._net_drop_made(uuid) if made else ''}"
+                outcome["error"] = f"activation failed: {err.strip()[:300]}{ap_switch.undo_join(self, uuid, made, back, was)}"
                 return 1
             act = ap_fallback.with_address(self, card, deadline, uuid)
             addr = act["address"] if act.get("uuid") == uuid else ""
             if not addr:
-                outcome["error"] = f"no IP address received in time{ap_switch.leave_without_address(self, uuid, made, act, back)}"
+                outcome["error"] = f"no IP address received in time{ap_switch.undo_join(self, uuid, made, back, was, act)}"
                 return 1
             # only now: a new profile with Auto-join starts at once, without its password
             if self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])[0] != 0:

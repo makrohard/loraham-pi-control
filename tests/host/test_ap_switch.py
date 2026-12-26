@@ -2384,7 +2384,7 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
 
 @pytest.mark.parametrize("case, does, says", [
     ("no address", "down", ap_switch.BACK), ("cannot end it", "down", "the box could not leave that network"),
-    ("a new one", "delete", ""), ("not told", "", ""), ("no way back", "", ""), ("on another by then", "", ""),
+    ("a new one", "delete", ap_switch.BACK), ("not told", "", ""), ("no way back", "down", "; the box is back on lhpc-ap"), ("on another by then", "", ""),
     ("at the last moment", "", None), ("after another one", "", None)])
 def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
     """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
@@ -2414,9 +2414,9 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     svc._system.runner.run = run
     out = _helper(svc)
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
-    assert (nm.on == CLUB) is (case not in ("no address", "a new one", "on another by then")) and out["ok"] is (says is None)
+    assert (nm.on == CLUB) is (case not in ("no address", "a new one", "no way back", "on another by then")) and out["ok"] is (says is None)
     if says is not None:
-        assert out["error"] == "no IP address received in time" + (f" — {says}" if says else "")
+        assert out["error"] == "no IP address received in time" + (says if says[:1] in ("", ";") else f" — {says}")
 
 
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IP address"), ("later", "")],
@@ -2461,6 +2461,24 @@ def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_w
     out = _helper(svc)
     assert not out["ok"] and nm.on == on and len([c for c in nm.did("up") if HOME in c]) == bool(says)
     assert out["error"].endswith(says) and ("HomeWiFi" in out["error"]) is bool(says)
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
+@pytest.mark.parametrize("auto, ups, on, says", [
+    ("no", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no", ["no address"], HOME, "; the box is back on HomeWiFi"),
+    ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"), ("yes", ["fails"], HOME, "joins by itself, if one is in range")],
+    ids=["no Auto-join", "no address", "it is gone", "Auto-join"])
+def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, monkeypatch, stored, auto, ups, on, says):
+    """NetworkManager joins that one again by itself only with Auto-join."""
+    svc, nm, _ = pc
+    monkeypatch.setattr(service_network, "time", ap_network.time)
+    nm.profiles[HOME][AUTO], nm.ups = auto, list(ups)
+    if stored:
+        nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
+    _fresh(svc)
+    assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), apply=True).ok
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == on and out["error"].endswith(says) and nm.profiles[HOME][AUTO] == auto
 
 
 @pytest.mark.parametrize("cut, net", [("before", "10.42.0"), ("before", "10.43.0"), ("during", "10.42.0"), ("during", "10.43.0"),
@@ -3121,7 +3139,7 @@ def test_a_join_warns_when_its_failure_leaves_no_connection(pc, auto, club, join
     nm.profiles[HOME][AUTO], nm.profiles[CLUB], nm.cable = auto, {"connection.id": "Club", AUTO: club}, cable
     assert _fresh(svc)["ap_auto"] is waits
     asked = "\n".join(svc.network_connect(ssid=joined).details)
-    assert ("[warn] if the join fails, this box has no connection" in asked, "  [fails] " in asked) == (warns, not warns)
+    assert ("cannot go back to 'HomeWiFi', this box has no connection" in asked, "  [fails] " in asked) == (warns, not warns)
     assert (ap_switch.BACK in asked) is waits
 
 

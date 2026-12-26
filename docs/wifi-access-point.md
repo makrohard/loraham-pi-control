@@ -137,7 +137,8 @@ settings, and what is connected stays connected.
   and of the stack pages (a wider entry stays, and so does its own while another connection of the box is in that
   network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box
   itself. An address range that the access point had before a change stays in the lists: take it out by hand.
-- **Join** keeps a new network only when the join worked, and switches its **Auto-join** on.
+- **Join** keeps a new network only when the join worked, and switches its **Auto-join** on. When it fails and the access
+  point does not take over, LHPC joins the Wi-Fi again that the box was on, also one without **Auto-join**.
 
 **Off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
 a network with **Auto-join** takes its Wi-Fi card.

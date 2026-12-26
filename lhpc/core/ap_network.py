@@ -664,8 +664,8 @@ def put_back(svc, uuid: str, card: str, armed: bool) -> str:
 
 
 def join_again(svc, uuid: str, was: dict) -> str:
-    """After a start of the access point `uuid` that failed: `was`, the Wi-Fi which that start ended, is joined again when
-    nothing is on its card. NetworkManager does that by itself only with Auto-join. "" or what came of it."""
+    """After a start of the access point, or a join, of `uuid` that failed: `was`, the Wi-Fi which it ended, is joined again
+    when nothing is on its card. NetworkManager does that by itself only with Auto-join. "" or what came of it."""
     if not was or was["uuid"] == uuid or svc._nm_active(timeout=READ_S, only=was["device"]):
         return ""
     back = svc._nmcli(["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0

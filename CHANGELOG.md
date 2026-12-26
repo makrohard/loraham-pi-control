@@ -14,6 +14,7 @@
   another one, and the join failed
 - A known Wi-Fi that gives the box no IPv4 address no longer keeps it there, out of reach, while its access point is
   switched on: after a join or a look, the box is back as after any failed one
+- After a failed join a box without an access point is back on the Wi-Fi it was on, also on one without **Auto-join**
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - Two Applies at the same moment: each has its own settings checked and puts them in place, no longer those that the
