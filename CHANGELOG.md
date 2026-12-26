@@ -1,5 +1,97 @@
 # Changelog
 
+## Unreleased
+
+- Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
+  point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
+- The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
+  **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
+- While its access point runs, a box looks for its networks right after a restart, then every 10 minutes, but not while a
+  cable is in; before, it went back to the one set to **Prefer** also then. **Look now** looks at once, cable or not
+- A Wi-Fi that hides its name: a tick beside the typed name lets **Auto-join** find it at a new router or a second access
+  point too
+- **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
+  another one, and the join failed
+- Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
+  shows the settings that nginx really runs
+- Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
+  Only what you had opened before opens; what has no certificate login (`no-auth`) is named first
+- Home says in red when others in a network the box is in can open LHPC or a stack page without a login, also in a
+  foreign network with the same addresses as yours
+- LHPC names what stays open or opens again: after **Forget**, **Remove access point** and `lhpc webserver
+  disable-remote`, at Enable of a radio whose page has no login, and when you save a stack page
+- **Start it now**, **Off**, **Remove access point**, **Forget**, **Join**, **Change password** and Reboot warn when the
+  box could lose its connection, now or after a restart; the first four and Reboot also when you could lose the console
+- An old Webserver or Firewall page saves nothing, and says so, when a join or the access point changed its settings
+  meanwhile; before, it closed LHPC to the network just joined, or took the access point's rules out
+- An address typed with `http://` leads to `https://` instead of an nginx error page
+- A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
+  is sent instead of refused
+- A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
+  LHPC stops sending the HSTS rule and clears a kept one on the next `https://` visit; `http://` still leads there
+- Apply refuses a web port that another program on the box uses and offers the next free one with a button, instead of
+  saying "applied" while nginx kept its old settings, or taking nginx and the console down
+- Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
+  that quoted them are left out
+- A new Wi-Fi whose join fails, for example with a wrong password, leaves no entry behind on a headless Pi either;
+  before, each try added one to its list of known networks
+- Home's network row shows the Wi-Fi in use beside a cable without an address or a phone on USB, instead of
+  "Wired connection 1 ()"; a phone alone shows as USB, not Eth
+- A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
+- Changing the AP subnet is refused while the console would not answer on the new one. While the box's own Wi-Fi is on,
+  the Network panel restarts it there, and tries to go back to the old one if that fails
+- Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm; a start with another one, saved before or set on the radio,
+  names it and the limit, instead of a bridge that ends at once
+- Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
+  also a build, which LHPC refuses for a prebuilt stack
+- A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
+  list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
+- Webserver, *Reset to defaults*, saves the console and the stack pages in one step: when the disk fails, nothing is
+  changed; before, the console could be closed and a page left open
+- On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
+  it was built
+- Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
+  answered "Bad Request" before
+- The firewall command run from a shell with a strict umask (027, 077) no longer leaves LHPC unable to read what it
+  installed ("partially installed"); on a box where that happened, run the command once more
+- An allowed-networks list that names everyone (`0.0.0.0/0`) and one more network: the firewall no longer lets only
+  that network in
+- Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
+- **Use recommended settings** (firewall) no longer cuts devices off from the box's own access point: its rules stay on
+- The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
+  most they looked like any other button
+- Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
+  stored stack passwords have the same eye, and their copy button is always called "copy"
+- The hint in the password field before joining a Wi-Fi is no longer cut off
+
+How to fix
+
+Upgrading from 0.17.5 or older:
+
+From 0.17.4 or older: also do the steps under 0.17.5 below.
+
+Only when the Network panel says "Not authorized", as on a box written from a Desktop or PC image made before this
+release: allow it once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its name in):
+
+```bash
+sudo apt install -y polkitd
+sudo install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-network.rules <<NETWORKRULE
+// Installed by LoRaHAM Pi Control — lets the operator user join Wi-Fi networks from the console and switch the box back to its own AP.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "$USER" &&
+        (action.id == "org.freedesktop.NetworkManager.network-control" ||
+         action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.share.open" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.share.protected")) {
+        return polkit.Result.YES;
+    }
+});
+NETWORKRULE
+```
+
+Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
+networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
+
 ## 0.17.5
 
 How to fix
