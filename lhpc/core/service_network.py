@@ -523,7 +523,7 @@ class NetworkOpsMixin:
             return "/proc/uptime is unreadable"
         op_id, marker = secrets.token_hex(16), self._net_pending_path()
         # `setting.property:secret`, 0600, removed by the HELPER once nmcli returned. nmcli takes a backslash there as an escape
-        # and drops plain spaces at the ends: both go in as octal escapes. Its path stands in the record, in no command line.
+        # and drops plain spaces at the ends: both go in as octal escapes. The helper takes its path from the record.
         pwfile = self._paths.under("state", f"network-psk-{op_id}")
         rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else "",
                "pages": open_network.pages_of(self, rec)}

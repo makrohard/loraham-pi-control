@@ -17,6 +17,7 @@ CONSOLE, CONSOLE_ID = "the console", "console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
+CHANGED = "What you opened to a network has changed since the question. To be asked again: lhpc network --open {}"
 SAVED = "; {} is saved in the Allowed CIDRs and is let in at the next Apply that works"
 _ASKED_KEPT = 100
 
@@ -280,7 +281,8 @@ def open_to(svc, cidr: str, approved=(), restart_later: bool = False, only=None)
     if why:
         return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
     did = came_of(svc, shut, cidr, approved, False)
-    left = [f"Not opened: {', '.join(did['left_out'])} (no login, which the question did not say)."] if did["left_out"] else []
+    left = [f"Not opened: {', '.join(did['left_out'])} (no login, which the question did not say)."] if did["left_out"] else \
+        [CHANGED.format(cidr)] if not did["opened"] and closed(counted(svc), cidr) else []
     says = f"Opened to {cidr}: {did['opened']}." if did["opened"] else f"Nothing was opened to {cidr}." if left else ALREADY.format(cidr)
 
     def result(ar):

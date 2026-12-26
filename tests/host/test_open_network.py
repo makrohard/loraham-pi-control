@@ -543,3 +543,14 @@ def test_the_outcome_names_what_opened_now_and_not_what_was_open(box, monkeypatc
     monkeypatch.setattr(svc, "_network_extend_console", lambda *a, **kw: ("refused", "", "no"))
     svc._net_open_console(again := {**out, "cidr": "10.0.0.0/8"}, [PAGE])
     assert again["opened"] == ""
+
+
+def test_a_yes_to_pages_that_are_no_longer_opened_to_networks_does_not_say_that_all_is_open(box, monkeypatch):
+    """The page that the question named was set to local meanwhile; the console, which it did not name, stays closed."""
+    svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
+    res = open_network.open_to(svc, CAMP, only=[PAGE])
+    assert res.ok and res.summary == f"Opened to {CAMP}: Graywolf APRS @r1." and "has changed" not in " ".join(res.details)
+    svc = _camped(_opened(box), monkeypatch)
+    res = open_network.open_to(svc, CAMP, only=[PAGE])
+    assert not res.ok and res.summary == f"Nothing was opened to {CAMP}." and f"lhpc network --open {CAMP}" in " ".join(res.details)
+    assert _lets_in(box)["console"] == [HOME]
