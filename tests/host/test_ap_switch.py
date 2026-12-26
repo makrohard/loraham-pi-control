@@ -1085,6 +1085,15 @@ def test_a_join_does_not_call_a_network_gone_that_networkmanager_listed_a_moment
     assert not res.ok and res.data == {"reason": "wifi-state-unread"} and not svc._net_pending_path().exists()
 
 
+@pytest.mark.parametrize("left", [[], [CLUB]], ids=["the only one", "another one is left"])
+def test_a_join_of_a_network_that_was_forgotten_a_moment_before_starts_nothing(pc, monkeypatch, left):
+    svc, nm, _ = pc
+    nm.on, lock, others = "", svc._net_op_lock, {u: {"connection.id": "Club", AUTO: "yes"} for u in left}
+    monkeypatch.setattr(svc, "_net_op_lock", lambda *a: setattr(nm, "profiles", others) or lock(*a))
+    res = svc.network_connect(uuid=HOME, apply=True, allow_console=False)
+    assert not res.ok and "no stored network" in res.summary and not svc._net_pending_path().exists()
+
+
 @pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
 def test_a_network_that_is_not_described_is_not_said_to_stay_away(pc, web, csrf, home):
     """The page before Start it now, the command's question and Off."""
