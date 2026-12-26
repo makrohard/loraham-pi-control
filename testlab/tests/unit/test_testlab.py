@@ -166,10 +166,11 @@ def test_the_labs_running_access_point_keeps_its_address_until_it_is_started_aga
 def test_nmcli_sim_describes_the_profiles_before_an_unknown_one(tmp_path, monkeypatch):
     run = build_lab_system(make_lab_root(tmp_path, monkeypatch)).runner.run
     listed = run(["nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"], 5.0).stdout
-    first = listed.split(":")[0]
-    for uuids, rc, told in (([first], 0, 1), ([first, "no-such"], 10, 1), (["no-such", first], 10, 0)):
+    a, b = [line.split(":")[0] for line in listed.splitlines()][:2]
+    for uuids, rc, told in (([a, b], 0, [a, b]), ([a, b, "no-such"], 10, [a, b]), ([a, "no-such", b], 10, [a]), (["no-such", a], 10, [])):
         got = run(["nmcli", "-t", "-f", "connection.uuid", "connection", "show", *uuids], 5.0)
-        assert (got.returncode, got.stdout.count(first), "unknown" in got.stderr) == (rc, told, rc == 10)
+        assert (got.returncode, "unknown" in got.stderr) == (rc, rc == 10)
+        assert got.stdout == "\n".join(f"connection.uuid:{u}\n" for u in told)         # an empty line between two profiles
 
 
 def test_nmcli_sim_profiles_scan_and_join(tmp_path, monkeypatch):
