@@ -554,10 +554,10 @@ class WebserverOpsMixin:
         if state == "due":
             if replace_digest != rep.digest:
                 return self._replacement_preview(rep, "Applying")
-            saved, san_notes = self._expose_add_san_and_reissue(
+            go_on, san_notes = self._expose_add_san_and_reissue(
                 lan_ip, accept_unverified, submitted=(e_dns, e_ip), expected_digest=rep.digest,
                 save=fields)
-            if not saved:
+            if not go_on:
                 return ActionResult(False, san_notes[0].strip(), details=san_notes[1:])
         else:
             try:
@@ -1414,9 +1414,9 @@ class WebserverOpsMixin:
             digest = replace_digest or (rep.digest if replace_certificate else None)
             if digest is None:
                 return self._replacement_preview(rep, "Exposing")
-            saved, san_notes = self._expose_add_san_and_reissue(
+            go_on, san_notes = self._expose_add_san_and_reissue(
                 lan_ip, accept_unverified, expected_digest=digest, save=fields)
-            if not saved:
+            if not go_on:
                 return ActionResult(False, san_notes[0].strip(), details=san_notes[1:])
         else:
             try:
