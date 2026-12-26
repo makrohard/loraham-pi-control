@@ -245,8 +245,8 @@ def name_for(svc, ssid: str) -> str:
     return f"{ssid} (Wi-Fi)" if ssid in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE) else ssid
 
 
-KNOWN = "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"
-BACK = "the box is back within about a minute: on a network it joins by itself, or as its own AP when none is in range"
+KNOWN = "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range; else it has no connection"
+BACK = "the box is back within one to two minutes: on a network it joins by itself, or as its own AP when none is in range"
 
 
 def way_back(svc, card: str) -> str:
@@ -269,8 +269,8 @@ def undo_join(svc, uuid: str, made: bool, card: str, was: dict) -> str:
     """The one way back after a join of `uuid` on `card` that failed or does not count, whatever the reason. The box goes back to
     `was`, what it was on, Wi-Fi or access point: `ap_network.join_again` takes the card for it, also from a network that does not
     end. When that fails, or it was on nothing, only an access point that is switched on counts: `uuid` is ended for it, as
-    NetworkManager starts that one only on a free card. Without one the box stays in `uuid`, which would not start by itself any
-    more once it was ended. The profile that the join `made` is removed. What to add to the join's message."""
+    NetworkManager starts that one only on a free card. Without one `uuid` is not ended when it is still, or again, on the
+    card, as it would not start by itself any more. The profile that the join `made` is removed. What to add to the join's message."""
     tried = ap_network.join_again(svc, uuid, was)
     act = ap_network.active(svc, only=card)
     left = svc._net_drop_made(uuid) if made else ""                     # it ends with its profile
