@@ -120,12 +120,12 @@ def _apply_flow(run, yes: bool) -> int:
 
 
 def _apply_flow_pins(run, yes: bool) -> int:
-    """`_apply_flow` of `run(apply, expect_pins)`: the apply gets the pins that the plan showed."""
-    shown = []
+    """`_apply_flow` of `run(apply, shown)`: the apply gets the data of the plan that the user said yes to."""
+    shown = {}
 
     def step(apply):
-        res = run(apply, shown[0] if apply else None)
-        shown[:] = [res.data.get("pins")]
+        res = run(apply, shown)
+        shown.update(res.data)
         return res
     return _apply_flow(step, yes)
 
@@ -1482,7 +1482,7 @@ def _run(argv: list[str] | None = None) -> int:
                 return rc if rc != 0 else (1 if blocked else 0)
             if _print_install_dep_gate(svc, args.stack, check=False, source=_chan):
                 return 1
-            return _apply_flow_pins(lambda apply, pins: svc.install(args.stack, apply=apply, source=_chan, expect_pins=pins),
+            return _apply_flow_pins(lambda apply, shown: svc.install(args.stack, apply=apply, source=_chan, expect_pins=shown.get("pins")),
                                     yes=args.yes)
         if not web:
             return _do_install()
@@ -2033,7 +2033,8 @@ def _run(argv: list[str] | None = None) -> int:
         _gate = [s for s in _gate if (args.source or svc.stack_lane(s)) != svc.BINARY_CHANNEL]
         if _gate and _print_install_dep_gate(svc, args.target, action="update", ids=_gate, source=args.source):
             return 1
-        return _apply_flow_pins(lambda a, pins: svc.update(args.target, apply=a, source=_usrc, expect_pins=pins),
+        return _apply_flow_pins(lambda a, shown: svc.update(args.target, apply=a, source=_usrc, expect_pins=shown.get("pins"),
+                                                              expect_heads=shown.get("warned_heads")),
                                 yes=args.yes)
     if args.command == "uninstall":
         return _apply_flow(lambda a: svc.uninstall(args.target, apply=a), yes=args.yes)

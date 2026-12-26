@@ -3125,6 +3125,15 @@ def test_a_plain_update_keeps_each_parts_lane_beside_a_part_on_manual(box):
     assert (box.head(LIB), box.selector(LIB)) == (box.c[2], "dev")
 
 
+@pytest.mark.parametrize("lane", ["pinned", "manual"])
+def test_a_commit_made_while_the_question_is_open_stays(box, git, capsys, monkeypatch, lane):
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _pin(box, box.c[1])
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: _local_commit(box, git))
+    rc, out = _run(box, capsys, "update", "s", "--source", lane)
+    assert rc != 0 and (box.dest / "local.txt").exists() and f"HEAD is now {box.head()[:9]}" in out, out
+
+
 CHANGES = {"pin": lambda box: _pin(box, box.c[2]),
            "address": lambda box: _local(box, ELSEWHERE + f'[pins]\napp = "{box.c[1]}"\n'),
            "nothing": lambda box: None}
