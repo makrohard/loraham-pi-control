@@ -1070,3 +1070,5 @@ def test_each_part_that_failed_names_its_own_next_step(box):
     first = ActionResult(False, "Update failed.", next_commands=["lhpc logs meshtastic"])
     res = version_pin.follow_app(box.svc, moves[:1], first)
     assert res.summary == first.summary and "lhpc logs meshtastic" in res.next_commands
+    again = version_pin.follow_app(box.svc, moves[:1], ActionResult(True, "Installed.", next_commands=[f"lhpc update {BOTH[0]} --source manual --yes"]))
+    assert again.next_commands == [f"lhpc update {BOTH[0]} --source manual --yes"]

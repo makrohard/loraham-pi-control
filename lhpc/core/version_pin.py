@@ -494,7 +494,7 @@ def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
         return res
     return dataclasses.replace(
         res, ok=False, summary=f"{res.summary.rstrip('.')}, but {' and '.join(failed)} failed." if res.ok else res.summary,
-        next_commands=[*retries, *res.next_commands], data={**res.data, **({"parts_failed": failed} if res.ok else {})})
+        next_commands=list(dict.fromkeys([*retries, *res.next_commands])), data={**res.data, **({"parts_failed": failed} if res.ok else {})})
 
 
 def _move(svc, cid: str, lane: str, pins: str) -> ActionResult:
