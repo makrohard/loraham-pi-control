@@ -121,6 +121,14 @@ def test_a_number_edited_by_hand_that_is_none_counts_as_no_pin(box):
     assert manual_pin.saved(box.svc.config(), box.svc.stacks(), comp) == ""
 
 
+@pytest.mark.parametrize("text", ["v", " V "])
+def test_a_v_alone_is_refused_and_the_saved_number_stays(box, text):
+    assert box.save("reticulum", sideband="2.3.1").ok
+    refused = box.save("reticulum", sideband=text)
+    assert not refused.ok and any("please enter a version number" in line for line in refused.details)
+    assert box.pins() == {"sideband": "2.3.1"}
+
+
 def test_a_number_belongs_to_the_page_of_its_app(box):
     refused = box.save("graywolf", sideband="2.3.1")
     assert not refused.ok and any("sideband" in line for line in refused.details) and box.asked == []
