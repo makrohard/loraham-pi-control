@@ -15,12 +15,13 @@
                  placeholder="{{ src.default }}" autocomplete="off" class="wide"></label></td>
             <td><label>Manual Pin (commit sha)<br><input aria-label="Manual Pin (commit sha) for {{ src.name }}" type="text" name="pin_{{ src.id }}"
                  value="{{ src.pin }}" autocomplete="off" spellcheck="false" class="wide"></label>
-              {%- if src.ships_page %}<small class="muted">Your commit changes the program behind the page. The page itself stays LHPC's own.</small>{% endif %}</td></tr>
+              {%- if src.ships_page %}<small class="muted">Your commit changes the program behind the page. The page itself stays LHPC's own.</small>{% endif %}
+              {%- if src.firmware %}<small class="muted">Built with the QEMU node, it follows that lane.</small>{% endif %}</td></tr>
         {% endfor %}
       </table>
       <div class="actrow"><button type="submit" name="_slot" value="slot-repos-{{ g.stack.id }}">Save repositories and pins</button></div>
       <p class="muted">Save looks for each new pin first. One that is not there is refused, and nothing is saved.
-        Save installs nothing: that is <strong>Update</strong>.</p>
+        Save installs nothing: that is <strong>Install</strong> or <strong>Update</strong>.</p>
       {{ result_slot('slot-repos-' ~ g.stack.id) }}
     </form>
   </div>

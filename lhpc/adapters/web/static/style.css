@@ -516,7 +516,7 @@ select:has(option.lane-set:checked) { color: var(--ok); border-color: var(--ok);
 select:has(option.lane-empty:checked) { color: var(--bad); border-color: var(--bad); font-weight: 600; }
 .repos td { vertical-align: top; }
 .repos label, .repos small { display: block; }
-@media (min-width: 821px) { .repos { width: 100%; } .repos td { width: 42%; } }
+@media (min-width: 861px) { .repos { width: 100%; } .repos td { width: 42%; } }
 
 .cfgreset { margin-top: 1.4rem; }                    /* keeps Reset away from Save */
 hr.sep { border: 0; border-top: 1px solid var(--line, #333); margin: 1.4rem 0 .6rem; }

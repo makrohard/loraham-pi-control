@@ -48,7 +48,8 @@ def pin_of(config, stacks, comp) -> str:
 
 def fields(config, stacks, comps) -> list:
     """The rows of the page Repositories for `comps`: one per repository, named by its first part, with the address and the
-    pin saved for it. `ships_page`: LHPC brings the ready-made page of a part, a pin changes only the program behind it."""
+    pin saved for it. `ships_page`: LHPC brings the ready-made page of a part, a pin changes only the program behind it.
+    `firmware`: it is built with its app."""
     rows, seen = [], set()
     for c in comps:
         if not (c.source and c.source.remote) or c.id in seen:
@@ -59,7 +60,7 @@ def fields(config, stacks, comps) -> list:
         remote = next((config.remotes[d.id] for d in same if config.remotes.get(d.id)), "")
         rows.append({"id": c.id, "name": ", ".join(d.name for d in same), "shared": len(same) > 1,
                      "remote": remote or c.source.remote, "default": c.source.remote, "overridden": bool(remote),
-                     "pin": pin_of(config, stacks, c),
+                     "pin": pin_of(config, stacks, c), "firmware": c.kind.value == "firmware",
                      "ships_page": any(a.startswith("{asset}/") and a.endswith("-dist") for a in argv)})
     return rows
 

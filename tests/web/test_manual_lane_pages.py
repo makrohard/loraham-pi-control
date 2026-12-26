@@ -63,6 +63,24 @@ def test_a_pin_saved_on_the_page_counts_for_its_repository_and_a_blank_clears_it
     assert "pins" not in tomllib.loads(local.read_text()) or not tomllib.loads(local.read_text())["pins"]
 
 
+def test_a_save_leaves_the_address_that_another_app_got_earlier(web, csrf, tmp_path, looked_up):
+    client, local, fork = web(), tmp_path / "config" / "local.toml", "https://github.com/me/daemon-fork"
+
+    def saved():
+        return tomllib.loads(local.read_text()).get("remotes", {})
+    local.parent.mkdir(exist_ok=True)
+    local.write_text(f'[remotes]\nloraham-daemon = "{fork}"\n')                 # before one repository had one address
+    page = _repos(client, "chat")[0]
+    _save(client, csrf, "chat", **page)
+    assert saved() == {"loraham-daemon": fork}
+    _save(client, csrf, "chat", **{**page, "pin_loraham-chat": SHA})
+    assert saved() == {"loraham-daemon": fork} and {url for url, _ in looked_up} == {fork, page["remote_loraham-chat"]}
+    _save(client, csrf, "chat", **{"remote_loraham-chat": "https://github.com/me/two"})        # an address counts for both
+    assert set(saved().values()) == {"https://github.com/me/two"} and len(saved()) == 2
+    _save(client, csrf, "daemon", **{**_repos(client, "daemon")[0], "remote_loraham-daemon": ""})
+    assert saved() == {}
+
+
 @pytest.mark.parametrize("pin, why", [(OTHER, "has no commit 222222222"), ("main", "main"), ("1234567", "1234567")])
 def test_a_pin_that_is_refused_saves_nothing_and_says_why(web, csrf, tmp_path, looked_up, pin, why):
     client, local = web(), tmp_path / "config" / "local.toml"
