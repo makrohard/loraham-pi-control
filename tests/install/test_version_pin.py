@@ -26,6 +26,7 @@ def _web(*digests):
 
 ANSWERS = {
     DEB.format("0.14.12"): ("200", f"{'a' * 64}  graywolf_0.14.12_amd64.deb\r\n{'b' * 64} *graywolf_0.14.12_arm64.deb\n"),
+    DEB.format("0.9.1"): ("200", "unavailable  graywolf_0.9.1_arm64.deb\n"),
     DEB.format("0.9.0"): ("200", f"{'a' * 64}  graywolf_0.9.0_armhf.deb\n"),
     WEB.format("2.8.2"): ("200", _web("sha256:" + "c" * 64)),
     WEB.format("2.6.4"): ("200", _web(None)),              # GitHub states a digest since mid-2025 only
@@ -108,6 +109,7 @@ def test_no_answer_saves_nothing(box, stack, part, number):
     ("meshtastic", "meshtastic-web", "2.8.1", "HTTP 403"),
     ("meshtastic", "meshtastic-web", "2.8.0", "no usable answer"),
     ("graywolf", "graywolf", "0.9.0", "no package for this box"),
+    ("graywolf", "graywolf", "0.9.1", "no package for this box, or no checksum for it"),
     ("reticulum", "sideband", "2.3.0", "nothing to download")])
 def test_a_release_that_cannot_be_installed_with_its_check_is_refused(box, stack, part, number, why):
     refused = box.save(stack, **{part: number})

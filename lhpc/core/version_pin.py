@@ -91,8 +91,9 @@ def lookup(run, cid: str, number: str) -> tuple[str, str]:
     if cid == GRAYWOLF:
         arch = run(["dpkg", "--print-architecture"], timeout=10.0)
         deb = f"graywolf_{number}_{arch.stdout.strip()}.deb"
-        names = {ln.split()[1].lstrip("*").removeprefix("./") for ln in body.splitlines() if len(ln.split()) == 2}
-        return ("" if arch.returncode == 0 and deb in names else f"version {number} has no package for this box"), ""
+        names = {ln.split()[1].lstrip("*").removeprefix("./") for ln in body.splitlines()
+                 if len(ln.split()) == 2 and validators.is_hex(ln.split()[0], 64)}
+        return ("" if arch.returncode == 0 and deb in names else f"version {number} has no package for this box, or no checksum for it"), ""
     try:
         found = json.loads(body)
         if cid in _PYPI:                                    # pip checks each file against PyPI's own sha256
