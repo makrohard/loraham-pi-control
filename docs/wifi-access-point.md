@@ -143,7 +143,7 @@ settings, and what is connected stays connected.
   point does not take over, LHPC joins the Wi-Fi again that the box was on, also one without **Auto-join**.
 
 **Off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
-a network with **Auto-join** takes its Wi-Fi card.
+a network with **Auto-join** takes its Wi-Fi card, or that card is gone or cannot be an access point.
 
 You can always switch the running AP off, or remove one that the panel made. A red warning comes first when you could lose
 the box: without the AP, it has no cable, modem, USB network or second Wi-Fi card connected to a network the console lets

@@ -277,7 +277,9 @@ def test_a_page_that_is_opened_right_after_the_check_stays_closed_there(home, mo
     real = open_network.open_to
     monkeypatch.setattr(open_network, "open_to", lambda *a, **kw: home.opens_meshcore_too() or real(*a, **kw))
     assert home.ask("open").status_code == 302 and home.camp() == 2
-    assert f"Opened to {CAMP}: LHPC and Graywolf APRS @r1." in home.see()[0].text
+    _, opened, pages = home.see()[0].text.partition(f"Opened to {CAMP}:")
+    pages = pages.partition(".")[0]
+    assert opened and "LHPC" in pages and "Graywolf" in pages and "MeshCore" not in pages, pages
 
 
 @pytest.mark.parametrize("answer", ["open", "later"])

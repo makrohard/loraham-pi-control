@@ -376,10 +376,10 @@ def after_restart(svc) -> str:
     that its switch is off. Else `only_until_lost`, unless it starts then; for a box on Wi-Fi also that NetworkManager does not tell."""
     svc._net_view_invalidate()                              # a cable may have been pulled since the question
     view = svc.network_view()
-    alone = {c["name"] for c in joins(view, logged_in=True)} - {c["name"] for c in joins(view)}      # not before somebody logs in
+    alone = {c["uuid"] for c in joins(view, logged_in=True)} - {c["uuid"] for c in joins(view)}      # not before somebody logs in
     off = ("the access point does not start after the restart: its switch is off"
            if view["read"] and view["mode"] == "ap" and not view["ap_auto"] and not _back_after_restart(view) else "")
-    if first := " or ".join(c["name"] for c in view["looks"] if c["name"] not in alone):
+    if first := " or ".join(c["name"] for c in view["looks"] if c["uuid"] not in alone):
         return (f"after the restart the box may join {first} instead of starting the access point: the console answers there "
                 f"only if its settings let that network in{'. If none is in range, ' if off else ''}{off}")
     if view["ap_auto"]:
