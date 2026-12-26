@@ -76,6 +76,16 @@ def test_a_yes_opens_nothing_that_the_question_did_not_name(box, monkeypatch):
     assert box.run("--open")[0] == 0 and box.camp() == 3                  # asked again, with the page named
 
 
+def test_a_yes_counts_only_for_the_network_that_the_question_named(box, monkeypatch):
+    """Another Wi-Fi with the same addresses, joined while the question stands."""
+    monkeypatch.setattr(cli, "_confirm", lambda _question: box.at((*WIFI[:3], "Cafe")) or True)
+    rc, out = box.run("--open")
+    assert rc == 1 and "changed meanwhile. Nothing was opened" in out and box.camp() == 0
+    monkeypatch.setattr(cli, "_confirm", lambda _question: True)
+    rc, out = box.run("--open")                                           # asked again, with its name
+    assert rc == 0 and f"Cafe ({CAMP})" in out and box.camp() == 2
+
+
 def test_yes_alone_never_opens_what_has_no_login(box):
     box.lists(HOME, access="no-auth")
     rc, out = box.run("--open", "--yes")
