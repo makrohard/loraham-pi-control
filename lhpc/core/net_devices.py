@@ -1,4 +1,5 @@
-"""The box's network devices for the Network panel: cable, Wi-Fi cards, modem, USB network, VPN. Reads only.
+"""The box's network devices for the Network panel: cable, Wi-Fi cards, modem, USB network, VPN. Reads only, but for
+`nmcli`, which runs what its caller gives.
 
 /sys/class/net and `ip` answer on every box. NetworkManager adds, per Wi-Fi card, whether it manages the card, the
 joined network and whether the card can be an access point."""
@@ -44,6 +45,17 @@ def _addresses(svc) -> dict[str, str]:
         if len(words) > 3 and words[2] == "inet":
             out.setdefault(words[1], words[3])
     return out
+
+
+def nmcli(svc, args: list, timeout: float, **stdin) -> tuple:
+    """(rc, stdout, stderr) of nmcli. `stdin_text`: what it reads, for a password that no process list may show. The detached
+    helper (`_nm_asks` is 2) asks a question, which starts with an option, once more when it got no answer: where the box ends
+    rests on it. A command is given once."""
+    for _ in range(svc._nm_asks if args[0].startswith("-") else 1):
+        r = svc._system.runner.run(["nmcli", *args], timeout, **stdin)
+        if getattr(r, "returncode", 1) == 0:
+            break
+    return getattr(r, "returncode", 1), getattr(r, "stdout", "") or "", getattr(r, "stderr", "") or ""
 
 
 def connections(svc) -> list[dict] | None:

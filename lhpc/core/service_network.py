@@ -63,6 +63,7 @@ class NetworkOpsMixin:
     _NET_PROBE_TTL_S: ClassVar[float] = 60.0
     _NET_VIEW_TTL_S: ClassVar[float] = 10.0
     _NET_BUSY: ClassVar[str] = "another network step is running. Try again in a minute."
+    _nm_asks = 1                                        # 2 in the detached helper (`net_devices.nmcli`)
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
     # NetworkManager actions the Network panel needs: join/save a client profile, plus start the box's own shared AP
     # (wifi.share.protected: it has a password), without which the box strands. The rule grants `wifi.scan`, too; it is
@@ -101,10 +102,8 @@ class NetworkOpsMixin:
         return [v.strip() for ln in out.splitlines() for v in ln.split(" | ")] or [""]
 
     def _nmcli(self, args: list, timeout: float = 15.0, **stdin):
-        """(rc, stdout, stderr) of nmcli. `stdin_text`: what it reads, for a password that no process list may show."""
-        r = self._system.runner.run(["nmcli", *args], timeout, **stdin)
-        return (getattr(r, "returncode", 1), (getattr(r, "stdout", "") or ""),
-                (getattr(r, "stderr", "") or ""))
+        """(rc, stdout, stderr) of nmcli (`net_devices.nmcli`)."""
+        return net_devices.nmcli(self, args, timeout, **stdin)
 
     def _nm_connections(self) -> list[dict]:
         """All NM profiles (`net_devices.connections`); [] also when NetworkManager does not list them."""
@@ -560,13 +559,14 @@ class NetworkOpsMixin:
     @invalidates_snapshot
     def network_finalize(self, *, uuid: str, op_id: str, delay: float = 1.5) -> int:
         """Runs DETACHED after the connect response: activation + lease + console CIDR.
-        Hard-bounded strictly below NET_PENDING_TTL_S (one exception: see there); removes the
-        pending record in `finally` (the TTL recovers crashes only). Exit code is for the log. Whatever the
-        exit — a refusal before the activation included — the passphrase file of this op_id
-        is gone afterwards."""
+        Hard-bounded strictly below NET_PENDING_TTL_S (one exception: see there); removes the pending record in `finally`
+        (the TTL recovers crashes only). Exit code is for the log. Whatever the exit — a refusal before the activation
+        included — the passphrase file of this op_id is gone afterwards."""
+        self._nm_asks = 2
         try:
             return self._network_finalize(uuid=uuid, op_id=op_id, delay=delay)
         finally:
+            self._nm_asks = 1
             self._net_drop_secret(op_id)
 
     def _network_finalize(self, *, uuid: str, op_id: str, delay: float) -> int:

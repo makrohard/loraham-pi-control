@@ -2600,7 +2600,7 @@ def test_nothing_is_started_while_networkmanager_does_not_say_what_the_start_wou
         nm.profiles[HOTSPOT][AUTO], nm.on = "no", HOME
     assert (_on(svc) if made else svc.network_ap_now(apply=True, allow_console=False)).ok
     run, silent = svc._system.runner.run, []
-    monkeypatch.setattr(ap_network, "_refusal_now", lambda *_a: silent.extend([False] * question + [True]))      # they ask it, too
+    monkeypatch.setattr(ap_network, "_refusal_now", lambda *_a: silent.extend([False] * question + [True, True]))      # they ask it, too
     svc._system.runner.run = lambda argv, timeout=None, **kw: (
         nm._res(8, "") if argv[-1] == "--active" and silent and silent.pop(0) else run(argv, timeout, **kw))
     out = _helper(svc)
@@ -2967,6 +2967,63 @@ def test_an_access_point_that_lhpc_is_not_open_to_stays_when_the_old_wifi_is_gon
     assert out["error"].endswith(" — the access point stays on") is (on == HOTSPOT)
 
 
+def _hesitates(svc):
+    """From now on NetworkManager leaves out its first answer to every question, and answers the same one when it is asked again."""
+    run, open_question = svc._system.runner.run, [None]
+
+    def answers(argv, timeout=None, **kw):
+        if argv[0] != "nmcli" or not argv[1].startswith("-"):
+            return run(argv, timeout, **kw)
+        open_question[0] = None if open_question[0] == argv else argv
+        return CommandResult(returncode=8, stdout="", stderr="") if open_question[0] else run(argv, timeout, **kw)
+    svc._system.runner.run = answers
+
+
+@pytest.mark.parametrize("hesitates", [False, True], ids=["every answer", "each first answer is missing"])
+@pytest.mark.parametrize("was, auto, on", [("", "yes", HOTSPOT), (HOME, "yes", HOTSPOT), (HOME, "no", CLUB)],
+                         ids=["from nothing, the access point waits", "HomeWiFi is gone, the access point waits", "HomeWiFi is gone"])
+def test_where_a_join_ends_that_lhpc_is_not_open_to_does_not_depend_on_one_missing_answer(pc, monkeypatch, was, auto, on, hesitates):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT][AUTO], nm.profiles[HOME][AUTO], nm.on = auto, "no", was
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=True, apply=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    nm.ups = ["ok", "fails"]
+    if hesitates:
+        _hesitates(svc)
+    out = _helper(svc)
+    assert not out["ok"] and "nginx said no" in out["error"] and nm.on == on and (CLUB in nm.profiles) is (on == CLUB)
+    assert ("could not be joined again" in out["error"]) is bool(was)
+
+
+@pytest.mark.parametrize("ap", ["no access point", "it is off"])
+def test_a_box_keeps_the_network_it_has_while_networkmanager_does_not_say_whether_an_access_point_waits(pc, monkeypatch, ap):
+    """Not told, also when asked again: a card that is freed for an access point that does not come would leave the box on nothing."""
+    svc, nm, _ = pc
+    if ap == "it is off":
+        _made(svc, nm)
+        nm.profiles[HOTSPOT][AUTO] = "no"
+    nm.profiles[HOME][AUTO], nm.on = "no", ""
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=True, apply=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: nm.mute.add("profiles") or ActionResult(False, "nginx said no"))
+    assert _helper(svc) and nm.profiles[nm.on]["connection.id"] == "Club"
+
+
+def test_only_the_helper_asks_again_and_no_command_is_given_twice(pc):
+    svc, nm, _ = pc
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+    nm.ups, nm.mute = ["fails"], {"active"}
+    nm.calls.clear()
+    assert svc._nmcli(svc._NM_ACTIVE)[0] == 8 and len(nm.calls) == 1
+    _helper(svc)
+    assert nm.calls.count(list(svc._NM_ACTIVE)) == 3 and nm.did("up") == []          # it asks twice, and has not left anything yet
+    assert svc._nmcli(svc._NM_ACTIVE)[0] == 8 and nm.calls.count(list(svc._NM_ACTIVE)) == 4
+
+
 def test_a_box_that_is_back_on_its_wifi_is_not_taken_off_it_when_one_answer_is_missing(pc, monkeypatch):
     """LHPC is not open to the access point and HomeWiFi is back; NetworkManager does not answer the very next question."""
     svc, nm, _ = pc
@@ -3148,7 +3205,7 @@ def test_nothing_is_started_when_the_helper_cannot_read_the_profile(two):
     svc._invalidate_config()
     _fresh(svc)
     assert _again(svc, card=STICK).ok
-    answer, silent = nm._answer, [True]
+    answer, silent = nm._answer, [True, True]
     nm._answer = lambda args: (8, "") if args[:2] == ["-g", "connection.interface-name,ipv4.method,ipv4.addresses"] and (
         silent and silent.pop()) else answer(args)
     ups = nm.did("up")

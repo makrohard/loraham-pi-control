@@ -570,7 +570,7 @@ def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, 
     calls = _fake_nmcli(svc, {"-g connection.interface-name connection show AP-UUID-1": (0, "wlp2s0\n", ""), **_std_replies(
         conns=AP_ROW + CL_JOINS, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlp2s0\n"), "station dump": (0, "", ""),
                               "connection.uuid,connection.interface-name,": (0, _DETAILS.replace("wlan0", "wlp2s0"), ""),
-                              "connection modify": (0, "", ""), "connection up": (0, "", ""),
+                              "DHCP4.OPTION": (0, "", ""), "connection modify": (0, "", ""), "connection up": (0, "", ""),
                               "connection add": (0, "Connection 'New' (12345678-1234-1234-1234-123456789abc) added.\n", "")})
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: type("L", (), {"_spawn": staticmethod(lambda *a: 4711)}))
@@ -580,7 +580,7 @@ def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, 
     assert svc.network_finalize(uuid="AP-UUID-1", op_id="tok1", delay=0.0) == 0         # activation, router name
     named = [c[c.index("ifname") + 1] for c in calls if "ifname" in c]
     assert named == ["wlp2s0"] * 3
-    assert [c[-1] for c in calls if "DHCP4.OPTION" in c] == ["wlp2s0"]
+    assert [c[-1] for c in calls if "DHCP4.OPTION" in c] == ["wlp2s0"]                  # answered, so the helper asks once
 
 
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "refused"])
