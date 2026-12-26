@@ -641,6 +641,37 @@ def test_an_add_that_does_not_say_what_it_made_leaves_nothing(pc, adds):
     assert not ap_network.unfinished(svc).exists()
 
 
+def _with_a_cable_of_its_name(nm):
+    """A cable connection named like the access point, listed before it."""
+    nm.profiles, answer = {CLUB: {"connection.id": "lhpc-hotspot", AUTO: "yes"}, **nm.profiles}, nm._answer
+
+    def wired(args):
+        rc, out = answer(args)
+        return rc, re.sub(rf"^({CLUB}:lhpc-hotspot:)802-11-wireless", r"\g<1>802-3-ethernet", out, flags=re.M) if args[-2:] == ["connection", "show"] else out
+    nm._answer = wired
+
+
+@pytest.mark.parametrize("remove", [False, True], ids=["off", "remove"])
+def test_off_and_remove_take_the_access_point_not_a_cable_connection_of_its_name(pc, remove):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _with_a_cable_of_its_name(nm)
+    svc._net_cap_cache = None
+    _fresh(svc)
+    assert svc.network_ap_off(remove=remove, apply=True).ok
+    assert json.loads(svc._net_pending_path().read_text())["uuid"] == HOTSPOT
+
+
+def test_a_half_made_access_point_beside_a_cable_connection_of_its_name_is_not_made_anew(pc):
+    svc, nm, _ = pc
+    assert _on(svc).ok and ap_network.unfinished(svc).exists()                  # the box stops before the helper runs
+    svc._net_pending_path().unlink()
+    _with_a_cable_of_its_name(nm)
+    nm.adds = "fails"
+    res = _on(svc)
+    assert not res.ok and CLUB in nm.profiles and nm.did("delete") == [], res.summary
+
+
 @pytest.mark.parametrize("fault", ["", "marker", "add"])
 def test_a_cable_connection_with_the_access_points_name_is_never_touched(pc, monkeypatch, fault):
     svc, nm, spawned = pc

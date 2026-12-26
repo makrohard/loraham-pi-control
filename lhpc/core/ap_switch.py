@@ -105,7 +105,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             return res if res.ok else _without_rules(svc, res, card, off)
         if why := form_problem(ssid, psk):
             return ActionResult(False, why, data={"reason": "invalid-value"})
-        if not ap and any(c["name"] == name for c in conns):    # `nmcli` finds it by that name, too
+        if any(c["name"] == name and c["uuid"] != ap.get("uuid") for c in conns):      # `nmcli` finds it by that name, too
             return ActionResult(False, f"Cannot switch the access point on: this box has another connection named '{name}'. "
                                        "Give that one a different name first")
         if ap and ap_network.drop_profile(svc, ap["uuid"]):
@@ -489,7 +489,7 @@ def switch_off(svc, *, remove: bool, apply: bool, warned: str | None = None) -> 
             asked = _off_question(svc, view, remove, on)
             if not apply or asked.data["warns"] not in ("", warned):
                 return asked
-        uuid = next((c["uuid"] for c in svc._nm_connections() if c["name"] == name), "")
+        uuid = net_devices.ap_profile(svc, svc._nm_connections()).get("uuid", "")
         why = "its profile is gone" if not uuid else svc._net_hand_over(
             {"op": "remove" if remove else "off", "uuid": uuid, "ssid": name, "allow_console": False}, "")
     if why:
