@@ -9,8 +9,7 @@ import pytest
 from lhpc.adapters.cli import main as cli
 from lhpc.core import config, manual_pin, service_params
 from lhpc.core.paths import Paths
-from lhpc.core.probes import backends
-from lhpc.core.probes.backends import RealSystem
+from lhpc.core.probes.backends import RealCommandRunner, RealSystem
 from lhpc.core.services import ControllerService
 
 HOME = "https://github.com/up/app"
@@ -20,7 +19,7 @@ OLD = "0" * 40
 
 
 @pytest.fixture
-def box(tmp_path, git, make_repo, monkeypatch):
+def box(tmp_path, git, make_repo):
     """Stack s: `app` and `tool` in one folder of HOME; stack t: `chat` in its own folder of HOME, and `lib` elsewhere.
     HOME has main, a branch `side` and a commit that only a pull request holds; FORK has main and one commit more."""
     work = tmp_path / "up"
@@ -42,8 +41,6 @@ def box(tmp_path, git, make_repo, monkeypatch):
     cfg.write_text("".join(f'[url "file://{tmp_path}/{name}.git"]\n\tinsteadOf = {url}\n\tinsteadOf = {url}.git\n'
                            for name, url in (("home", HOME), ("fork", FORK), ("gone", AWAY)))
                    + '[protocol "file"]\n\tallow = always\n')
-    monkeypatch.setitem(backends._FIXED_ENV, "GIT_CONFIG_GLOBAL", str(cfg))
-    monkeypatch.setitem(backends._FIXED_ENV, "GIT_CONFIG_SYSTEM", "/dev/null")
 
     def comp(cid, path, remote, kind="service"):
         return (f'[[stack.component]]\nid = "{cid}"\nname = "{cid}"\nkind = "{kind}"\ntx_capable = false\n'
@@ -55,11 +52,25 @@ def box(tmp_path, git, make_repo, monkeypatch):
         + comp("lib", "src/lib", AWAY, "library"))
     (tmp_path / "rt" / "config").mkdir(parents=True)
 
+    class Runner(RealCommandRunner):
+        def run(self, argv, timeout, cwd=None, env=None, stdin_text=None):
+            if "fetch" in argv:
+                b.asked.append(argv[-2:])
+                with config.config_lock(b.paths, timeout=0):      # raises when the save holds it: a lookup never does
+                    b.meanwhile()
+            return super().run(argv, timeout, cwd=cwd, stdin_text=stdin_text, env={
+                **(env or {}), "GIT_CONFIG_GLOBAL": str(cfg), "GIT_CONFIG_SYSTEM": "/dev/null"})
+
     class Box:
         asked: list = []
         paths = Paths(runtime_root=tmp_path / "rt")
         local = tmp_path / "rt" / "config" / "local.toml"
-        svc = ControllerService(manifest_path=tmp_path / "m.toml", system=RealSystem(), paths=paths)
+        system = RealSystem()
+        system.runner = Runner()
+        svc = ControllerService(manifest_path=tmp_path / "m.toml", system=system, paths=paths)
+
+        def meanwhile(self):
+            """Another window, while a pin is looked up."""
 
         def save(self, stack="s", **submitted):
             return self.svc.save_config_bundle(stack, **submitted)
@@ -69,15 +80,6 @@ def box(tmp_path, git, make_repo, monkeypatch):
     b = Box()
     b.asked = []
     b.main, b.side, b.pull, b.fork, b.tag = main, side, pull, fork, git(work, "rev-parse", "v1")
-    real_run = backends.RealCommandRunner.run
-
-    def run(self, argv, timeout, cwd=None, env=None):
-        if "fetch" in argv:
-            b.asked.append(argv[-2:])
-            with config.config_lock(b.paths, timeout=0):      # raises when the save holds it: a lookup never does
-                pass
-        return real_run(self, argv, timeout, cwd=cwd, env=env)
-    monkeypatch.setattr(backends.RealCommandRunner, "run", run)
     return b
 
 
@@ -134,6 +136,17 @@ def test_an_address_that_changes_is_asked_for_the_saved_pin(box, save):
     assert not refused.ok and any(f"{FORK} has no commit" in line for line in refused.details)
     assert box.local.read_text() == before
     assert box.save(remotes={"app": FORK}, pins={"app": box.fork}).ok and box.asked[-1] == [FORK, box.fork]
+
+
+@pytest.mark.parametrize("theirs", [f'[remotes]\napp = "{FORK}"\n', '[pins]\nlib = "{main}"\n'], ids=["address", "pin"])
+def test_a_save_in_another_window_during_the_lookup_is_not_joined_unseen(box, theirs):
+    theirs = theirs.replace("{main}", box.main)
+    box.meanwhile = lambda: box.local.write_text(theirs)
+    refused = box.save(pins={"app": box.side})                 # HOME has it, the other window's address does not
+    assert not refused.ok and any("changed elsewhere meanwhile" in line for line in refused.details), refused.details
+    assert box.local.read_text() == theirs
+    box.meanwhile = lambda: None
+    assert box.save(pins={"app": box.side}).ok is ("pins" in theirs)          # looked up at the address of now
 
 
 def test_a_repository_has_one_address_from_the_next_save_of_any_of_its_parts(box):

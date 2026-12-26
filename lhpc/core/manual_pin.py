@@ -20,6 +20,7 @@ from . import (
     validators,
     version_pin,
 )
+from .config import ConfigError
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
@@ -247,6 +248,12 @@ def lookup(run, paths, remote: str, sha: str) -> str:
         return "" if kind.returncode == 0 and kind.stdout.strip() == "commit" else f"{sha[:9]} is no commit in {remote}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def refuse_joined(seen, now) -> None:
+    """Raise when another window saved an address or a pin since `seen`, the configuration that the lookup of a save used."""
+    if (now.remotes, now.pins) != (seen.remotes, seen.pins):
+        raise ConfigError("an address or a pin was changed elsewhere meanwhile: look at the page again, then save once more")
 
 
 def refused(run, paths, config, stacks, pins: dict, remotes: dict) -> list:

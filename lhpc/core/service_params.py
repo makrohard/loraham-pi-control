@@ -562,7 +562,7 @@ class ParamsConfigMixin:
         errors += source_errors + listeners.param_conflicts(self, _filled(clean_params), inst)   # its instance's
         errors = errors or ([] if confirm_ssh_port else listeners.ssh_port_warning(self, _filled(clean_params), inst))
         # A new pin, or one whose address is new, is looked up here: the config lock never waits for the network.
-        errors = errors or manual_pin.refused(self._system.runner.run, self._paths, self.config(), self.stacks(), pin_patch, remote_patch)
+        errors = errors or manual_pin.refused(self._system.runner.run, self._paths, seen := self.config(), self.stacks(), pin_patch, remote_patch)
         if errors:                                  # reject the whole bundle — zero mutation
             return ActionResult(False, f"Config not saved for '{target}'.", details=errors)
         _ohs_pending = _openhop_store.pending_rows(clean_params)
@@ -576,6 +576,7 @@ class ParamsConfigMixin:
                 # Read inside the transaction lock and merged: the other tables and remotes stay. A malformed local.toml
                 # raises, and the transaction rolls back.
                 existing = _load_runtime_toml(self._paths, local_path)   # no-follow; ConfigError on corrupt
+                manual_pin.refuse_joined(seen, self.config())
                 data = dict(existing)                     # keep root scalars + every other table
                 # The named components' keys alone (None clears). A `remotes` or `pins` that is no table raises.
                 for table, asked, patch in (("remotes", remotes, remote_patch), ("pins", pins, pin_patch)):
