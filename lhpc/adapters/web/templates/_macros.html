@@ -176,7 +176,8 @@
     then need a source lane) · Known working = the manifest pin · Development = configured branch tip · Latest stable = newest
     release tag, else newest tag, else the default branch · Manual = your pins from
     <a href="{{ url_for('stacks_overview', open=stack_id) ~ '#stack-install-' ~ stack_id ~ '--repositories' }}">Repositories</a>,
-    Known working where none is set; it is built on this box, which can take hours on a small Pi.</p>
+    Known working where none is set. An app on its prebuilt binary stays on it while no part in it has a pin; else Manual is built on
+    this box, which can take hours on a small Pi.</p>
 {% endif %}
 {# Setup is offered for an installed source stack AND for a source-less one whose artifact is
    produced by a build step (a fetched package) — the Build button must exist in both cases. #}

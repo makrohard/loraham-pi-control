@@ -60,9 +60,9 @@ history copy per upstream and branch under `state/stable-history-v2/` (commits a
 
 Without `--source`, install and `auto-install` (and so the image builder) use the stack's default
 channel (a bare `update` keeps the installed channel): the published **binary** where there is one for this platform, else
-**`pinned`**. A stack with a part on the lane `manual` that no installed binary covers starts on that lane. The
-exception is `lhpc install` without a stack: one plan covers every stack and
-the binary channel installs one stack at a time, so it uses `pinned`; name a stack for its binary.
+**`pinned`**. A stack with a part on the lane `manual` starts on that lane; a part that an installed binary covers, or one
+in the folder of such a part, does not count. The exception is `lhpc install` without a stack: one plan covers every stack
+and the binary channel installs one stack at a time, so it uses `pinned`; name a stack for its binary.
 `dev` and `stable` are reached only by naming them.
 
 A component with no configured pin cannot be installed as `pinned` (`unverified-blocked`); choose
@@ -244,9 +244,10 @@ the lane `manual` needs none.
 ## Your own pins
 
 A pin (`[pins]` in `local.toml`) is one full commit sha per repository, of any branch or pull request. The console has a
-field for it beside the address, in Install › **Repositories** of the app. Before a save the commit is looked up at its
-address: when it is not there, or there is no answer, nothing is saved. A saved pin changes nothing on the box until an
-install or update on the lane `manual`, the only lane that reads it, and an LHPC update leaves it as it is.
+field for it beside the address, in Install › **Repositories** of the app. A save that brings a new pin, or a new address for
+one, looks the commit up there first: when it is not there, or there is no answer, nothing is saved. A saved pin changes
+nothing on the box until an install or update on the lane `manual`, the only lane that reads it, and an LHPC update leaves
+it as it is.
 
 lhpc tests the pins of the manifest together; whether your commit works with the other parts is for you to try. The way
 back is another lane. At MeshChat and MeshCore's web page the commit changes the program behind the page; the page itself
