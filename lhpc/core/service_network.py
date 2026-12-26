@@ -739,9 +739,9 @@ class NetworkOpsMixin:
 
     def _net_certificate_note(self, ip: str) -> str:
         """Reissue the server certificate for the saved names and `ip`, when one is missing from it. What came of it."""
-        # Reissue the server cert for the new SANs BEFORE the apply serves it. Fail-soft (same contract as
-        # _expose_add_san_and_reissue): a missing CA must not undo the console extension: the operator just keeps the by-name
-        # cert warning. It never fails silently: `cert_note` goes into the outcome's message.
+        # Reissue the server cert for the new SANs BEFORE the apply serves it. Fail-soft: a missing CA must not undo the
+        # console extension, the operator just keeps the by-name cert warning. It never fails silently: `cert_note` goes
+        # into the outcome's message.
         cert_note = ""
         try:
             from . import config as _cfgmod
