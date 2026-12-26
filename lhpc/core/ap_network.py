@@ -614,7 +614,8 @@ def _refusal_now(svc, approved) -> ActionResult | None:
 def store_password(svc, uuid: str, psk: str) -> bool:
     """Store a Wi-Fi password in a profile for the whole box, also when a keyring had the old one. It reaches nmcli's editor
     on stdin, so no process list has it, and the editor's output, which can repeat it, goes nowhere. One save for both: `remove`
-    puts the flags back to 0 ("system"); a `set ...psk-flags 0` does not last, and the password is lost without an error."""
+    puts the flags back to 0 ("system"); a `set ...psk-flags 0` does not last, and the password is lost without an error (seen
+    with NetworkManager 1.42 to 1.54)."""
     _rc, out, _err = svc._nmcli(["connection", "edit", uuid], stdin_text=(
         f"remove 802-11-wireless-security.psk-flags\nset 802-11-wireless-security.psk {psk}\nsave persistent\nquit\n"))
     return f"({uuid}) successfully updated" in out              # the editor ends with 0 either way
