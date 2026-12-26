@@ -3843,10 +3843,11 @@ def test_the_web_moves_a_part_in_the_binary_to_no_other_lane(bin_box, web, csrf)
 def test_a_web_update_that_leaves_the_list_alone_keeps_the_pin_beside_the_binary(bin_box, web, csrf):
     box = bin_box
     box.on_binary()
+    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
+    assert _button(client)[1]["value"] == "binary"                  # the bridge on Known working
     box.pins(br=1)
     assert box.cli("update", "s", "--source", "manual", "--yes") == 0
     box.pins(br=2)
-    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
     assert " ".join(_button(client)[1].text.split()) == "As installed (Binary (prebuilt), Manual)"
     shown = _press(client)
     assert _sent(shown)["source"] == "" and f"your pin {box.c[2][:9]}" in shown.text

@@ -109,7 +109,7 @@ def lane_list(svc, target: str, installed: bool = True) -> dict:
         return {"choices": ("manual",), "start": "manual", "lanes": [svc.BINARY_CHANNEL]}     # alone it can go nowhere else
     required = {dep for c in st.components if c.source and not c.optional for dep in c.build_requires}
     parts = [c for c in st.components if c.source and not svc.binary_covers(c.id) and svc._stack_scope_keeps(c, required)] \
-        if app else [st.component(target)]
+        if app else [c for c in st.components if c.id == target and c.source]
     lanes = {rec.selector if (rec := record(svc, c)) is not None else "pinned" for c in parts}
     if app and svc.on_binary_channel(sid):
         lanes.add(svc.BINARY_CHANNEL)

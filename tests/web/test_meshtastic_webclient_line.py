@@ -62,6 +62,12 @@ def test_r3_switch_opens_the_plan_page_and_installs_nothing(web, csrf, tmp_path)
     assert (tmp_path / web_client.PROVENANCE_REL).read_text() == before
 
 
+def test_an_update_of_the_web_client_that_names_no_line_shows_its_plan(web, csrf, tmp_path):
+    client, _svc = _console(web, tmp_path, line="binary", version="2.7.2")
+    r = client.post("/action", data={"_csrf": csrf(client, "/stacks?open=meshtastic"), "op": "update", "target": "meshtastic-web"})
+    assert r.status_code == 200 and "Confirm: update" in " ".join(parse(r.get_data(as_text=True)).text.split())
+
+
 def test_r4_control_confirm_installs_the_chosen_line(web, csrf, tmp_path, monkeypatch):
     """The confirmed POST reaches web_client.install with that line (the install itself: tests of web_client)."""
     calls = []

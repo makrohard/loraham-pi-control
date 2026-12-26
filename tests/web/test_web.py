@@ -601,6 +601,7 @@ def test_the_list_beside_install_offers_every_lane(monkeypatch, web):
     form = _install_list(web(), "daemon")
     assert [" ".join(o.text.split()) for o in form.find("option")] == [
         "Binary (prebuilt)", "Known working", "Development", "Latest stable", "Manual (empty)"]
+    assert form.field_default("source") == "binary"                 # never a build of hours that nobody asked for
 
 
 @pytest.mark.contract

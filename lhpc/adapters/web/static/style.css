@@ -508,7 +508,8 @@ input.wide { width: 100%; min-width: 16rem; }
 .paramgrid th { width: 11rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: .92rem; }
 .paramgrid td { padding: .3rem .8rem; }
 /* A lane list: Manual is green with a pin, red without one; the closed list shows the colour too. */
-.lanes label { white-space: nowrap; }
+.lanes, .lanes label, .lanes select { max-width: 100%; }
+.lanes label { display: inline-block; white-space: nowrap; margin-right: .3rem; }
 option { font-weight: 400; }
 option.lane-set { color: var(--ok); font-weight: 600; }
 option.lane-empty { color: var(--bad); font-weight: 600; }
