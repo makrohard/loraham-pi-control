@@ -223,6 +223,16 @@ def test_the_terminal_shows_the_repositories_of_a_stack_or_a_part(pin, target, s
     assert rc == 0 and [ln.split(",")[0].strip() for ln in out.splitlines()[1:] if not ln.startswith("   ")] == shown
 
 
+def test_the_terminal_calls_no_moving_branch_known_working(box, pin, tmp_path):
+    manifest = tmp_path / "m.toml"
+    head, found, lib = manifest.read_text().rpartition('id = "lib"')
+    manifest.write_text(head + found + lib.replace(f'pin_commit = "{box.main}"\n', ""))
+    box.svc = ControllerService(manifest_path=manifest, system=box.system, paths=box.paths)
+    assert "Known working" in pin("app")[1]
+    for said in (pin("lib"), pin("lib", "--clear")):
+        assert said[0] == 0 and "lib" in said[1] and "Known working" not in said[1], said
+
+
 def test_the_terminal_names_an_own_address(box, pin):
     box.local.write_text(f'[remotes]\nchat = "{FORK}"\n')    # saved when each folder had its own
     assert f"address: {HOME} for app, tool\n      address: {FORK} (your own) for chat\n" in pin("app")[1]

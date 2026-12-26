@@ -27,7 +27,7 @@ def _lines(svc, group: list) -> list:
         pin = f"{kind} {own}"
     else:
         known = version_pin.wanted(svc, comp.id)[0] if version_pin.is_numbered(comp.id) else comp.source.pin_commit
-        pin = f"none (Known working: {kind} {known})"
+        pin = f"none (Known working: {kind} {known})" if known else "none (the newest commit of its default branch)"
     lines = [f"  {', '.join(c.id for c in group)}", f"      pin:     {pin}"]
     addresses: dict = {}                                      # one, until parts that have their own are saved again
     for c in group if comp.source else ():
@@ -77,7 +77,7 @@ def save(svc, target: str, pin: str) -> ActionResult:
                             .replace(f"Config saved for '{stack.id}'", f"Pin of '{target}' saved"), details=details)
     if not pin.strip():
         return ActionResult(True, f"Pin of '{target}' cleared.",
-                            details=[*details, "  The lane Manual installs Known working again, from the next update on."])
+                            details=[*details, "  The lane Manual installs LHPC's own version again, from the next update on."])
     if comp.source is None:                                    # a download goes alone, beside the app that is there
         command = f"install {comp.id if svc.is_installed(stack.id) else stack.id}"
     else:
