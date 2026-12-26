@@ -22,9 +22,9 @@ LAN = {"X-LHPC-Peer": "remote", "Host": "198.51.100.7"}
 MT_API, MT_WEB = 4403, 9443                                          # meshtastic@r1's own ports
 
 
-def _mt(tmp_path, web_ip="127.0.0.1", token=True):
-    """meshtasticd (meshtastic@r1, 433) running with its API and web listeners up (`web_ip`); without `token` its
-    process names no radio (an orphan entry of the band)."""
+def _mt(tmp_path, web_ip="127.0.0.1", token=True, page=None):
+    """meshtasticd (meshtastic@r1, 433) running with its API and web listeners up (`web_ip`; `page`: the port of LHPC's page for
+    it); without `token` its process names no radio (an orphan entry of the band)."""
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)
     paths = Paths(runtime_root=tmp_path)
     plain = ControllerService(system=FakeSystem().system, paths=paths)
@@ -34,7 +34,8 @@ def _mt(tmp_path, web_ip="127.0.0.1", token=True):
         opt, val = instances._token(plain, comp, instances.parse_target(plain, "meshtastic@r1", "start")[1], "433")
         argv = [a for a in argv if a != opt] + [opt, val]
     fake = FakeSystem(cmdlines_data={900: argv}, listeners=[Listener("ipv4", "127.0.0.1", MT_API, 1),
-                                                            Listener("ipv4", web_ip, MT_WEB, 2)])
+                                                            Listener("ipv4", web_ip, MT_WEB, 2),
+                                                            *([Listener("ipv4", "127.0.0.1", page, 3)] if page else [])])
     return ControllerService(system=fake.system, paths=paths)
 
 
@@ -89,9 +90,18 @@ def test_meshtastics_web_gui_sits_on_the_web_client_box_with_the_steps_and_the_a
     assert [a["href"] for a in mt.find("a", class_="webpill")] == [f"https://127.0.0.1:{MT_WEB}"]   # only there
     assert not mt.find("a", class_="iface-web")                                             # no second link in a body
     steps = [li.text for li in client.within(client.find("ul", class_="steps")[0]).find("li")]
-    assert len(steps) == 4 and "Add connection" in steps[1] and "Use HTTPS" in steps[2]
+    assert len(steps) == 4 and "Get started" in steps[1] and "Add connection" in steps[1] and steps[2].endswith("Use HTTPS on")
     (pre,) = client.find("pre", class_="next")
     assert pre.text.strip() == f"127.0.0.1:{MT_WEB}"
+
+
+def test_a_page_on_plain_http_says_use_https_off(tmp_path, web):
+    svc = _mt(tmp_path, page=8470)
+    saved = svc.stack_web_configure("meshtastic@r1", mode="local", port=8470, scheme="http", access_mode="no-auth")
+    assert saved.ok, saved.details
+    client = _box(_block(_home(web, svc), "meshtastic@r1"), "Meshtastic web client")
+    assert [a["href"] for a in _head(client).find("a", class_="webpill")] == ["http://127.0.0.1:8470/"]
+    assert client.within(client.find("ul", class_="steps")[0]).find("li")[2].text.endswith("Use HTTPS off")
 
 
 def test_the_web_client_box_with_its_steps_shows_no_version(tmp_path, web):

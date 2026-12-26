@@ -20,8 +20,8 @@
                       {% if c.has_password %}<a class="logslink" href="{{ url_for('stacks_overview', open=sid, radio=(rid or card_rid) or None) }}#stack-password-{{ c.id }}" aria-label="{{ c.id }} password">password</a>{% endif %}{% endset %}<div class="csub">{{ sub }}
                       {%- if c.version and not (sub | trim) and not conn and not (extra | trim) and not (act | trim) %}<span class="muted cver">version {{ c.version }}</span>{# a row with nothing else to show #}{% endif %}</div>
                     {%- if conn %}
-                    <div class="cconnect"><ul class="steps"><li>Open the web GUI</li><li><b>Add connection</b> → <b>HTTP</b></li>
-                      <li>Enter IP:PORT from the box below, with <b>Use HTTPS</b> on</li><li><b>Test connection</b>, then <b>Save connection</b></li></ul>
+                    <div class="cconnect"><ul class="steps"><li>Open the web GUI</li><li>First visit: <b>Get started</b> → <b>Wi-Fi (HTTP)</b>. Later: <b>Add connection</b> → <b>HTTP</b></li>
+                      <li>Enter IP:PORT from the box below, with <b>Use HTTPS</b> {{ 'on' if ns.href.startswith('https:') else 'off' }}</li><li><b>Connect</b>, or <b>Save connection</b></li></ul>
                       {{ cmdbox('conn-' ~ key ~ '-' ~ s.id ~ '-' ~ c.id, ns.href | replace('https://', '') | replace('http://', '') | trim('/')) }}</div>
                     {%- endif %}
                     {{ extra }}

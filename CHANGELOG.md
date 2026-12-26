@@ -42,6 +42,8 @@
 - An old Webserver, stack or Firewall page saves nothing, and says so, when its settings changed meanwhile, in another
   window, in the terminal or by a join; before, it put the old ones back, and could close LHPC to the network just joined
 - An address typed with `http://` leads to `https://` instead of an nginx error page
+- Meshtastic's web page behind LHPC's web server opens again after a reload and, on https and in a browser that can store
+  them, keeps your messages and drafts; before, a reload ended on an error page, and both were gone
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused
 - A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
@@ -95,6 +97,9 @@ How to fix
 Upgrading from 0.17.6 or older:
 
 From 0.17.4 or older: also do the steps under 0.17.5 below.
+
+Meshtastic's web page: once LHPC itself is updated, run `lhpc update meshtastic-web --yes` once. It fetches the missing
+files; until then messages are still lost at a reload.
 
 So that **Scan for networks** finds networks that are new, and when the Network panel says "Not authorized" (a Desktop or
 PC image made before this release): run this once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its

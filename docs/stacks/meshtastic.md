@@ -44,9 +44,12 @@ the node identity goes last, through LHPC's script on the same managed Meshtasti
 for the node's replies (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
 meshtasticd reboots about 7 s after the GPS mode and node identity writes; the script returns once that reboot is
 over and the API port accepts again, so start reports ready after it.
-The web port is derived, not settable: 9443 on r1 ([per radio](../cli.md#stack)); it serves HTTPS only. Upstream meshtastic/web #1464 makes the Add
-Connection dialog default a local address to HTTP in Chromium-based browsers; if it shows HTTP, switch it to HTTPS
-for this box.
+The web port is derived, not settable: 9443 on r1 ([per radio](../cli.md#stack)); it serves HTTPS only.
+In the web client choose **Get started** → **Wi-Fi (HTTP)** on the first visit, later **Add connection** → **HTTP**, and
+enter the address with its port as Home shows it. Turn **Use HTTPS** on: the client may start with it off, and then its
+test says "Reachable", but it never connects. The page behind LHPC's [web server](../webserver.md#stack-web-ui-proxies) keeps
+your messages and drafts, on https, in the browser that you use; another browser starts without them. meshtasticd's own page
+on 9443 keeps none, and a reload of an address such as `/messages` is an error page there.
 
 A hand edit of the generated YAML is lost at the next start; change a setting with
 `lhpc config meshtastic@<rid> <param> <value>` or the stack's Settings (effective at the next start).
