@@ -466,7 +466,8 @@ def test_a_full_store_keeps_what_openhops_own_queue_keeps(tmp_path, monkeypatch)
     assert receive("d5") == in_own() == "d0 d3 c4 d5"
     assert receive("c6") == in_own() == "d0 d3 d5 c6"
     assert receive("d7") == in_own() == "d0 d3 d5 d7"
-    assert receive("c8") == receive("d9") == in_own() == "d0 d3 d5 d7"
+    assert receive("c8") == in_own() == "d0 d3 d5 d7"
+    assert receive("d9") == in_own() == "d0 d3 d5 d7"
     monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 2)
     assert receive("d10") == "d0 d3 d5 d7"                  # more direct messages than the limit: kept until fetched
     monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 5)
