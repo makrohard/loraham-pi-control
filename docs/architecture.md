@@ -334,8 +334,12 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   files are journalled and atomically replaced, and a mid-write failure rolls back; a journal a
   crashed process left behind is finished under the config lock before ANY writer runs (the
   non-transactional hardware, GPS, operator and remote saves included), or the lock is refused;
-  each `lhpc` process also finishes it eagerly at start. A malformed `local.toml` is preserved, never overwritten; a present-but-malformed
-  per-stack file is a typed error (CLI: clean failure, web: 409, no echo of the bad value) — only
+  each `lhpc` process also finishes it eagerly at start. A malformed `local.toml` is preserved, never overwritten. While it
+  cannot be read, a changing service entry (`@invalidates_snapshot`) is refused before its first step and names the file, and
+  the line of a syntax error. `GOES_ON_UNREAD` lists the entries that go on, with the reason: stopping, backup and restore,
+  LHPC's own update, the network, and what judges the settings itself, as the firewall pass, which keeps the rules in force.
+  Pages and status show the defaults then; a notice on every page, `lhpc webserver status` and `lhpc doctor` name the file.
+  A present-but-malformed per-stack file is a typed error (CLI: clean failure, web: 409, no echo of the bad value) — only
   an *absent* file means "use defaults".
 - **Truthful outcomes.** Every component yields one typed `Outcome`; `ActionResult.ok` derives
   entirely from those. `start` fails unless every required component verified ready (a daemon

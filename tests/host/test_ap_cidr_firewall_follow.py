@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+import settings_fixture
 from lhpc.core import config as cfgmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -46,6 +47,16 @@ def test_the_apply_re_renders_the_firewall_with_the_subnet_it_moves(tmp_path, sa
     want = "10.43.0.0/24" if follows else saved
     assert cfgmod.load_config(svc._paths).firewall.ap_cidr == want
     assert _rendered_ap(tmp_path) == {"enabled": True, "interface": "wlan0", "cidr": want}
+
+
+def test_neither_subnet_changes_while_a_table_of_the_settings_does_not_read(tmp_path):
+    svc = _svc(tmp_path)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    local = tmp_path / "config" / "local.toml"
+    local.write_text('pins = "x"\n' + local.read_text())
+    before = local.read_bytes()
+    res = svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM)
+    assert not res.ok and res.data == {"reason": "config-unreadable"} and local.read_bytes() == before
 
 
 # ---- the recovery path from a bad stored value (follow-up of W17: a recovery command works from the broken state) ----
@@ -128,6 +139,19 @@ def test_a_firewall_that_cannot_follow_rolls_the_setting_back(tmp_path, monkeypa
                                             "the AP subnet stays 10.42.0.0/24")
     svc._invalidate_config()
     assert cfgmod.load_config(svc._paths).network.ap_cidr == "10.42.0.0/24"
+
+
+@pytest.mark.parametrize("bad", range(1, 7))
+def test_a_read_that_fails_once_never_parts_the_two_subnets(tmp_path, monkeypatch, bad):
+    svc = _svc(tmp_path)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    svc._invalidate_config()
+    with monkeypatch.context() as patch:
+        reads = settings_fixture.fail_once(patch, bad)
+        res = svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM)
+    assert len(reads) >= bad                                             # it did fail
+    cfg = cfgmod.load_config(svc._paths)
+    assert cfg.network.ap_cidr == cfg.firewall.ap_cidr == ("10.43.0.0/24" if res.ok else "10.42.0.0/24"), res.summary
 
 
 def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypatch):

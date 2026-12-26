@@ -774,8 +774,8 @@ def test_save_config_bundle_refuses_symlinked_local(tmp_path):
     local.unlink()
     os.symlink(outside, local)                                     # symlinked leaf
     try:
-        r = svc.set_operator_identity(callsign="XX0XXA")     # the authoritative writer
-        assert not r.ok
+        with pytest.raises(ConfigError):
+            svc.set_operator_identity(callsign="XX0XXA")     # the authoritative writer
         assert outside.read_text() == "[operator]\ncallsign='X'\n"  # never written through
     finally:
         outside.unlink(missing_ok=True)
@@ -903,17 +903,19 @@ def test_scalar_remotes_shape_rejects_bundle_remote_save(tmp_path):
     svc = _svc_config_bundle(tmp_path)
     p = _local(tmp_path); p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text('remotes = "not a table"\n'); before = p.read_text()
-    r = svc.save_config_bundle("meshcom", values={}, remotes={"meshcom-bridge": "https://c/br.git"})
-    assert not r.ok and p.read_text() == before
+    with pytest.raises(ConfigError, match=r"\[remotes\] is not a table"):
+        svc.save_config_bundle("meshcom", values={}, remotes={"meshcom-bridge": "https://c/br.git"})
+    assert p.read_text() == before
 
 
 def test_scalar_remotes_via_component_remote_is_controlled_failure(tmp_path):
-    # No raw ValueError/TypeError from dict("string") — a normal failed ActionResult, file intact.
+    # No raw ValueError/TypeError from dict("string") — the refusal that names the file and the table, file intact.
     svc = _svc_config_bundle(tmp_path)
     p = _local(tmp_path); p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text('remotes = "x"\n'); before = p.read_text()
-    r = svc.save_component_remote("loraham-daemon", "https://x/y.git")
-    assert not r.ok and p.read_text() == before
+    with pytest.raises(ConfigError, match=r"\[remotes\] is not a table"):
+        svc.save_component_remote("loraham-daemon", "https://x/y.git")
+    assert p.read_text() == before
 
 
 def test_component_remote_set_and_clear_preserve_others(tmp_path):
@@ -1617,6 +1619,36 @@ def test_remotes_wrong_type_is_diagnostic_not_crash(tmp_path):
     (tmp_path / "config" / "local.toml").write_text('remotes = "x"\n')
     cfg = load_config(Paths(runtime_root=tmp_path))
     assert cfg.remotes == {} and any("remotes" in d for d in cfg.diagnostics)
+
+
+@pytest.mark.parametrize("text, why", [
+    ("[operator\n", "(at line 1, "), ("[gps]\n\n[operator", "(at line 3, "), ('firewall = "x"\n', "[firewall] is not a table"),
+    ("[[firewall]]\nenabled = true\n", "[firewall] is not a table"), ("webserver = 1\n", "[webserver] is not a table"),
+    ("stackweb = []\n", "[stackweb] is not a table"), ('remotes = "x"\n', "[remotes] is not a table"),
+    ('pins = "x"\n', "[pins] is not a table")])
+def test_settings_that_do_not_read_are_shown_as_defaults_and_refused_to_what_applies_them(tmp_path, text, why):
+    (tmp_path / "config").mkdir(parents=True)
+    local = tmp_path / "config" / "local.toml"
+    local.write_text(text)
+    cfg = load_config(Paths(runtime_root=tmp_path))
+    assert cfg.firewall == cfgmod.FirewallConfig() and cfg.remotes == {}
+    with pytest.raises(ConfigError) as refused:
+        cfg.strict()
+    assert str(local) in str(refused.value) and why in str(refused.value)
+    for fine in ("", '[firewall]\nenabled = false\n', 'operator = "x"\n'):           # no file of its own, or no table asked for
+        local.write_text(fine)
+        assert (cfg := load_config(Paths(runtime_root=tmp_path))).strict() is cfg
+
+
+def test_settings_that_do_not_read_are_loaded_without_a_look_for_a_gpsd(tmp_path, monkeypatch):
+    """A console loads them again at each look until they read."""
+    asked = []
+    monkeypatch.setattr("lhpc.core.gps.local_gpsd_listening", lambda: asked.append(1) or True)
+    (tmp_path / "config").mkdir(parents=True)
+    for text, looks in (("[operator\n", 0), ('[gps]\nsource = "auto"\n', 1)):
+        (tmp_path / "config" / "local.toml").write_text(text)
+        load_config(Paths(runtime_root=tmp_path))
+        assert len(asked) == looks
 
 
 def test_non_string_remote_value_dropped(tmp_path):

@@ -3,9 +3,11 @@ import dataclasses
 
 import pytest
 from seams import readable_heads
+import settings_fixture
 
 from lhpc.core import binary_receipt as binary_receipt_mod
 from lhpc.core import firmware_pin, source_registry, update_plan
+from lhpc.core.config import ConfigError
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
@@ -105,6 +107,19 @@ def test_a_build_that_fails_leaves_the_firmware_to_be_built(box):
     assert box.build() == (False, (box.manifest[0], PIN)) and not box.built()
     box.steps_fail = False
     assert box.build()[0] and box.built()
+
+
+def test_nothing_is_built_while_the_settings_do_not_read(box):
+    # the node's build would fetch the manifest's firmware in place of the pin
+    box.lane("manual")
+    box.save(pin=PIN)
+    repair = settings_fixture.spoil(box.svc._paths.runtime_root)
+    box.calls.clear()
+    with pytest.raises(ConfigError, match=settings_fixture.LINE):
+        box.svc.build("meshcom-qemu", apply=True)
+    assert not any(a[0].endswith("setup.sh") for a in box.calls)
+    repair()
+    assert box.build() == (True, (box.manifest[0], PIN))
 
 
 def test_a_binary_keeps_the_firmware_of_known_working(box, binary_receipt):

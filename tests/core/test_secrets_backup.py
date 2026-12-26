@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 import radios_fixture
 import repo_paths
+import settings_fixture
 
 from lhpc.core import config, instances, reslock, rflog, selfupdate
 from lhpc.version import __version__
@@ -375,6 +376,16 @@ def test_the_output_holds_no_member_content_or_digest_and_names_the_passphrases(
     assert "in clear" in text
     assert "passphrases are not in this file" in text  # no passphrase in the backup
     assert "lhpc webserver cert reissue" in text
+
+
+def test_backup_and_restore_go_on_while_the_settings_do_not_read(tmp_path):
+    root = _root(tmp_path, "a")
+    _backup(_seed(root), tmp_path / "good.tar")
+    kept = (root / "config/local.toml").read_bytes()
+    settings_fixture.spoil(root)
+    _backup(_svc(root), tmp_path / "spoiled.tar")
+    assert _svc(root).secrets_restore(str(tmp_path / "good.tar"), choice="overwrite").ok
+    assert (root / "config/local.toml").read_bytes() == kept and not _svc(root).config().unreadable
 
 
 def test_a_hard_linked_pair_becomes_two_regular_members_and_restores(tmp_path):

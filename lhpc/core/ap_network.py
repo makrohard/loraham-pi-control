@@ -85,7 +85,7 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     if not (svc.network_supported() and svc._network_authorized()):        # the gate of every network write
         return ActionResult(False, "Not changed: network controls are not available on this box",
                             data={"reason": "not-authorized"})
-    if not cfg.network.valid:
+    if cfg.unreadable or not cfg.network.valid:
         return ActionResult(False, "Not changed: the local configuration cannot be read, so network.ap_cidr is "
                                    "unknown", data={"reason": "config-unreadable"})
     previous = cfg.network.ap_cidr
@@ -100,10 +100,13 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     except (ap_subnet.ApSubnetError, cfgmod.ConfigError) as exc:
         return ActionResult(False, f"Not changed: {exc}", data={"reason": "invalid-value"})
     svc._invalidate_config()
-    fw = svc.config().firewall
+    fw = cfg.firewall                           # as read above: another read could fail and give the defaults
     details, live = [f"  [setting] network.ap_cidr = {stored}"], False
     if fw.ap_cidr and fw.ap_cidr == previous:
-        res = svc.firewall_configure(ap_enabled=fw.ap_enabled, ap_interface=fw.ap_interface, ap_cidr=stored)
+        try:
+            res = svc.firewall_configure(ap_enabled=fw.ap_enabled, ap_interface=fw.ap_interface, ap_cidr=stored)
+        except cfgmod.ConfigError as exc:
+            res = ActionResult(False, str(exc))
         svc._invalidate_config()
         if not res.ok:                          # the setting goes back, so the two never disagree
             try:

@@ -525,6 +525,8 @@ class BinaryOpsMixin:
                 bad.append(f"{k} names no radio now")
             elif _hc is not None and self._resolved_param_value(stack_id, "run", _hc.id, "password_file", "", i):
                 kept.append(k)                   # saved during the install, not overwritten
+            elif _why := self.config().unreadable:                  # a save would raise and hide why the install failed
+                bad.append(f"{k}: {_why}")
             elif not (r := self.save_config_bundle(stack_id, values={"password_file": v}, inst=i,
                                                    _allow_managed_params=frozenset({"password_file"}))).ok:
                 bad.append(f"{k}: {r.summary}")

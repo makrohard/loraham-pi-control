@@ -22,7 +22,9 @@ import pytest
 
 from selfupdate_fakes import WEB_INACTIVE
 import radios_fixture
+import settings_fixture
 from lhpc.core import proxy_rerender, radio_start, radios, runtime_fs, selfupdate, webserver
+from lhpc.core.config import ConfigError, WebserverConfig
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult as CR
 from lhpc.core.probes.backends import FakeSystem, Listener
@@ -132,6 +134,18 @@ def test_a_saved_but_unapplied_proxy_edit_is_not_pushed_live_by_the_update(tmp_p
     assert _deployed(paths) == previous
     why = proxy_rerender.pending(paths)
     assert why is not None and why.startswith("the saved webserver settings are not applied")    # rule-10: a sentence's opening; the result carries no typed field
+
+
+def test_settings_that_do_not_read_keep_the_marker_and_the_deployed_config(tmp_path, monkeypatch):
+    svc, paths, previous, _fake = _box(tmp_path, monkeypatch, nginx_t=CR(0, "", "ok"))
+    repair = settings_fixture.spoil(paths.runtime_root)
+    assert svc().self_update_apply_operator().ok
+    assert _deployed(paths) == previous
+    why = proxy_rerender.pending(paths)
+    assert why is not None and settings_fixture.LINE in why and "at line" in why
+    repair()
+    assert proxy_rerender.reconcile(svc())[0] and _deployed(paths) != previous
+    assert proxy_rerender.pending(paths) is None
 
 
 def test_an_unreadable_deployed_config_keeps_the_marker_and_the_update_still_reports(tmp_path, monkeypatch):
@@ -552,3 +566,21 @@ def test_the_page_of_an_applied_config_holds_its_id_while_nginx_has_it(tmp_path,
     assert _next(paths) == "r3"
     paths.under(*webserver.NGINX_PID).unlink()                  # nginx stopped: it starts from this config
     assert _next(paths) == "r2"
+
+
+def test_settings_that_break_after_the_look_never_pass_for_the_deployed_ones(tmp_path, monkeypatch):
+    """nginx has the defaults, the saved settings are others: only a render of the defaults equals what is deployed."""
+    svc, paths, _previous, _fake = _box(tmp_path, monkeypatch, nginx_t=CR(0, "", "ok"))
+    paths.under(*webserver.NGINX_CONF).write_text(webserver.render_nginx_config(paths, WebserverConfig(), []))
+    assert proxy_rerender.mark(paths) == ""
+    read, looks = ControllerService.config, []
+
+    def config(self):
+        looks.append(read(self))
+        if len(looks) == 1:
+            settings_fixture.spoil(paths.runtime_root)
+        return looks[-1]
+    monkeypatch.setattr(ControllerService, "config", config)
+    with pytest.raises(ConfigError):                                     # the Apply it now asks for
+        proxy_rerender.reconcile(svc())
+    assert proxy_rerender.pending(paths) is not None

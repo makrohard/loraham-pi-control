@@ -42,8 +42,8 @@ def test_a_save_that_the_config_lock_refuses_is_not_told_as_a_malformed_file(tmp
     assert not busy.ok and busy.details == ["an install is running"]
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / "config" / "local.toml").write_text("[remotes\n")
-    bad = svc.save_component_remote("loraham-kiss-tnc", _URL_A)
-    assert not bad.ok and "malformed" in bad.details[0]
+    with pytest.raises(config.ConfigError, match="local.toml: "):
+        svc.save_component_remote("loraham-kiss-tnc", _URL_A)
     assert (tmp_path / "config" / "local.toml").read_text() == "[remotes\n"
 
 

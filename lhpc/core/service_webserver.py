@@ -103,22 +103,23 @@ class WebserverOpsMixin:
         warnings. The listeners are read from /proc now, so the panel does not wait for a new verify.
         `served_via_nginx`: did this request come through nginx (the adapter looks for the X-LHPC-Peer header)?
         `listeners`, `fw_status`: the shared reads of a dashboard render."""
-        cfg = self.config().webserver
+        config = self.config()
+        cfg, known = config.webserver, "webserver" not in config.unread
         listeners = self._listeners(listeners)
         applied = _ws.read_applied(self._paths)
         ac = applied.get("console") or {}
         # After a saved port move the running nginx still holds the port it was applied with: probing only the saved
-        # port would miss that listener.
+        # port would miss that listener. Settings that were not read have the default port: another program may hold it.
         ports = [int(cfg.port)]
         try:
             old = int(ac.get("port") or 0)
         except (TypeError, ValueError):
             old = 0
         if old and old != int(cfg.port):
-            ports.append(old)
+            ports = [*ports, old] if known else [old]
         scopes = {p: _ws.listener_scope(self._system, p, listeners) for p in ports}
         live_port = next((p for p in ports if scopes[p] == "exposed"),
-                         next((p for p in ports if scopes[p] == "loopback"), int(cfg.port)))
+                         next((p for p in ports if scopes[p] == "loopback"), ports[0]))
         live_scope = scopes[live_port]
         # Does the verified firewall restrict the console's live listener to allowed sources? Then an unauthenticated
         # remote console is yellow and not red; None (not proven) leaves it red.
@@ -127,7 +128,8 @@ class WebserverOpsMixin:
         view = _ws.monitor_view(self._paths, cfg, live_listener_scope=live_scope,
                                 served_via_nginx=served_via_nginx,
                                 firewall_contained=contained,
-                                applied_console=ac, live_port=live_port, unread=not listeners)
+                                applied_console=ac, live_port=live_port, unread=not listeners, unreadable=config.unreadable,
+                                known=known)
 
         # The per-stack web-UI proxies are part of the config nginx loads — show them here too, with
         # the standing warning for any upstream that answers around this proxy.
@@ -283,7 +285,7 @@ class WebserverOpsMixin:
         setting was saved since; then the marker goes and that policy waits for its own Apply."""
         if not self.webserver_apply_pending():
             return None
-        config = self.config()
+        config = self.config().strict()               # the defaults would look like a newer save and drop the marker
         proxies = self._stack_web_proxies(config)
         if not self._ws_confirmed(self._ws_policy(proxies, config)):
             self._ws_apply_pending_clear()
@@ -777,8 +779,9 @@ class WebserverOpsMixin:
                               allowed_cidrs=tuple(ap.get("allowed_cidrs") or swc.allowed_cidrs))
         pending = (swc.enabled and (listen_scope == "absent" or swc.remote != (listen_scope == "exposed")
                                     or live_port != swc.port)) or (live and not swc.enabled)
-        return {"ap": ap, "listen_scope": listen_scope, "live_port": live_port, "live": live, "eff": eff,
-                "pending": bool(pending), "pending_disable": bool(live and not swc.enabled)}
+        known = "stackweb" not in self.config().unread         # else `swc` is a default: nothing is pending against it
+        return {"ap": ap, "listen_scope": listen_scope, "live_port": live_port, "live": live, "eff": eff, "known": known,
+                "pending": bool(known and pending), "pending_disable": bool(known and live and not swc.enabled)}
 
     def stack_web_views(self, stack_id: str, listeners=None, fw_status=None,
                         applied=None) -> list:
@@ -847,7 +850,7 @@ class WebserverOpsMixin:
             # EFFECTIVE listen scope of the proxy port + whether it disagrees with the desired mode
             # (i.e. an Apply is still pending to make the live listener match the saved intent).
             "listen_scope": listen_scope, "unread": not listeners,
-            "live_port": live_port,
+            "live_port": live_port, "live": live,
             "pending": lp["pending"],
             # Saved Disable, listener still up: the truthful state until Apply removes it.
             "pending_disable": lp["pending_disable"],
@@ -868,7 +871,7 @@ class WebserverOpsMixin:
                 bind=(ap.get("bind") if (ap and listen_scope in ("exposed", "loopback"))
                       else ("0.0.0.0" if eff.remote else "127.0.0.1")),
                 port=live_port, live_scope=listen_scope if listeners else None, posture=security,
-                name=page.label) if shown else [],
+                name=page.label, known=lp["known"]) if shown else [],
         }
 
     def dashboard_webservers(self, served_via_nginx: bool | None = None,
@@ -970,7 +973,7 @@ class WebserverOpsMixin:
         return {"kind": "stack", "name": page.label, "sid": stk.id, "pid": page.page_id,
                 "anchor": page.anchor, "enabled": enabled, "live": live,
                 "rid": page.page_id.partition("@")[2], "cfg": "", "component": page.component_id,
-                "pending_disable": bool(live and not enabled),
+                "pending_disable": bool(v.get("pending_disable")),
                 "mode_note": v.get("mode_note", ""),      # "" unless the mode hides the upstream
                 "posture": v.get("posture") if shown else None,
                 "port": port,

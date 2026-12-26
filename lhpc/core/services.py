@@ -175,13 +175,14 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         self._config: Config | None = None
         # One config cache for all threads, so a save in one is seen by the next read in any other.
         self._config_lock = threading.RLock()
-        self._config_mtime = None               # local.toml mtime the cache was built from
+        self._config_stamp = None               # the `local_stamp` the cache was built from
         # Lock ownership per thread: only a nested call in the same thread skips the acquisition, another thread
         # contends through `reslock`. Counts, so a nested call does not release the outer guard's lock.
         self._lock_state = threading.local()
         # Per thread: depth, mode and file of the config-stability guard (`_config_stable`).
         self._cfg_stable_state = threading.local()
-        # Per thread: with a process-wide memo one web worker could serve another's snapshot from before a change.
+        # Per thread: with a process-wide memo one web worker could serve another's snapshot from before a change. Also holds
+        # `strict`, whether an entry that acts on the saved settings is at work (snapshot_memo.py).
         self._snapshot_state = threading.local()
 
     @contextmanager
@@ -266,19 +267,15 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
     # ---- config / installer ---------------------------------------------
 
     def config(self) -> Config:
+        """The settings. While they cannot be read, what shows them gets the defaults, an entry that acts on them a ConfigError."""
         with self._config_lock:
-            # Reloaded when local.toml's mtime changed: it can be edited by hand while the web process runs.
-            mtime = self._local_config_mtime()
-            if self._config is None or mtime != self._config_mtime:
+            # Reloaded when local.toml changed (edited by hand, other rights, a link in its place), and while it does not read.
+            stamp = _cfgmod.local_stamp(self._paths)
+            if self._config is None or self._config.unreadable or stamp != self._config_stamp:
                 self._config = load_config(self._paths)
-                self._config_mtime = mtime
-            return self._config
-
-    def _local_config_mtime(self):
-        try:
-            return os.stat(self._paths.runtime_root / "config" / "local.toml").st_mtime
-        except OSError:
-            return None
+                self._config_stamp = stamp
+            config = self._config
+        return config.strict() if getattr(self._snapshot_state, "strict", False) else config
 
     def web_session_secret(self) -> bytes:
         """The web console's persistent session secret (`config.web_session_secret`)."""
@@ -888,6 +885,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         )
 
     def doctor(self) -> ActionResult:
+        from . import doctor_findings
         from .doctor_findings import Finding, Fix, as_data, render, run_fix
         sys = self._system
         found: list[Finding] = []          # one finding per line; the CLI text is render(found, install_cmds)
@@ -909,10 +907,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         add("system", "runtime-root", "ok" if have_root else "warn",
             f"runtime root: {'present' if have_root else 'absent (run lhpc bootstrap)'} ({root})", prefix="",
             fixes=() if have_root else (Fix("copy", "lhpc bootstrap"),))
-        op = self.config().operator
-        add("system", "operator", "ok" if op.configured else "warn",
-            f"operator: {op.callsign if op.configured else 'not configured (set in runtime config/local.toml)'}",
-            fixes=() if op.configured else (Fix("link", "operator"),))
+        found += doctor_findings.settings_findings(self.config())
         for key, user in (("systemctl", False), ("systemctl-user", True)):
             chk = hardware.check_systemctl(sys, user=user)
             if user and not chk.ok and os.environ.get("INVOCATION_ID") and not self._user_bus_ok():

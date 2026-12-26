@@ -112,6 +112,13 @@ def _defer(delay: float, fn: Callable[[], None]) -> None:
     t.daemon = True
     t.start()
 
+
+def _file_and_line(error: str) -> str:
+    """The settings file that an error of its reading names, and the line of a syntax error. The rest, which can hold a
+    piece of the file, is for the log and the box itself."""
+    at = _re.search(r"/(config/[\w@./-]+\.toml): (?:.*\(at (line \d+))?", error)
+    return ", ".join(filter(None, at.groups())) if at else ""
+
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
 
 
@@ -601,6 +608,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return {"box_name": service.box_name()}
 
     @app.context_processor
+    def _inject_settings_notice():
+        # While config/local.toml cannot be read, a page may show the defaults: every page says so. An invalid subnet of the
+        # access point raises here: a page that needs no settings (404) still renders.
+        try:
+            return {"settings_unread": _file_and_line(service.config().unreadable)}
+        except _config.ConfigError:
+            return {}
+
+    @app.context_processor
     def _inject_firewall_pending():
         # A Webserver Apply the firewall gate deferred leaves a durable marker until the watchdog
         # completes it after the firewall is verified. Every page shows a persistent notice with
@@ -709,8 +725,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         try:
             cfg = service.config()
             ws = cfg.webserver
-            if not cfg.network.valid:       # local.toml could not be read: `ws` holds the defaults
-                fault = _config.ConfigError("; ".join(cfg.diagnostics))
+            if cfg.unreadable:              # `ws` holds the defaults
+                fault = _config.ConfigError(cfg.unreadable)
             allowed |= {h.lower() for h in ws.dns_sans} | {str(i).lower() for i in ws.ip_sans}
             # `bind` is only a valid Host when it names a REAL address. The wildcards 0.0.0.0 / ::
             # are what an exposed console binds to, and no client ever sends them as a Host.
@@ -742,13 +758,17 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def _malformed_config(exc):
         # A stored config file is present but malformed/unreadable/oversized/wrong-typed. Fail closed:
         # a bounded, operator-repairable 409 — NEVER a traceback, and NEVER the malformed value echoed
-        # back. The detail (path + parse error) goes only to the server log. The bad file is preserved.
+        # back: of the parse error only the file's name and the line. The rest goes to the server log. The bad file is
+        # preserved.
         if isinstance(exc, _config.ConfigLockBusy):     # the config lock was refused: no file is malformed
             return Response(f"409 Conflict: {exc}\n", status=409, mimetype="text/plain")
         app.logger.warning("malformed stored config (409): %s", str(exc)[:500])
-        body = ("409 Conflict: a stored configuration file is unreadable or malformed. It was left "
-                "untouched for inspection. Repair or remove it (config/*.toml under the runtime root), "
-                "then retry.\n")
+        where = _file_and_line(str(exc))
+        body = ("409 Conflict: a stored configuration file is unreadable or malformed"
+                + (f" ({where})" if where else "")
+                + ". It was left untouched for inspection. Repair it (config/*.toml under the runtime root), then retry. "
+                "A removed file means its defaults: without config/local.toml the firewall lets SSH in from every "
+                "address.\n")
         if getattr(exc, "reason", "") == _config.AP_CIDR_INVALID:   # the recovery needs no console page
             body += ("The access point subnet (network.ap_cidr) is invalid: reset it on the box with\n"
                      f"  lhpc network --ap-cidr default --confirm-phrase {_AP_CIDR_CONFIRM}\n")

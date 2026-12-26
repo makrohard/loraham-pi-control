@@ -10,6 +10,7 @@ Through the public path, cli.main(["update", ...]). The two remotes are local ba
   override that differs, a recorded commit the tree no longer matches."""
 import pytest
 
+import settings_fixture
 from lhpc.adapters.cli import main as cli
 from lhpc.core import source_registry
 from lhpc.core.paths import Paths
@@ -99,6 +100,19 @@ def test_an_own_address_is_taken_by_the_next_update(box, git):
     assert box.run(PINE, box.x) == 0
     box.local_toml.write_text(box.local_toml.read_text() + f'[remotes]\nlibch341 = "{OTHER}"\n')
     assert box.run(FORK, box.y) == 0
+    assert git(box.dest, "rev-parse", "HEAD") == box.y and git(box.dest, "remote", "get-url", "origin") == OTHER
+    assert box.record().remote == OTHER
+
+
+def test_an_own_address_is_kept_while_the_settings_do_not_read(box, git, capfd):
+    assert box.run(PINE, box.x) == 0
+    box.local_toml.write_text(box.local_toml.read_text() + f'[remotes]\nlibch341 = "{OTHER}"\n')
+    assert box.run(FORK, box.y) == 0 and box.record().remote == OTHER
+    settings_fixture.spoil(box.rt)
+    capfd.readouterr()
+    assert box.run(PINE, box.x) != 0                              # else the manifest's address takes its place
+    out = capfd.readouterr()
+    assert settings_fixture.LINE in out.out + out.err and "(at line " in out.out + out.err
     assert git(box.dest, "rev-parse", "HEAD") == box.y and git(box.dest, "remote", "get-url", "origin") == OTHER
     assert box.record().remote == OTHER
 

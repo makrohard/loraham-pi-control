@@ -12,6 +12,7 @@ import re
 
 import pytest
 
+import settings_fixture
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
@@ -145,7 +146,7 @@ def _firewall_extra(lab):
 @pytest.mark.parametrize("change", ["mode", "extra_allow", "invalid"])
 def test_a_policy_the_applied_firewall_does_not_carry_waits_for_its_apply(tmp_path, monkeypatch, change):
     # mode: compatibility is never credited as secure-default; extra_allow takes effect with its apply; an invalid
-    # saved candidate refuses as before (here 150 open-port entries, over MAX_EXTRA_ALLOW: no key of any row changes)
+    # saved candidate refuses and says why (here 150 open-port entries, over MAX_EXTRA_ALLOW: no key of any row changes)
     lab = _box(tmp_path, monkeypatch)
     svc = lab.svc()
     applied = _nginx_stubs(monkeypatch, svc)
@@ -160,8 +161,9 @@ def test_a_policy_the_applied_firewall_does_not_carry_waits_for_its_apply(tmp_pa
              "from": ",".join(f"10.{i}.{n}.0/24" for n in range(30))} for i in range(5)])
     svc._invalidate_config()
     ok, msg, _cmds = _gate(svc, "meshtastic", "r1")
-    assert not ok and msg == ("Firewall changes pending — the listener was NOT started. Apply the firewall first, then "
-                                "start 'meshtastic' again."), msg
+    said, _, why = msg.partition(" LHPC cannot build the rules")
+    assert not ok and "changes pending" in said, msg
+    assert ("extra_allow: too many entries" in why) is (change == "invalid"), msg
     r = svc.webserver_apply()
     assert not r.ok and "Firewall changes pending" in r.summary and applied == [1]
 
@@ -878,6 +880,44 @@ def test_the_firewall_reads_changes_pending_while_a_stack_file_does_not_read(tmp
     assert lab.svc().firewall_status()["config_ok"]                          # anchor: as applied
     _unreadable(lab.root, body)
     assert not lab.svc().firewall_status()["config_ok"]
+
+
+@settings_fixture.HOW
+@pytest.mark.parametrize("verified", [True, False])
+def test_nginx_starts_on_settings_that_do_not_read_only_behind_verified_rules(tmp_path, monkeypatch, how, verified):
+    # it starts with the config of the last Apply, here a remote console; no other one is written over that
+    lab = _box(tmp_path, monkeypatch)
+    settings_fixture.spoil(lab.root, how)
+    if not verified:
+        TAMPER["receipt-other-boot"](lab)
+    written = []
+    monkeypatch.setattr(fw, "BOOT_GATE_WAIT_S", 0)
+    monkeypatch.setattr("lhpc.core.webserver.stage_and_validate", lambda *a: (written.append(a), (True, "", "s"))[1])
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: None)
+    r = lab.svc().firewall_boot_gate()
+    assert r.ok is verified and written == [], r.summary
+    assert verified or settings_fixture.LINE in r.summary
+
+
+@pytest.mark.parametrize("remote, link, starts", [(False, False, True), (True, False, False), (False, True, False)],
+                         ids=["this box", "the network", "a link in its place"])
+def test_on_settings_that_do_not_read_the_config_on_the_disk_says_whom_nginx_would_serve(
+        tmp_path, monkeypatch, remote, link, starts):
+    # the rules are not verified: a console for this box only starts all the same, as it answers only through nginx
+    from lhpc.core import webserver
+    lab = _box(tmp_path, monkeypatch, console=remote)
+    svc = lab.svc()
+    conf = svc._paths.under(*webserver.NGINX_CONF)
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text(webserver.render_nginx_config(svc._paths, svc.config().webserver, svc._stack_web_proxies()))
+    if link:
+        conf.symlink_to(conf.rename(conf.with_name("elsewhere.conf")))
+    (lab.root / "config" / "local.toml").open("a").close()                    # a box with no saved setting has no file
+    settings_fixture.spoil(lab.root)
+    TAMPER["receipt-stale-helper"](lab)
+    monkeypatch.setattr(fw, "BOOT_GATE_WAIT_S", 0)
+    assert lab.svc().firewall_boot_gate().ok is starts
+
 
 # --- caps and bounds (§4): a full 64-radio list fits, a snapshot the reader could not read is never written --------
 

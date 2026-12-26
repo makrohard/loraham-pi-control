@@ -159,7 +159,12 @@ def test_a_mutating_service_entry_clears_the_cache_on_entry_and_exit():
     seen = []
 
     class Svc:
+        _snapshot_state = threading.local()
+
         def invalidate_snapshot(self):
+            pass
+
+        def config(self):
             pass
 
         @invalidates_snapshot

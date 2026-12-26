@@ -1189,11 +1189,11 @@ def test_interrupted_install_restores_the_mesh_password(tmp_path, monkeypatch):
     assert bi.read_journal(svc._paths)[1] == "absent"
 
 
-@pytest.mark.parametrize("err", ["tar", "containment", "value"])
+@pytest.mark.parametrize("err", ["tar", "containment", "value", "settings"])
 def test_any_extraction_error_unwinds_the_transaction(tmp_path, monkeypatch, stub_pipeline, err):
-    """A corrupt stream after the sha check (tarfile), an escaping path (containment) or any
-    other error is a failed install like any other: typed result, journal closed, mesh password
-    back."""
+    """A corrupt stream after the sha check (tarfile), an escaping path (containment), settings that
+    do not read any more or any other error is a failed install like any other: typed result, journal
+    closed, mesh password back."""
     import tarfile
 
     from lhpc.core import binary_install as bi
@@ -1210,6 +1210,9 @@ def test_any_extraction_error_unwinds_the_transaction(tmp_path, monkeypatch, stu
                         lambda self, comp, **k: type("A", (), {"status": "done", "detail": ""})())
     stub_pipeline(svc, download=lambda entry, path: None)
     def broken(*a, **k):
+        if err == "settings":
+            (tmp_path / "config" / "local.toml").write_text("[operator\n")
+            svc.config()                       # refused within the install
         raise (tarfile.ReadError("unexpected end of data") if err == "tar"
                else PathContainmentError("escapes the runtime root") if err == "containment"
                else ValueError("bad member header"))
@@ -1222,9 +1225,11 @@ def test_any_extraction_error_unwinds_the_transaction(tmp_path, monkeypatch, stu
                                      svc._hmac_component("meshcom").id, "password_file") == before
 
 
-def test_unexpected_error_after_publish_unwinds_everything(tmp_path, monkeypatch, stub_pipeline):
+@pytest.mark.parametrize("spoiled", [False, True], ids=["settings read", "settings go bad"])
+def test_unexpected_error_after_publish_unwinds_everything(tmp_path, monkeypatch, stub_pipeline, spoiled):
     """A programming error past publish (here: the receipt builder) is unwound like a typed
-    failure: published files gone, previous receipt state unchanged, mesh password back."""
+    failure: published files gone, previous receipt state unchanged, mesh password back. While the
+    settings do not read, the password waits for the next recovery and the error is still named."""
     import os
 
     from lhpc.core import binary_install as bi
@@ -1252,13 +1257,21 @@ def test_unexpected_error_after_publish_unwinds_everything(tmp_path, monkeypatch
     monkeypatch.setattr(bi, "run_probe", lambda paths, argv: "ok")
     monkeypatch.setattr(ControllerService, "_binary_provision", lambda self, *a: [])
 
+    local = tmp_path / "config" / "local.toml"
+
     def broken(*a, **k):
+        if spoiled:
+            local.write_text("[operator\n")
         raise KeyError("components")
     monkeypatch.setattr(bi, "build_receipt", broken)
     res = svc.binary_install("meshcom", apply=True)
     assert not res.ok and res.data.get("binary_failed") and "KeyError" in res.data["unexpected"]
-    assert bi.read_journal(svc._paths)[1] == "absent"
     assert not any((tmp_path / f).exists() for f in new)
+    if spoiled:
+        assert bi.read_journal(svc._paths)[1] != "absent"
+        local.write_text("")
+        assert svc.binary_recover(sources_locked=True)[0]                # as the next install does
+    assert bi.read_journal(svc._paths)[1] == "absent"
     svc.invalidate_snapshot()
     assert svc.binary_receipt_state("meshcom")[0] == receipt_before
     assert svc._resolved_param_value("meshcom", "run",
