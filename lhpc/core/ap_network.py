@@ -28,6 +28,7 @@ NM_ADDRESS = "10.42.0.1/24"
 # The limits of the start's nmcli calls and of its wait for the address, on the way back too. When every one of them runs out,
 # the pending record's NET_PENDING_TTL_S can pass before the end; the network lock, held throughout, keeps others out then.
 READ_S, MODIFY_S, UP_S, ADDRESS_WAIT_S = 5.0, 15.0, 45.0, 10.0
+LATE = f"NetworkManager did not finish within {UP_S:.0f} seconds"
 
 
 def effective(svc) -> str:
@@ -598,17 +599,23 @@ def _set_address(svc, address: str, start: bool = False) -> str:
     return "" if rc == 0 else f"the AP profile's address could not be set: {err.strip()[:300]}"
 
 
-def _bring_up(svc, uuid: str, address: str, card: str, pwfile: str = "") -> str:
-    """Start the AP; "" once it runs on exactly `address`, or why not. NetworkManager's own "up" does not prove that: the
-    AP can come up without an address or on the one from before."""
+def up(svc, uuid: str, card: str, pwfile: str) -> tuple[int, str]:
+    """Start a profile on the card: nmcli's code and its words, `LATE` when it was cut off. The password file goes with it."""
     try:
         rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])],
                                    timeout=UP_S)
     finally:
         if pwfile:                                 # nmcli reads it during `up`
             svc._safe_unlink(Path(pwfile))
+    return rc, err.strip()[:300] or LATE
+
+
+def _bring_up(svc, uuid: str, address: str, card: str, pwfile: str = "") -> str:
+    """Start the AP; "" once it runs on exactly `address`, or why not. NetworkManager's own "up" does not prove that: the
+    AP can come up without an address or on the one from before."""
+    rc, err = up(svc, uuid, card, pwfile)
     if rc != 0:
-        return f"activation failed: {err.strip()[:300]}"
+        return f"activation failed: {err}"
     deadline, wanted = time.monotonic() + ADDRESS_WAIT_S, ipaddress.ip_interface(address)
     while True:
         act = svc._nm_active(timeout=READ_S)

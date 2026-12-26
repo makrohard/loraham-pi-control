@@ -2826,6 +2826,64 @@ def test_a_box_whose_old_wifi_is_gone_stays_in_a_network_with_ipv6_alone(pc, sto
     assert nm.profiles[nm.on]["connection.id"] == "Club"
 
 
+NO_SECRETS = ("Warning: password for '802-11-wireless-security.psk' not given in 'passwd-file' and nmcli cannot ask without '--ask' option.\n"
+              "Error: Connection activation failed: Secrets were required, but not provided")
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["new", "stored"])
+@pytest.mark.parametrize("err, on, state, says", [
+    ("", "Club", "50 (connecting (configuring))", "wrong or missing password"),
+    ("", "Club", "60 (connecting (need authentication))", "wrong or missing password"),
+    ("", "", "30 (disconnected)", "did not finish within 45 seconds"),
+    ("", "Club", "120 (connection failed)", "did not finish within 45 seconds"),
+    ("", "HomeWiFi", "50 (connecting (configuring))", "did not finish within 45 seconds"),
+    ("", "HomeWiFi", "70 (connecting (getting IP configuration))", "did not finish within 45 seconds"),
+    (NO_SECRETS, "", "30 (disconnected)", "wrong or missing password"),
+    ("", "Club", "70 (connecting (getting IP configuration))", "gave it no IP address"),
+    ("", "Club", None, "did not finish within 45 seconds"),
+    ("Error: Connection activation failed: The Wi-Fi network could not be found", "", "30 (disconnected)", "could not be found")],
+    ids=["tried on and on", "asked again", "it has given up", "it gives up now", "it tries another one", "another one gets its address",
+         "stored, wrong", "no address", "it does not tell", "its own words"])
+def test_a_join_that_does_not_come_says_why(pc, stored, err, on, state, says):
+    svc, nm, _ = pc
+    club, run, tried = CLUB if stored else HOTSPOT, nm.run, []
+    nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if stored else {}
+    _fresh(svc)
+    assert (svc.network_connect(uuid=CLUB, apply=True) if stored else svc.network_connect(ssid="Club", psk=PSK, apply=True)).ok
+
+    def up(argv, timeout=None, **kw):
+        if argv[1:4] != ["connection", "up", club] or tried:
+            return run(argv, timeout, **kw)
+        tried.append(argv)
+        nm.on, nm.state, nm.mute = {"Club": club, "HomeWiFi": HOME, "": ""}[on], state, set() if state else {"devices"}
+        return CommandResult(returncode=1, stdout="", stderr=err)
+    svc._system.runner.run = up
+    out = _helper(svc)
+    assert out["error"].startswith("activation failed: ") and says in out["error"].split(";")[0] and "nmcli" not in out["error"]
+
+
+@pytest.mark.parametrize("what", ["join", "start"])
+def test_the_file_with_the_password_is_gone_right_after_the_try(pc, what):
+    svc, nm, _ = pc
+    assert (_on(svc) if what == "start" else svc.network_connect(ssid="Club", psk=PSK, apply=True)).ok
+    run, files, later = nm.run, [], []
+
+    def look(argv, timeout=None, **kw):
+        later.extend(os.path.exists(f) for f in files)
+        files.extend(argv[-1:] if "passwd-file" in argv else [])
+        return run(argv, timeout, **kw)
+    svc._system.runner.run = look
+    assert _helper(svc)["ok"] and len(files) == 1 and later and not any(later)
+
+
+def test_a_start_that_does_not_come_to_an_end_says_so(pc, monkeypatch):
+    svc, nm, _ = pc
+    assert _on(svc).ok
+    monkeypatch.setattr(nm, "_res", lambda rc, out: CommandResult(returncode=rc, stdout=out, stderr=""))
+    nm.ups = ["fails"]
+    assert "activation failed: NetworkManager did not finish within 45 seconds" in _helper(svc)["error"]
+
+
 @pytest.mark.parametrize("what", ["join, stored", "join, new", "start"])
 def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what):
     """HomeWiFi has never had an IPv4 address: the box is back on it, and what has just failed is not tried again."""

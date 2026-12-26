@@ -265,6 +265,20 @@ def _goes_back(svc, uuid: str, card: str, was: dict) -> bool:
     return was["uuid"] != uuid if was else way_back(svc, card) == BACK
 
 
+def why_not_in(svc, uuid: str, card: str, err: str) -> str:
+    """Why a join did not come, asked right after it, before NetworkManager goes on to another network: nmcli's words `err`, except for
+    a wrong password. A typed one is tried again until the time is up; with a stored one it only says that secrets are missing.
+    NetworkManager itself gives up an address after those 45 seconds, too: once the card has left `uuid`, nobody knows what it was."""
+    state = net_devices.state(svc, card) if err == ap_network.LATE else ""
+    if state and svc._nm_active(only=card).get("uuid") != uuid:
+        return err
+    if state in ("70", "80", "90", "100"):
+        return "the network let the box in, but gave it no IP address in time"
+    if state in ("40", "50", "60") or "Secrets were required" in err:
+        return "the network did not let the box in: wrong or missing password, or too far away"
+    return err
+
+
 def undo_join(svc, uuid: str, made: bool, card: str, was: dict) -> str:
     """The one way back after a join of `uuid` on `card` that failed or does not count, whatever the reason. The box goes back to
     `was`, what it was on, Wi-Fi or access point: `ap_network.join_again` takes the card for it, also from a network that does not

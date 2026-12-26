@@ -641,14 +641,11 @@ class NetworkOpsMixin:
             if (was := ap_network.active(self, only=card)) is None:         # the box has not left anything yet
                 outcome["error"] = ap_network.unread_refusal("join this network").summary + (self._net_drop_made(uuid) if made else "")
                 return 1
-            try:
-                rc, _out, err = self._nmcli(["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])], timeout=45.0)
-            finally:                               # nmcli reads the password file during `up`
-                if pwfile:
-                    self._safe_unlink(self._paths.under("state", f"network-psk-{op_id}"))
+            rc, err = ap_network.up(self, uuid, card, pwfile)
+            why = rc != 0 and ap_switch.why_not_in(self, uuid, card, err)
             # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
-            if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
-                outcome["error"] = f"activation failed: {err.strip()[:300]}{ap_switch.undo_join(self, uuid, made, card, was)}"
+            if why and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
+                outcome["error"] = f"activation failed: {why}{ap_switch.undo_join(self, uuid, made, card, was)}"
                 return 1
             act = ap_fallback.with_address(self, card, deadline, uuid)
             addr = act["address"] if act.get("uuid") == uuid else ""

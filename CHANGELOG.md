@@ -14,6 +14,8 @@
   point too
 - **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
   another one, and the join failed
+- A join with a wrong Wi-Fi password says that the network did not let the box in, and what the reason can be; before,
+  the message named none, or had only the words of `nmcli`
 - A known Wi-Fi that gives the box no IPv4 address no longer keeps it there, out of reach, while its access point is
   switched on: the box is back as after any failed join, and within a few minutes also after a restart
 - After a failed join LHPC tries to take the box back to what it was on: its access point, or the Wi-Fi, also one without
