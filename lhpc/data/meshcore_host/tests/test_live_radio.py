@@ -289,14 +289,8 @@ async def test_the_companion_reports_the_daemons_noise_floor(tmp_path, daemon):
     app = HostApp(host_config(tmp_path, daemon, key_file))
     await app.start()
     try:
-        async def reported():
-            await app.radio.refresh_noise_floor()                          # the poll, without its 5 s
-            return app.companion.get_stats(STATS_TYPE_RADIO).get("noise_floor")
-        for _ in range(100):
-            if await reported() == -111.25:
-                break
-            await asyncio.sleep(0.02)
-        assert await reported() == -111.25
+        assert await wait_for(lambda: app.radio.get_noise_floor() == -111.25)     # the poll's first reading, at the connect
+        assert app.companion.get_stats(STATS_TYPE_RADIO)["noise_floor"] == -111.25
     finally:
         await app.stop()
 
