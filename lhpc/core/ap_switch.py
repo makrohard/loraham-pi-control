@@ -273,7 +273,9 @@ def undo_join(svc, uuid: str, made: bool, card: str, was: dict) -> str:
     `was` took it off the card, or when it was in it before and the join ended it. Else the profile that the join `made` is removed.
     What to add to the join's message."""
     tried = ap_network.join_again(svc, uuid, was)
-    act, back = ap_network.active(svc, only=card), way_back(svc, card)
+    if (act := ap_network.active(svc, only=card)) is None:              # one missing answer is asked for again
+        act = ap_network.active(svc, only=card)
+    back = way_back(svc, card)
     waits = back == BACK and was.get("uuid") != uuid
     if act and act["uuid"] == was.get("uuid"):
         return tried + (svc._net_drop_made(uuid) if made else "")

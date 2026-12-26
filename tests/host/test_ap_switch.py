@@ -2732,6 +2732,24 @@ def test_a_box_whose_old_wifi_is_gone_goes_back_into_the_network_it_joined(pc, m
     assert ("Club" in {p["connection.id"] for p in nm.profiles.values()}) is (again or stored)
 
 
+@pytest.mark.parametrize("gone", [True, False], ids=["HomeWiFi is gone", "HomeWiFi is back"])
+def test_a_join_goes_back_in_the_same_way_when_one_answer_is_missing(pc, monkeypatch, gone):
+    """LHPC is not open in the new network; NetworkManager does not answer the first question after the try for HomeWiFi."""
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.ups = "no", ["ok", "fails"] if gone else []
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=True, apply=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    real, join_again, missing = nm._answer, ap_network.join_again, []
+    monkeypatch.setattr(ap_network, "join_again", lambda *a: (join_again(*a), missing.append(1))[0])
+    monkeypatch.setattr(nm, "_answer", lambda args: (8, "") if args[-1] == "--active" and missing and missing.pop() else real(args))
+    out = _helper(svc)
+    assert not out["ok"] and out["error"].endswith("the box stays on that network" if gone else "; the box is back on HomeWiFi")
+    assert nm.profiles[nm.on]["connection.id"] == ("Club" if gone else "HomeWiFi")
+    assert ("Club" in {p["connection.id"] for p in nm.profiles.values()}) is gone
+
+
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
 def test_a_box_whose_old_wifi_is_gone_stays_in_a_network_with_ipv6_alone(pc, stored):
     """LHPC reads IPv4 only, so the join fails; but over IPv6 SSH reaches the box, and on nothing it does not."""
@@ -2776,7 +2794,7 @@ def test_a_failed_join_from_nothing_is_not_tried_again(pc, stored):
     assert not out["ok"] and out["error"].endswith(f" — {ap_switch.KNOWN}") and len(nm.did("up")) == 1 and nm.on == ""
 
 
-@pytest.mark.parametrize("late", ["at once", "a moment later", "a moment later, one answer is missing"])
+@pytest.mark.parametrize("late", ["at once", "a moment later", "a moment later, two answers are missing"])
 @pytest.mark.parametrize("waits", [True, False], ids=["the access point waits", "no access point"])
 def test_a_network_that_starts_by_itself_does_not_come_back_before_the_access_point(pc, monkeypatch, waits, late):
     """LHPC is not open in Club, and HomeWiFi is gone: NetworkManager chooses then, seconds `late` or in the same instant, and Club has
@@ -2799,7 +2817,7 @@ def test_a_network_that_starts_by_itself_does_not_come_back_before_the_access_po
             return 4, ""
         if ended and not nm.on and clock.monotonic() >= ended[0] + 5:            # only waiting brings it
             nm.on = nm._by_itself(CARD)
-        if len(ended) == 1 and "missing" in late and args[-1] == "--active":
+        if ended and len(ended) < 3 and "missing" in late and args[-1] == "--active":
             ended.append(0)
             return 8, ""
         return real(args)
