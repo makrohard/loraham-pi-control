@@ -781,6 +781,8 @@ class ParamsConfigMixin:
                      if c.id == component_id), None)
         group = ([d.id for d in manual_pin.repository(self.stacks(), comp)]
                  if comp is not None and comp.source else [component_id])
+        if why := manual_pin.refused(self._system.runner.run, self._paths, self.config(), self.stacks(), {}, dict.fromkeys(group, url)):
+            return ActionResult(False, "Remote override rejected.", details=why)
         try:
             save_component_remotes(self._paths, dict.fromkeys(group, url))
         except validators.ValidationError as exc:

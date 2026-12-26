@@ -122,10 +122,15 @@ def test_a_hand_edited_address_that_is_not_allowed_is_never_asked(box, tmp_path)
     assert box.asked == [] and box.local.read_text() == before
 
 
-def test_an_address_that_changes_is_asked_for_the_saved_pin(box):
-    assert box.save(pins={"app": box.side}).ok
+@pytest.mark.parametrize("save", [lambda box, url: box.save(remotes={"app": url}),
+                                  lambda box, url: box.svc.save_component_remote("app", url)], ids=["bundle", "single"])
+def test_an_address_that_changes_is_asked_for_the_saved_pin(box, save):
+    assert box.save(pins={"app": box.fork}, remotes={"app": FORK}).ok
+    kept = box.local.read_text()
+    assert not save(box, "").ok and box.local.read_text() == kept          # cleared: HOME has no such commit
+    assert box.save(pins={"app": box.side}, remotes={"app": ""}).ok
     before = box.local.read_text()
-    refused = box.save(remotes={"app": FORK})                  # the fork has no such commit
+    refused = save(box, FORK)                                  # the fork has no such commit
     assert not refused.ok and any(f"{FORK} has no commit" in line for line in refused.details)
     assert box.local.read_text() == before
     assert box.save(remotes={"app": FORK}, pins={"app": box.fork}).ok and box.asked[-1] == [FORK, box.fork]
