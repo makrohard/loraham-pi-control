@@ -124,8 +124,8 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
 
 def _without_rules(svc, res: ActionResult, card: str, off: bool) -> ActionResult:
     """A refused start whose gate may have switched the firewall's AP rules on: off again, unless the refusal asks for
-    their apply. `off`: the access point's switch was off before it."""
-    if res.data.get("reason") != "ap-rules-not-live":
+    their apply or says that they could not be saved. `off`: the access point's switch was off before it."""
+    if res.data.get("reason") not in ("ap-rules-not-live", "ap-rules-not-saved"):
         res.summary += ap_network.rules_off_again(svc, card, off)
     return res
 
@@ -161,7 +161,7 @@ def _refusal(svc, allow_console: bool, can: str, without_login) -> ActionResult 
                             next_commands=["sudo apt install -y dnsmasq-base"], data={"reason": "dnsmasq-missing"})
     if allow_console and (why := open_network.refusal(svc, ap_network.effective(svc), without_login, first=True)):
         return ActionResult(False, f"Cannot open the console to the access point: {why}"
-                                   + (" Or clear the tick" if why == open_network.UNAPPLIED else
+                                   + (" Or clear the tick" if why in (open_network.UNAPPLIED, open_network.UNREAD) else
                                       ". Change that on the Webserver page, or clear the checkbox"),
                             data={"reason": ap_network.REASON_CONSOLE})
     if allow_console and (why := open_network.busy(svc)):
@@ -667,6 +667,8 @@ def _close_pages(svc, net: str) -> list[str]:
         waits = open_network.no_record(svc) or open_network.why_not(svc, first=True)
         with config.config_lock(svc._paths):
             cfg = config.load_config(svc._paths)
+            if cfg.unreadable:                                          # its defaults do not name `net`
+                raise config.ConfigError("config/local.toml cannot be read")
             if net in cfg.webserver.allowed_cidrs:
                 left, changed = [c for c in cfg.webserver.allowed_cidrs if c != net], True
                 config.save_webserver_config(svc._paths, allowed_cidrs=left, hold_lock=False,

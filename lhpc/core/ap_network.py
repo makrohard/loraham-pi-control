@@ -414,7 +414,11 @@ def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None
     new subnet that waits for a restart. On goes before
     the access point starts, off after it stopped: live rules that are not saved are dropped by the next apply, which
     cuts its clients off."""
-    fw = svc.config().firewall
+    cfg = svc.config()
+    if not on and cfg.unreadable:          # its defaults would say that they are off
+        return ActionResult(False, "the firewall's AP rules may still be on, because config/local.toml cannot be read: "
+                                   "repair that file, then switch them off on the Firewall page")
+    fw = cfg.firewall
     if not on and fw.ap_cidr == effective(svc):
         cidr = fw.ap_cidr
     if (fw.ap_enabled and (fw.ap_interface, fw.ap_cidr) == (iface, cidr)) == on:

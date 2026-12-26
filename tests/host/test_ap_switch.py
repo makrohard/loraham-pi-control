@@ -17,6 +17,7 @@ import network_actions
 import nginx_fixture
 import pytest
 import radios_fixture
+import settings_fixture
 from interrupts import FAILURES, durable_writes, run_interrupted
 from radios_fixture import NO_PID
 
@@ -2126,6 +2127,58 @@ def test_a_page_open_only_to_the_removed_access_point_goes_back_to_the_box_itsel
     assert cfg.stackweb["meshcom"].mode == "local"
 
 
+@pytest.mark.parametrize("remove", [False, True], ids=["off", "remove"])
+def test_off_and_remove_name_what_stays_open_while_the_settings_do_not_read(pc, remove):
+    # The defaults let no network in and have no access point rules, so nothing seemed to be left.
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _shared_with(svc, "192.168.1.0/24", "10.42.0.0/24", page=["10.42.0.0/24"])
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    before = config.load_config(svc._paths)
+    repair = settings_fixture.spoil(svc._paths.runtime_root)
+    assert svc.network_ap_off(remove=remove, apply=True).ok
+    out = _helper(svc)
+    assert out["ok"] and nm.on != HOTSPOT and (HOTSPOT in nm.profiles) is not remove
+    assert "AP rules may still be on" in out["note"] and ("10.42.0.0/24 could not be taken out" in out["note"]) is remove
+    assert out["note"].count("config/local.toml cannot be read") == 1 + remove and "at line" not in out["note"]      # a page shows it
+    repair()
+    after = config.load_config(svc._paths)
+    assert (after.webserver, after.stackweb, after.firewall) == (before.webserver, before.stackweb, before.firewall)
+
+
+@pytest.mark.parametrize("change, done", [
+    (lambda s: s.network_autojoin(HOME, False), lambda nm: nm.profiles[HOME][AUTO] == "no"),
+    (lambda s: s.network_password(HOME, PSK), lambda nm: nm.did("edit") == [["connection", "edit", HOME]]),
+    (lambda s: s.network_look_now(), lambda nm: nm.did("up")),
+    (lambda s: s.network_ap_off(apply=True), lambda nm: nm.on != HOTSPOT)], ids=["Auto-join", "password", "Look now", "off"])
+def test_the_way_to_the_box_can_be_changed_while_the_settings_do_not_read(pc, change, done):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME] |= {AUTO: "yes", FLAGS: "1", "802-11-wireless-security.key-mgmt": "wpa-psk"}
+    _shared_with(svc, "192.168.1.0/24", page=[])
+    settings_fixture.spoil(svc._paths.runtime_root)
+    res = change(svc)
+    assert res.ok, res.summary
+    if svc._net_pending_path().exists():
+        assert _helper(svc)["ok"]
+    assert done(nm)
+
+
+@pytest.mark.parametrize("how, tick, firewall, says", [
+    ("syntax", False, "absent", "the local configuration cannot be read"),
+    ("table", True, "absent", "`lhpc doctor` says why. Repair that file first. Or clear the tick"),
+    ("table", False, "present", "[firewall] is not a table")], ids=["the file", "a table of it", "a table the firewall needs"])
+def test_an_access_point_waits_while_the_settings_do_not_read(pc, monkeypatch, how, tick, firewall, says):
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: firewall)
+    _shared_with(svc, "192.168.1.0/24", page=[])
+    assert svc.firewall_configure(mode="compatibility").ok
+    settings_fixture.spoil(svc._paths.runtime_root, how)
+    res = svc.network_ap_on(apply=True, ssid="shack-pc", psk=PSK, allow_console=tick)
+    assert not res.ok and says in res.summary and list(nm.profiles) == [HOME] and not svc._net_pending_path().exists()
+    assert "switch them off" not in res.summary                                 # this start saved no firewall rules
+
+
 def test_remove_opens_nothing_that_was_only_saved(pc, monkeypatch):
     """An Apply would open every saved page, not only close the access point's network."""
     svc, nm, _ = pc
@@ -2411,12 +2464,18 @@ def test_a_join_without_the_tick_does_not_call_saved_settings_live(pc, web, ran,
         nginx_fixture.runs_saved(svc)
     save(saved)
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok and _helper(svc)["ok"]
-    svc._net_view_invalidate()
-    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
-    [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
-    text = " ".join(box.text.split())
+    client = web(service_factory=lambda: svc)
+
+    def says():
+        svc._net_view_invalidate()
+        page = htmlq.parse(client.get("/stacks?open=network").get_data(as_text=True))
+        [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
+        return " ".join(box.text.split())
+    text = says()
     assert "What is open there now is not known" in text and "Press Apply on the Webserver page" in text, text
     assert not any(w in text for w in ("Already open", "Open there before", "did not open itself", "without a login"))
+    settings_fixture.spoil(svc._paths.runtime_root)
+    assert "is not known: the settings cannot be read." in (text := says()) and "Press Apply" not in text, text
 
 
 def test_a_join_without_the_tick_while_an_apply_waits_for_the_firewall(pc):

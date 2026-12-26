@@ -15,6 +15,7 @@ from .snapshot_memo import invalidates_snapshot
 
 CONSOLE, CONSOLE_ID = "the console", "console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
+UNREAD = "The settings (config/local.toml) cannot be read; `lhpc doctor` says why. Repair that file first."
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
 KEPT_OUT = "the firewall does not let {} in yet"
@@ -128,9 +129,11 @@ def saved(svc, failed: bool, outcome: dict) -> str:
 def why_not(svc, first: bool = False) -> str:
     """Why nothing can be opened now, "" when it can. An Apply that waits for the firewall counts as applied. `first`, the
     access point's tick: a box without a record of an Apply may be opened."""
+    config = svc.config()
+    if config.unreadable:                                               # its defaults say nothing about what was opened
+        return UNREAD
     if not first and not counted(svc):
         return NEVER
-    config = svc.config()
     if first and no_record(svc):
         return ""
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
@@ -245,7 +248,7 @@ def came_of(svc, shut: list, cidr: str, approved, first: bool) -> dict:
 def kept(svc) -> str:
     """What a Forget leaves, "" while nothing is opened to a network. A stored network's addresses are not known here."""
     return ("LHPC stays open to its addresses if you opened it to them: the Allowed CIDRs on the Webserver page and on each "
-            "stack page keep them") if counted(svc) else ""
+            "stack page keep them") if counted(svc) or svc.config().unreadable else ""
 
 
 def networks(svc, view: dict) -> list[dict]:

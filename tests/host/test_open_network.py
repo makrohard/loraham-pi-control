@@ -11,6 +11,7 @@ from unittest.mock import create_autospec
 import nginx_fixture
 import pytest
 import radios_fixture
+import settings_fixture
 
 from lhpc.core import config, open_network, pki
 from lhpc.core.paths import Paths
@@ -273,6 +274,38 @@ def test_a_busy_config_lock_opens_nothing(box, monkeypatch):
         raise config.ConfigError("the settings are being changed")
     monkeypatch.setattr(config, "config_lock", busy)
     assert _let_in(svc) == "error" and _lets_in(box) == {"console": [HOME]}
+
+
+@pytest.mark.parametrize("access, bad, answer", [
+    (NO_LOGIN, 1, "refused"), (LOGIN, 1, "refused"), (LOGIN, 2, "error"), (LOGIN, 3, "applied"), (LOGIN, 4, "applied"),
+    (LOGIN, 5, "applied"), (LOGIN, 6, "error")])
+def test_a_read_that_fails_once_never_opens_anything_by_the_defaults(box, monkeypatch, access, bad, answer):
+    """The six reads of one opening: what counts, the save, the certificate's names, and the Apply with its own."""
+    config.save_webserver_config(box.paths, dns_sans=["box.lan"])
+    svc = _opened(box, access=access)
+    before, issued = config.load_config(box.paths).webserver, []
+    monkeypatch.setattr(pki, "issue_server_cert", lambda paths, dns_sans, **kw: issued.append(list(dns_sans)))
+    with monkeypatch.context() as patch:
+        reads = settings_fixture.fail_once(patch, bad)
+        try:
+            state, _cmd, said = svc._network_extend_console(CAMP, ip=CAMP_IP, extra_dns=["box.local"])
+        except config.ConfigError as exc:                                       # the Apply's own refusal
+            state, said = "error", str(exc)
+    assert len(reads) >= bad and state == answer and ("config/local.toml" in said or answer == "applied")
+    after = config.load_config(box.paths).webserver
+    if bad < 3:
+        assert after == before
+    else:
+        assert after.allowed_cidrs == (HOME, CAMP) and {"box.lan", "box.local"} <= set(after.dns_sans)
+    assert _lets_in(box)["console"] == ([HOME, CAMP] if answer == "applied" else [HOME])
+    assert all("box.lan" in names for names in issued)
+
+
+def test_nothing_is_said_to_be_closed_while_the_settings_do_not_read(box):
+    svc = _opened(box)
+    settings_fixture.spoil(box.paths.runtime_root)
+    assert open_network.why_not(svc) == open_network.why_not(svc, first=True) == open_network.UNREAD
+    assert "stays open to its addresses" in open_network.kept(svc)
 
 
 def test_a_disk_that_fills_up_meanwhile_leaves_no_half_of_the_opening_saved(box, monkeypatch):

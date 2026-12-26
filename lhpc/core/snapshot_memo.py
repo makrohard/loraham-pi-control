@@ -39,8 +39,8 @@ _GOES_ON = {
         "firewall_post_update_reconcile", "boot_restore_run", "pki_clock_normalise",
         "webserver_apply_complete_pending"),
     "the way to the box, and to a repair, stays": (
-        "network_scan", "network_connect", "network_finalize", "network_retry_now", "network_forget", "network_prefer",
-        "network_ap_now", "network_set_ap_cidr"),
+        "network_scan", "network_connect", "network_finalize", "network_forget", "network_autojoin", "network_password",
+        "network_look_now", "network_ap_now", "network_ap_on", "network_ap_off", "network_set_ap_cidr"),
     "a newer LHPC may be the repair": (
         "self_update_check", "self_update_apply", "self_update_apply_operator", "self_update_trigger",
         "self_update_run_service", "self_update_recover_request", "self_update_start_repair",

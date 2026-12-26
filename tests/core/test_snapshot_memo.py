@@ -312,8 +312,10 @@ def _spoiled(tmp_path):
 
 
 def test_only_marked_entries_are_listed_as_going_on():
-    from lhpc.core import kill
-    assert kill.kill.invalidates_snapshot                                # the one marked entry that is no method
+    from lhpc.core import kill, open_network
+    assert kill.kill.invalidates_snapshot and open_network.open_to.invalidates_snapshot      # the marked entries that are no method
+    assert "open_to" not in GOES_ON_UNREAD                                   # it opens by the saved settings
+    assert {n for n in _MARKED if n.startswith("network_")} <= set(GOES_ON_UNREAD)        # the way to the box, a new one too
     # Named a second time on purpose: the test below leaves out each listed name, so one more is a decision made here too.
     assert set(GOES_ON_UNREAD) == set("""
         auto_install_abort auto_install_ack binary_recover boot_restore_run cap_controller_logs
@@ -321,8 +323,8 @@ def test_only_marked_entries_are_listed_as_going_on():
         controller_uninstall_guard_release controller_uninstall_prep crl_refresh_if_expired dismiss_dep_note
         dismiss_interactive dismiss_welcome_note firewall_auto_pass firewall_post_update_reconcile
         firewall_render firewall_scripts firewall_update_after_advance hmac_apply_abort kill network_ap_now
-        network_connect network_finalize network_forget network_prefer network_retry_now network_scan
-        network_set_ap_cidr pki_clock_normalise power_action rflog_clear rflog_clear_all
+        network_ap_off network_ap_on network_autojoin network_connect network_finalize network_forget
+        network_look_now network_password network_scan network_set_ap_cidr pki_clock_normalise power_action rflog_clear rflog_clear_all
         rflog_roll_native_all run_action secrets_backup secrets_restore self_update_apply
         self_update_apply_operator self_update_check self_update_recover_request
         self_update_repair_and_trigger self_update_repair_integration self_update_request_repair

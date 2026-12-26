@@ -60,6 +60,19 @@ def test_the_console_answers_with_the_file_and_the_line(box, web, csrf):
     assert _in_force(box) == before
 
 
+@pytest.mark.parametrize("url, shown", [
+    ("/webserver/configure", {"shown_cidrs": ",".join(nginx_fixture.LAN)}), ("/webserver/stacks", {"shown_cidrs": "10.0.0.0/8"}),
+    ("/stacks/graywolf/webserver", {"page_id": PAGE, "shown_cidrs": ",".join(nginx_fixture.LAN)}),
+    ("/firewall/configure", {"shown_settings": "as it was"})], ids=["console", "all pages", "a page", "firewall"])
+def test_a_form_opened_before_is_answered_with_the_file_and_not_with_a_change(box, web, csrf, url, shown):
+    # What it showed differs from the defaults, so it said that somebody had changed the settings meanwhile.
+    client = web(service_factory=box.svc)
+    token = csrf(client)
+    settings_fixture.spoil(box.root)
+    r = client.post(url, data={"_csrf": token, **shown})
+    assert r.status_code == 409 and "(config/local.toml, line " in r.get_data(as_text=True)
+
+
 def test_a_running_console_reads_the_settings_again_once_it_may(box, monkeypatch):
     # rights given back leave the file's time as it was
     svc, read, allowed = box.svc(), config._load_runtime_toml, []

@@ -3815,6 +3815,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         what it showed) would take that back, so nothing is saved."""
         if request.form.get(field, now) == now:
             return False
+        service.config().strict()                       # `now` is a default then, not a change
         flash(f"{what} changed after this page was opened. Nothing was saved: check the settings, then press {button} again.", "err")
         return True
 
