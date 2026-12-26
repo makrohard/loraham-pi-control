@@ -373,11 +373,13 @@ try:
     _done = c.post("/power/reboot", data={"_csrf": _tok, "confirmed": "yes"}, follow_redirects=True).get_data(as_text=True)
     assert "simulated" in _done and json.dumps(svc._demo, sort_keys=True) == _model, \
         "power: the confirmed reboot is simulated, the demo box unchanged"
-    # The lane list beside Update starts on the installed lane; Manual says if a pin is set. A pin is saved as on a box.
+    # The lane list beside Update starts on the installed lane (a row that offers nothing has none).
+    # Manual says if a pin is set. A pin is saved as on a box.
     def _lanes(sid):
         _doc = htmlq.parse(c.get(f"/stacks/{sid}/menu/stack-install-{sid}--actions").get_data(as_text=True))
-        return [(" ".join(o.text.split()), o.has_attr("selected")) for o in _doc.within(_doc.find("select", name="source")[0]).find("option")]
-    _src = next(s.id for s in svc.stacks() if svc.is_installed(s.id) and svc.stack_lane(s.id) == "")
+        return [(" ".join(o.text.split()), o.has_attr("selected")) for sel in _doc.find("select", name="source")[:1]
+                for o in _doc.within(sel).find("option")]
+    _src = next(s.id for s in svc.stacks() if svc.is_installed(s.id) and svc.stack_lane(s.id) == "" and _lanes(s.id))
     assert [name for name, on in _lanes(_src) if on] == ["Known working"], ("update: the installed lane", _src, _lanes(_src))
     assert _lanes("daemon")[0] == ("Binary (prebuilt)", True) and _lanes("daemon")[-1][0] == "Manual (empty)", _lanes("daemon")
     _tok = htmlq.parse(c.get("/").get_data(as_text=True)).find("input", name="_csrf")[0]["value"]
@@ -387,7 +389,8 @@ try:
     for _sid, _part in (("graywolf", "graywolf"), ("meshtastic", "meshtastic-web"), ("meshtastic", "meshtastic-cli"), ("reticulum", "sideband")):
         for _pin, _says in (("v1.2.3", "Manual (pin set)"), ("", "Manual (empty)")):
             c.post(f"/stacks/{_sid}/remotes", data={"_csrf": _tok, f"pin_{_part}": _pin})
-            assert _lanes(_sid)[-1][0] == _says, ("a version number saved in the demo", _part, _pin, _lanes(_sid))
+            _want = [_says] if _pin or _sid != "graywolf" else []        # Graywolf at Known working offers nothing without a pin
+            assert [name for name, _ in _lanes(_sid)[-1:]] == _want, ("a version number saved in the demo", _part, _pin, _lanes(_sid))
     R["radio_targets"] = "Start/Stop/Restart daemon (r1) act on r1 only; a refused start keeps its band"
     # P0 PARITY (PLAN-DEMO2): box H's own texts (PARITY-DEMO-v1 row #; class A rows only, no box-specific data) on the
     # demo's rendered pages while daemon@r1, kiss@r1 and graywolf@r1 run. It runs in every Pages workflow, so a later
