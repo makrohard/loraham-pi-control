@@ -264,6 +264,20 @@ def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None
     return (ap_network.join_again(svc, uuid, was) or f" — {back or KNOWN}") + left
 
 
+def end_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict, outcome: dict) -> int:
+    """The end of a join that has its address, and the helper's exit code. With the tick it counts only when LHPC is open
+    there: else `undo_join`, when the access point comes back then."""
+    if outcome["console"] in ("refused", "error") and back == BACK and not outcome.get("already"):
+        outcome.update(ok=False, error=f"LHPC could not be opened to that network: {outcome['console_detail']}"
+                                       + undo_join(svc, uuid, made, back, was, act))
+        return 1
+    # Only now: a new profile with Auto-join starts at once, without its password; and after a power cut before LHPC is open
+    # there, the access point starts.
+    if svc._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])[0] != 0:
+        outcome["note"] = "join this network again, else the box does not join it by itself: that could not be stored"
+    return 0
+
+
 def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) -> list:
     """What the question before a join says while the box's own access point does not run on that card, or the box has none.
     `act`: what is on there now."""

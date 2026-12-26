@@ -166,12 +166,13 @@ class _Pc:
                     f"{self.profiles.get(u, {}).get('connection.id', '')}\nWIFI-PROPERTIES.AP:{self._of(c, 'can_ap')}\n"
                     for c, u in self.where.items())
             case ["connection", "add", "type", "wifi", "ifname", card, "con-name", name, "ssid", ssid, *pairs]:
-                assert HOTSPOT not in self.profiles, "a second profile"
+                new = CLUB if HOTSPOT in self.profiles and "ap" not in pairs else HOTSPOT
+                assert new not in self.profiles, "a second profile"
                 if self.adds == "fails":
                     return 4, ""
-                self.profiles[HOTSPOT] = {"connection.id": name, "802-11-wireless.ssid": ssid,
+                self.profiles[new] = {"connection.id": name, "802-11-wireless.ssid": ssid,
                                           "connection.interface-name": card, **dict(zip(pairs[::2], pairs[1::2], strict=True))}
-                return 0, f"Connection '{name}' ({HOTSPOT}) successfully added.\n" if self.adds == "says its uuid" else "\n"
+                return 0, f"Connection '{name}' ({new}) successfully added.\n" if self.adds == "says its uuid" else "\n"
             case ["connection", "up", uuid, "ifname", card] | ["connection", "up", uuid, "ifname", card, "passwd-file", _]:
                 if len(args) > 5:
                     with open(args[6], encoding="utf-8") as fh:
@@ -2490,6 +2491,32 @@ def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypa
     assert _helper(svc)["error"] == "no IP address received in time" and nm.on == HOME and nm.did("down") == []
 
 
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
+@pytest.mark.parametrize("way_back, works, before, stays", [
+    (True, True, "10.42.0.0/24", True), (True, False, "10.42.0.0/24", False), (False, False, "10.42.0.0/24", True),
+    (True, None, "10.42.0.0/24", False), (True, False, "192.168.0.0/16", True)],
+    ids=["it opens", "it does not", "no access point to go back to", "it may not", "open there before"])
+def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, way_back, works, before, stays, stored):
+    """Else a box without a screen would be on a network where nobody can open LHPC, and join it again after each restart."""
+    svc, nm, _ = pc
+    if way_back:
+        _made(svc, nm)
+    nginx_fixture.console_open(svc, before)
+    if stored:
+        nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
+    _fresh(svc)
+    assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), allow_console=True, apply=True).ok
+    seen, no = [], "nginx said no"
+    monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or ActionResult(works, no))
+    if works is None:
+        monkeypatch.setattr(open_network, "let_in", lambda *_a: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or ("refused", no))
+    out = _helper(svc)
+    [(joined, auto)] = seen
+    assert auto == "no", "a power cut before LHPC is open there: the box does not join it by itself"
+    assert (out["ok"], nm.on == joined) == (stays, stays) and nm.profiles.get(joined, {}).get(AUTO) == ("yes" if stays else "no" if stored else None)
+    assert stays or (no in out["error"] and out["error"].endswith(ap_switch.BACK))
+
+
 @pytest.mark.parametrize("cut, net", [("before", "10.42.0"), ("before", "10.43.0"), ("during", "10.42.0"), ("during", "10.43.0"),
                                       ("going back", "10.43.0"), ("", "10.42.0"), ("", "10.43.0")])
 def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_switch_on(two, cut, net):
@@ -4300,8 +4327,9 @@ def test_a_join_that_worked_switches_auto_join_on_also_on_a_box_with_its_own_acc
 
 
 @pytest.mark.parametrize("first_try, ends_on", [("later", HOME), ("fails", HOTSPOT)], ids=["joined after all", "back on the access point"])
-def test_a_network_that_networkmanager_joins_after_a_failed_try_is_joined_and_opened(pc, first_try, ends_on):
+def test_a_network_that_networkmanager_joins_after_a_failed_try_is_joined_and_opened(pc, monkeypatch, first_try, ends_on):
     svc, nm, _ = pc
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(True, "applied"))
     _made(svc, nm)
     nginx_fixture.console_open(svc, "10.42.0.0/24")
     nm.ups = [first_try]

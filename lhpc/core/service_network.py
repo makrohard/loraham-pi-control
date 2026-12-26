@@ -661,9 +661,6 @@ class NetworkOpsMixin:
             if not addr:
                 outcome["error"] = f"no IP address received in time{ap_switch.undo_join(self, uuid, made, back, was, act)}"
                 return 1
-            # only now: a new profile with Auto-join starts at once, without its password
-            if self._nmcli(["connection", "modify", uuid, "connection.autoconnect", "yes"])[0] != 0:
-                outcome["note"] = "join this network again, else the box does not join it by itself: that could not be stored"
             outcome["ok"] = True
             outcome["address"] = addr
             outcome["ssid"] = next((c["name"] for c in self._nm_connections() if c["uuid"] == uuid), "")
@@ -687,7 +684,7 @@ class NetworkOpsMixin:
             outcome.update(open_network.open_there(self, cidr))
             if allow_console:
                 self._net_open_console(outcome, without_login, pages=pages)
-            return 0
+            return ap_switch.end_join(self, uuid, made, back, was, act, outcome)
         except Exception as exc:  # a detached helper must never die silently
             outcome["error"] = f"finalize failed: {exc}"
             return 1

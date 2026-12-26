@@ -343,7 +343,8 @@ def test_failed_join_deletes_only_the_profile_it_created(tmp_path, monkeypatch, 
 # --- finalize helper ------------------------------------------------------------------------------
 
 
-def _finalize_svc(tmp_path, *, up_rc=0):
+def _finalize_svc(tmp_path, *, up_rc=0, way_back=True):
+    """`way_back`: the access point's switch is on, so a join that fails has something to go back to."""
     svc = _svc(tmp_path)
     order = []
     pw = tmp_path / "state" / "network-psk-tok1"
@@ -367,7 +368,7 @@ def _finalize_svc(tmp_path, *, up_rc=0):
             elif "IP4.ADDRESS" in key:
                 R.stdout = "192.168.178.42/24\n"
             elif "UUID,NAME,TYPE" in key:
-                R.stdout = AP_ROW + CL_ROW
+                R.stdout = (AP_ROW if way_back else AP_ROW.replace(":yes:", ":no:")) + CL_ROW
             else:
                 R.stdout = ""
             return R
@@ -1031,7 +1032,7 @@ def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, c
     ("192.168.0.0/16", HOTEL, True), (HOTEL, "10.42.0.0/24", False), ("10.42.0.0/24", HOTEL, False), (None, None, False)])
 def test_a_join_says_when_the_network_was_allowed_before(web, tmp_path, monkeypatch, console, page, already, tick):
     """All that was opened to a network lets this one in already; with one that does not, or with nothing opened, it is no news."""
-    svc, _order, _pw = _finalize_svc(tmp_path)
+    svc, _order, _pw = _finalize_svc(tmp_path, way_back=False)
     if console:
         config.save_stackweb_config(svc._paths, _open_box(svc, monkeypatch, LOGIN, LOGIN, networks=(console,)), allowed_cidrs=[page])
         nginx_fixture.runs_saved(svc)
@@ -1058,7 +1059,7 @@ def test_the_panel_names_a_page_that_lost_its_login_while_the_box_joined(web, tm
     """The question did not name it, so it stays closed in the joined network; one that was named opens and is not called
     left out. A console that lost its login keeps all closed."""
     from lhpc.core.services import ActionResult
-    svc, _order, _pw = _finalize_svc(tmp_path)
+    svc, _order, _pw = _finalize_svc(tmp_path, way_back=False)
     page = _open_box(svc, monkeypatch, access, "no-auth")
     monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
     if state == "pending":
@@ -1079,7 +1080,7 @@ def test_the_panel_names_a_page_that_lost_its_login_while_the_box_joined(web, tm
 def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, monkeypatch, commands, said):
     """The lists are saved, nginx does not have them: a firewall step waits, or the apply failed."""
     from lhpc.core.services import ActionResult
-    svc, _order, _pw = _finalize_svc(tmp_path)
+    svc, _order, _pw = _finalize_svc(tmp_path, way_back=False)
     _open_box(svc, monkeypatch, "no-auth", "no-auth")
     monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(False, "no", next_commands=commands))
@@ -1095,7 +1096,7 @@ def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, mo
 
 
 def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path, monkeypatch):
-    svc, _order, _pw = _finalize_svc(tmp_path)
+    svc, _order, _pw = _finalize_svc(tmp_path, way_back=False)
     _open_box(svc, monkeypatch, LOGIN, LOGIN)
     monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
     monkeypatch.setattr(open_network, "let_in", lambda *_a, **_k: ("refused", "more is open now"))
@@ -1110,7 +1111,7 @@ def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path,
 @pytest.mark.parametrize("console, opened", [(LOGIN, [True, False]), ("no-auth", [False, False])])
 def test_a_record_without_the_answer_opens_nothing_without_a_login(tmp_path, monkeypatch, console, opened):
     """The record of an older version, or of a question that had no red box."""
-    svc, _order, _pw = _finalize_svc(tmp_path)
+    svc, _order, _pw = _finalize_svc(tmp_path, way_back=False)
     page = _open_box(svc, monkeypatch, console, "no-auth")
     _pend(svc, allow_console=True)
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
