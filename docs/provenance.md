@@ -54,7 +54,7 @@ history copy per upstream and branch under `state/stable-history-v2/` (commits a
   (Meshtastic's bridge) goes to its pin. A bare update keeps that part there, `--source binary` takes it back to Known
   working;
 - Meshtastic takes its web client and its command line tool along, on its binary and built: an install or update on
-  `manual` brings them to your version numbers, a bare one keeps them there, one on another lane brings them back to
+  `manual` brings them to your version numbers, a bare update keeps them there, one on another lane brings them back to
   Known working. `auto-install` leaves a part at your number when another lane is chosen, and a web client from
   *stable* or *dev* without a pin where it is.
 
@@ -251,3 +251,7 @@ install or update on the lane `manual`, the only lane that reads it, and an LHPC
 lhpc tests the pins of the manifest together; whether your commit works with the other parts is for you to try. The way
 back is another lane. At MeshChat and MeshCore's web page the commit changes the program behind the page; the page itself
 is the ready-made one that lhpc ships.
+
+Four parts are installed as a release, so their pin is a **version number** (`2.7.1`, a `v` in front is dropped): Graywolf,
+Meshtastic's web client and command line tool, and Sideband's program. The number is looked up where the download is
+checked: the releases on GitHub for the first two, PyPI for the others. A release without a checksum is refused.

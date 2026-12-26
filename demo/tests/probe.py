@@ -384,6 +384,10 @@ try:
     for _pin, _says in (("1" * 40, "Manual (pin set)"), ("", "Manual (empty)")):
         c.post("/stacks/daemon/remotes", data={"_csrf": _tok, "pin_radiolib": _pin})
         assert _lanes("daemon")[-1][0] == _says, ("a pin saved in the demo", _pin, _lanes("daemon"))
+    for _sid, _part in (("graywolf", "graywolf"), ("meshtastic", "meshtastic-web"), ("meshtastic", "meshtastic-cli"), ("reticulum", "sideband")):
+        for _pin, _says in (("v1.2.3", "Manual (pin set)"), ("", "Manual (empty)")):
+            c.post(f"/stacks/{_sid}/remotes", data={"_csrf": _tok, f"pin_{_part}": _pin})
+            assert _lanes(_sid)[-1][0] == _says, ("a version number saved in the demo", _part, _pin, _lanes(_sid))
     R["radio_targets"] = "Start/Stop/Restart daemon (r1) act on r1 only; a refused start keeps its band"
     # P0 PARITY (PLAN-DEMO2): box H's own texts (PARITY-DEMO-v1 row #; class A rows only, no box-specific data) on the
     # demo's rendered pages while daemon@r1, kiss@r1 and graywolf@r1 run. It runs in every Pages workflow, so a later

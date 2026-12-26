@@ -113,7 +113,23 @@ class _BoxCommands:
             return CommandResult(returncode=0, stdout=json.dumps({"tag_name": self._svc._latest_release(argv[-1])}), stderr="")
         if argv[0] == "git" and any("/lhpc-pin-" in a for a in argv):      # a pin's lookup: every full sha is a commit there
             return CommandResult(returncode=0, stdout="commit", stderr="")
+        if (body := self._release(argv)) is not None:
+            return CommandResult(returncode=0, stdout=body, stderr="")
         return self._inner.run(argv, timeout, cwd=cwd, env=env)
+
+    @staticmethod
+    def _release(argv) -> str | None:
+        """What the lookup of a version number is told (version_pin.lookup): every number is a release with its checksum."""
+        if argv[:2] == ["dpkg", "--print-architecture"]:
+            return "arm64\n"
+        if argv[0] != "curl" or argv[-1].count("/") < 3:
+            return None
+        *_, repo, number, end = argv[-1].split("/")
+        if "/pypi.org/" in argv[-1]:
+            return json.dumps({"info": {"version": number}, "urls": [{}]}) + "\n200"
+        if repo == "releases" and number == "tags":
+            return json.dumps({"assets": [{"name": "build.tar", "digest": "sha256:" + "a" * 64}]}) + "\n200"
+        return f"{'a' * 64}  graywolf_{number[1:]}_arm64.deb\n\n200" if end == "checksums.txt" else None
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
