@@ -86,9 +86,8 @@ def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
 
 
 def command(stack_id: str, lane: str) -> str:
-    """The command that runs this binary install again on the same lane."""
-    return {"binary": f"lhpc install {stack_id} --yes", "": f"lhpc update {stack_id} --yes"}.get(
-        lane, f"lhpc install {stack_id} --source {lane} --yes")
+    """The command that runs this binary install again on the same lane: named, a bare install may start on Manual."""
+    return f"lhpc install {stack_id} --source {lane} --yes" if lane else f"lhpc update {stack_id} --yes"
 
 
 def refusal(svc, stack_id: str, todo: Parts, expected: str | None) -> ActionResult | None:
@@ -117,7 +116,7 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, besi
     failed build keeps the binary and the checkout installed and names that build as the retry."""
     if not res.ok:                      # the retry stays on the lane asked for, else the parts beside the binary leave their pins
         again = (f"lhpc install {stack_id} --source binary --yes", f"lhpc install {stack_id} --yes")
-        return res if beside.lane == "binary" else dataclasses.replace(res, next_commands=[
+        return dataclasses.replace(res, next_commands=[
             command(stack_id, beside.lane) if c in again else c for c in res.next_commands])
     lines = []
     if beside.lane != "binary":                                      # else exactly the binary install's own result

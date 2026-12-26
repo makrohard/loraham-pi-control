@@ -3853,3 +3853,26 @@ def test_a_web_update_that_leaves_the_list_alone_keeps_the_pin_beside_the_binary
     assert _sent(shown)["source"] == "" and f"your pin {box.c[2][:9]}" in shown.text
     _action(client, csrf, **_sent(shown))
     assert box.now() == (True, None, (box.c[2], "manual"))
+
+
+@pytest.mark.parametrize("why", ["the bridge", "a system package"])
+def test_a_binary_chosen_by_name_that_fails_names_a_retry_on_binary(bin_box, capsys, monkeypatch, why):
+    """The bridge is still recorded on Manual: a bare install would start there and leave the binary for a pin in it."""
+    from types import SimpleNamespace
+
+    from lhpc.core import binary_install
+    box = bin_box
+    box.on_binary()
+    box.pins(br=1)
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0
+    box.pins(br=1, app=1)
+    with monkeypatch.context() as m:
+        if why == "the bridge":
+            m.setattr(ControllerService, "_adopt_dev_fallback", lambda self, *a, **k: SimpleNamespace(status="failed", detail="no network"))
+        else:
+            box.receipt(version="0")
+            m.setattr(binary_install, "missing_runtime_deps", lambda entry, installed: ["libulfius2.7"])
+        rc, out = _run(box, capsys, "install", "s", "--source", "binary", "--yes")
+    retry = out.rstrip().splitlines()[-1].split()
+    assert rc != 0 and retry == "lhpc install s --source binary --yes".split(), out
+    assert box.cli(*retry[1:]) == 0 and box.now() == (True, None, (box.c[0], "pinned"))

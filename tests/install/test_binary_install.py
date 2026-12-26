@@ -2147,7 +2147,7 @@ def test_a_failed_bridge_adoption_names_the_install_again(tmp_path, monkeypatch,
                                               fail="clone failed")
     res = svc.install("meshtastic", source="binary", apply=True)
     assert not res.ok and res.data["binary_extras_failed"] is True
-    assert res.next_commands == ["lhpc install meshtastic --yes"]
+    assert res.next_commands == ["lhpc install meshtastic --source binary --yes"]
     assert "  meshtastic-bridge: clone failed" in res.details
     assert svc.on_binary_channel("meshtastic")                               # the binary stays installed
     assert built == []                                                       # a failed adoption builds nothing
