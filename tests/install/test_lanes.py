@@ -18,7 +18,7 @@ import htmlq
 import pytest
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import source_registry, version_pin
+from lhpc.core import manual_pin, source_registry, version_pin
 from lhpc.core import stackupdates as su
 from lhpc.core.install import Installer
 from lhpc.core.paths import Paths
@@ -3150,23 +3150,41 @@ def test_a_plain_update_keeps_each_parts_lane_beside_a_part_on_manual(box):
     assert (box.head(LIB), box.selector(LIB)) == (box.c[2], "dev")
 
 
+@pytest.mark.parametrize("before", ["no own commit", "one that the plan warned of"])
 @pytest.mark.parametrize("lane", ["pinned", "manual"])
-def test_a_commit_made_while_the_question_is_open_stays(box, git, capsys, monkeypatch, lane):
+def test_a_commit_made_while_the_question_is_open_stays(box, git, capsys, monkeypatch, lane, before):
     assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
     _pin(box, box.c[1])
+    if before != "no own commit":
+        git(box.dest, "commit", "-q", "--allow-empty", "-m", "earlier")
     monkeypatch.setattr(cli, "_confirm", lambda prompt: _local_commit(box, git))
     rc, out = _run(box, capsys, "update", "s", "--source", lane)
     assert rc != 0 and (box.dest / "local.txt").exists() and f"HEAD is now {box.head()[:9]}" in out, out
 
 
-def test_a_pin_saved_while_the_plan_is_read_is_not_confirmed_unseen(box, capsys, monkeypatch):
-    _manual(box, box.c[0])
+@pytest.mark.parametrize("command", ["install", "update"])
+@pytest.mark.parametrize("at", [1, 2, 3])
+def test_a_pin_saved_while_the_plan_is_read_is_not_confirmed_unseen(box, capsys, monkeypatch, command, at):
+    """The other window saves after the `at`-th time that the plan reads a target. What is installed is what the plan showed, or nothing."""
+    if command == "update":
+        _manual(box, box.c[0])
     _pin(box, box.c[1])
-    real = ControllerService._update_probe
-    monkeypatch.setattr(ControllerService, "_update_probe", lambda self, *a, **k: (real(self, *a, **k), _pin(box, box.c[2]))[0])
-    monkeypatch.setattr(cli, "_confirm", lambda prompt: True)
-    rc, out = _run(box, capsys, "update", "s")
-    assert rc != 0 and "nothing was changed" in out and box.head() == box.c[0], out
+    real, reads = manual_pin.target, []
+
+    def target(*a):
+        got = real(*a)
+        reads.append(got)
+        if len(reads) == at:
+            _pin(box, box.c[2])
+        return got
+    monkeypatch.setattr(manual_pin, "target", target)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: shown.append(capsys.readouterr().out) or True)
+    shown = []
+    rc, out = _run(box, capsys, command, "s", "--source", "manual")
+    if box.dest.exists() and box.head() != box.c[0]:
+        assert rc == 0 and f"your pin {box.head()[:9]}" in shown[0], shown
+    else:
+        assert rc != 0 and "nothing was changed" in out, out
 
 
 CHANGES = {"pin": lambda box: _pin(box, box.c[2]),
@@ -3590,17 +3608,20 @@ def test_manual_leaves_the_binary_only_for_a_pin_of_a_part_in_it(bin_box, capsys
     box = bin_box
     box.on_binary()
     box.pins(**pins)
+    built = box.rt / (BR if want[0] else REL) / "built"
+    built.unlink(missing_ok=True)                     # a part that is not built is built, also when nothing moves
     rc, out = _run(box, capsys, *ON_MANUAL[command])
     assert rc == 0 and box.now() == tuple((box.c[p[0]], p[1]) if isinstance(p, tuple) else p for p in want), out
     assert (READY in out) is want[0], out
     if command != "install":                          # an install leaves the build to its own command
-        assert (box.rt / (BR if want[0] else REL) / "built").exists(), out
+        assert built.exists(), out
 
 
 def test_manual_keeps_an_app_that_was_built_from_source_built(bin_box, capsys):
     box = bin_box
     assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
     box.pins(br=1)
+    assert not (box.rt / REL / "built").exists()
     rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
     assert rc == 0 and box.now() == (False, (box.c[0], "manual"), (box.c[1], "manual")), out
     assert (box.rt / REL / "built").exists(), out     # only its lane changed: a part that is not built is still built
