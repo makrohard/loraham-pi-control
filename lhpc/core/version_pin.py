@@ -156,7 +156,7 @@ def signature(paths):
 
 def leave(paths, cid: str) -> None:
     """Every other lane: `cid` is at the number that the lane names."""
-    if cid in in_effect(paths):
+    if cid in NUMBERED and cid in _entries(paths):           # unreadable: raises, the caller says so
         _write(paths, cid, None)
 
 
@@ -303,10 +303,11 @@ def build_at(svc, cid: str, entry, build, succeeded=lambda res: res.ok):
         res = build()
     finally:
         _BUILDING.reset(token)
-    if not succeeded(res) or entry == _recorded(svc._paths).get(cid):
+    if not succeeded(res):
         return res
     try:
-        _write(svc._paths, cid, entry)
+        if entry != _entries(svc._paths).get(cid):           # unreadable: said below, also on the way back from Manual
+            _write(svc._paths, cid, entry)
         return res
     except (OSError, PathContainmentError) as exc:
         why = f"installed, but its version number was not recorded ({RECORD}: {exc}): please run this again"

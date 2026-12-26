@@ -471,6 +471,27 @@ def test_a_job_that_is_superseded_leaves_the_number_that_another_run_installed(b
     assert (box.installed(part), box.lane(part)) == (OWN, "manual")
 
 
+@pytest.mark.parametrize("part, lane", [("graywolf", "binary"), ("graywolf", "stable"), ("meshtastic-cli", "pinned")])
+def test_the_way_back_from_manual_says_that_the_record_cannot_be_read(box, part, lane):
+    box.pin(part, OWN)
+    assert box.update(part, "manual")
+    _newest(box, OTHER)
+    record = box.svc._paths.under("state", "version-pins.json")
+    record.chmod(0)
+    assert not box.update(part, lane) and "Permission denied: 'version-pins.json'" in box.said
+    record.chmod(0o600)
+    assert box.update(part, lane) and box.lane(part) != "manual"
+
+
+@pytest.mark.parametrize("stack, ok", [("graywolf", False), ("meshcom", True)])
+def test_a_clean_says_that_the_record_cannot_be_read_when_it_can_name_a_part_of_it(box, stack, ok):
+    box.pin("graywolf", OWN)
+    assert box.update("graywolf", "manual")
+    box.svc._paths.under("state", "version-pins.json").chmod(0)
+    res = box.svc.clean(stack, apply=True, purge=True)
+    assert res.ok is ok and any("[fail] state/version-pins.json" in d for d in res.details) is not ok
+
+
 def test_a_record_that_cannot_be_read_keeps_the_numbers_of_the_other_parts(box, monkeypatch):
     assert box.update("meshtastic-web", "manual") and box.update("graywolf", "binary")
     box.pin("graywolf", OWN)
