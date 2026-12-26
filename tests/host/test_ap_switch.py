@@ -2461,6 +2461,26 @@ def test_a_failed_start_on_the_other_card_is_undone_on_the_disk_too(two):
     assert nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
 
 
+def test_a_way_back_that_is_cut_short_leaves_the_access_points_switch_on(two):
+    """NetworkManager goes silent, or the power goes, right after the first command of the way back to the old card."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where, nm.ups = CARD, {CARD: HOME, STICK: ""}, ["fails"]
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True, allow_console=False, card=STICK).ok
+    answer, begun = nm._answer, []
+
+    def cut_short(args):
+        if begun:
+            return 8, ""
+        begun.extend(args[:2] == ["connection", "modify"] and CARD in args and [args] or [])
+        return answer(args)
+    nm._answer = cut_short
+    assert not _helper(svc)["ok"] and begun
+    nm.restart()
+    assert (nm.profiles[HOTSPOT][AUTO], nm.profiles[HOTSPOT]["connection.interface-name"]) == ("yes", CARD)
+
+
 def test_a_running_access_point_whose_restart_fails_is_not_started_a_third_time(pc):
     """The new subnet, then the way back to the old one: with one more start the helper could take longer than its record lives."""
     svc, nm, _ = pc

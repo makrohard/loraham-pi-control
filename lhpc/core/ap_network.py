@@ -644,20 +644,19 @@ def store_password(svc, uuid: str, psk: str) -> bool:
     return f"({uuid}) successfully updated" in out              # the editor ends with 0 either way
 
 
-def bind(svc, uuid: str, card: str, store: bool = False) -> str:
+def bind(svc, uuid: str, card: str) -> str:
     """Put the panel's profile on this Wi-Fi card, switched off: else NetworkManager starts it there before the gates let it.
-    Without `store` the disk keeps what was, for a power cut, until the start has ended or writes a new address. "" or why not."""
-    rc, _out, err = svc._nmcli(["connection", "modify", *([] if store else ["--temporary"]), uuid,
+    The disk keeps what was, for a power cut, until the start has ended or writes a new address. "" or why not."""
+    rc, _out, err = svc._nmcli(["connection", "modify", "--temporary", uuid,
                                 "connection.interface-name", card, "connection.autoconnect", "no"])
     return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
 
 
 def put_back(svc, uuid: str, card: str, armed: bool) -> str:
     """Undo `bind`: the profile is on its old `card` again, and switched on if it was (`armed`). "" or what is left."""
-    if why := bind(svc, uuid, card, store=True):       # the start may have stored the move, with a new address
-        return f"; {why}"
-    why = ap_fallback.arm(svc, uuid) if armed else ""
-    return f"; it is switched off now: {why}" if why else ""
+    # Stored, for the start may have stored the move, with a new address; and in one command, which leaves no half on the disk.
+    why = ap_fallback._modify(svc, uuid, "connection.interface-name", card, "connection.autoconnect", "yes" if armed else "no")
+    return f"; its profile could not be moved back to {card or 'any card'}: {why}" if why else ""
 
 
 def join_again(svc, uuid: str, was: dict) -> str:
