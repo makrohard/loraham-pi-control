@@ -41,9 +41,8 @@ def _name(svc) -> str:
 
 
 def _key(svc) -> str:
-    """What names that profile for nmcli: the panel's by its uuid, as another connection of the box can have its name."""
-    name, _read, uuid = net_devices.ap_known(svc)
-    return uuid if name == svc.HOTSPOT_PROFILE else name or svc.AP_PROFILE
+    """What names that profile for nmcli: its uuid, as another connection of the box can have its name."""
+    return net_devices.ap_known(svc)[2] or svc.AP_PROFILE
 
 
 def fw_ap_live(svc, iface: str, cidr: str) -> bool:

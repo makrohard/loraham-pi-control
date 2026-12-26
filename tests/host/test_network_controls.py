@@ -546,7 +546,7 @@ def test_forget_refuses_the_ap_profile(tmp_path):
 
 def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {"-g connection.interface-name connection show lhpc-ap": (0, "wlp2s0\n", ""), **_std_replies(
+    calls = _fake_nmcli(svc, {"-g connection.interface-name connection show AP-UUID-1": (0, "wlp2s0\n", ""), **_std_replies(
         conns=AP_ROW + CL_JOINS, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlp2s0\n"), "station dump": (0, "", ""),
                               "connection.uuid,connection.interface-name,": (0, _DETAILS.replace("wlan0", "wlp2s0"), ""),
                               "connection modify": (0, "", ""), "connection up": (0, "", ""),
@@ -1355,7 +1355,7 @@ def test_network_view_reports_the_ap_ssid(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, {**_std_replies(active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n"
                                             "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n"),
-                      "802-11-wireless.ssid connection show lhpc-ap": (0, "zero2w-ref\n", "")})
+                      "802-11-wireless.ssid connection show AP-UUID-1": (0, "zero2w-ref\n", "")})
     nv = svc.network_view()
     assert nv["mode"] == "ap" and nv["ap_ssid"] == "zero2w-ref"
 
@@ -1391,7 +1391,7 @@ def test_the_network_view_lists_the_active_connections_once(tmp_path):
 
 # --- CO-16: an AP whose clients the firewall drops --------------------------------------------------
 
-AP_PROFILE_Q = "connection.interface-name,ipv4.method,ipv4.addresses connection show lhpc-ap"
+AP_PROFILE_Q = "connection.interface-name,ipv4.method,ipv4.addresses connection show AP-UUID-1"
 
 
 def _ap_fw_svc(tmp_path, monkeypatch, *, firewall="present", live=False, profile="wlan0\nshared\n\n",

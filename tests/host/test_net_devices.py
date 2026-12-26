@@ -14,7 +14,7 @@ from lhpc.core.services import ControllerService
 SHOW = ("nmcli", "-t", "-f", "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,WIFI-PROPERTIES.AP", "device", "show")
 RADIO = ("nmcli", "-t", "-f", "WIFI-HW,WIFI", "radio")
 PROFILES = ("nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show")
-AP_CARD = ("nmcli", "-g", "connection.interface-name", "connection", "show", "lhpc-ap")
+AP_CARD = ("nmcli", "-g", "connection.interface-name", "connection", "show", "U2")
 WLAN = {"type": "1", "device": "", "phy80211": ""}
 PORT = {"type": "1", "device": ""}
 

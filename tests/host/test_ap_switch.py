@@ -2517,6 +2517,15 @@ def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, way_
     assert stays or (no in out["error"] and out["error"].endswith(ap_switch.BACK))
 
 
+@pytest.mark.parametrize("ssid", ["lhpc-ap", "lhpc-hotspot", "Club"])
+def test_a_joined_wifi_with_the_name_of_an_access_points_profile_is_not_taken_for_it(pc, ssid):
+    svc, nm, _ = pc
+    assert svc.network_connect(ssid=ssid, psk=PSK, apply=True).ok and _helper(svc)["ok"]
+    view = _fresh(svc)
+    assert view["ap"] == "" and view["mode"] == "client" and ssid in " ".join(c["name"] for c in view["stored"])
+    assert nm.profiles[HOTSPOT]["802-11-wireless.ssid"] == ssid and svc.network_forget(HOTSPOT).ok
+
+
 def test_an_access_point_whose_card_networkmanager_does_not_tell_is_no_sure_way_back(pc):
     svc, nm, _ = pc
     _made(svc, nm)

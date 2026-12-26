@@ -479,7 +479,7 @@ class NetworkOpsMixin:
                 if not ssid:
                     return ActionResult(False, "Cannot join: no network given")
                 args = ["connection", "add", "type", "wifi", "ifname", card or net_devices.wifi_card(self),
-                        "con-name", ssid, "ssid", ssid,
+                        "con-name", ap_switch.name_for(self, ssid), "ssid", ssid,
                         "connection.autoconnect", "no", "connection.autoconnect-priority", "0",
                         *(["802-11-wireless-security.key-mgmt", "wpa-psk"] if psk else []),
                         *(["802-11-wireless.hidden", "yes"] if hidden else [])]

@@ -236,6 +236,11 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, page
         f". The console was not opened to it: {left}" if left else ""))
 
 
+def name_for(svc, ssid: str) -> str:
+    """The name of a new profile for the Wi-Fi `ssid`: its own, unless that names the box's access point."""
+    return f"{ssid} (Wi-Fi)" if ssid in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE) else ssid
+
+
 KNOWN = "the box goes back to a Wi-Fi it knows and joins by itself, if one is in range"
 BACK = "the box is back within about a minute: on a network it joins by itself, or as its own AP when none is in range"
 
