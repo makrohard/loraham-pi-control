@@ -270,6 +270,8 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
       `ProtectKernelModules=` in one release.
     - 0.17.0, the maintainer's decision: changed the helper's unit and added `lhpc-unit-repair.service` in one
       release; the web unit and boot restore's own did not change.
+    - 0.17.5, the maintainer's decision: added the lane Manual (`--source manual`) and `lhpc pin`; every older
+      selector keeps its meaning.
   - **Changing a unit** takes two releases, so a box restores at boot after an update and after a
     downgrade between them. First a release that only ACCEPTS the new bytes: a `staged` variant in
     `_COMPATIBLE_EDITS` (`lhpc/core/updater_units.py`), pinned in `unit-templates-compatible.sha256`;
