@@ -637,18 +637,18 @@ class NetworkOpsMixin:
             made = rec.get("made") is True
             card = card or net_devices.wifi_card(self)
             back = ap_switch.way_back(self, card)
-            was = {} if back == ap_switch.BACK else self._nm_active(only=card)       # nothing else brings that one back
+            was = {} if back == ap_switch.BACK else ap_network.active(self, only=card)       # nothing else brings that one back
+            if was is None:                        # the box has not left anything yet
+                outcome["error"] = ap_network.unread_refusal("join this network").summary + (self._net_drop_made(uuid) if made else "")
+                return 1
             # Activation. The passwd-file is read BY nmcli during `up`, so it is
             # unlinked AFTER the call returns — success and failure alike.
-            args = ["connection", "up", uuid, "ifname", card]
-            if pwfile:
-                args += ["passwd-file", pwfile]
+            args = ["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])]
             try:
                 rc, _out, err = self._nmcli(args, timeout=45.0)
             finally:
                 if pwfile:
-                    from pathlib import Path as _P
-                    self._safe_unlink(_P(pwfile))
+                    self._safe_unlink(self._paths.under("state", f"network-psk-{op_id}"))
             # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
             if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
                 outcome["error"] = f"activation failed: {err.strip()[:300]}{ap_switch.undo_join(self, uuid, made, back, was)}"

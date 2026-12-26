@@ -2658,6 +2658,22 @@ def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, came
     assert stays or came_from != "HomeWiFi" or nm.on == HOME
 
 
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
+def test_nothing_is_joined_while_networkmanager_does_not_say_what_the_join_would_end(pc, stored):
+    """Else LHPC could not join HomeWiFi again, which has no Auto-join."""
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO] = "no"
+    if stored:
+        nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
+    _fresh(svc)
+    assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), apply=True).ok
+    nm.mute.add("active")
+    out = _helper(svc)
+    assert not out["ok"] and out["error"].startswith("Cannot join this network: NetworkManager did not say which Wi-Fi is on now")
+    assert nm.on == HOME and nm.did("up") == [] and (CLUB in nm.profiles, len(nm.profiles)) == (stored, 1 + stored)
+    assert not list(svc._paths.under("state").glob("network-psk-*")), "the password does not stay on the disk"
+
+
 @pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
 @pytest.mark.parametrize("came_from, opens, before, stays", [
     ("HomeWiFi", "yes", "192.168.1.0/24", True), ("HomeWiFi", "fails", "192.168.1.0/24", False), ("HomeWiFi", "waits", "192.168.1.0/24", False),
