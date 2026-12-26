@@ -445,7 +445,7 @@ is a host test too; it runs against the pinned upstream in the built environment
   [keeping stacks current](operations.md#keeping-stacks-current).
 - For a fetched package (`meshtastic-web`) `--source` picks the release, not a checkout:
   `binary` (default), `stable`, `dev` or `manual`; a bare update keeps the recorded one
-  ([the web client](provenance.md#the-web-client)). `meshtastic-cli` takes `pinned` (default) or `manual`
+  ([the web client](provenance.md#the-web-client)). `meshtastic-cli` takes `pinned` (default; `binary` is the same) or `manual`
   ([Meshtastic's command line](stacks/meshtastic.md#command-line-lhpc-meshtastic)).
 
 ### uninstall

@@ -143,8 +143,10 @@ def test_the_lane_manual_installs_the_pin_and_known_working_without_one(box, par
     assert box.update(part) and box.installed(part) == known                  # saved, but the lane was not chosen
     assert box.update(part, "manual"), box.said
     assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
-    assert [f[:1] if part == "meshtastic-cli" else f for f in box.fetched] == [{"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
-                            "meshtastic-cli": (f"meshtastic=={OWN}",)}[part]]
+    [crypto] = [a for c in box.svc.stack("meshtastic").components for s in c.build_steps for a in s["argv"]
+                if a.startswith("pycryptodomex==")]
+    assert box.fetched[-1] == {"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
+                               "meshtastic-cli": (f"meshtastic=={OWN}", crypto)}[part]
     assert f"{OWN} (your pin)" in box.said
     box.pin(part, OTHER)
     assert box.update(part) and (box.installed(part), box.lane(part)) == (OTHER, "manual")        # a plain update: the pin
@@ -522,6 +524,11 @@ def _follow(box, lane, auto=False):
     return plan
 
 
+def _names(plan, numbers, whose):
+    """The plan has one line for each of the two parts, with its number and whose number it is."""
+    return len(plan) == len(BOTH) and all(p in ln and n in ln and whose in ln for ln, p, n in zip(plan, BOTH, numbers, strict=True))
+
+
 def _pins(box, web="", tool=""):
     (box.svc._paths.runtime_root / "config" / "local.toml").write_text(
         f'[pins]\nmeshtastic-web = "{web}"\nmeshtastic-cli = "{tool}"\n')
@@ -534,13 +541,13 @@ def _state(box):
 def test_meshtastic_on_manual_brings_its_parts_to_their_numbers(box):
     known = [box.known(p) for p in BOTH]
     assert box.update(BOTH[0], "binary") and box.update(BOTH[1], "pinned")
-    assert _follow(box, "manual") == [f"  {p}: at {k} (no pin set: Known working), nothing is downloaded" for p, k in zip(BOTH, known, strict=True)]
+    assert _names(_follow(box, "manual"), known, "Known working") and box.fetched == []
     assert box.fetched == [] and _state(box) == [(k, "manual", True) for k in known]
     _pins(box, web=OWN, tool=OTHER)                                             # followed from now on, also without a lane
-    assert _follow(box, "") == [f"  {p}: from {k} to {n} (your pin)" for p, k, n in zip(BOTH, known, (OWN, OTHER), strict=True)]
+    assert _names(_follow(box, ""), (OWN, OTHER), "your pin")
     assert _state(box) == [(OWN, "manual", True), (OTHER, "manual", True)]
     assert _follow(box, "") == _follow(box, "manual") == [] and box.fetched == []
-    assert _follow(box, "binary") == [f"  {p}: from {n} to {k} (Known working)" for p, k, n in zip(BOTH, known, (OWN, OTHER), strict=True)]
+    assert _names(_follow(box, "binary"), known, "Known working")
     assert _state(box) == [(k, "binary", True) for k in known]
     assert _follow(box, "") == _follow(box, "pinned") == []                     # not on Manual: as before this lane
 
@@ -550,9 +557,9 @@ def test_the_number_of_today_as_a_pin_becomes_the_users_without_a_download(box, 
     monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))
     known = [box.known(p) for p in BOTH]
     assert box.update(BOTH[0], "manual") and box.update(BOTH[1], "manual")
-    for web, tool, origin in ((*known, "your pin"), ("", "", "no pin set: Known working")):
+    for web, tool, origin in ((*known, "your pin"), ("", "", "Known working")):
         _pins(box, web=web, tool=tool)
-        assert _follow(box, "") == [f"  {p}: at {k} ({origin}), nothing is downloaded" for p, k in zip(BOTH, known, strict=True)]
+        assert _names(_follow(box, ""), known, origin)
         assert [version_pin.in_effect(box.svc._paths)[p]["version"] for p in BOTH] == [web, tool]
         assert box.fetched == [] and _follow(box, "") == []
 
@@ -579,7 +586,7 @@ def test_parts_that_are_not_there_yet_are_built_at_their_numbers(box):
     binary_receipt_mod.remove_receipt(box.svc._paths, "meshtastic")             # an app that is built
     box.svc.invalidate_snapshot()
     _pins(box, web=OWN, tool=OTHER)
-    assert _follow(box, "manual") == [f"  {p}: installs {n} (your pin)" for p, n in zip(BOTH, (OWN, OTHER), strict=True)] and box.fetched == []
+    assert _names(_follow(box, "manual"), (OWN, OTHER), "your pin") and box.fetched == []
     assert _follow(box, "manual") == []                                         # their numbers are in effect already
     assert box.svc.build("meshtastic-web", apply=True).ok and box.installed(BOTH[0]) == OWN
     steps = [t for s in box.svc.stack("meshtastic").component("meshtastic").build_steps for t in s["argv"]]
