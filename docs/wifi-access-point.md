@@ -86,9 +86,10 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. While its
   switch is on, the box is back within about a minute after a lost WLAN or a failed join (wrong password, network
-  gone, no IPv4 address), on such a network or as its AP; after **Off** the AP stays away until the next restart. On a
-  joined network, the console uses the configured scheme and port (default `https://<hostname>.local:8443`); on the
-  AP, the same (default `https://10.42.0.1:8443`).
+  gone, no IPv4 address), on such a network or as its AP; after **Off** the AP stays away until the next restart. When
+  the box joins a WLAN by itself, for example after a restart, and gets no IPv4 address there, its AP is back within a few
+  minutes, if it has no other connection. On a joined network, the console uses the configured scheme and port (default
+  `https://<hostname>.local:8443`); on the AP, the same (default `https://10.42.0.1:8443`).
 - **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
   (`connection.autoconnect yes`). A join that worked switches it on. Switching it off asks first when the box would have no
   way into a network then. A network of one desktop user, or with its password in that user's keyring, joins only while

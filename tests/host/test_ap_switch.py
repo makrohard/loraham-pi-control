@@ -2406,7 +2406,7 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
 
 @pytest.mark.parametrize("case, does, says", [
     ("no address", "down", ap_switch.BACK), ("cannot end it", "down", "the box could not leave that network"),
-    ("a new one", "delete", ap_switch.BACK), ("not told", "", ""), ("no way back", "down", "; the box is back on lhpc-ap"), ("on another by then", "", ""),
+    ("a new one", "delete", ap_switch.BACK), ("not told", "down", ap_switch.BACK), ("no way back", "down", "; the box is back on lhpc-ap"), ("on another by then", "", ""),
     ("at the last moment", "", None), ("after another one", "", None)])
 def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
     """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
@@ -2424,7 +2424,7 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     nm.ups, late = ["no address"], clock.monotonic() + svc.NET_HELPER_BUDGET_S
 
     def run(argv, timeout=None, **kw):
-        if argv[1:3] == ["-g", "IP4.ADDRESS"]:
+        if argv[1:3] == ["-g", "IP4.ADDRESS"] and not nm.did("down"):
             if case == "not told":
                 return nm._res(8, "")
             nm.address = case == "after another one" or case == "at the last moment" and clock.monotonic() >= late
@@ -2436,7 +2436,7 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     svc._system.runner.run = run
     out = _helper(svc)
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
-    assert (nm.on == CLUB) is (case not in ("no address", "a new one", "no way back", "on another by then")) and out["ok"] is (says is None)
+    assert (nm.on == CLUB) is (case not in ("no address", "a new one", "not told", "no way back", "on another by then")) and out["ok"] is (says is None)
     if says is not None:
         assert out["error"] == "no IP address received in time" + (says if says[:1] in ("", ";") else f" — {says}")
 
@@ -2468,8 +2468,9 @@ def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault
 @pytest.mark.parametrize("auto, ups, on, says", [
     ("no", ["no address", "ok"], HOME, "; the box is back on HomeWiFi"),
     ("no", ["fails", "ok"], HOME, "; the box is back on HomeWiFi"), ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"),
+    ("no", ["fails", "no address"], HOME, "; HomeWiFi could not be joined again"),
     ("yes", ["fails"], HOME, ""), ("no, but Club", ["fails"], CLUB, "")],
-    ids=["no address", "no Auto-join", "it is gone", "Auto-join", "another one has Auto-join"])
+    ids=["no address", "no Auto-join", "it is gone", "it gives no address", "Auto-join", "another one has Auto-join"])
 def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_wifi(pc, made, auto, ups, on, says):
     """NetworkManager ends the Wi-Fi for the start, and joins it again by itself only with Auto-join."""
     svc, nm, _ = pc
@@ -3946,7 +3947,7 @@ def test_the_rank_stays_while_networkmanager_does_not_say_who_needs_the_card(pc)
 def test_a_start_that_cannot_stay_on_says_so(pc, monkeypatch):
     svc, nm, _ = pc
     assert _on(svc).ok
-    monkeypatch.setattr(ap_network.ap_fallback, "arm", lambda svc, uuid: "NetworkManager did not store it")
+    monkeypatch.setattr(ap_network.ap_fallback, "arm", lambda *_a: "NetworkManager did not store it")
     out = _helper(svc)
     assert out["ok"] and "does not start by itself: NetworkManager did not store it" in out["note"]
 
@@ -4176,6 +4177,25 @@ def _away(svc, nm, *ups):
     """The access point runs since uptime 100, nobody is on it, and the next starts end like this."""
     _made(svc, nm)
     nm.iw, nm.ups = NOBODY, list(ups)
+
+
+@pytest.mark.parametrize("case, takes", [("", True), ("an address", False), ("a cable", False), ("not told", False), ("off", False),
+                                         ("still joining", False)])  # "not told": asked again a minute later
+def test_a_wifi_without_an_ipv4_address_gives_the_card_back_in_the_minute_watch(pc, case, takes):
+    """Whoever joined it: NetworkManager after a restart, a look or a join whose last answer did not come."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.iw, nm.address = HOME, NOBODY, case == "an address"
+    nm.profiles[HOTSPOT][AUTO] = "no" if case == "off" else "yes"
+    nm.cable = "192.168.5.5/24" if case == "a cable" else ""
+    nm.state = "70 (connecting)" if case == "still joining" else nm.state
+    run = svc._system.runner.run
+    svc._system.runner.run = lambda argv, timeout=None, **kw: (
+        nm._res(0, "") if argv[0] == "ip" and not (nm.address or nm.cable) else
+        nm._res(8, "") if case == "not told" and argv[1:3] == ["-g", "IP4.ADDRESS"] else run(argv, timeout, **kw))
+    assert _minute(svc, nm, 100) == [HOTSPOT] * takes and nm.on == (HOTSPOT if takes else HOME)
+    nm.on, nm.address = HOME, case == "an address"          # the access point went off again
+    assert _minute(svc, nm, 160) == [] and _minute(svc, nm, 701) == [HOTSPOT] * takes
 
 
 def test_the_box_looks_every_ten_minutes_and_ten_minutes_after_the_last_device(pc):
@@ -4455,8 +4475,9 @@ def test_a_look_that_loses_the_access_point_says_so(pc, ap_comes):
     (["fails", "no address"], "Club too", HOTSPOT, "no network could be joined"),
     (["no address", "fails"], "", HOME, "the access point did not start again"),
     (["no address"], "after a while", HOME, "joined 'HomeWiFi'"),
-    (["no address"], "not told", HOME, "joined 'HomeWiFi'")],
-    ids=["one network", "the next one has one", "the one NetworkManager chose", "no access point either", "a late one", "not told"])
+    (["no address"], "not told", HOTSPOT, "no network could be joined"),
+    (["no address"], "not told at last", HOTSPOT, "no network could be joined")],
+    ids=["one network", "the next one has one", "the one NetworkManager chose", "no access point either", "a late one", "not told", "not told at last"])
 def test_a_look_does_not_stay_in_a_network_without_an_ipv4_address(pc, ups, case, ends_on, says):
     """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only."""
     svc, nm, _ = pc
@@ -4468,7 +4489,7 @@ def test_a_look_does_not_stay_in_a_network_without_an_ipv4_address(pc, ups, case
     def run(argv, timeout=None, **kw):
         if argv[1:3] == ["-g", "IP4.ADDRESS"] and nm.on == HOME:
             asked.append(ap_fallback.time.monotonic())
-            if case == "not told":
+            if case == "not told" or case == "not told at last" and asked[-1] - asked[0] >= ap_fallback.SETTLE_S - 2:
                 return nm._res(8, "")
             nm.address = case == "after a while" and asked[-1] - asked[0] > 20
         elif argv[1:3] == ["-g", "IP4.ADDRESS"] and nm.on == CLUB and ups[0] == "fails":

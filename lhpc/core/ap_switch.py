@@ -263,7 +263,7 @@ def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None
     opens to IPv4 networks only. That is the access point (`back`: `way_back`), else `was`, the Wi-Fi that the join ended
     (`uuid` itself when it was joined once more: then it stays), which NetworkManager joins again by itself only with
     Auto-join. What to add to the join's message."""
-    if act and not made and (not (back == BACK or was.get("uuid", uuid) != uuid) or act.get("uuid") != uuid or not act["address_read"]):
+    if act and not made and (not (back == BACK or was.get("uuid", uuid) != uuid) or act.get("uuid") != uuid):
         return ""
     if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0:
         return " — the box could not leave that network"

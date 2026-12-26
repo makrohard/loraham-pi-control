@@ -127,7 +127,7 @@ def look_when_due(svc, conns: list) -> str:
     nobody was on the access point for a while, and the last look is a while ago. What came of it, or why not."""
     ap, act = net_devices.ap_profile(svc, conns), svc._nm_active()
     if not ap or act.get("uuid") != ap["uuid"]:
-        return "the access point does not run"
+        return take_card_back(svc, ap) if ap and ap["autoconnect"] else "the access point does not run"
     now, rec = _uptime(svc), _record(svc)
     if not _unused(svc, act["device"]):                  # each minute: a device that comes and goes between two looks counts
         if "busy" not in rec:                            # one write when it comes and one when it is gone, not one a minute
@@ -151,6 +151,27 @@ def look_when_due(svc, conns: list) -> str:
             (", and the access point did not start again" if joined is None else ""))
 
 
+def take_card_back(svc, ap: dict) -> str:
+    """The minute watch, while the access point is on and does not run: a Wi-Fi without an IPv4 address on its card gives
+    the card back, when the box has no other connection. NetworkManager calls such a network connected, whoever joined it,
+    and LHPC opens to IPv4 networks only. Once in ten minutes: an access point that does not start is not tried again and again."""
+    from . import ap_network
+    idle, now, card = "the access point does not run", _uptime(svc), ap_network._ap_interface(svc) or net_devices.wifi_card(svc)
+    act, devices = svc._nm_active(only=card), net_devices.read(svc)["devices"]
+    joined = any(d["device"] == card and d["state"] == "100" for d in devices)      # else the next minute looks again
+    if not act or act["address"] or not joined or any(map(net_devices.connects, devices)):
+        return idle
+    if now - _record(svc).get("taken", -LOOK_EVERY_S) < LOOK_EVERY_S:
+        return idle
+    act = with_address(svc, card, time.monotonic() + UP_S)
+    if not act or act["address"] or not act["address_read"]:
+        return idle
+    _note(svc, taken=now, looked=_uptime(svc))
+    back = _try(svc, ap["uuid"], card) == ap["name"]
+    svc._net_view_invalidate()
+    return f"'{act['name']}' gave no IPv4 address: the access point " + ("has its card again" if back else "did not start")
+
+
 def look(svc, needs: list, ap: dict, card: str) -> str | None:
     """Try to join; the name of the network the box is on then, "" when it is the access point again, None when that did
     not start either. A failed try leaves the choice to NetworkManager: it knows by then what is in range, and starts the
@@ -166,12 +187,13 @@ def _try(svc, uuid: str, card: str) -> str:
     if svc._nmcli(["connection", "up", uuid, "ifname", card], timeout=UP_S)[0] != 0 and not settled_on(svc, card):
         return ""
     act = with_address(svc, card, time.monotonic() + SETTLE_S)
-    return act["name"] if act and (act["address"] or not act["address_read"]) else ""
+    return act["name"] if act.get("address") else ""
 
 
 def with_address(svc, card: str, deadline: float, uuid: str = "") -> dict:
-    """`_nm_active` of the card once it has an IPv4 address (in the network `uuid`), else as it is after the deadline.
-    NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only."""
+    """`_nm_active` of the card once it has an IPv4 address (in the network `uuid`), else as it is after the deadline: only
+    an address that was seen makes a network good, no answer is asked again until then. NetworkManager calls a network
+    with IPv6 alone connected; LHPC opens to IPv4 networks only."""
     while True:
         act = svc._nm_active(only=card)
         if (act.get("address") and uuid in ("", act["uuid"])) or time.monotonic() >= deadline:
@@ -268,14 +290,14 @@ def _record_path(svc) -> Path:
 
 
 def _record(svc) -> dict:
-    """{busy, seen, looked}: the uptime since when a device is on the access point, when the last one was gone, and of the
-    last look, in this boot. A negative time is none, and one that is still to come is a damaged one."""
+    """{busy, seen, looked, taken}: the uptime since when a device is on the access point, when the last one was gone, of the
+    last look, and of the last `take_card_back`, in this boot. A negative time is none, and one that is still to come is a damaged one."""
     from .lifecycle import current_boot_id
     try:
         rec = json.loads(runtime_fs.read_text_regular(svc._paths, _record_path(svc), max_bytes=512) or "")
         if not current_boot_id() or rec["boot_id"] != current_boot_id():
             return {}
-        return {k: float(rec[k]) for k in ("busy", "seen", "looked") if k in rec and 0 <= float(rec[k]) <= _uptime(svc)}
+        return {k: float(rec[k]) for k in ("busy", "seen", "looked", "taken") if k in rec and 0 <= float(rec[k]) <= _uptime(svc)}
     except (OSError, PathContainmentError, ValueError, TypeError, KeyError):
         return {}
 
