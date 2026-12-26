@@ -80,6 +80,7 @@ class _Pc:
         self.kept, self.typed = {}, ""
         self.held = {}                                   # the address that one which runs keeps after a change of its profile
         self.stuck = False
+        self.ended = set()                               # by hand (`down`): these do not start by themselves until a restart or `up`
         self.lingers, self.leaving = False, ""           # whether one that was ended is still listed for a moment; its row
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
@@ -114,7 +115,7 @@ class _Pc:
         """After a restart of the box a profile is what the disk has; a changed rank or address wrote all of it there."""
         for uuid, was in self.kept.items():
             self.profiles[uuid].update(was)
-        self.kept = {}
+        self.kept, self.ended = {}, set()
 
     def _rank(self, uuid):
         return int(self.profiles[uuid].get("connection.autoconnect-priority", "0"))
@@ -188,11 +189,12 @@ class _Pc:
                 if how == "fails":                       # NetworkManager starts what connects automatically, on this card
                     elsewhere = {u for c, u in self.where.items() if c != card}
                     self.where[card] = max((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
-                                            and u not in elsewhere | {uuid}), key=self._rank, default="")
+                                            and u not in elsewhere | self.ended | {uuid}), key=self._rank, default="")
                     return 4, ""
                 self.where = {c: "" if u == uuid else u for c, u in self.where.items()} | {card: uuid}
                 self.address = how != "no address"
                 self.held.pop(uuid, None)
+                self.ended.discard(uuid)
                 return 0, ""
             case ["connection", "down" | "delete" as verb, key]:
                 if self.stuck:
@@ -203,10 +205,11 @@ class _Pc:
                 if verb == "delete":
                     del self.profiles[uuid]
                     self.secrets.pop(uuid, None)
+                self.ended.add(uuid)
                 if uuid == self.where.get(STICK):
                     self.where[STICK] = ""
                 elif uuid == self.on:                    # NetworkManager joins the usual Wi-Fi by itself
-                    usual = self.profiles.get(HOME, {}).get("connection.autoconnect") == "yes"
+                    usual = self.profiles.get(HOME, {}).get("connection.autoconnect") == "yes" and HOME not in self.ended
                     self.on, self.address = HOME if usual else "", True
                 return 0, ""
             case ["-t", "-f", "SSID,SIGNAL,SECURITY", *_]:
@@ -225,7 +228,7 @@ class _Pc:
                 p.update(zip(pairs[::2], pairs[1::2], strict=True))
                 self.kept.pop(uuid, None)
                 card = p.get("connection.interface-name")
-                if p["connection.autoconnect"] == "yes" and self.where.get(card) == "":      # its card is free: it starts
+                if p["connection.autoconnect"] == "yes" and self.where.get(card) == "" and uuid not in self.ended:    # its card is free
                     self.where[card] = uuid
                 return 0, ""
             case ["connection", "edit", key]:
@@ -4341,6 +4344,40 @@ def test_a_wifi_without_an_ipv4_address_gives_the_card_back_in_the_minute_watch(
     assert _minute(svc, nm, 159) == [], "the next look is ten minutes later"
     nm.on, nm.address = HOME, nm.address and not takes      # the access point went off again
     assert _minute(svc, nm, 160) == [] and _minute(svc, nm, 701) == [HOTSPOT] * takes
+
+
+@pytest.mark.parametrize("case, takes", [("", True), ("a cable", True), ("off", False), ("no radio", False), ("not told", False),
+                                         ("HomeWiFi comes", False), ("HomeWiFi is on its way", False)])
+def test_an_access_point_that_is_on_starts_in_the_minute_watch_while_its_card_is_free(pc, case, takes):
+    """NetworkManager starts no profile again that Off has ended, also after On, until the box restarts."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.iw, nm.profiles[HOTSPOT][AUTO] = "", NOBODY, "no" if case == "off" else "yes"
+    nm.cable = "192.168.5.5/24" if case == "a cable" else ""
+    nm.state = "20 (unavailable)" if case == "no radio" else "30 (disconnected)"
+    real, late = svc._system.runner.run, ap_fallback.time.monotonic() + 30
+
+    def run(argv, timeout=None, **kw):
+        if ap_fallback.time.monotonic() >= late and nm.on == "":
+            nm.on, nm.address = HOME if "HomeWiFi" in case else "", case == "HomeWiFi comes"
+            nm.mute = {"active"} if case == "not told" else set()
+        return real(argv, timeout, **kw)
+    svc._system.runner.run = run
+    assert _minute(svc, nm, 100) == [HOTSPOT] * takes and nm.on == (HOTSPOT if takes else HOME if "HomeWiFi" in case else "")
+
+
+def test_on_after_off_brings_the_access_point_back_each_time(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.iw = NOBODY
+    for at in (100, 220):                                   # the second one within the ten minutes of the first
+        nm.on = HOTSPOT
+        assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+        nm.on, nm.state = "", "30 (disconnected)"           # no network is in range
+        assert _minute(svc, nm, at) == [] and svc.network_ap_on(apply=True).ok
+        assert _minute(svc, nm, at + 60) == [HOTSPOT] and nm.on == HOTSPOT
+    nm.on, nm.state = "", "30 (disconnected)"
+    assert _minute(svc, nm, 340) == [], "one that goes off by itself is not started each minute"
 
 
 def test_the_box_looks_every_ten_minutes_and_ten_minutes_after_the_last_device(pc):

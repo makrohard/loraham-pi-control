@@ -224,7 +224,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
 
 def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, pages, runs: bool) -> ActionResult:
     """On without a start: the address and the password into the profile, then NetworkManager may start it by itself, at
-    once when its card is free. The console is opened by the detached helper: nginx may restart for it."""
+    once when its card is free; one that Off has ended waits for the minute watch (`take_card_back`). The console is opened by the detached helper: nginx may restart for it."""
     why = "NetworkManager did not store its password" if psk and not ap_network.store_password(svc, uuid, psk) else \
         ap_fallback.arm(svc, uuid, "" if runs else ap_network.set_address(svc))
     if why:

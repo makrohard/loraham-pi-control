@@ -81,6 +81,7 @@ def disarm(svc, uuid: str, home: bool) -> str:
             runtime_fs.atomic_write(svc._paths, _off_mark(svc), current_boot_id(), 0o600)
         except (OSError, PathContainmentError) as exc:
             return f"that could not be recorded ({exc})"
+    _note(svc, taken=-1.0)                                  # On after it does not wait for `take_card_back`
     return _modify(svc, *(["--temporary"] if home else []), uuid, "connection.autoconnect", "no")
 
 
@@ -156,24 +157,28 @@ def look_when_due(svc, conns: list) -> str:
 
 
 def take_card_back(svc, ap: dict) -> str:
-    """The minute watch, while the access point is on and does not run: a Wi-Fi without an IPv4 address on its card gives
-    the card back, when the box has no other connection. NetworkManager calls such a network connected, whoever joined it,
-    and LHPC opens to IPv4 networks only. Once in ten minutes: an access point that does not start is not tried again and again."""
+    """The minute watch, while the access point is on and does not run: it starts on its card when that is free, because
+    NetworkManager itself does not start a profile again that was ended by hand (Off), also after On, until a restart. And a
+    Wi-Fi without an IPv4 address there gives the card back, when the box has no other connection: NetworkManager calls it
+    connected, whoever joined it, and LHPC opens to IPv4 networks only. Once in ten minutes: one that does not start is not
+    tried again and again."""
     from . import ap_network
     idle, now, card = "the access point does not run", _uptime(svc), ap_network._ap_interface(svc) or net_devices.wifi_card(svc)
-    act, devices = svc._nm_active(only=card), net_devices.read(svc)["devices"]
-    joined = any(d["device"] == card and d["state"] == "100" for d in devices)      # else the next minute looks again
-    if not act or act["address"] or not joined or any(map(net_devices.connects, devices)):
-        return idle
+    was, devices = svc._nm_active(only=card), net_devices.read(svc)["devices"]
+    state = next((d["state"] for d in devices if d["device"] == card), "")
+    if state != ("100" if was else "30") or was.get("address") or (was and any(map(net_devices.connects, devices))):
+        return idle                                         # still joining: the next minute looks again
     if now - _record(svc).get("taken", -LOOK_EVERY_S) < LOOK_EVERY_S:
         return idle
-    act = with_address(svc, card, time.monotonic() + UP_S)
-    if not act or act["address"] or not act["address_read"]:
+    with_address(svc, card, time.monotonic() + UP_S)
+    act = ap_network.active(svc, only=card)
+    if act is None or act.get("address") or act.get("uuid") != was.get("uuid"):
         return idle
     _note(svc, taken=now, looked=_uptime(svc))
     back = _try(svc, ap["uuid"], card) == ap["name"]
     svc._net_view_invalidate()
-    return f"'{act['name']}' gave no IPv4 address: the access point " + ("has its card again" if back else "did not start")
+    return (f"'{was['name']}' gave no IPv4 address" if was else "nothing was on its card") + (
+        ": the access point has its card again" if back else ": the access point did not start")
 
 
 def look(svc, needs: list, ap: dict, card: str) -> str | None:
