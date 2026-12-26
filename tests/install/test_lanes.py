@@ -3668,8 +3668,14 @@ def test_only_binary_by_name_takes_the_part_beside_it_from_its_pin(bin_box, caps
 
 @pytest.mark.parametrize("command", [("install", "s", "--yes"), ("auto-install", "--yes"), ("update", "s", "--yes"), ("update", "--yes")],
                          ids=" ".join)
-def test_binary_by_name_after_manual_stays_although_the_pin_is_still_saved(bin_box, capsys, command):
+@pytest.mark.parametrize("shared", [False, True], ids=["", "with a part in the same folder"])
+def test_binary_by_name_after_manual_stays_although_the_pin_is_still_saved(bin_box, capsys, command, shared):
     box = bin_box
+    if shared:                                               # as MeshCom's GPS relay, in the folder of the QEMU node
+        box.manifest.write_text(
+            box.manifest.read_text() + '[[stack.component]]\nid = "relay"\nname = "relay"\nkind = "service"\noptional = true\n'
+            'run_argv = ["true"]\nreadiness = "process"\n[stack.component.source]\n'
+            f'path = "{REL}"\nremote = "{GH}"\nbranch = "main"\npin_commit = "{box.c[0]}"\n')
     box.pins(app=1)
     assert box.cli("install", "s", "--source", "manual", "--yes") == 0
     kept = source_registry.read_record(Paths(runtime_root=box.rt), REL)          # the checkout stays, its record says manual

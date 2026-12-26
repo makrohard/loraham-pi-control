@@ -189,7 +189,7 @@ def follow(svc, stack_id: str, res: ActionResult, apply: bool, beside: Parts) ->
 def switches(svc, target: str) -> bool:
     """An update of `target` on the lane Manual takes its app from the binary to a build from source."""
     sid = svc.stack_of(target) or target
-    return svc.on_binary_channel(sid) and target in (sid, *svc.binary_spec(sid).covers) and \
+    return svc.on_binary_channel(sid) and target in (sid, *manual_pin.in_binary(svc, sid)) and \
         manual_pin.meaning(svc, target) == "manual"
 
 

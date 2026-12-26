@@ -89,11 +89,21 @@ def holds(rec, lane: str, commit: str, remote: str) -> bool:
     return stands_at(rec, commit, remote) and (rec.selector == lane or "manual" not in (rec.selector, lane))
 
 
+def in_binary(svc, stack_id: str) -> set:
+    """The parts that the binary of an app brings: the covered ones, and one that shares its folder with such a part
+    (MeshCom's GPS relay is in the folder of the QEMU node)."""
+    st, spec = svc.stack(stack_id), svc.binary_spec(stack_id)
+    covers = spec.covers if spec is not None else ()
+    folders = {c.source.path for c in st.components if c.source and c.id in covers}
+    return {c.id for c in st.components if c.id in covers or (c.source and c.source.path in folders)}
+
+
 def start_lane(svc, stack_id: str) -> str:
     """The lane an install of an app starts on: Manual with a part recorded so, else its usual one. The checkout that a
     binary keeps does not count: its record is from before that binary."""
     st = svc.stack(stack_id)
-    parts = [c for c in st.components if c.source and not svc.binary_covers(c.id)] if st is not None else []
+    kept = in_binary(svc, stack_id) if st is not None and svc.on_binary_channel(stack_id) else ()
+    parts = [c for c in st.components if c.source and c.id not in kept] if st is not None else []
     return "manual" if version_pin.follows(svc, stack_id) or any(
         (rec := record(svc, c)) and rec.selector == "manual" for c in parts) else svc.default_channel(stack_id)
 
@@ -105,10 +115,11 @@ def lane_list(svc, target: str, installed: bool = True) -> dict:
     st, app = svc.stack(sid), svc.stack(target) is not None
     if st is None:                                              # every app, or a name that is none
         return {"choices": (), "start": "", "lanes": []}
-    if not app and svc.binary_covers(target):
+    kept = in_binary(svc, sid) if svc.on_binary_channel(sid) else ()
+    if target in kept:
         return {"choices": ("manual",), "start": "manual", "lanes": [svc.BINARY_CHANNEL]}     # alone it can go nowhere else
     required = {dep for c in st.components if c.source and not c.optional for dep in c.build_requires}
-    parts = [c for c in st.components if c.source and not svc.binary_covers(c.id) and svc._stack_scope_keeps(c, required)] \
+    parts = [c for c in st.components if c.source and c.id not in kept and svc._stack_scope_keeps(c, required)] \
         if app else [c for c in st.components if c.id == target and c.source]
     lanes = {rec.selector if (rec := record(svc, c)) is not None else "pinned" for c in parts}
     if app and svc.on_binary_channel(sid):
@@ -132,7 +143,7 @@ def meaning(svc, target: str) -> str:
     from source."""
     sid = svc.stack_of(target) or target
     st, spec = svc.stack(sid), svc.binary_spec(sid)
-    if spec is None or target not in (sid, *spec.covers) or any(
+    if spec is None or target not in (sid, *in_binary(svc, sid)) or any(
             pin_of(svc.config(), svc.stacks(), c) for c in st.components if c.id in spec.covers):
         return "manual"
     fresh = not svc.is_installed(sid) and svc.default_channel(sid) == svc.BINARY_CHANNEL

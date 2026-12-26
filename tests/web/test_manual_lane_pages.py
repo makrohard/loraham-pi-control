@@ -127,7 +127,7 @@ def test_a_part_in_the_binary_offers_only_manual(web, monkeypatch):
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     monkeypatch.setattr(ControllerService, "on_binary_channel", lambda self, sid: sid == "meshcom")
     lists = _lane_lists(web(installed=("meshcom",)), "meshcom")
-    assert lists["meshcom-bridge"] == [("manual", "lane-empty", True)]
+    assert lists["meshcom-bridge"] == lists["meshcom-gps-relay"] == [("manual", "lane-empty", True)]    # one in its folder too
     assert [(v, on) for v, _, on in lists["meshcom"] if on or v == "binary"] == [("binary", True)]
 
 

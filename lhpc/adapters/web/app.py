@@ -2661,7 +2661,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         source = request.form.get("source") or _dflt
         if op == "update" and source == "manual" and binary_extras.switches(service, target):
             op, target = "install", _sid        # from the binary to a build: the install's switch, a background job
-        elif op == "update" and target != _sid and service.binary_covers(target) and request.form.get("source", "manual") != "manual":
+        elif op == "update" and target != _sid and request.form.get("source", "manual") != "manual" and \
+                service.on_binary_channel(_sid) and target in manual_pin.in_binary(service, _sid):
             flash(f"Nothing was changed: '{target}' is part of the binary of '{_sid}'. Alone it can only go to Manual, "
                   "another version is chosen for the whole app.", "warn")
             return _redirect_for(target)
