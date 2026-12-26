@@ -45,14 +45,14 @@ def test_a_ticket_lhpc_did_not_sign_is_refused(clock, ticket):
 
 
 @pytest.fixture
-def site(clock):
+def site(monkeypatch):
     """`call(method, path, body)` -> (status, headers, body), on the page mounted as the host mounts it."""
     cherrypy = pytest.importorskip("cherrypy")
     jwt_handler = pytest.importorskip("repeater.web.auth.jwt_handler")
-    before = dict(cherrypy.tree.apps)
+    monkeypatch.setattr(cherrypy.tree, "apps", {})
     login.mount(SECRET)
     handler = jwt_handler.JWTHandler(SECRET)
-    cherrypy.config["jwt_handler"] = handler
+    monkeypatch.setitem(cherrypy.config, "jwt_handler", handler)
 
     def call(method, path, body=b""):
         environ, seen = {}, []
@@ -62,18 +62,15 @@ def site(clock):
         out = b"".join(cherrypy.tree(environ, lambda status, headers, exc=None: seen.append((status, headers))))
         return int(seen[0][0].split()[0]), dict(seen[0][1]), out
     call.handler = handler
-    yield call
-    cherrypy.tree.apps.clear()
-    cherrypy.tree.apps.update(before)
-    cherrypy.config.pop("jwt_handler", None)
+    return call
 
 
 def _post(site, **body):
     return site("POST", "/lhpc/login/exchange", json.dumps(body).encode())
 
 
-def test_the_exchange_answers_openhops_own_token_once(site, monkeypatch):
-    monkeypatch.undo()                                       # openHop's token check reads the real clock
+@pytest.mark.wallclock("openHop's own token check reads the real clock")
+def test_the_exchange_answers_openhops_own_token_once(site):
     ticket = _ticket(expiry=int(login.time.time()) + 30)
     status, headers, body = _post(site, ticket=ticket, client_id="1700000000000-abc")
     assert status == 200 and headers["Cache-Control"] == "no-store"
@@ -88,7 +85,7 @@ def test_the_exchange_answers_openhops_own_token_once(site, monkeypatch):
     json.dumps({"ticket": _ticket(), "client_id": "a\nb"}).encode(),
     json.dumps({"ticket": _ticket(), "client_id": ""}).encode(),
     json.dumps({"ticket": _ticket(secret="k" * 64), "client_id": "a"}).encode()])
-def test_a_bad_exchange_is_refused_without_a_token(site, body):
+def test_a_bad_exchange_is_refused_without_a_token(clock, site, body):
     status, _, out = site("POST", "/lhpc/login/exchange", body)
     assert status == 403 and b"token" not in out
 

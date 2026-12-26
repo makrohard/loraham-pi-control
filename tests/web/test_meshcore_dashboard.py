@@ -4,6 +4,7 @@
 repeater's configuration (the deny list is source-derived from the pinned upstream)."""
 from __future__ import annotations
 
+import htmlq
 from lhpc.core import webserver as ws
 from lhpc.core.config import save_stackweb_config
 from lhpc.core.manifest import load_manifest
@@ -217,7 +218,14 @@ def test_the_console_opens_the_proxied_dashboard_logged_in(tmp_path, web):
     client = web(service_factory=lambda: svc)
     url = f"/stacks/openhop-login/{dash}"
     assert client.get(url).status_code == 404                        # nothing listens
-    assert "/stacks/openhop-login/" not in client.get("/stacks/meshcore/body").get_data(as_text=True)
+
+    def links():                                                     # of the dashboard's panel, by their text
+        r = client.get("/stacks/meshcore/body")
+        assert r.status_code == 200
+        return [(a.text.split(" https")[0], a["href"]) for a in htmlq.parse(r.get_data(as_text=True)).find("a", class_="wsurl")
+                if a["href"] in ("https://localhost:8582", "https://localhost:8460") or "openhop-login" in a["href"]]
+    plain = [("Open", "https://localhost:8460"), ("Open", "https://localhost:8582")]
+    assert sorted(links()) == plain
     svc._system = FakeSystem(listeners=[Listener("ipv4", "127.0.0.1", 8133, 9), Listener("ipv4", "127.0.0.1", 8921, 9),
                                         Listener("ipv4", "0.0.0.0", 8582, 9), Listener("ipv4", "0.0.0.0", 8460, 9)]).system
     r = client.get(url)
@@ -226,5 +234,4 @@ def test_the_console_opens_the_proxied_dashboard_logged_in(tmp_path, web):
     assert len(ticket.split(".")) == 3
     assert client.get("/stacks/openhop-login/meshcore@r2").status_code == 404
     assert client.get("/stacks/openhop-login/nope").status_code == 404
-    page = client.get("/stacks/meshcore/body").get_data(as_text=True)
-    assert page.count(f'href="{url}"') == 1 and page.count("/stacks/openhop-login/") == 1
+    assert sorted(links()) == [*plain, ("Open it logged in", url)]

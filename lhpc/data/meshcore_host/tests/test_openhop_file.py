@@ -72,8 +72,11 @@ def test_a_failing_directory_sync_raises_after_the_rename(tmp_path, monkeypatch)
 
 
 def test_the_marker_names_gps_only_while_lhpc_owns_it():
-    assert set(ofile.GPS_KEYS) <= set(ofile.marker(True)["keys"])
-    assert set(ofile.GPS_KEYS) & set(ofile.marker(False)["keys"]) == {"gps.time_sync_enabled"}
+    def gps(use_gps):
+        return {k for k in ofile.marker(use_gps)["keys"] if k.split(".")[0] == "gps"}
+    assert gps(True) == {"gps.enabled", "gps.source", "gps.source_path", "gps.poll_interval_seconds", "gps.stale_after_seconds",
+                         "gps.time_sync_enabled", "gps.persist_gps_fix_to_config"}
+    assert gps(False) == {"gps.time_sync_enabled"}
 
 
 def test_the_command_line_round_trip(tmp_path, capsys, monkeypatch):
