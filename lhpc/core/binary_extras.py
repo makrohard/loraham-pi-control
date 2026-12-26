@@ -80,7 +80,7 @@ def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
         rec = manual_pin.record(svc, comp) if lane == "" else None
         return "manual" if pinned or (rec is not None and rec.selector == "manual") else "pinned"
     groups, conflicts = svc._plan_source_groups([(svc.stack(stack_id), c) for c in extras], lane_of, freeze=True)
-    manual = [c for c in extras if lane_of("", c) == "manual"] + version_pin.confirmed(svc, numbers)
+    manual = [c for c in extras if lane == "manual" or lane_of("", c) == "manual"] + version_pin.confirmed(svc, numbers)
     return Parts(lane, extras, tuple(groups or ()), tuple(conflicts or ()), inst, tuple(numbers), *(
         manual_pin.confirmation(cfg, svc.stacks(), manual) for cfg in (svc.config(), inst.config)))
 

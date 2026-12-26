@@ -3822,12 +3822,11 @@ def test_the_web_takes_an_app_from_its_binary_to_manual_as_an_install_job(bin_bo
         shown = _press(client, lane="manual") if target == "s" else htmlq.parse(
             _action(client, csrf, op="update", target=target, source="manual").get_data(as_text=True))
         assert f"your pin {box.c[1][:9]}" in shown.text and "retire the binary install" in shown.text
+        started.clear()
         _action(client, csrf, **_sent(shown))
-        assert started[-1][started[-1].index("install") + 1] == "s" and "manual" in started[-1]
-    box.pins()                                       # "" is a confirmed answer too: the job compares it
-    shown = htmlq.parse(_action(client, csrf, op="install", source="manual").get_data(as_text=True))
-    _action(client, csrf, **_sent(shown))
-    assert started[-1][started[-1].index("--expect-pins") + 1] == ""
+        [argv] = started
+        assert [argv[argv.index(o) + 1] for o in ("install", "--source", "--expect-pins")] == ["s", "manual", _sent(shown)["pins"]]
+        assert _sent(shown)["pins"]
 
 
 def test_the_web_moves_a_part_in_the_binary_to_no_other_lane(bin_box, web, csrf):
@@ -3876,3 +3875,15 @@ def test_a_binary_chosen_by_name_that_fails_names_a_retry_on_binary(bin_box, cap
     retry = out.rstrip().splitlines()[-1].split()
     assert rc != 0 and retry == "lhpc install s --source binary --yes".split(), out
     assert box.cli(*retry[1:]) == 0 and box.now() == (True, None, (box.c[0], "pinned"))
+
+
+def test_manual_without_a_pin_beside_the_binary_goes_to_no_other_address_than_the_confirmed_one(bin_box, capsys, monkeypatch):
+    box = bin_box
+    box.on_binary()
+    box.pins(br=1)
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0
+    box.pins()
+    before, local = box.now(), box.rt / "config" / "local.toml"
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: local.write_text('[remotes]\nbr = "https://github.com/me/bridge"\n') or True)
+    rc, out = _run(box, capsys, "update", "s", "--source", "manual")
+    assert rc != 0 and "nothing was changed" in out and box.now() == before, out
