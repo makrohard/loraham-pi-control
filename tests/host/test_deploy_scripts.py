@@ -148,7 +148,7 @@ def _offline_pip_env(env):
 
 
 def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, offline_pip=False, stdout=None,
-         stderr=None):
+         stderr=None, no_terminal=False):
     path = f"{fakebin}:/usr/bin:/bin" if not real_first else f"/usr/bin:/bin:{fakebin}"
     env = {**os.environ, "HOME": str(home), "PATH": path}
     env.pop("VIRTUAL_ENV", None)
@@ -160,9 +160,9 @@ def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, off
     # (/etc/lhpc, /etc/systemd/system) in its fail-closed preflight — a host that carries real LHPC
     # firewall state is skipped at module level rather than being handed a doctored script.
     # `stdout` / `stderr`: an open file in place of the captured pipe (/dev/full: every write fails, as on a
-    # terminal that is gone).
+    # terminal that is gone). `no_terminal`: a question reads no answer, also when pytest itself runs in a terminal.
     return subprocess.run(["bash", str(script), *args], env=env, cwd=str(home), stdout=stdout or subprocess.PIPE,
-                          stderr=stderr or subprocess.PIPE, text=True, timeout=600)
+                          stderr=stderr or subprocess.PIPE, text=True, timeout=600, start_new_session=no_terminal)
 
 
 def _deployment(root: Path, *, unit_home: Path, unit_target: Path | None = None,
@@ -1053,6 +1053,23 @@ def test_uninstall_leaves_no_access_point_that_starts_by_itself(tmp_path, hotspo
     asked = [c for c in (log.read_text().splitlines() if log.exists() else []) if "modify" in c]
     assert asked == ["connection modify lhpc-hotspot connection.autoconnect no"] * asks
     assert says in r.stdout and ("lhpc-hotspot" in r.stdout) is bool(says)
+
+
+@pytest.mark.parametrize("hotspot, mine, says", [
+    ("yes", True, True), ("no", True, False), ("", True, False), ("silent", True, False), ("yes", False, False)],
+    ids=["on", "off", "none", "no answer", "of another deployment"])
+@pytest.mark.parametrize("yes", [False, True], ids=["asks", "--yes"])
+def test_uninstall_says_first_that_the_access_point_stops_starting(tmp_path, hotspot, mine, says, yes):
+    """A box reached only over its access point: said before the question, and again with the command that keeps it."""
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"
+    _deployment(root, unit_home=home, unit_target=None if mine else home / "other")
+    r = _run(UNINSTALL, ["--target", str(root), *(["--yes"] if yes else [])], home, _fake_bin(tmp_path, hotspot=hotspot),
+             no_terminal=not yes)
+    plan, _, rest = r.stdout.partition("Managed systemd units")
+    assert ("only way to this box" in plan) is says, r.stdout + r.stderr
+    assert bool(rest) is yes and (r.returncode == 0) is yes          # without a yes nothing is touched
+    assert ("lhpc-hotspot connection.autoconnect yes" in rest) is (yes and says)
 
 
 def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):

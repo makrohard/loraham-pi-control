@@ -177,6 +177,10 @@ else
 	printf '\nUninstall LoRaHAM Pi Control from:\n\n  %s\n\nREMOVE : src/ venv/ logs/ build/ bin/ systemd/, the docs + README.md links, controller state + managed units + PATH link\nKEEP   : config/ (settings + secrets), backups/, .lhpc-root, profiles/, app data (%s)\n' "$TARGET_DIR" "$APP_DATA"
 fi
 printf 'Managed stacks are stopped and checked before removal;\nif a stop cannot be confirmed, this aborts and removes nothing.\n\n'
+if [ "$(nmcli -g connection.autoconnect connection show lhpc-hotspot 2>/dev/null)" = yes ] \
+	&& grep -qsxF "Environment=LHPC_RUNTIME_ROOT=${TARGET_DIR}" "${UNIT_DIR}/lhpc-web.service"; then
+	printf 'The access point lhpc-hotspot will then no longer start by itself. If it is your only way to this box, run the\ncommand shown under "Access point" before the next restart: without it you cannot reach the box any more.\n\n'
+fi
 if [ "$ASSUME_YES" -ne 1 ]; then
 	printf 'Proceed? [y/N] '
 	read -r reply </dev/tty 2>/dev/null || reply=""
@@ -404,7 +408,7 @@ if [ "$_rc" -ne 0 ] && [ "$_rc" -ne 10 ]; then          # 10: there is none
 elif [ "$_ap_starts" = yes ]; then
 	step "Access point"
 	if nmcli connection modify lhpc-hotspot connection.autoconnect no >/dev/null 2>&1; then
-		note "the access point lhpc-hotspot no longer starts by itself; one that runs stays on until the next restart"
+		note "the access point lhpc-hotspot no longer starts by itself; one that runs stays on until the next restart. If it is your way to this box, switch that on again before then: nmcli connection modify lhpc-hotspot connection.autoconnect yes"
 	else
 		note "the access point lhpc-hotspot still starts by itself. Switch that off: nmcli connection modify lhpc-hotspot connection.autoconnect no"
 	fi
