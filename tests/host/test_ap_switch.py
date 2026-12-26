@@ -2001,6 +2001,26 @@ def test_a_save_that_leaves_the_access_point_without_the_firewalls_rules_says_wh
     assert not said(ap_enabled=True, ap_interface=CARD, ap_cidr="10.43.0.0/24")
 
 
+@pytest.mark.parametrize("case", ["a Wi-Fi card", "no Wi-Fi card", "an answer without a network"])
+def test_rules_that_are_off_are_not_kept_quiet_about_while_networkmanager_does_not_answer(pc, case):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert RULES_ON in svc.firewall_settings_view()["auto_line"]                        # it answers
+    nm._answer = lambda args: (0 if case == "an answer without a network" else 8, "")
+    if case == "no Wi-Fi card":
+        svc._system.fs.dirs["/sys/class/net"] = ["enp3s0"]
+    _fresh(svc)
+    svc._net_cap_cache = None
+    saved = " ".join(svc.firewall_configure(ap_enabled=False).details)
+    svc._invalidate_config()
+    told = case == "a Wi-Fi card"
+    for said in (saved, svc.firewall_settings_view()["auto_line"]):
+        assert ("does not say whether the access point is on" in said, RULES_ON in said) == (told, told)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    svc._invalidate_config()
+    assert "does not say" not in svc.firewall_settings_view()["auto_line"]
+
+
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")

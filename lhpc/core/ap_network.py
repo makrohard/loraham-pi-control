@@ -250,8 +250,13 @@ def switched_on(svc) -> tuple[str, str] | None:
 def rules_off(svc, fw) -> tuple[str, str] | None:
     """What the firewall settings `fw`, once applied, mean for the box's access point, and the command that gives it its
     rules. None when it has them (also for the set subnet or another card of the box, which its next start may take), the
-    firewall or the access point's switch is off, or there is none."""
-    on = switched_on(svc) if fw.enabled else None
+    firewall or the access point's switch is off, or there is none. While NetworkManager gives no answer: what rules that are
+    off mean if it is on."""
+    on = _switch(svc) if fw.enabled else None
+    if on == "" and not fw.ap_enabled and net_devices.cards(svc):
+        return ("The firewall's AP rules are off, and NetworkManager does not say whether the access point is on. If it is: with "
+                "that applied, a device that joins it gets no address.", "lhpc firewall --ap on --ap-interface "
+                f"{fw.ap_interface or net_devices.first_card(svc)} --ap-cidr {effective(svc)}")
     if not on or (fw.ap_enabled and fw.ap_interface in (on[0], *net_devices.cards(svc)) and fw.ap_cidr in (on[1], effective(svc))):
         return None
     what = f"for {fw.ap_interface}, {fw.ap_cidr}, not for {on[0]}, {on[1]}" if fw.ap_enabled else "off"
@@ -263,8 +268,8 @@ def _switch(svc) -> tuple[str, str] | str | None:
     """`switched_on`, but "" while NetworkManager gives no answer."""
     if not svc._nm_installed():
         return None
-    listed, profiles = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2], svc._nm_connections()
-    if listed[0] != 0 or not profiles:
+    listed, profiles = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2], net_devices.connections(svc)
+    if listed[0] != 0 or profiles is None:
         return ""
     name = (ap := net_devices.ap_profile(svc, profiles)).get("name", "")
     act = svc._nm_active(listed, timeout=READ_S) if name else {}
