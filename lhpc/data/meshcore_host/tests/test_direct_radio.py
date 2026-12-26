@@ -3,9 +3,11 @@ What the chip is told, what openHop may still ask of the radio, the RF log, and 
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
 import socket
 import sys
+import threading
 import tomllib
 from pathlib import Path
 
@@ -408,7 +410,12 @@ def test_a_lost_stick_is_a_failed_run(tmp_path, stick, caplog):
     caplog.set_level("INFO")
     with socket.create_server(("127.0.0.1", 0)) as s:                 # the only test here that opens its port
         port = s.getsockname()[1]
-    assert main([str(_toml(tmp_path, port=port))]) == 1
+    late = threading.Timer(20, os.kill, (os.getpid(), signal.SIGTERM))       # without the watch it would run for ever
+    late.start()
+    try:
+        assert main([str(_toml(tmp_path, port=port))]) == 1 and late.is_alive()
+    finally:
+        late.cancel()
     text = caplog.text
     assert text.index("USB stick is gone") < text.index("MeshCore host stopped")
 
