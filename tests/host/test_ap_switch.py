@@ -1085,7 +1085,7 @@ def test_off_and_auto_join_off_at_once_leave_a_way_in(pc, monkeypatch):
     monkeypatch.setattr(ap_switch, "_off_question", between)
     res = svc.network_ap_off(apply=True, warned=shown)
     assert res.ok and svc._net_pending_path().exists()
-    assert not other[0].ok and "another network operation" in other[0].summary and nm.profiles[HOME][AUTO] == "yes"
+    assert not other[0].ok and other[0].summary.endswith(": another network step is running. Try again in a minute.") and nm.profiles[HOME][AUTO] == "yes"
 
 
 def test_the_page_asks_when_the_access_point_starts_just_before_off(pc, web, csrf, monkeypatch):

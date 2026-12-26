@@ -162,7 +162,7 @@ def test_two_at_once_do_not_each_count_on_the_other_network(box, monkeypatch, fi
         return why
     svc._system.runner.run = deletes
     monkeypatch.setattr(ap_switch, "no_way_in", between)
-    assert does[first](HOME).ok and not other[0].ok and "another network operation" in other[0].summary
+    assert does[first](HOME).ok and not other[0].ok and other[0].summary.endswith(": another network step is running. Try again in a minute.")
     assert [u for u in (HOME, CLUB) if u in nm.profiles and nm.profiles[u]["connection.autoconnect"] == "yes"] == [CLUB]
 
 

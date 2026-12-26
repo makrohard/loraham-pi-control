@@ -312,7 +312,7 @@ def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypat
     assert pw[0].read_text() == "802-11-wireless-security.psk:s3cret!\n"
     # a second click is refused typed while the record is fresh
     res2 = svc.network_connect(ssid="X", psk="y", apply=True)
-    assert not res2.ok and "in progress" in res2.summary
+    assert not res2.ok and res2.summary == "Cannot join 'X': another network step is running. Try again in a minute."
     # …and Auto-join/forget refuse too
     assert not svc.network_autojoin("CL-UUID-2", True).ok
     assert not svc.network_forget("CL-UUID-2").ok

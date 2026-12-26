@@ -62,6 +62,7 @@ class NetworkOpsMixin:
     # Capability/authorization verdicts re-probe at most this often — both ways.
     _NET_PROBE_TTL_S: ClassVar[float] = 60.0
     _NET_VIEW_TTL_S: ClassVar[float] = 10.0
+    _NET_BUSY: ClassVar[str] = "another network step is running. Try again in a minute."
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
     # NetworkManager actions the Network panel needs: join/save a client profile, plus start the box's own shared AP
     # (wifi.share.protected: it has a password), without which the box strands. The rule grants `wifi.scan`, too; it is
@@ -270,8 +271,7 @@ class NetworkOpsMixin:
             return stale()                    # abandoned/crashed helper — TTL recovery
         if token and token == op_id:
             return None                       # the operation's OWN helper resumes
-        return ("a network operation is in progress (connect/finalize) — retry in a "
-                "moment", "network-pending")
+        return self._NET_BUSY, "network-pending"
 
     def _net_op_lock(self, op: str, target: str = "", token: str = ""):
         """ExitStack holding the network-op reslock, with the pending gate checked UNDER
@@ -283,9 +283,9 @@ class NetworkOpsMixin:
         try:
             stack.enter_context(reslock.operation_lock(self._paths, self.NETWORK_OP_KEY,
                                                        op, target))
-        except reslock.ResourceBusy as busy:
+        except reslock.ResourceBusy:
             stack.close()
-            return None, f"another network operation is running ({busy})"
+            return None, self._NET_BUSY
         except OSError as exc:                      # a full disk
             stack.close()
             return None, f"the lock of the network operations cannot be written ({exc})"
