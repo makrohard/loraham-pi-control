@@ -85,7 +85,7 @@ Breaking release!
 - MeshCore no longer puts the radio values of its start back when it connects to the radio again: those set live, `POWER`
   too, stay. A daemon started anew gets the last ones it read while the radio was READY
 - openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
-  separate password file); those of the chat node itself go with a start in mode `repeater`
+  separate password file); a start in mode `repeater` drops the chat node's own
 - "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
 - A MeshCore restart is refused when the chat node's key or the repeater's login-signing secret is unusable, for example
   readable by others, and the node keeps running; before, it stopped and did not start again
