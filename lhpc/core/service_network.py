@@ -522,14 +522,15 @@ class NetworkOpsMixin:
         except (OSError, ValueError, IndexError):
             return "/proc/uptime is unreadable"
         op_id, marker = secrets.token_hex(16), self._net_pending_path()
-        # `setting.property:secret`, 0600, removed by the HELPER once nmcli returned. nmcli takes a backslash there as the start
-        # of an escape and drops plain spaces at the ends: both go in as octal escapes. pwfile and allow_console come only from
-        # the pending record: no secrets-adjacent path in a command line.
+        # `setting.property:secret`, 0600, removed by the HELPER once nmcli returned. nmcli takes a backslash there as an escape
+        # and drops plain spaces at the ends: both go in as octal escapes. Its path stands in the record, in no command line.
         pwfile = self._paths.under("state", f"network-psk-{op_id}")
         rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else "",
                "pages": open_network.pages_of(self, rec)}
         what = "the Wi-Fi password could not be written"
         try:
+            for old in marker.parent.glob("network-psk-*"):     # nothing is pending: a power cut left it
+                self._safe_unlink(old)
             if psk:
                 escaped = re.sub(r"[\\\s]", lambda m: f"\\{ord(m[0]):03o}", psk, flags=re.ASCII)
                 runtime_fs.atomic_write(self._paths, pwfile, f"802-11-wireless-security.psk:{escaped}\n", 0o600)
@@ -551,8 +552,7 @@ class NetworkOpsMixin:
     # ---- the detached finalize helper (CLI plumbing `lhpc _network-finalize`) --------
 
     def _net_drop_secret(self, op_id) -> None:
-        """Best-effort removal of the canonical passphrase file of `op_id` (idempotent). Only a
-        plain token names a file: nothing else under `state/` is reachable through it."""
+        """Remove the password file of `op_id`, if it is there; nothing else under `state/` is reachable through it."""
         if isinstance(op_id, str) and re.fullmatch(r"[A-Za-z0-9]+", op_id):
             self._safe_unlink(self._paths.under("state", f"network-psk-{op_id}"))
 

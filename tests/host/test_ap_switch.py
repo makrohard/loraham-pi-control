@@ -2538,6 +2538,14 @@ def test_a_view_leaves_a_stale_record_to_the_next_operation(pc):
     assert svc.network_autojoin(HOME, True).ok and not marker.exists() and not list(marker.parent.glob("network-psk-*"))
 
 
+def test_the_next_join_removes_a_password_file_that_a_power_cut_left(pc):
+    svc, _nm, _ = pc
+    old = svc._paths.under("state", "network-psk-0123")
+    old.write_text("x")
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+    assert not old.exists() and len(list(old.parent.glob("network-psk-*"))) == 1
+
+
 def test_an_access_point_whose_card_networkmanager_does_not_tell_is_no_sure_way_back(pc):
     svc, nm, _ = pc
     _made(svc, nm)
