@@ -57,10 +57,11 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   [clock gate](webserver.md#the-clock-gate)), then applies. With the managed firewall's AP rules **off**, the new CIDR
   changes the ruleset: LHPC applies it itself, or the apply waits for the shown sudo command (over SSH, while its
   [open port](firewall.md#open-ports) is on) and the watchdog then completes it, or, when other webserver settings await an
-  Apply, after you press Apply on the Webserver page; with the AP rules on it completes at once. A ticked join whose
-  console would be blocked by an unverified firewall is refused *before* the AP drops. When LHPC cannot be opened there
-  after the join, for example because the Apply fails, and the access point is switched on, the join ends like any failed
-  one: the box leaves that network, the AP or another network with **Auto-join** is back, and the panel says why.
+  Apply, after you press Apply on the Webserver page; with the AP rules on it completes at once. A ticked join is
+  refused *before* the box leaves its network when an unverified firewall would block the console there, or while an
+  install runs. When LHPC cannot be opened there after the join, for example because the Apply fails, and the access point
+  is switched on, the join ends like any failed one: the box leaves that network, the AP or another network with
+  **Auto-join** is back, and the panel says why.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.
@@ -132,8 +133,9 @@ settings, and what is connected stays connected.
   you opened to a network before, as after a **Join**. A console that you had set back to this box only opens to the
   access point alone: its older Allowed CIDRs go. Without the tick, the console may be reachable only at the box itself.
   When something has no login, a red box around the tick names it, as for a **Join**; here the tick is on at first. It is
-  greyed out while other webserver settings are saved and not applied. On a box without a record of an Apply, the tick
-  also opens what is only saved, to the networks saved for it; the question names both.
+  greyed out while other webserver settings are saved and not applied; while an install runs, **On** and **Start it now**
+  with the tick are refused. On a box without a record of an Apply, the tick also opens what is only saved, to the
+  networks saved for it; the question names both.
 - Devices on the access point also reach the networks the box is in, for example over its cable: NetworkManager shares them
   (`ipv4.method shared`). The question before the first **On** and before **Start it now** says so.
 - **Off** ends it, and the box joins its usual Wi-Fi if that connects automatically and is in range. It

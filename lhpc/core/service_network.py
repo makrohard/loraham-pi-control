@@ -454,7 +454,7 @@ class NetworkOpsMixin:
                                        "NetworkManager control.",
                                 details=["  install the authorization, then retry:",
                                          *(f"    {ln}" for ln in fix.splitlines())])
-        if allow_console and (why := open_network.why_not(self)):
+        if allow_console and (why := open_network.why_not(self) or open_network.busy(self)):
             return ActionResult(False, f"Cannot join yet: {why} Or clear the tick.")
         # Joining drops the AP: if the firewall is not live-verified for the current console
         # intent, the console would be unreachable on the new network. Refuse BEFORE dropping the AP;

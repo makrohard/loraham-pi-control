@@ -373,6 +373,21 @@ def test_the_helper_opens_only_what_counted_at_the_tick(pc, monkeypatch, way):
     assert [key for key, *_ in open_network.counted(svc)] == ["", "meshcom"]
 
 
+@pytest.mark.parametrize("tick", [True, False], ids=["ticked", "not ticked"])
+@pytest.mark.parametrize("way", ["join", "start now", "on"])
+def test_a_tick_that_cannot_be_saved_stops_everything_before_the_box_leaves_its_network(pc, way, tick):
+    """An install holds the settings for its whole run, so the helper could let nobody in there."""
+    svc, nm, spawned = pc
+    _console_runs_for(svc, "192.168.1.0/24")
+    act, ssid = {"join": (svc.network_connect, "Club"), "start now": (svc.network_ap_now, "shack-pc"), "on": (svc.network_ap_on, "shack-pc")}[way]
+    with config.config_lock(svc._paths):
+        res = act(ssid=ssid, psk=PSK, allow_console=tick, apply=True)
+    assert res.ok is not tick, res.summary
+    assert ("config is busy" in res.summary and "lear the tick" in res.summary) is tick
+    assert (nm.did("add", "modify", "edit", "up", "down", "delete") == [] and spawned == []) is tick
+    assert not tick or act(ssid=ssid, psk=PSK, allow_console=True, apply=True).ok       # the install has ended
+
+
 @pytest.mark.parametrize("op, way, there", [
     ("connect", "network_connect", False), ("ap", "network_ap_now", False), ("ap", "network_ap_now", True), ("ap-on", "network_ap_on", False)],
     ids=["join", "first start", "start again", "on"])

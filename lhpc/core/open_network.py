@@ -135,6 +135,16 @@ def why_not(svc, first: bool = False) -> str:
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
 
 
+def busy(svc) -> str:
+    """Why nothing can be saved now, "" when it can: an install holds the settings for its whole run, and the helper that
+    opens LHPC finds that out only after the box has left its network."""
+    try:
+        with _config.config_lock(svc._paths, timeout=0):
+            return ""
+    except _config.ConfigLockBusy as exc:
+        return f"{exc}."
+
+
 def _plan(svc, cidr: str, approved, first: bool, only=None) -> tuple[str, list | None, dict]:
     """(why nothing opens, the console's new list or None when it stays, {page: its new list}). `approved`: the ids without
     a login that were named and answered with yes. Another console without a login refuses all, and another such page stays
