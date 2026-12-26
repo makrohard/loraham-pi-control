@@ -202,6 +202,15 @@ def test_a_stick_without_access_refuses_the_start_known_by_its_port_or_its_seria
         assert f"{rid}: no access to " in why and radio_start.USB_SETUP_HINT in why
 
 
+def test_spi_chips_alone_make_a_stack_follow_its_saved_backend(tmp_path):
+    svc = _svc(tmp_path, param=CHIPS_1262)
+    m = tmp_path / "m.toml"
+    m.write_text(m.read_text().replace('backend_depends = { daemon = ["x-helper"] }', ""))
+    svc = ControllerService(manifest_path=m, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    radios_fixture.reticulum_backend(tmp_path, ["r4"], "spi", sid="x")
+    assert instances.access(svc, svc.stack("x"), "r4") == "spi" and instances.access(svc, svc.stack("x"), "r2") == "daemon"
+
+
 @pytest.mark.parametrize("mode, owned, refused", [("kernel", (8, 7), True), ("soft", (8, 7), False),
                                                   ("kernel", (8, 21), False)])       # a board on the kernel's own pin
 def test_a_board_whose_chip_select_the_kernel_does_not_have_needs_soft_ones(tmp_path, monkeypatch, mode, owned, refused):

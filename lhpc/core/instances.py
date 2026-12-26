@@ -51,8 +51,9 @@ def _chip_names(chips) -> str:
 
 
 def keyed(comp) -> bool:
-    """True when `comp` has entries made only for one backend (a `backend` key, or `backend_depends`)."""
-    return bool(comp.backend_depends or any(r.backend for r in comp.resources) or any(q.backend for q in comp.requires))
+    """True when `comp` has entries made only for one backend (a `backend` key, `backend_depends` or `spi_chips`)."""
+    return bool(comp.backend_depends or any(r.backend for r in comp.resources) or any(q.backend for q in comp.requires)
+                or any(p.spi_chips for p in comp.run_params))
 
 
 def for_backend(comp, backends):
