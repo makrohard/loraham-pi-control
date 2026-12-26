@@ -215,7 +215,8 @@ need that.
 ## Restart
 
 openHop's restart (dashboard, CLI `reboot`, Glass) runs LHPC's own `lhpc stack restart meshcore@<rid>`,
-so a "restart to apply" works and LHPC's view of the stack stays right.
+so a "restart to apply" works and LHPC's view of the stack stays right. With an unusable openHop file or login-signing
+secret the restart is refused before its stop: the node keeps running, and the message says what is wrong.
 
 ## The companion slot
 

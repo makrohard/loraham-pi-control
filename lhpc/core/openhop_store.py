@@ -268,9 +268,14 @@ def start_ensure(svc, target: str, inst, nested: bool = False) -> None:
 def restart_ensure(svc, target: str, inst) -> None:
     """A restart's step, before its shared config guard: the start nested under that guard cannot take the exclusive
     lock `ensure` needs. With every row in openHop's file only the host's `check` runs; otherwise `start_ensure`
-    runs here, refused while the node runs or its stop is unverified."""
+    runs here, refused while the node runs or its stop is unverified. An unusable login-signing secret is refused first:
+    the start would fail on it after the stop."""
     if not for_start(svc, target, inst):
         return
+    try:
+        _mci.read_secret(svc._paths, _mci.REPEATER_JWT_FILENAME, getattr(_inst(svc, inst), "rid", ""))
+    except (OSError, ValueError) as exc:
+        raise OneStoreError(str(exc)) from exc
     try:
         complete = file_path(svc._paths, _inst(svc, inst)).exists() and all(
             v is not None for v in read(svc, [k for k, _s in ROWS.values()], inst).values())

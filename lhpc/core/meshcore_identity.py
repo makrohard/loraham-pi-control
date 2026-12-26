@@ -261,6 +261,7 @@ def _normalize_password(raw: object) -> str:
 # Minted length per controller-minted login secret: the admin password fits an over-the-air login;
 # the JWT secret is only ever machine-read (64 letters and digits, about 381 bits).
 _MINTED_LENGTH = {REPEATER_ADMIN_FILENAME: OTA_LOGIN_MAX, REPEATER_JWT_FILENAME: 64}
+_MINTED_NAME = {REPEATER_ADMIN_FILENAME: "dashboard password", REPEATER_JWT_FILENAME: "dashboard JWT secret"}
 
 
 def ensure_password(paths: Paths, filename: str, rid: str = "") -> str:
@@ -268,7 +269,7 @@ def ensure_password(paths: Paths, filename: str, rid: str = "") -> str:
     read the stored one, else mint random letters and digits ONCE (`_MINTED_LENGTH`) and persist it
     0600 like the identities. Never replaces a stored value; a lax or garbled file raises, exactly
     like a bad key."""
-    what = "dashboard password" if filename == REPEATER_ADMIN_FILENAME else "dashboard JWT secret"
+    what = _MINTED_NAME[filename]
     stored = _read_secret(paths, filename, normalize=_normalize_password, what=what, rid=rid)
     if stored:
         return stored
@@ -291,6 +292,6 @@ def mint_password(filename: str = REPEATER_ADMIN_FILENAME) -> str:
 def read_secret(paths: Paths, filename: str, rid: str = "") -> str:
     """A legacy repeater secret's value, or "" when absent; a lax or garbled file raises."""
     normalize = _normalize_password if filename in _MINTED_LENGTH else None
-    return _read_secret(paths, filename, normalize=normalize, rid=rid)
+    return _read_secret(paths, filename, normalize=normalize, what=_MINTED_NAME.get(filename, "MeshCore identity"), rid=rid)
 
 

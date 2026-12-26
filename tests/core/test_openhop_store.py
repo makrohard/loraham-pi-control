@@ -719,6 +719,41 @@ def test_a_restart_of_an_unusable_migrated_file_is_refused_before_the_stop(env, 
     assert calls == []
 
 
+@pytest.mark.parametrize("value, mode, way_out", [("short", 0o600, "remove the file"), ("A" * 64, 0o644, "chmod 600")])
+def test_a_restart_with_an_unusable_login_secret_is_refused_before_the_stop(env, monkeypatch, value, mode, way_out):
+    """LHPC never replaces a login-signing secret that is there, so the start would fail on it with the node stopped."""
+    from lhpc.core import instances
+    svc, helper = env
+    _secret(svc, mi.REPEATER_IDENTITY_FILENAME, KEY)
+    assert svc.save_config(mm.STACK_ID, {"file_mode": "repeater", "file_repeater_name": "Relay"}).ok
+    svc._invalidate_config()
+    ops.ensure(svc, None, "10", inst=None)
+    r2 = instances.copy_of(svc, mm.STACK_ID, "r2")[0]
+    secret = mi.secret_path(svc._paths, mi.REPEATER_JWT_FILENAME, "r2")
+    _secret(svc, mi.REPEATER_JWT_FILENAME, value, rid="r2")
+    secret.chmod(mode)
+    calls = _restart_without_processes(monkeypatch, svc)
+    res = svc.restart(mm.STACK_ID, apply=True, inst=r2)
+    said = " ".join([res.summary, *res.details])
+    assert not res.ok and calls == [], said
+    assert str(secret) in said and way_out in said, said
+    secret.unlink()                                                          # the way out: a missing one is made again
+    assert svc.restart(mm.STACK_ID, apply=True, inst=r2).ok
+    assert calls == [("stop", mm.STACK_ID), ("start", mm.STACK_ID)]
+
+
+def test_an_unusable_login_secret_does_not_hold_up_a_chat_restart(env, monkeypatch):
+    """Without the repeater nothing reads the login-signing secret."""
+    from lhpc.core import instances
+    svc, helper = env
+    assert svc.save_config(mm.STACK_ID, {"file_mode": "chat", "file_node_name": "Chat"}).ok
+    svc._invalidate_config()
+    _secret(svc, mi.REPEATER_JWT_FILENAME, "short", rid="r2")
+    calls = _restart_without_processes(monkeypatch, svc)
+    res = svc.restart(mm.STACK_ID, apply=True, inst=instances.copy_of(svc, mm.STACK_ID, "r2")[0])
+    assert res.ok and calls == [("stop", mm.STACK_ID), ("start", mm.STACK_ID)], res.summary
+
+
 def test_a_nested_repeater_start_without_the_restarts_step_is_refused(env, monkeypatch):
     """The second reader's F2 (v18): only a restart that ran its openHop-file step before the guard may
     start the repeater under the guard; any other nested start fails closed."""

@@ -86,6 +86,8 @@ Breaking release!
   too, stay. A daemon started anew gets the last ones it read while the radio was READY
 - openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
   separate password file); "Open it logged in" on its Web Proxies panel opens the dashboard without the password
+- A restart of a MeshCore repeater whose login-signing secret is unusable, for example readable by others, is refused and
+  the node keeps running; before, it stopped and did not start again
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends
