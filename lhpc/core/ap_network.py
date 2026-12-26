@@ -303,9 +303,18 @@ def ssid(svc) -> str:
     return (svc._nm_split(out.strip())[0] if rc == 0 else "") or socket.gethostname()      # nmcli escapes ":"
 
 
+def _lets_a_device_in(n: ipaddress.IPv4Network, own: ipaddress.IPv4Interface) -> bool:
+    """Whether the range `n` holds an address of a device in the network of `own`, the box's address there: the box is none,
+    and a network's first and last address belong to nobody."""
+    net = own.network
+    none = {own.ip, *((net.network_address, net.broadcast_address) if net.prefixlen < 31 else ())}
+    both = n if n.subnet_of(net) else net
+    return net.overlaps(n) and both.num_addresses > sum(a in both for a in none)
+
+
 def console_open_to(svc, address: str, *, any_device: bool = False) -> bool:
     """Whether the console, as nginx was last proven to run it, answers the whole network of this address of the box, or
-    with `any_device` at least one device there; the box itself is none."""
+    with `any_device` at least one device there."""
     own = ipaddress.ip_interface(address)
     try:
         ran = webserver.read_applied(svc._paths)["console"]
@@ -313,7 +322,7 @@ def console_open_to(svc, address: str, *, any_device: bool = False) -> bool:
     except (KeyError, TypeError, ValueError):       # not known, or bound to a name
         return False
     return (bind.is_unspecified or bind == own.ip) and any(
-        n.version == 4 and (own.network.overlaps(n) and n != ipaddress.ip_network(own.ip) if any_device else own.network.subnet_of(n))
+        n.version == 4 and (_lets_a_device_in(n, own) if any_device else own.network.subnet_of(n))
         for n in allowed)
 
 

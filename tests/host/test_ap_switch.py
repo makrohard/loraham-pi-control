@@ -849,11 +849,14 @@ def test_the_question_counts_the_range_of_the_card_that_is_not_picked(two, ask):
     assert said[STICK]["warns"]
 
 
-@pytest.mark.parametrize("lets_in, warns", [("192.168.7.2/32", True), ("192.168.7.9/32", False)], ids=["the box itself", "a laptop"])
-def test_the_boxs_own_address_in_the_consoles_list_lets_no_device_in(pc, lets_in, warns):
+@pytest.mark.parametrize("own, lets_in, warns", [
+    ("192.168.7.2/24", "192.168.7.2/32", True), ("192.168.7.2/24", "192.168.7.0/32", True), ("192.168.7.2/24", "192.168.7.255/32", True),
+    ("192.168.7.2/24", "192.168.7.9/32", False), ("192.168.7.2/24", "192.168.7.2/31", False), ("10.9.0.0/31", "10.9.0.0/31", False)],
+    ids=["the box itself", "the network's address", "its broadcast address", "a laptop", "the box and a laptop", "a network of two"])
+def test_an_address_that_no_other_device_has_lets_none_in(pc, own, lets_in, warns):
     svc, nm, _ = pc
     _made(svc, nm)
-    nm.cable = "192.168.7.2/24"
+    nm.cable = own
     _console(svc, "10.42.0.0/24", lets_in)
     _fresh(svc)
     assert bool(_loses_the_box(svc)) is warns
