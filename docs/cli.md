@@ -181,7 +181,8 @@ lhpc pin <part> --clear        # no pin: the lane manual installs Known working
 - A commit or version that changes is looked up before it is saved (network). Not there, or no answer: nothing is saved,
   exit 1.
 - A pin changes nothing on the box until the next install or update on the lane Manual: with `--source manual`, or a plain
-  `lhpc update` of what is on Manual already. The answer names the command.
+  `lhpc update` of what is on Manual already. The answer names the command. MeshCom's firmware is part of the build of the
+  QEMU node: with that on Manual, a plain `lhpc build` takes the pin too.
 
 ---
 

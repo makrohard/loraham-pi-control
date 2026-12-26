@@ -247,7 +247,7 @@ A pin (`[pins]` in `local.toml`) is one full commit sha per repository, of any b
 field for it beside the address, in Install › **Repositories** of the app. A save that brings a new pin, or a new address for
 one, looks the commit up there first: when it is not there, or there is no answer, nothing is saved. A saved pin changes
 nothing on the box until an install or update on the lane `manual`, the only lane that reads it, and an LHPC update leaves
-it as it is.
+it as it is. The pin of MeshCom's firmware also takes effect with a plain build of its QEMU node, when that is on Manual.
 
 lhpc tests the pins of the manifest together; whether your commit works with the other parts is for you to try. The way
 back is another lane. At MeshChat and MeshCore's web page the commit changes the program behind the page; the page itself
