@@ -132,6 +132,16 @@ def test_mode_transitions_add_and_remove_only_the_chat_node():
     assert [c["name"] for c in back] == ["Mine", "Chat 1"]
 
 
+def test_the_chat_nodes_own_settings_go_with_it_in_a_pure_repeater():
+    """As docs/openhop-on-lhpc.md says; a user's companion keeps its settings."""
+    conf = rep.apply_overlay(_user_file(), _cfg())
+    for c in conf["identities"]["companions"]:
+        c.setdefault("settings", {})["max_contacts"] = 500
+    alone = rep.apply_overlay(conf, _cfg(mode="repeater", key="", chat_node_id=rep.ofile.key_id(SEED)))
+    mine, chat = rep.apply_overlay(alone, _cfg())["identities"]["companions"]
+    assert mine["settings"]["max_contacts"] == 500 and "max_contacts" not in chat["settings"]
+
+
 @pytest.mark.parametrize("change, match", [
     ({"node_name": ""}, "node_name in openHop.s file is empty"),
     ({"identity_key": "ab" * 32}, "not valid key material"),
