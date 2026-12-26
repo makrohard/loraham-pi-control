@@ -119,8 +119,8 @@ def _ap_card(svc, rows: list) -> str:
     """The card of the box's access point: `lhpc-ap` names its own (when it names none, the one it runs on, else the first; ""
     when NetworkManager does not say and the box has more than one). The panel's takes the best one there is: a card that
     can be one and carries no network, then the one its profile names."""
-    name = svc._ap_profile()
-    own = _profile_card(svc, name) if name else ""
+    name, _read, uuid = ap_known(svc)
+    own = _profile_card(svc, uuid if name == svc.HOTSPOT_PROFILE else name) if name else ""
     if name == svc.AP_PROFILE:
         if own is None:
             return "" if len(cards(svc)) > 1 else first_card(svc)

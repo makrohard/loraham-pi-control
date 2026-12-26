@@ -250,13 +250,13 @@ def _switch(svc) -> tuple[str, str] | str | None:
     """`switched_on`, but "" while NetworkManager gives no answer."""
     if not svc._nm_installed():
         return None
-    listed, profiles = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2], {c["name"]: c for c in svc._nm_connections()}
+    listed, profiles = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2], svc._nm_connections()
     if listed[0] != 0 or not profiles:
         return ""
-    name = next((n for n in (svc.AP_PROFILE, svc.HOTSPOT_PROFILE) if n in profiles), "")
+    name = (ap := net_devices.ap_profile(svc, profiles)).get("name", "")
     act = svc._nm_active(listed, timeout=READ_S) if name else {}
     runs = act.get("name") == name
-    if not name or not (runs or profiles[name]["autoconnect"] or name == svc.AP_PROFILE):
+    if not name or not (runs or ap["autoconnect"] or name == svc.AP_PROFILE):
         return None
     if (stored := profile(svc)) is None:
         return ""

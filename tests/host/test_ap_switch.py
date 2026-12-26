@@ -698,6 +698,35 @@ def test_the_access_points_address_never_goes_to_a_cable_connection_of_its_name(
     assert nm.profiles[CLUB] == cable and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.43.0.1/24"
 
 
+def test_the_card_of_the_access_point_is_taken_beside_a_cable_connection_of_its_name(two):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where, svc._net_cap_cache = STICK, {CARD: "", STICK: ""}, None
+    _with_a_cable_of_its_name(nm)
+    assert _again(svc).ok and _helper(svc)["ok"]
+    assert nm.where == {CARD: "", STICK: HOTSPOT} and nm.profiles[HOTSPOT]["connection.interface-name"] == STICK
+
+
+@pytest.mark.parametrize("on, theirs", [("yes", "no"), ("no", "yes")], ids=["waiting", "off"])
+def test_the_recommended_firewall_settings_do_not_go_by_a_cable_connection_of_its_name(pc, on, theirs):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _with_a_cable_of_its_name(nm)
+    nm.profiles[CLUB] = {**nm.profiles.pop(CLUB), AUTO: theirs}              # listed after the access point
+    nm.profiles[HOTSPOT][AUTO], nm.on, svc._net_cap_cache = on, HOME, None
+    assert svc.firewall_configure(ap_enabled=on == "no", ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    assert svc.firewall_configure(recommended=True).ok and _rules(svc) == (on == "yes", CARD, "10.42.0.0/24")
+
+
+def test_the_firewalls_warning_is_about_the_access_point_not_a_cable_connection_of_its_name(pc, monkeypatch):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    _with_a_cable_of_its_name(nm)
+    svc._net_cap_cache = None
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    assert svc.ap_firewall_gap()["interface"] == CARD
+
+
 def test_the_access_point_is_read_while_another_request_forgets_the_list(pc, monkeypatch):
     """The page's requests share what was read last. Here it is gone again after each look at it."""
     svc, nm, _ = pc

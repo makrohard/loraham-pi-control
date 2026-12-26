@@ -155,7 +155,7 @@ class NetworkOpsMixin:
         if state == "present" and (self._fw_applied_candidate() or {}).get("off"):
             return None                             # switched off: nothing is dropped
         rc, out, _err = self._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
-                                     "connection", "show", name])
+                                     "connection", "show", ap_network._key(self)])
         if rc == 10:                                # nmcli: no such connection — the profile is gone
             return None
         if rc != 0:
@@ -326,7 +326,7 @@ class NetworkOpsMixin:
         view["active"] = act
         view["ap_ssid"] = ""
         if name:
-            rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", name])
+            rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", ap_network._key(self)])
             view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
         conns = (told := net_devices.connections(self)) or []
         view["read"] = view["read"] and listed[0] == 0 and told is not None
