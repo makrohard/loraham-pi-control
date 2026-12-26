@@ -700,7 +700,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     if not refused and None in (act := active(svc), before := active(svc, only=iface)):
         refused = unread_refusal().summary
     if refused:
-        up, outcome["error"] = False, f"{refused} — the AP was not started"
+        up, outcome["error"] = None, f"{refused} — the AP was not started"
     else:
         up = _start(svc, uuid, approved, outcome, pwfile, *read, act, was)
     if up:

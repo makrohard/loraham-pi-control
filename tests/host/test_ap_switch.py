@@ -4671,3 +4671,22 @@ def test_the_boxs_own_access_point_that_names_no_card_starts_on_the_one_there_is
     nm.profiles[HOTSPOT]["connection.interface-name"], nm.on = "", HOME
     assert _fresh(svc)["card"] == CARD and svc.network_ap_now(apply=True, allow_console=False).ok
     assert _helper(svc)["ok"] and nm.did("up") == [["connection", "up", HOTSPOT, "ifname", CARD]]
+
+
+def test_a_start_that_is_refused_leaves_the_wifi_alone(pc, monkeypatch):
+    """Nothing was ended, so nothing is joined again, also when NetworkManager does not answer that question either."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOTSPOT][AUTO], nm.on = "no", HOME
+    assert svc.network_ap_now(apply=True, allow_console=False).ok
+    run, silent, asked = svc._system.runner.run, [], []
+    monkeypatch.setattr(ap_network, "_refusal_now", lambda *_a: silent.append(True))
+
+    def quiet(argv, timeout=None, **kw):
+        if argv[-1] == "--active" and silent:
+            asked.append(1)
+            return run(argv, timeout, **kw) if len(asked) == 2 else nm._res(8, "")
+        return run(argv, timeout, **kw)
+    svc._system.runner.run = quiet
+    out = _helper(svc)
+    assert not out["ok"] and nm.did("up") == [] and "HomeWiFi" not in out["error"], out["error"]
