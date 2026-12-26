@@ -16,7 +16,7 @@
   another one, and the join failed
 - A known Wi-Fi that gives the box no IPv4 address no longer keeps it there, out of reach, while its access point is
   switched on: the box is back as after any failed join, and within a few minutes also after a restart
-- After a failed join LHPC takes the box back to what it was on: its access point, or the Wi-Fi, also one without
+- After a failed join LHPC tries to take the box back to what it was on: its access point, or the Wi-Fi, also one without
   **Auto-join** and while an access point waits; before, that box ended on its access point. When that fails, the message says so
 - A Wi-Fi called `lhpc-ap` or `lhpc-hotspot` can be joined; before, the box took it for its own access point
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
@@ -26,7 +26,7 @@
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
   Only what you had opened before opens; what has no certificate login (`no-auth`) is named first
 - When LHPC cannot be opened to a network you join with that tick, or to the access point you start with it, that fails, and
-  LHPC takes the box back in the same way; before, it stayed where nobody can open LHPC
+  LHPC tries to take the box back in the same way, if it was on a network; before, it stayed where nobody can open LHPC
 - Home says in red when others in a network the box is in can open LHPC or a stack page without a login, also in a
   foreign network with the same addresses as yours
 - LHPC names what stays open or opens again: after **Forget**, **Remove access point** and `lhpc webserver

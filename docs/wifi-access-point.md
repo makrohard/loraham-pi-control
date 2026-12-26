@@ -60,10 +60,10 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   changes the ruleset: LHPC applies it itself, or the panel shows the sudo command that it needs; with the AP rules on no
   command is needed. A ticked join is refused *before* the box leaves its network when an unverified firewall would block
   the console there, or while an install runs. When LHPC is not open there after the join, because the Apply fails or that
-  command is still needed, the join ends like any failed one: LHPC takes the box back to what it was on, the Wi-Fi or
-  its AP, and the panel says why. When it cannot go back, or was on nothing, it goes to its AP when that is switched on,
-  else it stays in the new network. A box that was in that network before stays, too. **Start it now** with its tick goes back
-  to the Wi-Fi in the same way.
+  command is still needed, the join ends like any failed one: LHPC tries to take the box back to what it was on, the Wi-Fi
+  or its AP, and the panel says why and what came of it. When it cannot go back, or was on nothing, LHPC frees the card for its
+  AP when that is switched on, else the box stays in the new network. A box that was in that network before stays, too.
+  **Start it now** with its tick goes back to the Wi-Fi in the same way.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.
