@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -177,6 +178,64 @@ def test_a_lost_terminal_asks_an_apply_run_to_cancel_and_lets_it_report(tmp_path
     finally:
         run.kill()
         run.wait()
+
+
+def _in_a_terminal_that_is_lost(child, *args):
+    """The exit code of `child`, run as the leader of a real terminal's session with the command line's hang-up handler
+    set; the terminal is closed at its word "ready"."""
+    start = """if True:
+        import fcntl, signal, sys, termios
+        from lhpc.adapters.cli import main
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)        # ignored when the tests run under nohup
+        main._hang_up_as_ctrl_c()
+    """
+    terminal, tty = os.openpty()
+    run = subprocess.Popen([sys.executable, "-c", start + child, *args], stdin=tty, stdout=tty, stderr=tty,
+                           start_new_session=True)
+    os.close(tty)
+    try:
+        with open(terminal, "rb", buffering=0) as seen:     # its end closes the terminal, as the SSH server does
+            said = b""
+            while b"ready" not in said:
+                assert select.select([seen], [], [], 30)[0], said
+                said += seen.read(100)
+        return run.wait(timeout=30)
+    finally:
+        run.kill()
+        run.wait()
+
+
+@pytest.mark.parametrize("ctrl_c, step, ends", [(False, 3, 3), (True, 0, 130)], ids=["failed step", "after Ctrl-C"])
+def test_a_terminal_lost_during_the_package_steps_does_not_break_what_comes_after_them(tmp_path, ctrl_c, step, ends):
+    # The hang-up is held back there; how the update ended is still said, to a terminal that is gone.
+    child = """
+        import os
+        from lhpc.core import selfupdate
+        from lhpc.core.probes.backends import CommandResult
+        end, ctrl_c, step = sys.argv[1], sys.argv[2] == "True", int(sys.argv[3])
+        came, note = os.pipe()
+        os.set_blocking(note, False)
+        class Steps:
+            def run(self, argv, timeout):
+                if ctrl_c:
+                    signal.raise_signal(signal.SIGINT)
+                signal.set_wakeup_fd(note)
+                print("ready", flush=True)
+                os.read(came, 1)                            # the hang-up has arrived
+                return CommandResult(step, "", "")
+        selfupdate.venv_sync_argvs = lambda python, root: [["pip"]]
+        try:
+            rc = selfupdate.venv_sync(Steps(), sys.executable, ".", 60.0).returncode
+        except KeyboardInterrupt:
+            rc = 130
+        print("how it ended", flush=True)
+        print("how it ended", file=sys.stderr, flush=True)
+        open(end, "w").write("said")
+        sys.exit(rc)
+    """
+    end = tmp_path / "end"
+    assert _in_a_terminal_that_is_lost(child, str(end), str(ctrl_c), str(step)) == ends and end.read_text() == "said"
 
 
 def test_help_topic(capsys):

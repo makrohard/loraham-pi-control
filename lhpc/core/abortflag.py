@@ -1,6 +1,19 @@
-"""Signal-safe cooperative-abort flag shared by every detached-driver feature (HMAC apply, auto-install)."""
+"""What a signal handler may do here: `AbortFlag`, the cooperative-abort flag shared by every detached-driver feature
+(HMAC apply, auto-install), and `leave_lost_terminal`."""
 
 from __future__ import annotations
+
+import os
+import stat
+
+
+def leave_lost_terminal() -> None:
+    """After a hang-up: stdout and stderr, when they are the lost terminal, go to /dev/null. Each print there would fail
+    and could break off what still has to run."""
+    null = os.open(os.devnull, os.O_WRONLY)
+    for fd in (1, 2):
+        if stat.S_ISCHR(os.fstat(fd).st_mode) and not os.isatty(fd):
+            os.dup2(null, fd)
 
 
 class AbortFlag:

@@ -18,11 +18,10 @@ import ipaddress
 import os
 import shlex
 import signal
-import stat
 import sys
 import threading
 
-from lhpc.core import commands, known_bands, manual_pin, source_registry
+from lhpc.core import abortflag, commands, known_bands, manual_pin, source_registry
 from lhpc.core.services import ActionResult, ControllerService
 from lhpc.version import __version__
 
@@ -1446,11 +1445,7 @@ def _hang_up_as_ctrl_c() -> None:
     def hang_up(signum, frame):
         # The shell and the kernel each send one: the second could break off the clean-up that the first one starts.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        # So could a print: each one to the lost terminal fails.
-        null = os.open(os.devnull, os.O_WRONLY)
-        for fd in (1, 2):
-            if stat.S_ISCHR(os.fstat(fd).st_mode) and not os.isatty(fd):
-                os.dup2(null, fd)
+        abortflag.leave_lost_terminal()                      # so could a print
         ctrl_c = signal.getsignal(signal.SIGINT)
         (ctrl_c if callable(ctrl_c) else signal.default_int_handler)(signum, frame)
 
