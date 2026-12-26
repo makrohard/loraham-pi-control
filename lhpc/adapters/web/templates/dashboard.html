@@ -22,7 +22,10 @@
                     {%- if conn %}
                     <div class="cconnect"><ul class="steps"><li>Open the web GUI</li><li>First visit: <b>Get started</b> → <b>Wi-Fi (HTTP)</b>. Later: <b>Add connection</b> → <b>HTTP</b></li>
                       <li>Enter IP:PORT from the box below, with <b>Use HTTPS</b> {{ 'on' if ns.href.startswith('https:') else 'off' }}</li><li><b>Connect</b>, or <b>Save connection</b></li></ul>
-                      {{ cmdbox('conn-' ~ key ~ '-' ~ s.id ~ '-' ~ c.id, ns.href | replace('https://', '') | replace('http://', '') | trim('/')) }}</div>
+                      {{ cmdbox('conn-' ~ key ~ '-' ~ s.id ~ '-' ~ c.id, ns.href | replace('https://', '') | replace('http://', '') | trim('/')) }}
+                      {%- if not conn[0].proxy_scope %}
+                      <p class="muted">This web GUI loses your messages at a reload; the page behind LHPC's web server keeps them, on https.</p>
+                      {%- endif %}</div>
                     {%- endif %}
                     {{ extra }}
                     {%- if act | trim %}<div class="cact">{{ act }}</div>{% endif %}</details></li>{% endmacro %}

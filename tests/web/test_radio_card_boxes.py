@@ -93,6 +93,7 @@ def test_meshtastics_web_gui_sits_on_the_web_client_box_with_the_steps_and_the_a
     assert len(steps) == 4 and "Get started" in steps[1] and "Add connection" in steps[1] and steps[2].endswith("Use HTTPS on")
     (pre,) = client.find("pre", class_="next")
     assert pre.text.strip() == f"127.0.0.1:{MT_WEB}"
+    assert "loses your messages" in client.text and "web server keeps them" in client.text   # meshtasticd's own page
 
 
 def test_a_page_on_plain_http_says_use_https_off(tmp_path, web):
@@ -102,6 +103,7 @@ def test_a_page_on_plain_http_says_use_https_off(tmp_path, web):
     client = _box(_block(_home(web, svc), "meshtastic@r1"), "Meshtastic web client")
     assert [a["href"] for a in _head(client).find("a", class_="webpill")] == ["http://127.0.0.1:8470/"]
     assert client.within(client.find("ul", class_="steps")[0]).find("li")[2].text.endswith("Use HTTPS off")
+    assert "loses your messages" not in client.text                                         # LHPC's web server serves it
 
 
 def test_the_web_client_box_with_its_steps_shows_no_version(tmp_path, web):

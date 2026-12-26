@@ -144,6 +144,7 @@ out["reset_says"] = [bridge.reset_state()]
 svc = bridge._svc
 out["reset"] = [listening(8443), listening(9000), svc.config().operator.callsign, firewall(), svc.hardware_setup()]
 out["reset_starts"] = [svc.start(s, apply=True, band=b).ok for s, b in (("meshtastic", "433"), ("meshcore", "868"))]
+out["client_home"] = json.loads(bridge.handle("GET", "/"))["body"]
 out["reset_certs"] = [svc.webserver_cert_list().data["certs"], svc._radio_sets, svc.webserver_cert_issue("phone", "a-demo-passphrase").ok]
 # Two steps of the next Reset's set-up fail, one with an exception, one with its result: the page is told, the demo runs on.
 for call, fails in (("set_hardware_setup", {"side_effect": OSError("disk full")}),
@@ -258,6 +259,8 @@ def test_install_stacks_installs_the_selected_stacks_only(box):
 def test_reset_sets_the_box_up_again(box):
     assert box["reset"] == ["exposed", "absent", "DL0DEM", ["active", "secure-default", True], "loraham"]
     assert box["reset_starts"] == [True, True]       # both node names are there again
+    steps, = htmlq.parse(box["client_home"]).find("div", class_="cconnect")               # Meshtastic's web client
+    assert "loses your messages" in steps.text
     assert box["reset_certs"] == [[], {}, True]      # a certificate of the same name can be issued again
 
 
