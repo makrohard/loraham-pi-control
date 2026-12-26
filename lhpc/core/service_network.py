@@ -878,7 +878,7 @@ class NetworkOpsMixin:
                     or not target["type"].startswith("802-11-wireless"):
                 return ActionResult(False, "no forgettable Wi-Fi network with that id (the AP profile is never removable)")
             if (ask or warned is not None) and (asked := ap_switch.forget_question(self, target["name"], uuid)) \
-                    and (ask or ap_switch.warns_anew(asked.details, warned)):
+                    and (ask or not asked.ok or ap_switch.warns_anew(asked.details, warned)):
                 return asked
             rc, _out, cerr = self._nmcli(["connection", "delete", uuid])
             self._net_view_invalidate()

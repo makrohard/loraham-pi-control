@@ -878,9 +878,26 @@ def test_off_and_auto_join_off_at_once_leave_a_way_in(pc, monkeypatch):
     assert not other[0].ok and "another network operation" in other[0].summary and nm.profiles[HOME][AUTO] == "yes"
 
 
+def test_the_page_asks_when_the_access_point_starts_just_before_off(pc, web, csrf, monkeypatch):
+    """It waited, and nothing was to be asked; now it runs, and is the only way to the box."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, real = HOME, svc.network_ap_off
+    _fresh(svc)
+
+    def then_it_runs(**kw):
+        res = real(**kw)
+        nm.on = HOTSPOT
+        return res
+    monkeypatch.setattr(svc, "network_ap_off", then_it_runs)
+    c = web(service_factory=lambda: svc)
+    page, sent = _question(c, {"_csrf": csrf(c)}, "/network/ap-off")
+    assert "the only way to this box" in sent["shown_warning"] and not svc._net_pending_path().exists()
+
+
 @pytest.mark.parametrize("remove", [False, True], ids=["off", "remove"])
-def test_a_yes_goes_on_while_networkmanager_does_not_say_what_is_on(two, remove):
-    """The question that it would ask then has lost the red warning about the access point."""
+def test_a_yes_waits_while_networkmanager_does_not_say_what_is_on(two, remove):
+    """Neither the question that was answered nor a new one would say what the box loses."""
     svc, nm, _ = two
     _made(svc, nm)
     nm.profiles[HOME][AUTO], nm.where = "no", {CARD: HOME, STICK: HOTSPOT}
@@ -891,7 +908,16 @@ def test_a_yes_goes_on_while_networkmanager_does_not_say_what_is_on(two, remove)
     nm.mute = {"active"}
     svc._net_view_invalidate()
     res = svc.network_ap_off(remove=remove, apply=True, warned=shown)
-    assert res.ok and "NOW" in res.summary and svc._net_pending_path().exists()
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"} and not svc._net_pending_path().exists()
+    assert svc.network_ap_off(remove=remove, apply=True).ok                # --yes: whatever it warns of
+
+
+def test_a_yes_to_forget_waits_while_networkmanager_does_not_say_what_is_on(pc):
+    svc, nm, _ = pc
+    shown = ap_switch.warnings(svc.network_forget(HOME, ask=True).details)
+    nm.mute = {"active"}
+    res = svc.network_forget(HOME, warned=shown)
+    assert shown and not res.ok and res.data == {"reason": "wifi-state-unread"} and HOME in nm.profiles
 
 
 def test_off_goes_on_when_nothing_is_left_to_warn_of(pc):

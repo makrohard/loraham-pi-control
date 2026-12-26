@@ -480,12 +480,12 @@ def switch_off(svc, *, remove: bool, apply: bool, warned: str | None = None) -> 
     with stack:                                             # also the question, see wifi_profiles.set_autojoin
         svc._net_view_invalidate()
         view = svc.network_view()
-        if not ((view["read"] and view["ap"]) or apply):    # the question would warn of nothing
+        if not (view["read"] and (view["ap"] or apply)) and not (apply and warned is None):      # it would warn of nothing
             return ap_network.unread_refusal("remove the access point" if remove else "switch the access point off")
         on = view["mode"] == "ap"
         if view["read"] and not (on or view["ap_auto"] or view["ap_gone"] or remove):
             return ActionResult(True, "The access point is off already", data={"done": True})
-        if not apply or (view["read"] and warned is not None):
+        if not apply or warned is not None:
             asked = _off_question(svc, view, remove, on)
             if not apply or asked.data["warns"] not in ("", warned):
                 return asked
