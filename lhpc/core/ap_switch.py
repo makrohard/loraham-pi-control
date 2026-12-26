@@ -337,15 +337,20 @@ def only_until_lost(view: dict) -> str:
 
 
 def after_restart(svc) -> str:
-    """The warning before Reboot: `only_until_lost`, unless the access point starts then; for a box on Wi-Fi also that
-    NetworkManager does not tell."""
+    """The warning before Reboot. While the access point runs: the networks that come before it after the restart, or that
+    its switch is off. Else `only_until_lost`, unless it starts then; for a box on Wi-Fi also that NetworkManager does not tell."""
     svc._net_view_invalidate()                              # a cable may have been pulled since the question
     view = svc.network_view()
+    alone = {c["name"] for c in joins(view, logged_in=True)} - {c["name"] for c in joins(view)}      # not before somebody logs in
+    if first := " or ".join(c["name"] for c in view["looks"] if c["name"] not in alone):
+        return (f"after the restart the box joins {first} if it is in range, and the access point does not start: the "
+                "console answers there only if its settings let that network in")
     if view["ap_auto"]:
         return ""
     if not view["read"] and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
         return NOT_TOLD
-    return only_until_lost(view)
+    off = view["read"] and view["mode"] == "ap" and not _back_after_restart(view)
+    return only_until_lost(view) or ("the access point does not start after the restart: its switch is off" if off else "")
 
 
 def no_way_in(view: dict, goes: str) -> str:
@@ -519,8 +524,9 @@ def _off_question(svc, view: dict, remove: bool, on: bool) -> ActionResult:
                        "console and of the stack pages (a wider entry stays, and so does its own while another connection of "
                        "the box is in that network; an address range it had before stays too: take that out by hand), and the firewall's AP rules for it are switched off")
     else:
-        details.append("  [note] it is on again after a restart" + (
-                       "" if _back_after_restart(view) else " if its Wi-Fi card can be used then") if view["home"] else
+        details.append("  [note] it is on again after a restart if " + (
+                       "" if _back_after_restart(view) else "its Wi-Fi card can be used then and ")
+                       + "no network with Auto-join can be joined" if view["home"] else
                        "  [note] it stays off until you switch it on again, also after a restart, and so do the firewall's AP rules")
     return ActionResult(True, "Remove the access point?" if remove else "Switch the access point off?", details=details,
                         data={"runs": on, "warns": " ".join(filter(None, (warn, gone)))})

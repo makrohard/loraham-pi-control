@@ -2305,6 +2305,45 @@ def test_a_yes_does_not_count_when_the_way_back_that_was_named_is_gone(pc, asks)
     assert asks == "reboot" or (svc.network_forget(HOME, warned=shown).data.get("ask") and HOME in nm.profiles)
 
 
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+@pytest.mark.parametrize("change, switch, on, warns", [
+    ({}, "yes", HOTSPOT, True), ({}, "no", HOTSPOT, True), ({AUTO: "no"}, "yes", HOTSPOT, False), ({}, "yes", HOME, False),
+    ({"connection.permissions": "user:anna:"}, "yes", HOTSPOT, False)],
+    ids=["Auto-join", "switched off while it runs", "no Auto-join", "joined already", "only with a login"])
+def test_reboot_on_the_access_point_names_the_network_that_takes_its_place(pc, home, change, switch, on, warns):
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    nm.profiles[HOME] |= {AUTO: "yes", **change}
+    nm.profiles[HOTSPOT][AUTO], nm.on = switch, on
+    _fresh(svc)
+    asked = svc.power_action("reboot")
+    assert bool(_red(asked)) is warns and ("HomeWiFi" in _red(asked) and "access point does not start" in _red(asked)) is warns
+    assert any("Wi-Fi AP" in line and ("re-join" in line) is not warns for line in asked.details)
+
+
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+def test_reboot_says_that_a_running_access_point_with_its_switch_off_does_not_come_back(pc, home):
+    """No network joins by itself. The box's own `lhpc-ap` is on again after a restart, also after Off."""
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.profiles[HOTSPOT][AUTO], nm.on = "no", "no", HOTSPOT
+    _fresh(svc)
+    asked = svc.power_action("reboot")
+    assert ("its switch is off" in _red(asked)) is not home and any("re-join" in line for line in asked.details) is home
+
+
+def test_reboot_names_no_network_that_the_other_card_joins(two):
+    """With a card for each, both run after the restart; a network bound to the access point's card takes its place."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.where = "yes", {CARD: HOTSPOT, STICK: ""}
+    nm.profiles[HOTSPOT]["connection.interface-name"] = CARD
+    for card, warns in (("", False), (STICK, False), (CARD, True)):
+        nm.profiles[HOME]["connection.interface-name"] = card
+        _fresh(svc)
+        assert any("[warn]" in line and "HomeWiFi" in line for line in svc.power_action("reboot").details) is warns, card
+
+
 def test_a_cable_pulled_while_the_reboot_question_stands_brings_its_warning(pc):
     """The yes comes within the seconds for which the panel keeps its view of the network."""
     svc, nm, _ = pc
@@ -2758,6 +2797,7 @@ def test_off_and_the_page_say_when_the_boxs_own_access_point_is_on_again(two, we
     _fresh(svc)
     page = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).text.split())
     assert "On again after the next restart" in page and ("next restart if its Wi-Fi card can be used then" in page) is not there
+    assert all("no network with Auto-join can be joined" in text for text in (said, page))
 
 
 @pytest.mark.parametrize("auto, active, says", [("yes", False, "unless Club is in range"), ("yes", True, ""),
