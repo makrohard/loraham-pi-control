@@ -696,12 +696,13 @@ def says_was(rec: dict, own: bool) -> bool:
 
 
 def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: dict | None = None,
-          own: bool = True) -> int:
+          own: bool = True, opened=lambda: True) -> int:
     """The detached helper's AP start (`_start`). Nothing of it is stored before the AP runs (`ap_fallback.arm`). One that fails
     removes the profile it was `made` for, or puts back what the profile `was` before `bind`, and the box is on its usual Wi-Fi again
     (`join_again`); while NetworkManager does not say which one that is, nothing is started. The firewall's AP rules, saved before
     the start, go off with it unless its switch is on; those of `lhpc-ap` (not `own`) stay, it is back after a restart.
-    `approved`: the subnet the gate let go on, from the pending record."""
+    `approved`: the subnet the gate let go on, from the pending record. `opened` opens LHPC to the AP when that was ticked: a start
+    after which it is not open there has failed, too, when it ended a Wi-Fi."""
     read, was, act, before = profile(svc), was or {}, None, None
     iface, refused = (read or ("", ""))[0], "" if read else "the AP profile could not be read"
     if not refused and (now := _refusal_now(svc, approved)) is not None:
@@ -712,6 +713,9 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
         up, outcome["error"] = None, f"{refused} — the AP was not started"
     else:
         up = _start(svc, uuid, approved, outcome, pwfile, *read, act, was)
+        if up and not opened() and before.get("uuid", uuid) != uuid:
+            up = outcome["ok"] = False
+            outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}"
     if up:
         svc._safe_unlink(unfinished(svc))
         ap_fallback.in_use(svc)
@@ -723,7 +727,8 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     elif not (refused and read and iface == was["card"]):                  # else nothing was changed, also not by `bind`
         outcome["error"] += put_back(svc, uuid, was, own)
     if own:
-        outcome["error"] += rules_off_again(svc, iface, off=made)
+        outcome["error"] += rules_off_again(svc, iface, off=made or (
+            up is False and not was["armed"] and act.get("uuid") != uuid))      # it can run until `join_again`
     if up is not None:
         outcome["error"] += join_again(svc, uuid, before or {})
     return 1

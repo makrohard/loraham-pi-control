@@ -578,6 +578,17 @@ def test_the_running_access_point_says_when_the_box_looks(panel, over, says):
     assert says in text and sum(t in text for t in ("every 10 minutes", "does not look", "No known network", "The other Wi-Fi")) == 1
 
 
+@pytest.mark.parametrize("op", ["connect", "ap"])
+@pytest.mark.parametrize("console", ["pending", "applied", "error"])
+def test_a_box_that_went_back_for_the_firewall_shows_the_command_until_it_was_run(panel, op, console):
+    """`applied`: the watch has completed the Apply after the command, and the next try works."""
+    command = {"firewall_cmd": "sudo bash /rt/firewall-apply.sh"} if console == "pending" else {}
+    seg = panel(_view(devices=[_row("wifi", "wlan0")], outcome={
+        "uuid": "U1", "op": op, "ok": False, "error": "LHPC could not be opened; the box is back on HomeWiFi", "console": console, **command}))
+    assert "the box is back on HomeWiFi" in seg.text
+    assert seg.present("network-fw-apply") is ("then try again" in seg.text) is (console == "pending")
+
+
 @pytest.mark.parametrize("outcome, says", [
     ({"ok": True, "op": "off"}, "Access point: switched off."),
     ({"ok": True, "op": "look", "ssid": "Club"}, "Last look: joined Club."),

@@ -55,13 +55,11 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
   opens what was opened to a network before, not only to single devices, and the page names it. Ticked, the helper adds
   the joined subnet to those Allowed CIDRs, and the joined address and names to the server certificate (re-issued;
   [clock gate](webserver.md#the-clock-gate)), then applies. With the managed firewall's AP rules **off**, the new CIDR
-  changes the ruleset: LHPC applies it itself, or the apply waits for the shown sudo command (over SSH, while its
-  [open port](firewall.md#open-ports) is on) and the watchdog then completes it, or, when other webserver settings await an
-  Apply, after you press Apply on the Webserver page; with the AP rules on it completes at once. A ticked join is
-  refused *before* the box leaves its network when an unverified firewall would block the console there, or while an
-  install runs. When LHPC cannot be opened there after the join, for example because the Apply fails, and the access point
-  is switched on, the join ends like any failed one: the box leaves that network, the AP or another network with
-  **Auto-join** is back, and the panel says why.
+  changes the ruleset: LHPC applies it itself, or the panel shows the sudo command that it needs; with the AP rules on no
+  command is needed. A ticked join is refused *before* the box leaves its network when an unverified firewall would block
+  the console there, or while an install runs. When LHPC is not open there after the join, because the Apply fails or that
+  command is still needed, the join ends like any failed one: the box leaves that network for its AP or the Wi-Fi it was
+  on, and the panel says why. A box that had neither stays. **Start it now** with its tick does the same.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.

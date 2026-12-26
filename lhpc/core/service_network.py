@@ -623,11 +623,9 @@ class NetworkOpsMixin:
         outcome: dict = {"ok": False, "op": op, "uuid": uuid, "console": "off"}
         try:
             if op == "ap":
-                rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
-                                      made=own and rec.get("made") is True, was=rec.get("was"), own=own)
-                if rc == 0 and allow_console:
-                    self._net_open_console(outcome, without_login, first=True, pages=pages)
-                return rc
+                return ap_network.start(
+                    self, uuid, rec.get("cidr"), outcome, pwfile, made=own and rec.get("made") is True, was=rec.get("was"), own=own,
+                    opened=lambda: not allow_console or self._net_open_console(outcome, without_login, first=True, pages=pages))
             if op == "console":                    # to an access point that was switched on without a start
                 outcome.update(ok=True, address=ap_network.set_address(self), cidr=ap_network.effective(self))
                 self._net_open_console(outcome, without_login, first=True, pages=pages)
@@ -681,9 +679,8 @@ class NetworkOpsMixin:
             except Exception:
                 pass
             outcome.update(open_network.open_there(self, cidr))
-            if allow_console:
-                self._net_open_console(outcome, without_login, pages=pages)
-            return ap_switch.end_join(self, uuid, made, back, was, act, outcome)
+            opened = not allow_console or self._net_open_console(outcome, without_login, pages=pages)
+            return ap_switch.end_join(self, uuid, made, back, was, act, opened, outcome)
         except Exception as exc:  # a detached helper must never die silently
             outcome["error"] = f"finalize failed: {exc}"
             return 1
@@ -700,10 +697,12 @@ class NetworkOpsMixin:
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
             _lockstack.close()
 
-    def _net_open_console(self, outcome: dict, without_login: list, first: bool = False, pages=None) -> None:
-        """Open LHPC to the network `outcome` names, and say there what came of it. `first`: see `open_network.counted`, `pages`: `let_in`."""
+    def _net_open_console(self, outcome: dict, without_login: list, first: bool = False, pages=None) -> bool:
+        """Open LHPC to the network `outcome` names, and say there what came of it. Whether it is open there now, or was
+        before. `first`: see `open_network.counted`, `pages`: `let_in`."""
         host, cidr = socket.gethostname(), outcome["cidr"]
         shut = open_network.closed(open_network.counted(self, first), cidr)
+        before = not shut and open_network.open_there(self, cidr).get("already", False)
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
                                                                extra_dns=names, without_login=without_login, first=first, pages=pages)
@@ -712,6 +711,7 @@ class NetworkOpsMixin:
         outcome["console_detail"] = msg
         if state == "pending" and pending_cmd:
             outcome["firewall_cmd"] = pending_cmd
+        return before or state == "applied"
 
     def _net_exposure(self, cfg, cidr: str, without_login: bool = False) -> tuple[list, list]:
         """(the console's allowed networks with `cidr` added, what forbids opening the console `cfg` to them). One that is

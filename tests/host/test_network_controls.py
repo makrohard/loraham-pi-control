@@ -389,7 +389,7 @@ def _finalize_svc(tmp_path, *, up_rc=0, way_back=True):
 
 def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
                                                                        monkeypatch):
-    svc, order, pw = _finalize_svc(tmp_path)
+    svc, order, pw = _finalize_svc(tmp_path, way_back=False)
     pw.write_text("802-11-wireless-security.psk:s3c\n")
     pw.chmod(0o600)
     _pend(svc, op_id="tok1", allow_console=True, pwfile=str(pw))

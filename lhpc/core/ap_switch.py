@@ -259,13 +259,18 @@ def way_back(svc, card: str) -> str:
     return BACK if not (card and own) or card == own else "the box's own access point is not touched"
 
 
+def _goes_back(uuid: str, back: str, was: dict) -> bool:
+    """Whether the box has something to go back to after a join of `uuid`: its access point (`back`: `way_back`), else `was`,
+    the Wi-Fi that the join ended (`uuid` itself when it was joined once more)."""
+    return back == BACK or was.get("uuid", uuid) != uuid
+
+
 def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None = None) -> str:
     """After a join of `uuid` that failed: the profile that the join `made` is removed. A stored one that is connected
-    (`act`: what is on the card) is ended when the box has something to go back to: it can stay with IPv6 alone, and LHPC
-    opens to IPv4 networks only. That is the access point (`back`: `way_back`), else `was`, the Wi-Fi that the join ended
-    (`uuid` itself when it was joined once more: then it stays), which NetworkManager joins again by itself only with
-    Auto-join. What to add to the join's message."""
-    if act and not made and (not (back == BACK or was.get("uuid", uuid) != uuid) or act.get("uuid") != uuid):
+    (`act`: what is on the card) is ended when the box has something to go back to (`_goes_back`), else it stays: it can stay
+    with IPv6 alone, and LHPC opens to IPv4 networks only. NetworkManager joins `was` again by itself only with Auto-join.
+    What to add to the join's message."""
+    if act and not made and (not _goes_back(uuid, back, was) or act.get("uuid") != uuid):
         return ""
     if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0:
         return " — the box could not leave that network"
@@ -273,10 +278,10 @@ def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None
     return (ap_network.join_again(svc, uuid, was) or f" — {back or KNOWN}") + left
 
 
-def end_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict, outcome: dict) -> int:
-    """The end of a join that has its address, and the helper's exit code. With the tick it counts only when LHPC is open
-    there: else `undo_join`, when the access point comes back then."""
-    if outcome["console"] in ("refused", "error") and back == BACK and not outcome.get("already"):
+def end_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict, opened: bool, outcome: dict) -> int:
+    """The end of a join that has its address, and the helper's exit code. With the tick it counts only when LHPC is
+    `opened` there: else `undo_join`, when the box has something to go back to."""
+    if not opened and _goes_back(uuid, back, was):
         outcome.update(ok=False, error=f"LHPC could not be opened to that network: {outcome['console_detail']}"
                                        + undo_join(svc, uuid, made, back, was, act))
         return 1

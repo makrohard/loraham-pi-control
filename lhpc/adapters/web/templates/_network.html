@@ -114,6 +114,9 @@
           {% endif %}
         {% else %}
           failed — {{ nv.outcome.error }}
+          {%- if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}. Run this first, then try again:
+            {{ cmdbox('network-fw-apply', nv.outcome.firewall_cmd) }}
+          {% endif %}
         {% endif %}
         {% if nv.outcome.ok %}
           {% if nv.outcome.already %}Already open: {{ nv.outcome.cidr }} was allowed before (by you, or in another network with the same addresses).
