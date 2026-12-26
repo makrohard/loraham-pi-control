@@ -4,13 +4,15 @@
 from __future__ import annotations
 import base64
 import dataclasses
+import fcntl
 import ipaddress
+import json
 import os
 import pytest
 import re
 import sys
 import threading
-from lhpc.core import webserver, pki, runtime_fs, validators, config
+from lhpc.core import webserver, pki, proxy_rerender, runtime_fs, validators, config, service_selfupdate, webserver_restart
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem, Listener, CommandResult as CR
 from lhpc.core.service_base import ActionResult
@@ -21,6 +23,7 @@ from lhpc.adapters.cli.main import main
 from lhpc.core.config import ConfigError, WebserverConfig, load_config, save_webserver_config
 from lhpc.adapters.web import app as webapp
 from lhpc.adapters.web.oneshot import OneShot
+import nginx_fixture
 from htmlq import parse
 
 
@@ -70,6 +73,103 @@ def test_apply_reloads_running_master(tmp_path):
     r = svc.webserver_apply()
     assert r.ok and "reloaded" in r.summary
     assert ["nginx", "-s", "reload", "-c", conf] in fake.calls
+
+
+_OTHER_PID = 4194999                # above pid_max: a program that is not nginx's master
+
+
+_MAPPED = "0000000000000000ffff0000"        # ::ffff:a.b.c.d in /proc/net/tcp6, the IPv4 address after it
+
+
+@pytest.mark.parametrize("bind, held, taken", [
+    ("127.0.0.1", ("ipv4", "127.0.0.1"), "is"),
+    ("127.0.0.1", ("ipv4", "0.0.0.0"), "is"),                   # a wildcard on either side takes the port
+    ("0.0.0.0", ("ipv4", "127.0.0.1"), "is"),
+    ("127.0.0.1", ("ipv4", "127.0.0.2"), ""),                   # another address: nginx binds beside it
+    ("127.0.0.1", ("ipv6", "::"), "may be"),                    # IPv6 only, or IPv4 too
+    ("0.0.0.0", ("ipv6", "::"), "may be"),
+    ("127.0.0.1", ("ipv6", "0" * 24 + "01000000"), ""),         # ::1
+    ("127.0.0.1", ("ipv6", _MAPPED + "0100007f"), "is"),        # an IPv4 address through an IPv6 socket
+    ("0.0.0.0", ("ipv6", _MAPPED + "0100007f"), "is"),
+    ("127.0.0.1", ("ipv6", _MAPPED + "00000000"), "is"),
+    ("127.0.0.1", ("ipv6", _MAPPED + "0200007f"), ""),
+])
+def test_port_taken_goes_by_address_and_a_wildcard_on_either_side(bind, held, taken):
+    theirs = [Listener(*held, 8444, 2)]
+    assert webserver.port_taken(bind, 8444, theirs, {1}) == taken
+    assert webserver.port_taken(bind, 8445, theirs, {1}) == ""                  # another port
+    assert webserver.port_taken(bind, 8444, theirs, {1, 2}) == ""               # nginx's own socket
+
+
+@pytest.mark.parametrize("console", [False, True], ids=["shell", "console"])
+@pytest.mark.parametrize("holder, uid, known_as, taken", [
+    (_OTHER_PID, None, "", True),                       # a program of this user on a port nginx was never told
+    ("nginx", None, "config", False),                   # nginx's own socket
+    ("nginx", None, "record", False),                   # its own from the last Apply; the config file has moved on
+    (_OTHER_PID, 1, "config", True),                    # nginx's port, held by another user's program
+])
+def test_a_port_is_another_programs_unless_nginx_holds_it(tmp_path, console, holder, uid, known_as, taken):
+    # From the console's unit nginx's sockets cannot be read; there it holds what its config or the record names.
+    paths = _svc(tmp_path)._paths
+    _live_master(paths)
+    if known_as == "config":
+        _live(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+        _live(tmp_path).write_text("    server {\n        listen 0.0.0.0:8444 ssl;\n")
+    if known_as == "record":
+        webserver.write_evidence(paths, {"applied_snapshot": {"console": {"port": 8443}, "proxies": [{"port": 8444}]}})
+    held = Listener("ipv4", "127.0.0.1", 8444, 2, uid=None if uid is None else os.getuid() + uid)
+    fake = FakeSystem(listeners=[held], owners={2: os.getpid() if holder == "nginx" else holder},
+                      owner_incomplete={2} if console else set())
+    hit = webserver.port_in_use(fake.system, paths, WebserverConfig(port=8444), (), dict)
+    assert (hit is not None) is taken
+
+
+def test_without_a_running_nginx_a_program_on_its_port_is_another_one(tmp_path):
+    # The console cannot read sockets, and nginx's config still names the port: nginx does not run, so it holds nothing.
+    paths = _svc(tmp_path)._paths
+    _live(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    _live(tmp_path).write_text("    server {\n        listen 0.0.0.0:8444 ssl;\n")
+    fake = FakeSystem(listeners=[Listener("ipv4", "127.0.0.1", 8444, 2)], owners={2: _OTHER_PID}, owner_incomplete={2})
+    assert webserver.port_in_use(fake.system, paths, WebserverConfig(port=8444), (), dict) is not None
+
+
+def _apply_with_a_stack_page_on_8444(tmp_path, holder_of_8444, fake_cls=FakeSystem, held=("ipv4", "127.0.0.1")):
+    """Apply with a saved stack page on 0.0.0.0:8444 while a process `holder_of_8444` listens on 8444 (`held`) and
+    nginx (its master: this process) holds the console's port. Returns (result, fake, paths)."""
+    svc0 = _svc(tmp_path)
+    assert svc0.webserver_init(dns_sans=["pi.local"]).ok
+    paths = svc0._paths
+    _live_master(paths)
+    _seed_meshcom_public(paths)
+    fake = fake_cls(commands=_apply_cmds(paths),
+                    listeners=[Listener("ipv4", "127.0.0.1", 8443, 1), Listener(*held, 8444, 2)],
+                    owners={1: os.getpid(), 2: holder_of_8444})
+    return ControllerService(system=fake.system, paths=paths).webserver_apply(), fake, paths
+
+
+def test_apply_refuses_a_port_another_program_listens_on_before_it_changes_anything(tmp_path):
+    # nginx cannot bind a port that another program holds, and a reload then keeps its whole old config while it
+    # reports success. So Apply refuses first and names the port: nothing is promoted, reloaded or restarted.
+    r, fake, paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID)
+    assert not r.ok and r.next_commands == [r.data["command"]]
+    assert [r.data[k] for k in ("reason", "port", "held", "page", "free")] == ["port-in-use", 8444, "is", "meshcom@r1", 8445]
+    assert "8444" in r.summary and any("8445" in d for d in r.details)                   # what the CLI prints
+    assert not Path(_conf(paths)).exists()
+    assert not [c for c in fake.calls if c[:2] in (["nginx", "-s"], ["nginx", "-t"]) or c[0] == "systemctl"]
+
+
+@pytest.mark.parametrize("address, says", [("::", "may be"), (_MAPPED + "0100007f", "is")])
+def test_apply_refuses_a_port_that_an_ipv6_socket_holds(tmp_path, address, says):
+    # A `::` listener can take IPv4 too or not, which /proc does not tell: the refusal claims no more.
+    r, _fake, _paths = _apply_with_a_stack_page_on_8444(tmp_path, _OTHER_PID, held=("ipv6", address))
+    assert not r.ok and (r.data["port"], r.data["held"]) == (8444, says) and says in r.summary
+
+
+def test_apply_moves_a_port_that_nginx_itself_holds_on_the_other_side(tmp_path):
+    # The same listener, but nginx's own (a page that goes from this box only to the network): no clash, Apply restarts.
+    r, fake, paths = _apply_with_a_stack_page_on_8444(tmp_path, os.getpid(), _StackRestartFlipsFake)
+    assert r.ok, r.summary
+    assert ["systemctl", "--user", "restart", "lhpc-nginx.service"] in fake.calls
 
 
 class _RestartFlipsFake(FakeSystem):
@@ -130,7 +230,7 @@ def test_apply_keeps_the_reload_when_no_held_listener_is_proven(tmp_path, case):
     if case != "no snapshot":
         _seed_applied(paths)                    # the console WAS ours on loopback:8443
     if case == "no master":
-        fake = FakeSystem(commands=_apply_cmds(paths), listeners=held)
+        fake = nginx_fixture.NotStarted(commands=_apply_cmds(paths), listeners=held)
     else:
         _live_master(paths)
         fake = (FakeSystem(commands=_apply_cmds(paths)) if case == "no listener yet"
@@ -394,8 +494,9 @@ def test_apply_web_context_timeout_claimed_names_nginx_evidence(tmp_path, monkey
 
 
 class _MovingFake(FakeSystem):
-    """nginx keeps `held` ({port: address}) until `.flipped`; then it listens as the saved settings say."""
-    flipped, held, root = False, {}, None
+    """nginx keeps `held` ({port: address}) until `.flipped`; then it listens as the saved settings say. `others`: the
+    ports that another user's program holds."""
+    flipped, held, root, others = False, {}, None, ()
 
     def tcp_listeners(self):
         ports = self.held
@@ -403,7 +504,8 @@ class _MovingFake(FakeSystem):
             cfg = load_config(self.root)
             ports = {cfg.webserver.port: "0.0.0.0" if cfg.webserver.remote_exposed else "127.0.0.1",
                      **{c.port: "0.0.0.0" if c.remote else "127.0.0.1" for c in cfg.stackweb.values() if c.enabled}}
-        return [Listener(family="ipv4", ip=ip, port=port, inode=port) for port, ip in ports.items()]
+        return [Listener(family="ipv4", ip=ip, port=port, inode=port) for port, ip in ports.items()] + [
+            Listener(family="ipv4", ip="127.0.0.1", port=port, inode=port, uid=os.getuid() + 1) for port in self.others]
 
 
 VIA_NGINX = {"X-LHPC-Peer": "loopback"}
@@ -481,6 +583,122 @@ def test_an_apply_that_restarts_nginx_answers_first_and_shows_its_result_afterwa
     assert again.status_code == 302 and again.headers["Location"] == "/stacks#webserver-row"
 
 
+def _in_use_banner(moving, path, fields):
+    """(its element's document, its text) of the banner that a refused port shows on the page the Apply leads to."""
+    sent = moving.post(path, fields)
+    assert sent.status_code == 302, sent.status_code
+    page = parse(moving.client.get(sent.headers["Location"], headers=VIA_NGINX).get_data(as_text=True))
+    [box] = [b for b in page.find("div", class_="depnote-bad") if "is in use by another program" in b.text]
+    return page.within(box), " ".join(box.text.split())
+
+
+MESHCOM = "/stacks/meshcom/webserver"
+MESHCOM_LOCAL = {"page": "meshcom@r1", "mode": "local", "scheme": "http", "access_mode": "no-auth"}
+
+
+@pytest.mark.parametrize("path, fields", [
+    ("/webserver/configure", {"access_mode": "auth-everywhere"}),
+    (MESHCOM, MESHCOM_LOCAL),
+], ids=["console", "stack-page"])
+def test_a_port_in_use_is_followed_by_one_click_to_the_next_free_one(moving, path, fields):
+    # The banner names the next free port; its one button saves that port and applies it, every other value as sent.
+    moving.fake.others = (9000, 9001)
+    banner, text = _in_use_banner(moving, path, {**fields, "port": "9000"})
+    assert "Port 9000 is in use by another program" in text and "nothing was applied" in text and "9002 is free" in text
+    assert "https://" not in text and "http://" not in text             # no address on a port that is not served
+    [form], [button] = banner.find("form", method="post"), banner.find("button", type="submit")
+    assert form["action"] == path and button.text == "Use 9002"
+    assert form.has_attr("data-busy-form") and button.has_attr("data-busy-label")      # it applies: no second click
+    assert not Path(_conf(moving.paths)).exists()                       # the refusal promoted nothing
+    moving.fake.flipped = True                                          # nginx reloads and listens as saved
+    sent = {i["name"]: i["value"] for i in banner.find("input", type="hidden") if i["name"] != "_csrf"}
+    done = moving.post(path, sent)
+    saved = load_config(moving.paths)
+    got = saved.webserver if path != MESHCOM else saved.stackweb["meshcom@r1"]
+    assert (got.port, got.access_mode) == (9002, fields["access_mode"])
+    if path == MESHCOM:
+        shown = parse(moving.client.get(done.headers["Location"], headers=VIA_NGINX).get_data(as_text=True))
+        [result] = [b for b in shown.find("div", class_="depnote-ok") if "is on port 9002 now" in b.text]
+        assert [a["href"] for a in shown.within(result).find("a")] == ["http://127.0.0.1:9002/"]
+        assert "lhpc webserver apply" not in result.text                # it is applied: nothing is left to run
+    else:
+        assert done.status_code == 200 and ":9002" in done.get_data(as_text=True)      # the "Restarting" page's address
+
+
+@pytest.mark.parametrize("path, fields, phrase", [
+    (MESHCOM, {**PUBLIC, "page": "meshcom@r1"}, "enable-remote-danger"),
+    (MESHCOM, {"page": "meshcom@r1", "mode": "lan", "scheme": "https", "access_mode": "auth-everywhere",
+               "cidrs": "192.168.1.0/24", "confirm_phrase": "enable-remote"}, "enable-remote"),
+    ("/webserver/configure", {"bind": "0.0.0.0", "access_mode": "auth-everywhere", "cidrs": "192.168.1.0/24",
+                              "confirm_phrase": "enable-remote"}, "enable-remote"),
+], ids=["public-page", "lan-page", "console"])
+def test_a_port_in_use_on_the_network_is_put_into_the_form_and_its_confirmation_stays_asked(moving, path, fields, phrase):
+    # The button posts nothing: it names the form that banners.js fills, and the phrase is still to be typed there.
+    moving.fake.others = (9000,)
+    sent = moving.post(path, {**fields, "port": "9000"})
+    if path != MESHCOM:                                                      # its certificate gets this box's address first
+        asked = parse(sent.get_data(as_text=True))
+        sent = moving.post(path, {**fields, "port": "9000", "replacement_digest": asked.field_default("replacement_digest")})
+    page = parse(moving.client.get(sent.headers["Location"], headers=VIA_NGINX).get_data(as_text=True))
+    [box] = [b for b in page.find("div", class_="depnote-bad") if "is in use by another program" in b.text]
+    banner, [button] = page.within(box), page.within(box).find("button", **{"data-use-port": "9001"})
+    assert "9001 is free" in box.text and [c.text for c in banner.find("code")] == [phrase]
+    assert button.text == "Use 9001" and button.has_attr("hidden") and not banner.find("form")    # shown by the script
+    [form] = [f for f in page.find("form", action=button["data-form"]) if page.within(f).find("input", name="port")
+              and [i["value"] for i in page.within(f).find("input", name="page")] == [p for p in [button["data-page"]] if p]]
+    inside = page.within(form)
+    assert inside.find("input", name="confirm_phrase")
+    assert inside.field_default("cidrs") == fields["cidrs"]                  # the typed values stay
+    moving.post(path, {k: v for k, v in {"page": fields.get("page"), "port": "9001"}.items() if v})
+    saved = load_config(moving.paths)                                        # a port alone does not get around the phrase
+    assert (saved.stackweb["meshcom@r1"] if path == MESHCOM else saved.webserver).port == 9000
+
+
+def test_another_computers_browser_gets_no_link_to_an_address_of_the_box_alone(moving):
+    remote = {"X-LHPC-Peer": "remote"}
+    config.save_webserver_config(moving.paths, bind="0.0.0.0", remote_exposed=True, access_mode="auth-everywhere",
+                                 allowed_cidrs=["192.168.1.0/24"])
+    _seed_applied(moving.paths, console_bind="0.0.0.0", proxies=[("meshcom@r1", "127.0.0.1", 8444)])
+    moving.fake.held, moving.fake.flipped = {8443: "0.0.0.0", 8444: "127.0.0.1"}, True
+    done = moving.post(MESHCOM, {**MESHCOM_LOCAL, "port": "9002", "offered": "1"}, headers=remote)
+    shown = parse(moving.client.get(done.headers["Location"], headers=remote).get_data(as_text=True))
+    [result] = [b for b in shown.find("div", class_="depnote-ok") if "is on port 9002 now" in b.text]
+    assert "http://127.0.0.1:9002/" in result.text and not shown.within(result).find("a")
+
+
+def test_a_port_in_use_with_none_free_near_it_offers_no_button(moving):
+    moving.fake.others = tuple(range(9000, 9021))
+    banner, text = _in_use_banner(moving, MESHCOM, {**MESHCOM_LOCAL, "port": "9000"})
+    assert "No port from 9001 to 9020 is free" in text and "Type another port" in text
+    assert not banner.find("form")
+
+
+def test_the_command_that_saves_the_free_port_is_the_whole_one(moving):
+    moving.fake.others = (9000,)
+
+    def refused(**kw):
+        config.save_stackweb_config(moving.paths, "meshcom@r1", port=9000, **kw)
+        return ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply().next_commands
+    assert refused(mode="public", allowed_cidrs=("0.0.0.0/0",)) == [
+        "lhpc webserver proxy meshcom@r1 --port 9001 --confirm-phrase enable-remote-danger"]
+    assert refused(mode="local") == ["lhpc webserver proxy meshcom@r1 --port 9001"]
+    config.save_webserver_config(moving.paths, port=9000)
+    config.save_stackweb_config(moving.paths, "meshcom@r1", port=9001)                # not offered: LHPC's own
+    r = ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply()
+    assert r.next_commands == ["lhpc webserver configure --port 9002"]
+
+
+@pytest.mark.parametrize("path, fields", [
+    ("/webserver/apply", {}), ("/webserver/stacks", {"mode": "local", "scheme": "http", "access_mode": "no-auth"}),
+], ids=["firewall-panel", "all-stacks"])
+def test_an_apply_from_another_form_says_whose_port_is_in_use(moving, path, fields):
+    config.save_stackweb_config(moving.paths, "meshcom@r1", mode="local", port=9000)
+    moving.fake.others = (9000,)
+    banner, text = _in_use_banner(moving, path, fields)
+    assert "meshcom@r1 web page" in text and "http://" not in text             # no address on a port that is not served
+    assert [f["action"] for f in banner.find("form", method="post")] == [MESHCOM]   # the button goes to that page's form
+
+
 def test_a_restart_that_fails_after_the_answer_is_shown_by_the_button(moving):
     _seed_meshcom_public(moving.paths)
     moving.watcher()                                               # claimed, but the listener never moves
@@ -549,21 +767,327 @@ def test_the_firewalls_note_is_on_the_result_after_the_restart(moving, monkeypat
     assert "nginx restarted via the restart watcher" in page and "the firewall scripts are out of date" in page
 
 
-@pytest.mark.parametrize("meanwhile,recorded", [
-    ("nothing", "0.0.0.0"), ("saved", None), ("applied", "192.0.2.1"), ("applied, then saved back", "192.0.2.1")])
-def test_a_later_restart_leaves_no_record_that_nginx_may_not_run(moving, meanwhile, recorded):
-    """Other settings saved between the answer and the restart: nginx may run those or this Apply's, so the record from
-    before says nothing any more. One that a newer Apply wrote stays, also when this Apply's settings are saved again."""
+def _restart_limit():
+    """(starts, seconds) that systemd allows the restart helper, from its unit."""
+    from lhpc.core import updater_units as U
+    unit = U.render(U.RESTART_UNIT, "/r", "/r/src", "/r/venv")
+    return tuple(int(re.search(rf"^{key}=(\d+)$", unit, re.MULTILINE)[1]) for key in ("StartLimitBurst", "StartLimitIntervalSec"))
+
+
+def _systemd(moving, monkeypatch, clock):
+    """The restart units as systemd runs them: each request starts the real helper, then nginx listens as saved. A start
+    over the unit's limit fails its watcher, which serves no request any more. Returns the times of the starts. The limit
+    here counts the starts of any 60 s; systemd's own window begins at its first start, so it allows no fewer."""
+    from lhpc.core import service_webserver as SW
+    monkeypatch.setattr(SW, "time", clock)
+    monkeypatch.setattr(webserver_restart, "time", clock)
+    burst, interval = _restart_limit()
+    starts, failed, real = [], [], runtime_fs.open_marker_excl
+
+    def written(paths, path, text, *a, **k):
+        marker = real(paths, path, text, *a, **k)
+        if path == moving.req and not failed:
+            if sum(clock.now - t < interval for t in starts) >= burst:
+                failed.append(clock.now)
+                return marker
+            starts.append(clock.now)
+            assert ControllerService(system=moving.fake.system, paths=paths).webserver_run_restart_service().ok
+            moving.fake.flipped = True
+            moving.fake.held = {listener.port: listener.ip for listener in moving.fake.tcp_listeners()}
+            moving.fake.flipped = False
+        return marker
+    monkeypatch.setattr(runtime_fs, "open_marker_excl", written)
+    return starts
+
+
+def test_every_apply_of_a_busy_minute_moves_its_listener(moving, monkeypatch, fake_clock):
+    """The fourth restart within a minute tripped the unit's start limit: the watcher failed, and a page that was set to
+    local stayed open to the network."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    for n in range(6):
+        remote = n % 2 == 0
+        config.save_stackweb_config(moving.paths, "meshcom@r1", mode="public" if remote else "local", port=8444)
+        moving.post("/webserver/apply")
+        moving.deferred.pop()[1]()                                 # the restart after the answer
+        assert moving.fake.held[8444] == ("0.0.0.0" if remote else "127.0.0.1"), n
+        fake_clock.advance(5)
+    assert len(starts) == 6
+    assert starts[2] - starts[0] < 60                              # the first three do not wait
+
+
+def test_a_restart_that_another_process_makes_during_the_wait_counts_too(moving, monkeypatch, fake_clock):
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    for at in (1000.0, 1040.0, 1050.0):
+        fake_clock.now = at
+        webserver_restart.leave_request(moving.paths)
+
+    def sleep(s):
+        fake_clock.advance(s - 0.5)
+        if len(starts) == 3:                                       # the first start is over 60 s ago: systemd allows it
+            _note_starts(moving, [1040.0, 1050.0, fake_clock.now])
+            runtime_fs.open_marker_excl(moving.paths, moving.req, "restart\n").close()
+        fake_clock.advance(0.5)
+    monkeypatch.setattr(fake_clock, "sleep", sleep)
     _seed_meshcom_public(moving.paths)
-    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
     moving.post("/webserver/apply")
-    if meanwhile in ("saved", "applied"):
-        config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")   # the same listeners
-    if meanwhile.startswith("applied"):
-        _seed_applied(moving.paths, proxies=[("meshcom@r1", "192.0.2.1", 8444)])
-    moving.deferred[0][1]()
-    assert moving.fake.flipped
-    assert [p["bind"] for p in webserver.read_applied(moving.paths).get("proxies", [])] == ([recorded] if recorded else [])
+    moving.deferred.pop()[1]()
+    assert moving.fake.held[8444] == "0.0.0.0" and len(starts) == 5
+
+
+@pytest.mark.parametrize("noted", [None, "", "[1, 2", "{}", "7", "[null, 1, 2]", "[999, 998]", "[5000, 6000, 7000]",
+                                   "[1, 2, 3]"])
+def test_a_restart_waits_for_nothing_but_three_starts_of_the_last_minute(moving, monkeypatch, fake_clock, noted):
+    """No note, a damaged one, two starts, times of an earlier boot (ahead of this boot's clock), or old ones."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    if noted is not None:
+        (moving.paths.runtime_root / "state" / "nginx-restart.times").write_text(noted)
+    _seed_meshcom_public(moving.paths)
+    moving.post("/webserver/apply")
+    moving.deferred.pop()[1]()
+    assert starts == [1000.0] and moving.fake.held[8444] == "0.0.0.0"
+
+
+def _meanwhile(monkeypatch, module, name, other):
+    """At the first call of `module.name`, `other` runs in its own thread, as another process would: until it is done or
+    waits for a lock that is held here. Returns the thread."""
+    moved_on, flock, real = threading.Event(), fcntl.flock, getattr(module, name)
+
+    def run():
+        try:
+            other()
+        finally:
+            moved_on.set()
+    thread = threading.Thread(target=run, daemon=True)
+
+    def seen_flock(fh, how):
+        if threading.current_thread() is thread and not how & (fcntl.LOCK_NB | fcntl.LOCK_UN):
+            try:
+                return flock(fh, how | fcntl.LOCK_NB)
+            except BlockingIOError:
+                moved_on.set()
+        return flock(fh, how)
+
+    def first_call(*a, **k):
+        if thread.ident is None:
+            thread.start()
+            assert moved_on.wait(20)
+        return real(*a, **k)
+    monkeypatch.setattr(fcntl, "flock", seen_flock)
+    monkeypatch.setattr(module, name, first_call)
+    return thread
+
+
+def _note_starts(moving, times):
+    (moving.paths.runtime_root / "state" / "nginx-restart.times").write_text(json.dumps(times))
+
+
+def test_two_processes_that_ask_at_once_share_the_last_start_of_the_minute(moving, monkeypatch, fake_clock):
+    """The second one asks while the first has decided and not yet noted its start: it does not decide on the same
+    two starts."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    for at in (1000.0, 1010.0):
+        fake_clock.now = at
+        webserver_restart.leave_request(moving.paths)
+    second = _meanwhile(monkeypatch, runtime_fs, "atomic_write", lambda: webserver_restart.leave_request(moving.paths))
+    webserver_restart.leave_request(moving.paths)
+    second.join(10)
+    assert len(starts) == 4 and starts[3] - starts[0] >= 60
+
+
+def test_the_restart_that_a_console_start_asks_for_counts_and_waits_its_turn(moving, monkeypatch, fake_clock):
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    monkeypatch.setattr(service_selfupdate, "time", fake_clock)
+    svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+    monkeypatch.setattr(svc, "self_update_incomplete", lambda: ("units-stale", ""))
+    webserver_restart.leave_request(moving.paths)
+    fake_clock.now = 1020.0
+    svc.self_update_request_repair()
+    fake_clock.now = 1030.0
+    webserver_restart.leave_request(moving.paths)
+    webserver_restart.leave_request(moving.paths)                  # the fourth waits for the first to be a minute old
+    assert starts[:3] == [1000.0, 1020.0, 1030.0] and starts[3] >= 1060.0
+    assert "asked for one nginx restart" in svc.self_update_request_repair()
+    assert len(starts) == 5 and starts[4] - starts[1] >= 60
+
+
+def test_a_unit_repair_done_during_the_pause_needs_no_restart(moving, monkeypatch, fake_clock):
+    """Each start of nginx starts the repair, also the three that made the pause due."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    monkeypatch.setattr(service_selfupdate, "time", fake_clock)
+    svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+    monkeypatch.setattr(svc, "self_update_incomplete", lambda: ("units-stale" if fake_clock.now < 1030 else "", ""))
+    _note_starts(moving, [998.0, 999.0, 1000.0])
+    assert svc.self_update_request_repair() == ""
+    assert starts == [] and not moving.req.exists()
+
+
+def test_starts_that_cannot_be_read_are_not_forgotten(moving, monkeypatch, fake_clock):
+    """A failed read looked like "no start yet": the next note then dropped the earlier starts, and a fourth one ran."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    _note_starts(moving, [998.0, 999.0])
+    real = runtime_fs.read_text_regular
+
+    def unread(paths, path, **k):
+        if path.name == "nginx-restart.times":
+            raise OSError("input/output error")
+        return real(paths, path, **k)
+    monkeypatch.setattr(runtime_fs, "read_text_regular", unread)
+    with pytest.raises(OSError, match="input/output"):
+        webserver_restart.leave_request(moving.paths)
+    assert starts == [] and not moving.req.exists()
+    monkeypatch.setattr(runtime_fs, "read_text_regular", real)
+    webserver_restart.leave_request(moving.paths)
+    webserver_restart.leave_request(moving.paths)                  # the fourth waits for the first to be a minute old
+    assert starts[0] < 1001 and starts[1] >= 1058
+
+
+def test_a_start_that_cannot_be_noted_is_not_asked_for(moving, monkeypatch, fake_clock):
+    """A start nobody counts lets a later one trip the limit. The helper's own note may fail: the first one counts."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    real = runtime_fs.atomic_write
+    failing = [True]
+
+    def write(paths, path, *a, **k):
+        if failing and path.name == "nginx-restart.times":
+            raise OSError("no space left")
+        return real(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "atomic_write", write)
+    _seed_meshcom_public(moving.paths)
+    moving.post("/webserver/apply")
+    result = moving.deferred.pop()[1]
+    result()
+    assert starts == [] and not moving.req.exists() and moving.fake.held[8444] == "127.0.0.1"
+
+    failing.clear()
+    note = ControllerService.webserver_run_restart_service
+
+    def helper_without_space(self):
+        failing.append(True)
+        try:
+            return note(self)
+        finally:
+            failing.clear()
+    monkeypatch.setattr(ControllerService, "webserver_run_restart_service", helper_without_space)
+    for _ in range(4):
+        webserver_restart.leave_request(moving.paths)
+    assert len(starts) == 4 and starts[3] - starts[0] >= 60
+
+
+def test_a_switched_radio_does_not_wait_when_another_restart_takes_the_last_start_meanwhile(moving, monkeypatch, fake_clock):
+    """The page follows the radio inside a web request, which nginx cuts off after a minute."""
+    starts = _systemd(moving, monkeypatch, fake_clock)
+    _note_starts(moving, [990.0, 995.0])
+    _seed_meshcom_public(moving.paths)
+    svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+    webserver.record_applied(moving.paths, svc._ws_policy(svc._stack_web_proxies(), svc.config()))
+    promote = webserver.promote_config
+
+    def another_restart(paths):
+        _note_starts(moving, [990.0, 995.0, 1000.0])
+        return promote(paths)
+    monkeypatch.setattr(webserver, "promote_config", another_restart)
+    assert proxy_rerender.follow(svc) == proxy_rerender.PRESS_APPLY_LATER
+    assert starts == [] and not moving.req.exists() and fake_clock.now < 1002
+
+
+def _press(moving, mode, **settings):
+    """An Apply of meshcom's page: its restart is still to run."""
+    config.save_stackweb_config(moving.paths, "meshcom@r1", mode=mode, port=8444, **settings)
+    moving.post("/webserver/apply")
+    return moving.deferred.pop()[1]
+
+
+def _recorded(moving):
+    return [(p["bind"], p["access_mode"]) for p in webserver.read_applied(moving.paths).get("proxies", [])]
+
+
+@pytest.mark.parametrize("order", ["in order", "the newer one first"])
+@pytest.mark.parametrize("meanwhile", ["nothing", "the first one's settings saved again"])
+def test_two_applies_that_wait_for_their_restart_record_what_nginx_loads(moving, order, meanwhile):
+    """nginx starts with the config file of the newer Apply, also when the older one's settings are saved again."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    first = _press(moving, "public", access_mode="auth-everywhere")
+    second = _press(moving, "public", access_mode="no-auth")
+    if meanwhile != "nothing":
+        config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="auth-everywhere")
+    for restart in (first, second) if order == "in order" else (second, first):
+        restart()
+    assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
+def test_settings_only_saved_during_a_restart_do_not_change_its_record(moving):
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    restart = _press(moving, "public", access_mode="auth-everywhere")
+    config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")       # the same listeners
+    restart()
+    assert _recorded(moving) == [("0.0.0.0", "auth-everywhere")]                          # what nginx loaded
+
+
+def test_a_restart_with_another_applys_config_leaves_no_record_of_its_own(moving):
+    """The newer Apply is not proven yet, so neither the older one nor the record from before both holds."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    first = _press(moving, "public", access_mode="auth-everywhere")
+    _press(moving, "public", access_mode="no-auth")
+    first()
+    assert _recorded(moving) == []
+
+
+def _apply_no_auth(moving):
+    """Another process saves meshcom's page without a login and applies it; the listeners are the same."""
+    config.save_stackweb_config(moving.paths, "meshcom@r1", access_mode="no-auth")
+    assert ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply().ok
+
+
+@pytest.mark.parametrize("step", ["record_applied", "write_evidence", "drop_applied"])
+def test_an_older_apply_or_a_verify_never_replaces_a_newer_record(moving, monkeypatch, step):
+    """Another process's Apply comes between the look at nginx's config file, or at the record, and the write."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    older = _press(moving, "public", access_mode="auth-everywhere")
+    if step == "drop_applied":                                     # the older one finds another config file
+        newer = _press(moving, "public", access_mode="no-auth")
+        other = _meanwhile(monkeypatch, webserver, step, newer)
+    else:
+        if step == "write_evidence":                               # a verify stores its result
+            older()
+            older = ControllerService(system=moving.fake.system, paths=moving.paths).webserver_verify
+        other = _meanwhile(monkeypatch, webserver, step, lambda: _apply_no_auth(moving))
+    older()
+    other.join(20)
+    assert other.ident and not other.is_alive()
+    assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
+def test_an_apply_that_ends_later_keeps_the_record_of_the_newer_one(moving, monkeypatch):
+    """A whole second Apply right after the first one put its config file in place: its record is not the one from before."""
+    moving.fake.held = {8443: "127.0.0.1", 8444: "0.0.0.0"}                # as saved: nginx only reloads
+    promote, newer = webserver.promote_config, []
+
+    def apply(mode):
+        config.save_stackweb_config(moving.paths, "meshcom@r1", mode="public", port=8444, access_mode=mode)
+        return ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply()
+
+    def promote_then_a_newer_one(paths):
+        before = promote(paths)
+        if not newer:
+            newer.append(None)
+            newer[0] = apply("no-auth")
+        return before
+    monkeypatch.setattr(webserver, "promote_config", promote_then_a_newer_one)
+    assert apply("auth-everywhere").ok and newer[0].ok
+    assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
+def test_an_unreadable_config_file_leaves_no_record(moving, monkeypatch):
+    """The record from before would name listeners that nginx no longer has."""
+    moving.watcher(on_claim=lambda: setattr(moving.fake, "flipped", True))
+    restart = _press(moving, "public", access_mode="auth-everywhere")
+    assert webserver.read_applied(moving.paths)["proxies"]
+
+    def unreadable(paths):
+        raise OSError("input/output error")
+    monkeypatch.setattr(webserver, "live_config", unreadable)
+    restart()
+    assert _recorded(moving) == []
 
 
 _RESULT_PATH = re.compile(r"/webserver/applied/[\w-]+")
@@ -1613,7 +2137,7 @@ def test_start_service_prereqs(monkeypatch, tmp_path):
     assert not r.ok and "nginx is not installed" in r.summary
 
 
-def test_start_service_enables_and_starts(monkeypatch, tmp_path):
+def test_start_service_refuses_a_port_another_program_listens_on(monkeypatch, tmp_path):
     monkeypatch.delenv("INVOCATION_ID", raising=False)
     svc0 = _svc_webserver_corrections(tmp_path); assert svc0.webserver_init(dns_sans=["pi.local"]).ok
     paths = svc0._paths
@@ -1621,7 +2145,22 @@ def test_start_service_enables_and_starts(monkeypatch, tmp_path):
         ("nginx", "-v"): CR(0, "", ""),
         ("nginx", "-t", "-c", _staged_webserver_corrections(paths)): CR(0, "", "ok"),
         ("systemctl", "--user", "enable", "--now", "lhpc-nginx.service"): CR(0, "", ""),
-    }, listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8443, inode=1)])  # the started console
+    }, listeners=[Listener(family="ipv4", ip="0.0.0.0", port=8443, inode=1)], owners={1: _OTHER_PID})
+    r = ControllerService(system=fake.system, paths=paths).webserver_start_service()
+    assert not r.ok and "8443" in r.summary and "in use by another program" in r.summary
+    assert ["systemctl", "--user", "enable", "--now", "lhpc-nginx.service"] not in fake.calls
+    assert not _live(tmp_path).exists()                    # nothing promoted
+
+
+def test_start_service_enables_and_starts(monkeypatch, tmp_path):
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    svc0 = _svc_webserver_corrections(tmp_path); assert svc0.webserver_init(dns_sans=["pi.local"]).ok
+    paths = svc0._paths
+    fake = nginx_fixture.NotStarted(commands={
+        ("nginx", "-v"): CR(0, "", ""),
+        ("nginx", "-t", "-c", _staged_webserver_corrections(paths)): CR(0, "", "ok"),
+        ("systemctl", "--user", "enable", "--now", "lhpc-nginx.service"): CR(0, "", ""),
+    }, listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8443, inode=1)])
     svc = ControllerService(system=fake.system, paths=paths)
     r = svc.webserver_start_service()
     assert r.ok and "https://" in r.summary
@@ -1661,7 +2200,7 @@ def test_starting_lhpc_nginx_is_bounded_generously(monkeypatch, tmp_path, site):
     paths = svc0._paths
     argv = (["systemctl", "--user", "enable", "--now", "lhpc-nginx.service"] if site != "restart"
             else ["systemctl", "--user", "restart", "lhpc-nginx.service"])
-    fake = FakeSystem(commands={
+    fake = nginx_fixture.NotStarted(commands={
         ("nginx", "-v"): CR(0, "", ""),
         ("nginx", "-t", "-c", _staged_webserver_corrections(paths)): CR(0, "", "ok"),
         tuple(argv): CR(0, "", ""),
@@ -2629,6 +3168,36 @@ def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, 
     assert kw["unix_socket_perms"] == "600" and not {"host", "port", "listen"} & set(kw)
 
 
+def test_the_console_cookies_follow_the_scheme_of_the_request(monkeypatch, tmp_path: Path):
+    """An Apply restarts nginx, not the console: a browser drops a Secure cookie that came over plain http and lets no
+    http page replace a Secure one of the same name, and without a session every button is refused. The record of the
+    last Apply that succeeded says https or http; nginx can serve the other one after a failed Apply."""
+    import types
+    fake, apps = types.ModuleType("waitress"), []
+    fake.serve = lambda app, **kw: apps.append(app)
+    monkeypatch.setitem(sys.modules, "waitress", fake)
+    monkeypatch.setattr(ControllerService, "firewall_post_update_reconcile", lambda self: [])
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "state" / "locks").mkdir(parents=True)
+    paths = Paths(runtime_root=tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(threading.Thread, "start", lambda self: None)          # no watch loops
+        assert run_server(socket=True) == 0
+    webserver.write_evidence(paths, {"checked_at": "T"})                     # a setup writes it; the applied record joins it
+
+    def session_cookie(verify):
+        """(name, Secure) of the session cookie a new browser gets; `verify`: nginx's $ssl_client_verify, "" over http."""
+        r = apps[0].test_client().get("/hardware/add", headers={"Host": "localhost", "X-LHPC-Client-Verify": verify})
+        (cookie,) = r.headers.getlist("Set-Cookie")
+        return cookie.partition("=")[0], "Secure" in [p.strip() for p in cookie.split(";")]
+    for scheme in ("https", "http"):
+        config.save_webserver_config(paths, scheme=scheme, access_mode="no-auth")
+        webserver.record_applied(paths, webserver.applied_snapshot_of(config.load_config(paths).webserver))
+        assert [session_cookie(v) for v in ("NONE", "SUCCESS", "FAILED:expired")] == [("session", True)] * 3, scheme
+        assert session_cookie("") == ("session_http", False), scheme
+
+
 def _console_start(monkeypatch, tmp_path: Path, *, stale: bool) -> tuple[Path, list]:
     """A socket-mode start with a fake waitress and no watch loops: (the nginx-restart request, whether it was there
     when the post-update reconcile ran)."""
@@ -2639,7 +3208,7 @@ def _console_start(monkeypatch, tmp_path: Path, *, stale: bool) -> tuple[Path, l
     fake.serve = lambda app, **kw: None
     monkeypatch.setitem(sys.modules, "waitress", fake)
     monkeypatch.setattr(tempfile, "tempdir", None)            # restored after the test
-    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(threading.Thread, "start", lambda self: self.run() if self.name == "lhpc-repair-request" else None)
     request, at_reconcile = tmp_path.joinpath(*updater_units.NGINX_RESTART_REQUEST_REL), []
     monkeypatch.setattr(ControllerService, "firewall_post_update_reconcile",
                         lambda self: at_reconcile.append(request.exists()) or [])
@@ -2656,6 +3225,14 @@ def test_a_console_start_with_units_stale_asks_nginx_once_for_the_unit_repair(mo
     assert run_server(socket=True) == 0
     assert request.read_text() == "restart\n" and at_reconcile == [False]   # written after the reconcile
     assert "INFO self-update: units-stale is recorded" in capsys.readouterr().out
+
+
+def test_the_request_for_the_unit_repair_does_not_hold_the_console_up(monkeypatch, tmp_path):
+    """It can wait up to a minute: it is a thread's work, so a start without threads serves and asks nothing."""
+    request, at_reconcile = _console_start(monkeypatch, tmp_path, stale=True)
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    assert run_server(socket=True) == 0 and at_reconcile == [False]
+    assert not request.exists()
 
 
 def test_a_console_start_without_units_stale_asks_nothing(monkeypatch, tmp_path):

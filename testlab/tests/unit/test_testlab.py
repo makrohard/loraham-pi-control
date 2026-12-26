@@ -123,6 +123,56 @@ def test_runner_passthrough_runs_and_audits(tmp_path, monkeypatch):
 # --- simulators -----------------------------------------------------------------------
 
 
+def test_the_labs_access_point_goes_off_and_gives_way_to_a_network(tmp_path, monkeypatch):
+    from lhpc.core import ap_fallback, lifecycle
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    monkeypatch.setattr(lifecycle.Lifecycle, "_real_spawn", lambda *a, **kw: 4_000_000)          # the test is the helper
+
+    def profiles():
+        return {c["name"]: c for c in svc._nm_connections()}
+    joined = next(c for c in profiles().values() if c["name"] != "lhpc-ap")
+    assert svc._system.runner.run(["nmcli", "connection", "modify", joined["uuid"], "connection.autoconnect", "yes"], 5.0).returncode == 0
+    assert [c["name"] for c in ap_fallback.needs_ap_card(svc, svc._nm_connections())] == [joined["name"]]
+    assert svc._network_watch_tick()[0] and profiles()["lhpc-ap"]["priority"] == "-999" and profiles()[joined["name"]]["autoconnect"]
+    on = svc.network_ap_on(apply=True)
+    assert on.ok and profiles()["lhpc-ap"]["priority"] == "-999", on.summary
+    assert svc.network_ap_off(apply=True).ok
+    rec = json.loads(svc._net_pending_path().read_text())
+    svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0)
+    assert json.loads(svc._net_outcome_path().read_text())["ok"] and profiles()["lhpc-ap"]["autoconnect"] is False
+
+
+def test_the_labs_running_access_point_keeps_its_address_until_it_is_started_again(tmp_path, monkeypatch):
+    from lhpc.core import lifecycle
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    monkeypatch.setattr(lifecycle.Lifecycle, "_real_spawn", lambda *a, **kw: 4_000_000)          # the test is the helper
+    joined = next(c for c in svc._nm_connections() if c["name"] != "lhpc-ap")
+
+    def runs_on():
+        svc._net_view_invalidate()
+        view = svc.network_view()
+        return view["mode"], view["active"].get("address"), bool(view["ap_restart"])
+    nmcli = lambda *args: svc._system.runner.run(["nmcli", "connection", *args], 5.0).returncode      # noqa: E731
+    ap = next(c["uuid"] for c in svc._nm_connections() if c["name"] == "lhpc-ap")
+    assert nmcli("up", ap) == 0 and runs_on() == ("ap", "10.42.0.1/24", False)
+    assert svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).ok and runs_on() == ("ap", "10.42.0.1/24", True)
+    assert nmcli("up", ap) == 0 and runs_on() == ("ap", "10.43.0.1/24", False)
+    assert svc.network_set_ap_cidr("10.44.0.0/24", svc.AP_CIDR_CONFIRM).ok and nmcli("up", joined["uuid"]) == 0
+    assert nmcli("down", joined["uuid"]) == 0 and runs_on() == ("ap", "10.44.0.1/24", False)       # it comes back by itself
+
+
+def test_nmcli_sim_describes_the_profiles_before_an_unknown_one(tmp_path, monkeypatch):
+    run = build_lab_system(make_lab_root(tmp_path, monkeypatch)).runner.run
+    listed = run(["nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"], 5.0).stdout
+    a, b = [line.split(":")[0] for line in listed.splitlines()][:2]
+    for uuids, rc, told in (([a, b], 0, [a, b]), ([a, b, "no-such"], 10, [a, b]), ([a, "no-such", b], 10, [a]), (["no-such", a], 10, [])):
+        got = run(["nmcli", "-t", "-f", "connection.uuid", "connection", "show", *uuids], 5.0)
+        assert (got.returncode, "unknown" in got.stderr) == (rc, rc == 10)
+        assert got.stdout == "\n".join(f"connection.uuid:{u}\n" for u in told)         # an empty line between two profiles
+
+
 def test_nmcli_sim_profiles_scan_and_join(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner
@@ -185,12 +235,25 @@ def test_nmcli_sim_scenarios_wrong_password_and_unreachable(tmp_path, monkeypatc
     assert labnet not in (uid, uid2)
 
 
+def test_the_labs_network_page_changes_a_stored_password(tmp_path, monkeypatch):
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    joined, = svc.network_view()["stored"]
+    assert (joined["name"], joined["password"], joined["user"]) == ("LabNet", "system", "")
+    changed = svc.network_password(joined["uuid"], "a new password")
+    assert changed.ok, changed.summary
+    assert "a new password" not in "".join(p.read_text() for p in (tmp_path / "state").rglob("*") if p.is_file())
+
+
 _NM_READS = (["-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"],
              ["-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active"],
              ["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"],
              ["-g", "802-11-wireless.ssid", "connection", "show", "LabNet"],
              ["-g", "IP4.ADDRESS", "device", "show", "wlan0"],
-             ["-g", "DHCP4.OPTION", "device", "show", "wlan0"])
+             ["-g", "DHCP4.OPTION", "device", "show", "wlan0"],
+             ["-g", "connection.interface-name", "connection", "show", "lhpc-ap"],
+             ["-g", "connection.interface-name,ipv4.method,ipv4.addresses", "connection", "show", "lhpc-ap"],
+             ["-t", "-f", "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,WIFI-PROPERTIES.AP", "device", "show"])
 _NM_ADD_COFFEESHOP = ["connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", "CoffeeShop",
                       "ssid", "CoffeeShop", "connection.autoconnect", "no", "connection.autoconnect-priority", "0",
                       "802-11-wireless-security.key-mgmt", "wpa-psk"]
@@ -212,10 +275,22 @@ def test_nmcli_sim_reads_never_write_its_state(tmp_path, monkeypatch):
     assert "lhpc-ap:802-11-wireless:yes:0" in outs[0].stdout and "LabNet" in outs[1].stdout
     assert outs[2].stdout.splitlines()[0] == "LabNet:87:WPA2" and outs[3].stdout == "LabNet\n"
     assert outs[4].stdout == "192.168.87.42/24\n" and "domain_name = lab.lan" in outs[5].stdout
+    assert outs[6].stdout == "wlan0\n" and outs[7].stdout == "wlan0\nshared\n10.42.0.1/24\n"
+    assert outs[8].stdout.splitlines()[2] == "GENERAL.CONNECTION:LabNet"
     assert not store.exists()
     assert runner.run(["nmcli", *_NM_ADD_COFFEESHOP], 5.0).returncode == 0
     saved = json.loads(store.read_text())
     assert [p["name"] for p in saved["profiles"]] == ["lhpc-ap", "LabNet", "CoffeeShop"]
+
+
+def test_the_labs_network_panel_names_only_the_labs_devices(tmp_path, monkeypatch):
+    # Not the cable, Wi-Fi and VPN of the computer the lab runs on.
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(system=build_lab_system(paths), paths=paths)
+    view = svc.network_view()
+    assert [(d["device"], d["address"], d["link"]) for d in view["devices"]] == [("eth0", "", "0"),
+                                                                              ("wlan0", "192.168.87.42/24", "1")]
+    assert (view["card"], view["can"], view["home"]) == ("wlan0", "ok", True)
 
 
 def test_nmcli_sim_a_scenario_switch_back_drops_a_join(tmp_path, monkeypatch):

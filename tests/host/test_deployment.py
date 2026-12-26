@@ -211,7 +211,7 @@ class _WatchSvc:
             raise RuntimeError("boom")
         return True
 
-    def network_supported(self):
+    def _net_watched(self):
         return self.ap_box
 
     def webserver_apply_pending(self):

@@ -42,10 +42,16 @@ def test_every_form_field_has_an_accessible_name():
     """The same property for every visible `<input>`: an `aria-label` / `aria-labelledby`, a wrapping
     `<label>`, or a `<label for>` that names its id. A placeholder or a `title` does not count (a
     placeholder is gone once the user types; a title is not exposed on touch). Hidden inputs and
-    buttons (submit, button, reset, image) carry their own name or none is needed."""
+    buttons (submit, button, reset, image) carry their own name or none is needed. The password field
+    of the `pwfield` macro gets its name where it is used, so each use counts as a field."""
     offenders, checked = [], 0
     for f in sorted(TEMPLATES.glob("*.html")):
         text = f.read_text(encoding="utf-8")
+        if f.name == "_macros.html":
+            text, macros = re.subn(r"\{% macro pwfield\(.*?endmacro %\}", "", text, flags=re.S)
+            assert macros == 1
+        text = re.sub(r'\{\{ pwfield\("([^"]+)"(.*?)\) \}\}', r'<input id="\1"\2>', text, flags=re.S)
+        assert "pwfield(" not in text, f"{f.name}: a use of pwfield that this scan cannot read"
         label_for = set(re.findall(r'<label\b[^>]*\bfor="([^"]+)"', text))
         for m in re.finditer(r"<input\b[^>]*>", text):
             tag = m.group(0)

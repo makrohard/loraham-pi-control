@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import time
 from os.path import exists as _op_exists
 from os.path import join as _op_join
 from typing import ClassVar
@@ -210,11 +211,10 @@ class SelfUpdateOpsMixin:
                 {"what": "iw", "required": False,
                  "satisfied": have_cmd("iw", "/usr/sbin/iw", "/sbin/iw"),
                  "install": "sudo apt install -y iw",
-                 # OPTIONAL: the AP watchdog retries the preferred Wi-Fi only when the AP
-                 # provably has no associated station (iw station dump). Without it the
-                 # automatic retry stays deferred; the console's Retry still works.
-                 "purpose": "AP client detection — the automatic preferred-Wi-Fi retry runs "
-                            "only while no client is connected to the box's AP"},
+                 # OPTIONAL: without it the box does not look for its networks by itself while the access point has
+                 # their card; "look now" still works.
+                 "purpose": "AP client detection — the box looks for its Wi-Fi networks by itself only while no "
+                            "device is on its access point"},
                 {"what": "gpg", "required": False,
                  "satisfied": (have_cmd("gpg", "/usr/bin/gpg", "/bin/gpg")
                                and have_cmd("gpg-agent", "/usr/bin/gpg-agent", "/bin/gpg-agent")),
@@ -255,9 +255,8 @@ class SelfUpdateOpsMixin:
                 {"what": "cryptography", "required": True, "satisfied": have_mod("cryptography"),
                  "install": f"{_pipi} 'cryptography>=42'", "purpose": "all PKI (CA / cert / PKCS#12 / CRL)"},
             ]},
-            # Network controls: emitted ONLY on AP-managed boxes (the lhpc-ap capability
-            # gate) — a desktop never sees the entry at all. Same bootstrap:False leak
-            # exclusion and cached-verdict probe rationale as the power entry below.
+            # Network controls: on a box with its own AP or a Wi-Fi card LHPC could use. Same bootstrap:False
+            # leak exclusion and cached-verdict probe rationale as the power entry below.
             *([{"title": "Network controls", "deps": [
                 {"what": "Wi-Fi join authorization (polkitd + polkit rule)",
                  "required": False, "bootstrap": False,
@@ -265,7 +264,8 @@ class SelfUpdateOpsMixin:
                  "install": _deps_mod.network_rule_install_cmd(_getpass.getuser()),
                  "purpose": "the Apps page's Network panel (join Wi-Fi with AP fallback; "
                             "actions stay refused until this is installed)"},
-            ]}] if self.network_supported() else []),
+            ]}] if self.network_supported() or (
+                self._nm_installed() and self.network_view()["can"] not in ("none", "unmanaged")) else []),
             # Time source: the copybox for an existing box (not on every PC). `bootstrap: False` for the same
             # reason as the rules below — it has its own (default-on) scaffold in
             # bootstrap-deps.sh and must never be folded into the generated script twice.
@@ -1600,14 +1600,13 @@ class SelfUpdateOpsMixin:
     @invalidates_snapshot
     def self_update_request_repair(self) -> str:
         """The console's start: while *units-stale* is recorded, leave the nginx-restart request (a queued one counts),
-        so nginx's pre-start starts the unit repair. The line to print, "" without the record; a failed write raises."""
-        if self.self_update_incomplete()[0] != "units-stale":
-            return ""
-        from . import runtime_fs, updater_units
-        with contextlib.suppress(FileExistsError):
-            runtime_fs.open_marker_excl(self._paths, self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL),
-                                        "restart\n").close()
-        return "units-stale is recorded: asked for one nginx restart, which starts the unit repair"
+        after a due pause: nginx's pre-start starts the unit repair. The line to print, "" when no record is left."""
+        from . import webserver_restart
+        while self.self_update_incomplete()[0] == "units-stale":
+            if webserver_restart.leave_request(self._paths, wait=False):
+                return "units-stale is recorded: asked for one nginx restart, which starts the unit repair"
+            time.sleep(webserver_restart.pause_s(self._paths))
+        return ""
 
     @invalidates_snapshot
     def self_update_repair_integration(self, *, restart: bool = True, bus_check: bool = False) -> ActionResult:

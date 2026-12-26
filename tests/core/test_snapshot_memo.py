@@ -331,7 +331,12 @@ _READ_ONLY_COMMANDS = (("systemctl", "show"), ("systemctl", "is-system-running")
                        ("systemctl", "is-enabled"),
                        ("pkcheck", "--action-id"),              # the Time page's right: polkit only answers
                        ("chronyc", "-n", "-c", "sources"),      # item 13: the doctor's GPS-time line reads chrony's sources
-                       ("pgrep", "-x", "gpsd"))                 # ... and looks for a gpsd process
+                       ("pgrep", "-x", "gpsd"),                 # ... and looks for a gpsd process
+                       ("ip", "-4", "-o", "addr", "show"),      # the network devices (net_devices.py)
+                       ("nmcli", "-t", "-f", "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,WIFI-PROPERTIES.AP", "device", "show"),
+                       ("nmcli", "-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active"),
+                       ("nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"),
+                       ("nmcli", "-t", "-f", "PERMISSION,VALUE", "general", "permissions"))
 # The tty ioctls that only read a device (its mode, line state, window, queues or settings).
 # Every other request counts as a write — an unknown one too (TIOCSSOFTCAR changes CLOCAL).
 _TTY_READS = frozenset(getattr(__import__("termios"), n) for n in (

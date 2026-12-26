@@ -447,6 +447,8 @@ class DaemonParamsMixin:
         except reslock.ResourceBusy as busy:
             return ActionResult(False, f"radio {rid} is busy ({busy}); try again",
                                 data={"band": b, "busy": True, "persisted": persisted})
+        except reslock.LockOpenError as exc:                    # a full or read-only disk
+            return ActionResult(False, f"radio {rid}: nothing was sent to it ({exc})", data={"band": b, "persisted": persisted})
         data = {"band": b, "attempted": list(applies), "applied": applied, "failed": failed, "at_start": at_start,
                 "confirmed": confirmed, "sent_unconfirmed": unconfirmed, "persisted": persisted}
         return radio_start.apply_result(rid, data, details)

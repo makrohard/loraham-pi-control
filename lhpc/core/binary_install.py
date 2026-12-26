@@ -109,17 +109,19 @@ def _open(url: str, timeout: float):
 # --- the test lab's mirror ---------------------------------------------------------------------
 # The lab sets LHPC_BINARY_MIRROR=<dir>, filled before its lanes run; production never sets it. In mirror mode the
 # mirrored index is the root of trust (its sha256 and sizes still decide every artifact), so the mirror FAILS
-# CLOSED: a URL outside the one release, a name not in the mirror or a traversal is a typed refusal, never a live
-# fetch.
+# CLOSED: a URL outside the two package releases, a name not in the mirror or a traversal is a typed refusal, never
+# a live fetch.
 
 MIRROR_ENV = "LHPC_BINARY_MIRROR"
-_RELEASE_DOWNLOAD = "https://github.com/makrohard/lhpc-binaries/releases/download/binaries/"
+_DOWNLOAD = "https://github.com/makrohard/lhpc-binaries/releases/download/"
+_RELEASES = ("binaries", "binaries-2")    # GitHub takes 1000 files per release: the packages go on in a second one
 
 
 def _mirror_file(mirror: str, url: str):
-    name = url[len(_RELEASE_DOWNLOAD):] if url.startswith(_RELEASE_DOWNLOAD) else ""
-    if not name or "/" in name or ".." in name:
-        raise BinaryInstallError(f"the binary mirror {mirror} serves only {_RELEASE_DOWNLOAD}<file>, not {url}")
+    release, _, name = url[len(_DOWNLOAD):].partition("/") if url.startswith(_DOWNLOAD) else ("", "", "")
+    if release not in _RELEASES or not name or "/" in name or ".." in name:
+        raise BinaryInstallError(f"the binary mirror {mirror} serves only {_DOWNLOAD}"
+                                 f"<{' or '.join(_RELEASES)}>/<file>, not {url}")
     try:
         return open(os.path.join(mirror, name), "rb")
     except OSError as exc:

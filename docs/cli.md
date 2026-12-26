@@ -318,17 +318,45 @@ lhpc autostart on            # re-enable (the default)
 ---
 
 ### network
-The access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP profile's
-address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. Web: the **Network** panel.
-The command is the way back when a subnet change leaves the console out of reach.
+The [**Network** panel](wifi-access-point.md#the-network-panel) in a terminal: the box's network devices with their
+addresses, the access point, and why its last change failed.
+
+```
+lhpc network             # devices, access point, and which web pages are closed in the box's networks
+lhpc network --ap on     # switch the access point on: it starts when no network can be joined
+lhpc network --ap start  # start it now
+lhpc network --ap off    # switch it off
+lhpc network --ap remove # delete it, with its name and password (not the headless image's own)
+lhpc network --look      # look for the box's networks now, while the access point has their Wi-Fi card
+lhpc network --open      # open what you opened to a network before to the one the box is in now
+```
+On a box without an access point, `--ap on` and `--ap start` ask for its name and, unseen, twice for its password; that
+needs a terminal. `--ap on` and `--ap start` say so and ask first when another network of the box has the access point's
+address range. `--ap on` ends no connection. Another action that ends or may end the SSH session it runs in, cuts the
+only connection the box has now, leaves only ones that the console does not let in, or (without `lhpc-ap`) leaves only a
+Wi-Fi that the box does not join by itself, says so and asks first; `--yes` switches without the question. It goes on in
+the background and leaves the console's settings as they are; only `--ap remove` takes the access point's network out of
+the Allowed CIDRs of the console and the stack pages, unless another connection of the box is in that network. A wider
+entry stays too.
+`--look` switches the access point off; it is back after about half a minute when no network is in range
+([more](wifi-access-point.md#the-network-panel)). It asks first only in an SSH session that came in over the access
+point, or when LHPC cannot tell over what it came in.
+
+`--open [CIDR]` is the answer **Open** of Home's [question in a new network](wifi-access-point.md#the-network-panel): it
+names what opens and asks first; `--yes` opens without the question. What has no certificate login (`no-auth`) needs the
+typed yes, or `--without-login` with `--yes`. A box in two networks needs the CIDR.
+
+`--ap-cidr` stores the access point's IPv4 subnet, one setting (`[network] ap_cidr`, default `10.42.0.0/24`) for the AP
+profile's address (its first host, e.g. `10.42.0.1`), the firewall's AP rules and the console hint. The box's Wi-Fi
+takes it at the next AP start (`lhpc network --ap start`, or **Restart the AP** in the panel). On a box with an access
+point the change is refused while the console lets the old subnet in but not the new one.
 
 ```
 lhpc network --ap-cidr 10.43.0.0/24 --confirm-phrase change-ap-subnet   # a private /16 to /28 subnet
 lhpc network --ap-cidr default --confirm-phrase change-ap-subnet        # back to 10.42.0.0/24
 ```
 The firewall's AP subnet moves with the setting when it equals the old setting; one set apart with
-`lhpc firewall --ap-cidr` stays, and the switch to AP is refused until the two agree. Once the firewall is applied,
-switch to AP mode.
+`lhpc firewall --ap-cidr` stays, and the AP start is refused until the two agree. Apply the firewall first.
 
 ### firewall
 Managed **nftables firewall**: `lhpc` renders the ruleset. You run its apply command once; then LHPC applies
@@ -521,7 +549,7 @@ lhpc webserver expose [--cidr C ...] [--access-mode M] [--confirm-phrase P] [--r
 lhpc webserver proxy <page> [--mode local|lan|public] [--port P] [--scheme https|http] [--access-mode M] [--cidr C ...] [--confirm-phrase P]
 #   <page> = <stack>@<rid> (the stack's first web UI on that radio), or <stack>-<component>@<rid> for its further web UIs
 # --auth is an alias for --access-mode on configure / expose / proxy
-lhpc webserver disable-remote          # save the loopback bind; `lhpc webserver apply` activates it
+lhpc webserver disable-remote          # save the console's loopback bind; `lhpc webserver apply` activates it
 lhpc webserver reset-defaults          # reset desired config to safe defaults
 lhpc webserver tls-renew               # renew the HTTPS server certificate; `lhpc webserver apply` serves it
 lhpc webserver logs [--access] [--lines N]   # error log by default, 300 lines

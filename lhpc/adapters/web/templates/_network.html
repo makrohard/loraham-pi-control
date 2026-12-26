@@ -1,189 +1,314 @@
 {% from "_macros.html" import cmdbox, result_slot %}
-{# Network panel — Wi-Fi client mode with AP fallback. Rendered ONLY when `network_view`
-   is present (AP-managed box: the lhpc-ap NM profile exists). The id sits on the
+{# Network panel, on every box: its network devices, the box's own access point, the stored networks, Join. The actions
+   show on a box with the lhpc-ap profile (`nv.home`), the access point's also where the card can be one. The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
-{# With something open without a login, the tick stands on the next page, beside the names. #}
-{% macro console_tick(later) -%}
-{% if later %}<input type="hidden" name="allow_console" value="1">{% else %}<label><input type="checkbox" name="allow_console" value="1" checked
-  aria-label="Allow console from the joined network"> allow console from that network</label>{% endif %}
-{%- endmacro %}
 {% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
+{% set cards = nv.devices|default([])|selectattr('kind', 'equalto', 'wifi')|list %}
+{% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
+{% set wifi_on = cards|selectattr('address')|rejectattr('device', 'equalto', ap_card)|first %}{# also a Wi-Fi that NetworkManager does not manage #}
+{% set join_cards = nv.join_cards|default([]) %}
+{% macro join_card(id, name='Wi-Fi card') %}
+  <select name="card" id="{{ id }}" aria-label="{{ name }}">
+    {% for c in join_cards %}<option value="{{ c.device }}">{{ c.device }} ({{ c.label }})</option>{% endfor %}
+  </select>
+{% endmacro %}
+{% macro ap_switch(ap_is_on, waits_for) %}{# On cuts nothing; Off asks when the access point runs #}
+  <div class="btnrow">
+    {% if nv.authorized and (nv.home or nv.ap or nv.can == 'ok') %}
+      <form method="post" action="{{ url_for('network_action', op='ap-on') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+        <span class="bandswitch" role="group" aria-label="Access point">
+          <button type="submit" name="_slot" value="slot-net-ap" aria-label="Access point on"{% if ap_is_on %} class="sel" aria-pressed="true" disabled{% endif %}>On</button>
+          <button type="submit" name="_slot" value="slot-net-off" aria-label="Access point off"{% if not (ap_is_on or nv.ap_gone) %} class="sel" aria-pressed="true" disabled{% else %} formaction="{{ url_for('network_action', op='ap-off') }}"{% endif %}>Off</button>
+        </span>
+      </form>
+    {% endif %}
+    <span>{% if nv.mode == 'ap' %}<strong>Running</strong>{% elif nv.ap_auto %}<strong>Waiting</strong>{% elif nv.ap_gone %}On, but its Wi-Fi card is not there{% elif nv.ap %}Off{% else %}Off · not set up yet{% endif %}
+      {%- if nv.ap_ssid %} · name <strong>{{ nv.ap_ssid }}</strong>{% endif %}
+      {%- if nv.mode == 'ap' and nv.active.address %} · {{ nv.active.address }}{{ ' · ' ~ nv.active.device if cards|length > 1 }}{% endif %}</span>
+  </div>
+  <p class="muted">{% if nv.mode == 'ap' and wifi_on %}With two Wi-Fi cards both run at the same time. Its devices use the internet of {{ wifi_on.network or wifi_on.label }}.
+    {% elif nv.mode == 'ap' and not waits_for and cards|length > 1 and nv.stored|selectattr('autoconnect')|list %}The other Wi-Fi card joins a network with Auto-join by itself when one is in range.
+    {% elif nv.mode == 'ap' and not waits_for %}No known network that this box can join has Auto-join on, so the box stays on its access point.
+    {% elif nv.mode == 'ap' and nv.uplink and nv.uplink.kind in ('cable', 'modem', 'usb') %}The box does not look for its networks by itself while {{ nv.uplink.label }} is connected.
+    {% elif nv.mode == 'ap' %}No network with Auto-join is joined. The box looks for them right after a restart, then every 10 minutes, but not
+      while a device is on the access point or in the 10 minutes after that. A look switches the access point off for about half a minute; a network
+      that gives no address costs a good minute.
+    {% elif nv.ap_auto %}Starts by itself when {% if nv.mode == 'client' %}{{ nv.active.name }} is lost and no other{% else %}no{% endif %} network with Auto-join can be joined.
+    {% elif nv.ap_gone %}Its Wi-Fi card is not plugged in, and it starts only on that one.{% if not nv.home %} On moves it to a card that is there.{% endif %}
+    {% elif nv.home %}On again after the next restart if {{ 'no network with Auto-join takes its Wi-Fi card' if nv.can == 'ok' else 'its Wi-Fi card can be used then and no network with Auto-join takes it' }}.
+    {% elif nv.ap %}Stays off until you switch it on.
+    {% else %}Switch it on, and the box has a way in when no known network is in range.{% if nv.mode == 'client' %} {{ nv.active.name }} stays connected.{% endif %}{% endif %}</p>
+{% endmacro %}
+{% set can_scan = nv.mode != 'ap' or join_cards|length > 1 %}
+{% set needs_right = nv.home or nv.can not in ('none', 'unmanaged') %}
+{% set local_only = ws_mon and not ws_mon.desired.remote_exposed %}
 <details class="advcfg" id="controller-network"{% if request.args.get('open') == 'network' %} open data-force-open="1"{% endif %}>
   <summary>Network
     {% if nv.mode == 'client' %}<span class="pill pill-ok">{{ nv.active.name }}</span>
-    {% elif nv.mode == 'ap' %}<span class="pill pill-muted">AP</span>
-    {% else %}<span class="pill pill-warn">offline</span>{% endif %}
-    {% if not nv.authorized %}<span class="pill pill-warn">not authorized</span>{% endif %}
+    {% elif nv.uplink %}<span class="pill pill-ok">{{ nv.uplink.label }}</span>
+    {% elif wifi_on %}<span class="pill pill-ok">{{ wifi_on.network or wifi_on.label }}</span>
+    {% elif nv.mode != 'ap' %}<span class="pill pill-warn">offline</span>{% endif %}
+    {% if nv.mode == 'ap' %}<span class="pill pill-ok">AP running</span>
+    {% elif nv.can == 'none' and not nv.home %}<span class="pill pill-off">no Wi-Fi</span>
+    {% else %}<span class="pill pill-off">{{ 'AP on, waiting' if nv.ap and nv.ap_auto else 'AP on, no card' if nv.ap_gone else 'AP off' }}</span>{% endif %}
+    {% if needs_right and not nv.authorized %}<span class="pill pill-warn">not authorized</span>{% endif %}
     {% if nv.pending %}<span class="pill pill-warn">working…</span>{% endif %}
   </summary>
-  <div class="body">
-    <p class="muted">This box joins an existing Wi-Fi as a client; its own AP is the safety
-      net — back automatically after reboots and whenever the network is unreachable. A
-      <strong>preferred</strong> network is re-joined whenever it reappears (the AP drops for
-      up to a minute per retry). Retries wait while the AP is in use and for three minutes
-      after. <em>Retry now</em> ignores the wait.</p>
-    <p>Current: <strong>{% if nv.mode == 'client' %}{{ nv.active.name }} ({{ nv.active.address }})
-      {% elif nv.mode == 'ap' %}own AP{% else %}no active Wi-Fi{% endif %}</strong>
-      — reachable as <code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code> on a joined network.</p>
-    {% if nv.ap_firewall %}
-      <div class="depnote depnote-warn" id="network-ap-firewall">
-        {% if nv.ap_firewall.live %}<strong>AP rules not saved:</strong> {{ nv.ap_firewall.line }}{% else %}
-        <strong>AP not usable:</strong> {{ nv.ap_firewall.line }}. Switching to the AP goes on
-        only with the firewall's AP rules live{% endif %}{% if nv.ap_firewall.commands %} — run these on the box
-        (any privileged step over SSH):
-        {{ cmdbox('network-ap-firewall', nv.ap_firewall.commands|join('\n')) }}{% else %}.{% endif %}
-      </div>
-    {% endif %}
-    {% if nv.authorized and nv.ap_cidr %}
-      {# The AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
-      <form method="post" action="{{ url_for('network_action', op='ap-cidr') }}" class="act" id="network-ap-cidr" data-keep>
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-        <label>AP subnet <input type="text" name="ap_cidr" value="{{ nv.ap_cidr }}" size="18"
-               spellcheck="false" autocomplete="off"></label>
-        <label>type <code>{{ nv.ap_cidr_confirm }}</code> <input type="text" name="confirm_phrase" value="" size="16"
-               autocomplete="off"></label>
-        <button type="submit" class="act" name="_slot" value="slot-net-apcidr">Change AP subnet</button>
-      </form>
-      {{ result_slot('slot-net-apcidr') }}
-    {% endif %}
-    {% if nv.authorized and nv.mode == 'client' %}
-      <form method="post" action="{{ url_for('network_action', op='ap') }}" class="act">
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-        <button type="submit" class="act" name="_slot" value="slot-net-ap">Back to AP mode…</button>
-      </form>
-      {{ result_slot('slot-net-ap') }}
-    {% endif %}
-
-    {% if not nv.authorized %}
+  <div class="body net">
+    <table class="paramgrid" id="network-devices">
+      {% for d in nv.devices %}{% if d.kind != 'wifi' %}
+        <tr><th>{{ d.label }}</th><td>
+          {% if d.address %}<strong>connected</strong> · {{ d.address }}
+          {% elif d.link == '1' %}<strong>connected</strong>, no address
+          {% elif d.link == '0' %}no cable plugged in{% else %}switched off{% endif %} · {{ d.device }}</td></tr>
+      {% elif loop.first or loop.previtem.kind != 'wifi' %}{% for c in cards %}
+        <tr><th>{{ c.label }}{% if cards|length > 1 %} card {{ loop.index }}{% endif %}</th><td>
+          {% if ap_card == c.device %}used by the access point
+          {% elif c.address or c.network %}<strong>{{ c.network or 'connected' }}</strong>{{ ' · ' ~ c.address if c.address else ', no address' }}
+          {% else %}not connected{% endif %} · {{ c.device }}</td></tr>
+      {% endfor %}{% endif %}{% endfor %}
+      {% if not cards %}<tr><th>Wi-Fi</th><td>no Wi-Fi card found</td></tr>{% endif %}
+      {% set ap_address = nv.active.address.split('/')[0] if nv.mode == 'ap' and nv.active.address else '' %}
+      <tr><th>This page</th><td>
+        {%- if local_only %}<code>{{ ws_scheme }}://127.0.0.1:{{ ws_port }}</code> · only on this box
+        {%- else %}{% if ap_address %}<code>{{ ws_scheme }}://{{ ap_address }}:{{ ws_port }}</code>{% endif %}
+          {%- if not ap_address or nv.devices|selectattr('address')|rejectattr('device', 'equalto', ap_card)|list %}{{ '<br>'|safe if ap_address }}<code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code>{% endif %}{% endif %}</td></tr>
+    </table>
+    {% if needs_right and not nv.authorized %}
       <div class="depnote depnote-warn">
-        <strong>Not authorized:</strong> joining networks needs a polkit rule. Run this
-        yourself, then retry (takes effect within a minute):
+        <strong>Not authorized:</strong> LHPC may not change the network on this box yet. Run this once in a terminal
+        on the box; the buttons appear within a minute:
         {{ cmdbox('network-authorize', nv.install) }}
       </div>
-    {% else %}
-
-      {% if nv.outcome and nv.outcome.uuid %}
-        <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console == 'pending' else '' }}">
-          <strong>Last join:</strong>
-          {% if nv.outcome.ok %}
-            joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).
-            {% if nv.outcome.fqdn %}
-              Phone-friendly address: <code>{{ ws_scheme }}://{{ nv.outcome.fqdn }}:{{ ws_port }}</code> (your
-              router's DNS name — works where .local does not).
-            {% else %}
-              Phone-friendly address:
-              <code>{{ ws_scheme }}://{{ nv.outcome.address.split('/')[0] }}:{{ ws_port }}</code>
-              (your router announced no local DNS domain, so the plain address is the way in
-              from phones; PC/iPhone can use <code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code>).
-            {% endif %}
-            {% if nv.outcome.console == 'applied' %}Console allowed from {{ nv.outcome.cidr }}.{% endif %}
-            {% if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}
-              Console access from {{ nv.outcome.cidr }} needs ONE privileged firewall step
-              (run it over SSH; the console then appears by itself):
-              {{ cmdbox('network-fw-apply', nv.outcome.firewall_cmd) }}
-            {% endif %}
-            {% if nv.outcome.console == 'pending' and not nv.outcome.firewall_cmd %}
-              Console access from {{ nv.outcome.cidr }} waits: {{ nv.outcome.console_detail }}. Press Apply on the
-              Webserver page.
-            {% endif %}
-            {% if nv.outcome.console in ('refused', 'error') %}
-              Console NOT extended: {{ nv.outcome.console_detail }}
-            {% endif %}
-            {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending') %}
-              {{ 'Allowed from there' if nv.outcome.console == 'applied' else 'That also opens' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
-            {% endif %}
-            {% if nv.outcome.console == 'off' %}Console stays AP-only (checkbox was off).{% endif %}
+    {% endif %}
+    {% set ap_is_on = nv.mode == 'ap' or (nv.ap and nv.ap_auto) %}
+    {% if nv.authorized %}
+    {# "switched off" is old news once the access point is on again #}
+    {% if nv.outcome and nv.outcome.uuid and not (nv.outcome.ok and nv.outcome.op in ('off', 'remove') and ap_is_on) %}
+      <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console in ('pending', 'refused', 'error') or nv.outcome.note or nv.outcome.left_out else '' }}">
+        {% set ap_start = nv.outcome.op == 'ap' %}
+        {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
+        <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended or nv.outcome.op == 'console' else 'Last look:' if nv.outcome.op == 'look' else 'Last join:' }}</strong>
+        {% if nv.outcome.ok and ended %}
+          {{ ended }}.{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
+        {% elif nv.outcome.ok and ap_start %}
+          the box's Wi-Fi runs on {{ nv.outcome.cidr }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
+        {% elif nv.outcome.ok and nv.outcome.op == 'look' %}
+          {{ 'joined ' ~ nv.outcome.ssid if nv.outcome.ssid else 'none of your networks could be joined, and the access point is on again' }}.
+        {% elif nv.outcome.ok and nv.outcome.op == 'console' %}
+          switched on; its address is {{ nv.outcome.address }}.
+        {% elif nv.outcome.ok %}
+          joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).{% if nv.outcome.note %} Still to do: {{ nv.outcome.note }}.{% endif %}
+          {% if nv.outcome.fqdn %}
+            Phone-friendly address: <code>{{ ws_scheme }}://{{ nv.outcome.fqdn }}:{{ ws_port }}</code> (your
+            router's DNS name — works where .local does not).
           {% else %}
-            failed — {{ nv.outcome.error }}
+            Phone-friendly address:
+            <code>{{ ws_scheme }}://{{ nv.outcome.address.split('/')[0] }}:{{ ws_port }}</code>
+            (your router announced no local DNS domain, so the plain address is the way in
+            from phones; PC/iPhone can use <code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code>).
+          {% endif %}
+        {% else %}
+          failed — {{ nv.outcome.error }}
+        {% endif %}
+        {% if nv.outcome.ok %}
+          {% if nv.outcome.already %}Already open: {{ nv.outcome.cidr }} was allowed before (by you, or in another network with the same addresses).
+          {% elif nv.outcome.console == 'applied' %}{{ 'Opened to ' ~ nv.outcome.cidr ~ ': ' ~ nv.outcome.opened if nv.outcome.opened else 'Console allowed from ' ~ nv.outcome.cidr }}.{% endif %}
+          {% if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}
+            Console access from {{ nv.outcome.cidr }} needs ONE privileged firewall step
+            (run it over SSH; the console then appears by itself):
+            {{ cmdbox('network-fw-apply', nv.outcome.firewall_cmd) }}
+          {% endif %}
+          {% if nv.outcome.console == 'pending' and not nv.outcome.firewall_cmd %}
+            Console access from {{ nv.outcome.cidr }} waits: {{ nv.outcome.console_detail }}. Press Apply on the
+            Webserver page.
+          {% endif %}
+          {% if nv.outcome.console in ('refused', 'error') %}
+            Console NOT extended: {{ nv.outcome.console_detail }}
+          {% endif %}
+          {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending', 'off') %}
+            {{ 'That also opens' if nv.outcome.console == 'pending' else 'Allowed from there' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
+          {% endif %}
+          {% if nv.outcome.left_out %}Not opened: {{ nv.outcome.left_out|join(', ') }} (no login, which the question did not say).{% endif %}
+          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}{% if nv.outcome.unsure %}Nothing more was
+            opened to that network (the tick was off). What is open there now is not known: web server settings are saved and not
+            applied. Press Apply on the Webserver page.{% elif nv.outcome.open %}Nothing more was
+            opened to that network (the tick was off). Open there before: {{ nv.outcome.open }}.{% else %}LHPC did not open itself to that network (the tick was off).{% endif %}{% endif %}
+        {% endif %}
+      </div>
+    {% endif %}
+    {% endif %}
+
+    {% set waits_for = nv.looks|default([]) %}
+    <section class="cfgsec" id="network-ap">
+      <h3>Access point</h3>
+      {% if nv.home %}
+        {{ ap_switch(ap_is_on, waits_for) }}
+      {% elif nv.can == 'none' %}
+        <p>Not possible without a Wi-Fi card.<br>
+          <span class="muted">Plug in a USB Wi-Fi stick and its settings appear here.</span></p>
+      {% elif nv.can == 'unmanaged' %}
+        <p>Not possible: NetworkManager does not manage the Wi-Fi card {{ nv.card }} on this box, and LHPC switches Wi-Fi
+          only through it.</p>
+      {% elif nv.can == 'blocked' %}
+        <p>Not possible while Wi-Fi is switched off on this box.</p>
+      {% elif nv.can == 'no-ap' %}
+        <p>Not possible: the Wi-Fi card {{ nv.card }} cannot be an access point.</p>
+      {% else %}
+        {{ ap_switch(ap_is_on, waits_for) }}
+      {% endif %}
+      {% if nv.ap_firewall and not (nv.ap_firewall.saved and nv.ap_firewall.live) %}
+        <div class="depnote depnote-warn" id="network-ap-firewall">
+          {% if nv.ap_firewall.live %}<strong>AP rules not saved:</strong> {{ nv.ap_firewall.line }}{% else %}
+          <strong>AP not usable:</strong> {{ nv.ap_firewall.line }}. Switching to the AP goes on
+          only with the firewall's AP rules live{% endif %}{% if nv.ap_firewall.commands %} — run these on the box
+          (any privileged step over SSH):
+          {{ cmdbox('network-ap-firewall', nv.ap_firewall.commands|join('\n')) }}{% else %}.{% endif %}
+        </div>
+      {% endif %}
+      {% if nv.ap_restart %}
+        <p id="network-ap-restart">The box's Wi-Fi still runs on <code>{{ nv.ap_restart.old }}</code>.</p>
+      {% endif %}
+      {% if nv.authorized and ap_is_on and (nv.mode != 'ap' or nv.ap_restart or waits_for) %}
+        <div class="btnrow mainrow">
+          {% if nv.mode != 'ap' or nv.ap_restart %}
+            <form method="post" action="{{ url_for('network_action', op='ap') }}" class="act">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+              <button type="submit" class="act" name="_slot" value="slot-net-ap">{% if nv.ap_restart %}Restart the AP on {{ nv.ap_restart.new }}…{% else %}Start it now…{% endif %}</button>
+            </form>
+          {% endif %}
+          {% if nv.mode == 'ap' and waits_for %}
+            <form method="post" action="{{ url_for('network_action', op='look') }}" class="act main">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+              <button type="submit" class="act" name="_slot" value="slot-net-look">Look now…</button>
+            </form>
           {% endif %}
         </div>
       {% endif %}
+      {% if nv.authorized and nv.ap and not nv.home %}
+        <form method="post" action="{{ url_for('network_action', op='ap-remove') }}" class="btnrow">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+          <span class="act"><button type="submit" class="act" name="_slot" value="slot-net-off">Remove access point…</button></span>
+        </form>
+      {% endif %}
+      {{ result_slot('slot-net-ap') }}{{ result_slot('slot-net-look') }}{{ result_slot('slot-net-off') }}
+      {% if nv.ap and nv.same_range %}
+        <p class="depnote depnote-bad" id="network-same-range"><strong>Warning:</strong> {{ nv.same_range }} has the access point's address
+          range {{ nv.ap_cidr }} too: while both run, this box may not be reachable from either. Change the address range.</p>
+      {% endif %}
+      {% if nv.ap and nv.authorized and nv.ap_cidr %}
+        {# The AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
+        <details class="fold"><summary>Change the address range ({{ nv.ap_cidr }})…</summary>
+          <form method="post" action="{{ url_for('network_action', op='ap-cidr') }}" id="network-ap-cidr" data-keep>
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+            <div class="fields">
+              <label for="network-ap-cidr-value">New range</label>
+              <input type="text" name="ap_cidr" id="network-ap-cidr-value" value="{{ nv.ap_cidr }}" spellcheck="false" autocomplete="off">
+              <label for="network-ap-cidr-phrase">To confirm, type <code>{{ nv.ap_cidr_confirm }}</code></label>
+              <input type="text" name="confirm_phrase" id="network-ap-cidr-phrase" value="" autocomplete="off">
+            </div>
+            <div class="btnrow"><span class="act"><button type="submit" class="act" name="_slot" value="slot-net-apcidr">Change address range</button></span></div>
+          </form>
+        </details>
+        {{ result_slot('slot-net-apcidr') }}
+      {% endif %}
+    </section>
 
+    {% if nv.authorized and (nv.home or nv.can in ('ok', 'no-ap')) %}
       {% if nv.stored %}
         <section class="cfgsec">
-          <h3>Stored networks</h3>
-          <table class="paramgrid dptab">
-            {% for c in nv.stored %}
-              <tr>
-                <th>{{ c.name }}{% if c.preferred %} <span class="pill pill-ok">preferred</span>{% endif %}</th>
-                <td>
-                  <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
+          <h3>Known networks</h3>
+          <p class="muted">The box joins a network with <strong>Auto-join</strong> on by itself. With several on, the first one that
+            works wins.{% if not nv.home %} These are your system's own settings: the desktop's Wi-Fi menu shows the same list.{% endif %}</p>
+          <ul class="nets">
+            {% for c in nv.stored %}{% set slot = 'slot-net-stored-' ~ slot_key(c.uuid) %}
+              <li>
+                <span class="n"><strong>{{ c.name }}</strong><small>
+                  {%- if c.active %}connected now
+                  {%- elif c.password == 'keyring' %}its password is in your desktop's keyring: joins only while you are logged in there. “Change password” stores it for the whole box
+                  {%- elif c.password == 'asked' %}its password is not stored, so the box cannot join it by itself. “Change password” stores it
+                  {%- elif c.password == 'other' %}company login: set that up in the system's own Wi-Fi settings
+                  {%- elif c.password == 'none' %}stored, open network
+                  {%- else %}stored{% endif %}{{ '; joins only while ' ~ c.user ~ ' is logged in' if c.user }}</small></span>
+                <div class="btnrow">
+                  <form method="post" action="{{ url_for('network_action', op='autojoin') }}" class="sw">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                    <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="Reconnect to {{ c.name }}">Reconnect…</button>
+                    <input type="hidden" name="on" value="{{ '0' if c.autoconnect else '1' }}">{# only the other side can be pressed #}
+                    <span class="l">Auto-join</span>
+                    <span class="bandswitch" role="group" aria-label="Auto-join {{ c.name }}">
+                      {% for side in ('on', 'off') %}
+                      <button type="submit" name="_slot" value="{{ slot }}" aria-label="Auto-join {{ c.name }} {{ side }}"{% if c.autoconnect == (side == 'on') %} class="sel" aria-pressed="true" disabled{% endif %}>{{ side|capitalize }}</button>
+                      {% endfor %}
+                    </span>
                   </form>
-                  <form method="post" action="{{ url_for('network_action', op='prefer') }}" class="act">
+                  {% if not c.active %}<form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                    <input type="hidden" name="on" value="{{ '0' if c.preferred else '1' }}">
-                    <button type="submit" class="act" name="_slot" value="slot-net-stored-{{ slot_key(c.uuid) }}" aria-label="{{ 'Stop preferring' if c.preferred else 'Prefer' }} {{ c.name }}">{{ 'Stop preferring' if c.preferred else 'Prefer' }}</button>
-                  </form>
-                  <form method="post" action="{{ url_for('network_action', op='forget') }}" class="act">
+                    <button type="submit" class="act" name="_slot" value="{{ slot }}" aria-label="Join {{ c.name }}">Join…</button>
+                  </form>{% endif %}
+                </div>
+                <details class="more"><summary aria-label="More for {{ c.name }}">More</summary>
+                  <form method="post" action="{{ url_for('network_action', op='forget') }}" class="btnrow">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                     <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                    <button type="submit" class="act" name="_slot" value="slot-net-stored" aria-label="Forget {{ c.name }}">Forget</button>
+                    {% if c.password in ('system', 'keyring', 'asked') %}<span class="act"><button type="submit" class="act" name="_slot" value="{{ slot }}" formaction="{{ url_for('network_action', op='password') }}" aria-label="Change password of {{ c.name }}">Change password…</button></span>{% endif %}
+                    <span class="act"><button type="submit" class="act" name="_slot" value="slot-net-stored" aria-label="Forget {{ c.name }}">Forget{{ '…' if c.active }}</button></span>
                   </form>
-                </td>
-                <td class="dphelp muted">{% if c.preferred %}re-joined automatically whenever reachable{% else %}kept for one-click reconnect{% endif %}</td>
-              </tr>
-              {%- set _nr = result_slot('slot-net-stored-' ~ slot_key(c.uuid)) %}{% if _nr | trim %}
-              <tr class="rowresult"><td colspan="3">{{ _nr }}</td></tr>{% endif %}
+                </details>
+                {{ result_slot(slot) }}
+              </li>
             {% endfor %}
-          </table>
+          </ul>
+          {% if not nv.home %}<p class="muted">A network that belongs to another user of this computer does not show here.</p>{% endif %}
           {{ result_slot('slot-net-stored') }}{# a Forget: its row is gone, so its result sits under the list #}
-          {% if nv.preferred and nv.mode == 'ap' %}
-            <form method="post" action="{{ url_for('network_action', op='retry') }}" class="act" data-busy-form>
-              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-              <button type="submit" class="act" name="_slot" value="slot-net-retry" data-busy-label="Retrying…">Retry {{ nv.preferred.ssid }} now</button>
-            </form>
-            {{ result_slot('slot-net-retry') }}
-          {% endif %}
         </section>
       {% endif %}
 
       <section class="cfgsec">
         <h3>Join a network</h3>
-        {# Manual entry — while this box hosts its own AP the radio cannot survey other
-           channels (scans see only the AP itself), so typing the name is THE
-           commissioning path and the Scan button renders only in client mode (no
-           button that cannot work). #}
-        {# The password is asked on the CONFIRM page, never here — it must ride exactly one
+        {# Typing the name always works; Scan needs a card without the access point: the one with it hears no other
+           channel. The password is asked on the CONFIRM page, never here: it must ride exactly one
            request (an echoed hidden field would put it into the browser DOM/cache). #}
-        <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
+        <form method="post" action="{{ url_for('network_action', op='connect') }}" id="network-join">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-          <input type="text" name="ssid" autocomplete="off" required
-                 aria-label="Network name (SSID)" placeholder="network name (SSID)">
-          {{ console_tick(nv.without_login) }}
-          <button type="submit" class="act" name="_slot" value="slot-net-join">Join…</button>
+          <div class="fields">
+            {% if join_cards|length > 1 %}<label for="network-join-card">Wi-Fi card</label>{{ join_card('network-join-card') }}{% endif %}
+            <label for="network-join-ssid">Network name</label>
+            <input type="text" name="ssid" id="network-join-ssid" autocomplete="off" required>
+            <label class="wide"><input type="checkbox" name="hidden" value="1"> This network hides its name</label>
+            <p class="muted wide">Auto-join then finds it at a new router too. The box sends out that name when it looks
+              for networks.</p>
+          </div>
         </form>
-        {{ result_slot('slot-net-join') }}
-        {% if nv.mode != 'ap' %}
-        <form method="post" action="{{ url_for('network_action', op='scan') }}" class="act">
-          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-          <button type="submit" class="act" name="_slot" value="slot-net-scan">Scan for networks</button>
-        </form>
-        {{ result_slot('slot-net-scan') }}
-        {% endif %}
-        {% if nv.scan and nv.mode != 'ap' %}
-          <table class="paramgrid dptab">
+        {% if not can_scan %}<p class="muted">Scanning does not work while the only Wi-Fi card runs the access point. Type the name.</p>{% endif %}
+        <div class="btnrow">
+          <span class="act main"><button type="submit" form="network-join" name="_slot" value="slot-net-join">Join…</button></span>
+          {% if can_scan %}
+            <form method="post" action="{{ url_for('network_action', op='scan') }}" class="act">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+              <button type="submit" class="act" name="_slot" value="slot-net-scan">Scan for networks</button>
+            </form>
+          {% endif %}
+        </div>
+        {{ result_slot('slot-net-join') }}{{ result_slot('slot-net-scan') }}
+        {% if nv.scan and can_scan %}
+          <ul class="nets">
             {% for s in nv.scan %}
-              <tr>
-                <th>{{ s.ssid }}</th>
-                <td>
-                  <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
-                    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-                    <input type="hidden" name="ssid" value="{{ s.ssid }}">
-                    {{ console_tick(nv.without_login) }}
-                    <button type="submit" class="act" name="_slot" value="slot-net-scan-{{ slot_key(s.ssid) }}">Join…</button>
-                  </form>
-                </td>
-                <td class="dphelp muted">{{ s.signal }}% · {{ s.security }}</td>
-              </tr>
-              {%- set _sr = result_slot('slot-net-scan-' ~ slot_key(s.ssid)) %}{% if _sr | trim %}
-              <tr class="rowresult"><td colspan="3">{{ _sr }}</td></tr>{% endif %}
+              <li>
+                <span class="n"><strong>{{ s.ssid }}</strong><small>{{ s.signal }}% · {{ s.security }}</small></span>
+                <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
+                  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+                  <input type="hidden" name="ssid" value="{{ s.ssid }}">
+                  {% if join_cards|length > 1 %}{{ join_card('network-join-card-' ~ slot_key(s.ssid), 'Wi-Fi card for ' ~ s.ssid) }}{% endif %}
+                  <button type="submit" class="act" name="_slot" value="slot-net-scan-{{ slot_key(s.ssid) }}">Join…</button>
+                </form>
+                {{ result_slot('slot-net-scan-' ~ slot_key(s.ssid)) }}
+              </li>
             {% endfor %}
-          </table>
+          </ul>
         {% endif %}
       </section>
     {% endif %}

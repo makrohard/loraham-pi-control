@@ -180,8 +180,9 @@ a [backup](#backup--restore) holds all of it.
 
 - No command prints a stored password, and none reaches a log, flash message or the JSON API (`/api/…`);
   from a shell on the Pi, read the file itself.
-- The console shows a stored password only in the stack page's Password section, masked behind
-  *Show* and a copy button (a file that is not `0600` shows a reason instead).
+- The console shows a stored password only in the stack page's Password section, masked, with an
+  eye to show it and a copy button (a file that is not `0600` shows a reason instead).
+- A password you type (a backup's, a Wi-Fi's) is hidden; the eye in its field shows it, and sending the form hides it.
 - A generic Settings save never changes a stack password: MeshCom's is renewed through the HMAC
   actions ([stacks/meshcom.md](stacks/meshcom.md)); an app's own password is edited in its file,
   with the command that section prints. Which file each stack uses is in its stack page.
@@ -437,7 +438,9 @@ start: start the console again with the [restart-limit recovery](deployment.md#r
 
 The same section has **Reboot…** and **Shut down…** (each behind a confirm page).
 They act through logind (`systemctl reboot|poweroff`), a graceful teardown; running stacks come
-back via boot restore. A button renders only when logind authorizes that action for the operator
+back via boot restore. While the box runs its access point, the Reboot page warns in red when the access point does
+not start after the restart, because its switch is off or because a network with **Auto-join** comes first. A button
+renders only when logind authorizes that action for the operator
 (`CanReboot` / `CanPowerOff`, probed per button), because the rule file
 `/etc/polkit-1/rules.d/49-lhpc-power.rules` is not readable by the operator on stock Debian.
 Install it: [Pi install step 4](install-pi.md#4-install-dependencies); on an existing box the
@@ -451,9 +454,9 @@ failed write never blocks the action.
 
 ## Network
 
-The **Network** panel: [wifi-access-point.md](wifi-access-point.md#the-network-panel). An uninstall (`uninstall.sh`,
-with or without `--purge`) removes the preferred-network record (`state/network-preferred.json`);
-declare the preferred WLAN again in the Network panel afterwards.
+The **Network** panel: [wifi-access-point.md](wifi-access-point.md#the-network-panel). The stored networks and their
+**Auto-join** are NetworkManager's: an uninstall leaves them as they are. An access point that the panel made
+(`lhpc-hotspot`) stays stored too, but no longer starts by itself.
 
 ## Clock
 

@@ -20,6 +20,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener, CommandResult as CR
 from lhpc.core.services import ControllerService
 
+import nginx_fixture
 import radios_fixture
 from lhpc.core import radios
 import repo_paths
@@ -88,21 +89,39 @@ def test_lan_proxy_reuses_the_console_client_ca():
     assert conf.count("/GOLDEN/config/tls/client-ca/crl.pem") == 2
 
 
+def _mapped(conf, target, **variables):
+    """Evaluate the rendered map of `$target` the way nginx does: its source string, then an exact key, then the regex
+    entries in order (the first match wins), else the default. A result's variables are filled in, a group without a
+    match as ""."""
+    def filled(text, values):
+        return re.sub(r"\$(\w+)", lambda m: values[m[1]] or "", text)
+    head, body = conf.split(f" ${target} {{")[0], conf.split(f" ${target} {{")[1].split("}")[0]
+    value = filled(head.rsplit("map ", 1)[1].strip().strip('"'), variables)
+    entries = {key.strip('"'): result.strip('"') for key, result in (
+        line.strip().rstrip(";").rsplit(None, 1) for line in body.strip().splitlines())}
+    default = entries.pop("default")
+    if value in entries:
+        return entries[value]
+    for key, result in entries.items():
+        if key.startswith("~") and (m := re.search(key[1:], value)):
+            return filled(result, variables | m.groupdict())
+    return filled(default, variables)
+
+
+def _access_line(request, referer):
+    """The request and the referer as the rendered log format writes them."""
+    conf = webserver.render_nginx_config(_paths(), WebserverConfig())
+    client = {"remote_addr": "A", "ssl_client_s_dn": "D", "time_local": "T", "status": "404", "body_bytes_sent": "0",
+              "http_user_agent": "U", "request": request, "http_referer": referer}
+    fmt = "".join(re.findall(r"'([^']*)'", conf.split("log_format lhpc ")[1].split(";")[0]))
+    line = re.sub(r"\$(\w+)", lambda m: _mapped(conf, m[1], **client) if f" {m[0]} {{" in conf else client[m[1]] or "-", fmt)
+    assert line.startswith("A - D [T] ") and line.endswith(' "U"')
+    return line.removeprefix("A - D [T] ").removesuffix(' "U"').replace(" 404 0 ", " ")
+
+
 def _loggable(conf, status, verify, reused, nreq):
-    """Evaluate the rendered `$lhpc_loggable` map the way nginx does: its source string, then the
-    regex entries in order (the first match wins), else the default."""
-    head, body = conf.split(" $lhpc_loggable {")[0], conf.split(" $lhpc_loggable {")[1].split("}")[0]
-    source = head.rsplit("map ", 1)[1].strip().strip('"')
-    value = (source.replace("$status", status).replace("$ssl_client_verify", verify)
-             .replace("$ssl_session_reused", reused).replace("$connection_requests", nreq))
-    default = None
-    for line in body.strip().splitlines():
-        key, result = line.strip().rstrip(";").rsplit(None, 1)
-        if key == "default":
-            default = result
-        elif re.search(key.strip('"')[1:], value):
-            return result
-    return default
+    return _mapped(conf, "lhpc_loggable", status=status, ssl_client_verify=verify, ssl_session_reused=reused,
+                   connection_requests=nreq)
 
 
 def test_the_access_log_keeps_failures_and_one_line_per_cert_login():
@@ -127,6 +146,36 @@ def test_the_access_log_keeps_failures_and_one_line_per_cert_login():
     assert "access_log /GOLDEN/logs/nginx-access.log lhpc if=$lhpc_loggable;" in conf
     # exactly one access_log: a nested one would cancel this inherited directive outright
     assert conf.count("access_log ") == 1
+
+
+@pytest.mark.parametrize("request_line, logged", [
+    ("GET /ws/packets?token=S3CRET HTTP/1.1", "GET /ws/packets?... HTTP/1.1"),
+    ("GET /a?b=1?token=S3CRET HTTP/1.0", "GET /a?... HTTP/1.0"),
+    ("GET /a?token=S3CRET", "GET /a?..."),                          # cut off or malformed: no version
+    ("GET /a?token=S3 CRET HTTP/1.1", "GET /a?... HTTP/1.1"),
+    ("GET /a/b.js HTTP/1.1", "GET /a/b.js HTTP/1.1")])
+def test_the_access_log_leaves_out_the_query_of_an_address(request_line, logged):
+    """openHop's dashboard sends its login token there."""
+    assert _access_line(request_line, "https://box:8444/x") == f'"{logged}" "https://box:8444/x"'
+
+
+@pytest.mark.parametrize("referer, logged", [
+    ("https://box:8444/x?token=S3CRET", "https://box:8444/x?..."), ("https://box:8444/x", "https://box:8444/x"), ("", "-")])
+def test_the_access_log_leaves_out_the_query_of_a_referer(referer, logged):
+    assert _access_line("GET / HTTP/1.1", referer) == f'"GET / HTTP/1.1" "{logged}"'
+
+
+def test_the_error_log_gets_no_line_for_a_failed_request_to_a_stack_page():
+    """Such a line quotes the whole address, a login token in it too, and nginx has no format for it. The console's own
+    lines stay."""
+    conf = webserver.render_nginx_config(
+        _paths(), WebserverConfig(), [_proxy(f"s{i}", mode="local", port=8444 + i) for i in range(2)])
+    console, *pages = conf.split("\n    server {\n")[1:]
+    assert "error_log" not in console and len(pages) == 2
+    for page in pages:
+        location = page.split("        location / {\n")[1].split("\n        }")[0]
+        assert "            error_log /GOLDEN/logs/nginx-error.log crit;" in location.splitlines()
+    assert "\nerror_log /GOLDEN/logs/nginx-error.log warn;\n" in conf
 
 
 def test_the_fallback_page_says_nothing_console_specific(tmp_path):
@@ -190,6 +239,22 @@ def test_websocket_map_appears_exactly_once_for_many_blocks():
     assert conf.count("upstream lhpc_ui_") == 2
 
 
+def test_a_stack_page_takes_an_upload_of_any_size_and_nginx_keeps_no_copy_of_it():
+    """nginx's own limit of 1 MiB refused a MeshChat message with a photo, which the app itself takes. With the limit
+    off the body must go straight to the app, or nginx writes an upload of any size to the box's disk first."""
+    conf = webserver.render_nginx_config(_paths(), WebserverConfig(), [
+        _proxy("meshcom", mode="lan", port=8444, allowed_cidrs=("10.0.0.0/8",)),
+        _proxy("meshtastic", "127.0.0.1:9443", "https", mode="local", port=8445),
+    ])
+    pages = conf.split(" web UI -> ")[1:]
+    assert len(pages) == 2
+    for page in pages:
+        words = [ln.split() for ln in page.split("        location / {\n", 1)[1].split("\n        }\n", 1)[0].splitlines()]
+        assert any(w[:1] == ["proxy_pass"] for w in words)                  # the page's own location
+        assert [w for w in words if w[:1] == ["client_max_body_size"]] == [["client_max_body_size", "0;"]]
+        assert ["proxy_request_buffering", "off;"] in words
+
+
 def test_local_mode_listens_on_loopback_only():
     conf = webserver.render_nginx_config(_paths(), WebserverConfig(),
                                          [_proxy("meshcom", mode="local", port=8444)])
@@ -245,31 +310,37 @@ def test_http_listener_has_no_tls_and_no_mtls():
     assert "ssl_verify_client" not in block
 
 
-# HSTS covers every port of the host. With every listener on TLS each one sends the policy; with a
-# plain-http listener beside, the TLS ones send max-age=0, which a browser obeys on its next https
-# visit by dropping a cached policy (RFC 6797 6.1.1), so no listener on the host stays refused.
-@pytest.mark.parametrize("console, schemes, sent, cleared", [
-    ("https", ("https",), 2, 0),
-    ("https", ("http",), 0, 1),             # the console clears a policy that would refuse the stack UI
-    ("https", ("https", "http"), 0, 2),
-    ("http", ("https",), 0, 1),             # the TLS stack UI clears a policy that would refuse the console
-    ("http", ("http",), 0, 0),              # no TLS listener: no HSTS header at all
+@pytest.mark.parametrize("console, page", [("https", "https"), ("https", "http"), ("http", "https"), ("http", "http")])
+def test_plain_http_to_a_tls_listener_is_sent_to_https_at_the_address_that_the_browser_typed(console, page):
+    """nginx answers it with code 497, a bare error page. `$http_host` keeps the port of an SSH tunnel; a redirect of the
+    default kind (302) is not kept by a browser, which could not open a listener that is set to plain http later."""
+    conf = webserver.render_nginx_config(
+        _paths(), WebserverConfig(scheme=console),
+        [_proxy("meshcom", mode="local", port=8444, scheme=page, access_mode="no-auth")])
+    blocks = conf.split("\n    server {\n")[1:]
+    assert [("listen 127.0.0.1:8443" in b, "listen 127.0.0.1:8444" in b) for b in blocks] == [(True, False), (False, True)]
+    for block, scheme in zip(blocks, (console, page), strict=True):
+        redirects = [line.strip() for line in block.splitlines() if " 497 " in line]
+        assert redirects == (["error_page 497 https://$http_host$request_uri;"] if scheme == "https" else [])
+
+
+# HSTS covers every port of the host name, also the plain-http pages of programs LHPC does not manage. So no listener
+# sets a policy: each TLS one sends max-age=0, which a browser obeys on its next https visit by dropping a policy it
+# kept (RFC 6797 6.1.1).
+@pytest.mark.parametrize("console, schemes, cleared", [
+    ("https", ("https",), 2),               # every listener of LHPC on TLS: still no policy
+    ("https", ("http",), 1),
+    ("https", ("https", "http"), 2),
+    ("http", ("https",), 1),
+    ("http", ("http",), 0),                 # no TLS listener: no HSTS header at all
 ])
-def test_hsts_is_sent_only_when_every_listener_on_the_host_is_tls(console, schemes, sent, cleared):
+def test_no_listener_sets_an_hsts_policy_and_each_tls_one_clears_a_kept_one(console, schemes, cleared):
     conf = webserver.render_nginx_config(
         _paths(), WebserverConfig(scheme=console),
         [_proxy(f"s{i}", mode="lan", port=8444 + i, scheme=s, allowed_cidrs=("10.0.0.0/8",))
          for i, s in enumerate(schemes)])
-    assert conf.count('add_header Strict-Transport-Security "max-age=31536000" always;') == sent
-    assert conf.count('add_header Strict-Transport-Security "max-age=0" always;') == cleared
-
-
-def test_a_disabled_http_stack_ui_does_not_withhold_hsts():
-    # A disabled stack UI (port 0) has no listener, so it cannot be locked out.
-    conf = webserver.render_nginx_config(_paths(), WebserverConfig(scheme="https"), [
-        _proxy("on", mode="lan", port=8444, scheme="https", allowed_cidrs=("10.0.0.0/8",)),
-        _proxy("off", mode="lan", port=0, scheme="http", allowed_cidrs=("10.0.0.0/8",))])
-    assert conf.count('add_header Strict-Transport-Security "max-age=31536000" always;') == 2
+    headers = [line.strip() for line in conf.splitlines() if "Strict-Transport-Security" in line]
+    assert headers == ['add_header Strict-Transport-Security "max-age=0" always;'] * cleared
 
 
 def test_nginx_token_sanitizes_ids_unusable_as_nginx_variables():
@@ -1262,7 +1333,7 @@ def _start_svc(tmp_path, monkeypatch, listeners=_LOOPBACK_8443, fake_out=None):
             ("nginx", "-t", "-c", staged): CR(0, "", "ok"),
             ("systemctl", "--user", "enable", "--now", "lhpc-nginx.service"): CR(0, "", ""),
             ("systemctl", "--user", "restart", "lhpc-nginx.service"): CR(0, "", "")}
-    fake = FakeSystem(commands=cmds, listeners=[Listener(**l) for l in listeners])
+    fake = nginx_fixture.NotStarted(commands=cmds, listeners=[Listener(**l) for l in listeners])
     if fake_out is not None:
         fake_out.append(fake)
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
@@ -1432,15 +1503,13 @@ def test_reset_note_on_the_page_says_stack_proxies_are_turned_off(web):
 
 def test_reset_evidence_does_not_claim_cessation_while_a_remote_proxy_would_bind(tmp_path, monkeypatch):
     # If the disable write somehow does NOT take effect, reset must stay honest rather than assert
-    # a remote listener is gone. Simulate that by making the disable loop a no-op.
+    # a remote listener is gone. Simulate that with a save that leaves the pages out.
     from lhpc.core import config as _config
     svc = _reset_svc(tmp_path)
     assert svc.stack_web_configure("meshcom@r1", mode="public", port=8444,
                             cidrs=["0.0.0.0/0"], confirm=True, confirm_public=True).ok
-    orig = _config.save_stackweb_config
-    monkeypatch.setattr(_config, "save_stackweb_config",
-                        lambda paths, sid, **kw: None if "port" in kw and kw["port"] == 0
-                        else orig(paths, sid, **kw))
+    orig = _config.save_webserver_config
+    monkeypatch.setattr(_config, "save_webserver_config", lambda paths, pages=None, **kw: orig(paths, **kw))
     res = svc.webserver_reset_defaults()
     assert not res.ok
     assert "STILL bound remotely" in res.summary and "stack web-UI proxy" in res.summary
@@ -1556,6 +1625,92 @@ def test_reset_proves_cessation_when_the_restart_removes_the_console_and_a_stack
     assert _RESTART in fake.calls
     assert res.ok, res.summary
     assert res.data["effective"]["remote_cessation_proven"] is True
+
+
+def _reset_svc_default_port_taken(tmp_path):
+    """The console is on the network on port 9000 with a stack page beside it; another program holds 8443."""
+    svc = _reset_svc(tmp_path)
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=9000, remote_exposed=True, allowed_cidrs=["192.168.0.0/24"])
+    other = Listener("ipv4", "127.0.0.1", 8443, 5)
+    fake = _NginxRebindsOnlyOnRestart(commands=dict(svc._system.runner.commands), owners={5: 4194999},     # above pid_max
+                                      listeners=[Listener("ipv4", "0.0.0.0", 9000, 7), other])
+    fake.after_restart = [Listener("ipv4", "127.0.0.1", 9000, 8), other]
+    svc = ControllerService(system=fake.system, paths=svc._paths)
+    _with_a_remote_stack_proxy(svc)
+    return svc, fake
+
+
+def test_reset_keeps_the_consoles_port_while_another_program_holds_the_default_one(tmp_path, monkeypatch):
+    # nginx cannot move to a port that another program holds: a reload would change nothing, a restart would leave nginx
+    # down. What a reset is for, the end of remote access, needs no other port.
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    svc, _fake = _reset_svc_default_port_taken(tmp_path)
+    res = svc.webserver_reset_defaults()
+    assert res.ok and "stays on port 9000" in res.summary and "8443 is in use" in res.summary, res.summary
+    saved = svc.config()
+    assert (saved.webserver.bind, saved.webserver.port, saved.webserver.remote_exposed) == ("127.0.0.1", 9000, False)
+    assert not saved.stackweb["meshcom@r1"].enabled
+    assert webserver.read_applied(svc._paths)["console"]["port"] == 9000
+
+
+def test_reset_keeps_the_port_nginx_has_not_one_saved_without_an_apply(tmp_path, monkeypatch):
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc = _applied_then_kept_by_nginx(tmp_path, kept=9443)
+    cfgmod.save_webserver_config(svc._paths, port=9500)
+    svc._invalidate_config()
+    monkeypatch.setattr(webserver, "port_in_use", lambda *a, **k: {"port": 8443, "held": "is"})
+    res = svc.webserver_reset_defaults()
+    assert "stays on port 9443" in res.summary and svc.config().webserver.port == 9443, res.summary
+
+
+@pytest.mark.parametrize("saved", [9000, 8443], ids=["another port", "the port of the last Apply"])
+def test_reset_with_nginx_stopped_keeps_the_saved_port(tmp_path, monkeypatch, saved):
+    # The last Apply had the console on 8443, which another program holds now; 9000 can be saved because of that.
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc, _fake = _reset_svc_default_port_taken(tmp_path)
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {"console": {"bind": "127.0.0.1", "port": 8443}, "proxies": []}})
+    svc._paths.under(*webserver.NGINX_PID).unlink()
+    cfgmod.save_webserver_config(svc._paths, port=saved)
+    svc._invalidate_config()
+    assert f"stays on port {saved}" in svc.webserver_reset_defaults().summary and svc.config().webserver.port == saved
+
+
+@pytest.mark.parametrize("taken, kept", [((8443, 9443), 9000), ((8443,), 9443), ((8443, 9443, 9000), 9443)],
+                         ids=["the applied one is taken", "the applied one is free", "none is free"])
+def test_reset_with_nginx_stopped_keeps_a_port_that_is_free(tmp_path, monkeypatch, taken, kept):
+    # Saved: 9000; the last Apply had the console on 9443.
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc, fake = _reset_svc_default_port_taken(tmp_path)
+    webserver.write_evidence(svc._paths, {"applied_snapshot": {"console": {"bind": "127.0.0.1", "port": 9443}, "proxies": []}})
+    svc._paths.under(*webserver.NGINX_PID).unlink()
+    fake.listeners[:] = [Listener("ipv4", "127.0.0.1", port, 5) for port in taken]
+    summary = svc.webserver_reset_defaults().summary
+    saved = svc.config().webserver
+    assert f"stays on port {kept}:" in summary and (saved.port, saved.remote_exposed) == (kept, False), summary
+
+
+@pytest.mark.parametrize("why, says", [("console", "STILL bound remotely"), ("stopped", "nginx is not running"),
+                                       ("reload", "nginx reload failed"), ("unread", "listeners can't be read"),
+                                       ("invalid", "loopback config invalid")])
+def test_reset_that_proves_nothing_names_the_kept_port_too(tmp_path, monkeypatch, why, says):
+    # The console's page shows the summary alone.
+    monkeypatch.setenv("INVOCATION_ID", "x")                      # the managed console: no restart
+    svc, fake = _reset_svc_default_port_taken(tmp_path)
+    if why == "stopped":
+        svc._paths.under(*webserver.NGINX_PID).unlink()
+    elif why == "reload":
+        monkeypatch.setattr(webserver, "reload", lambda system, paths: ("failed", "no answer"))
+    elif why == "unread":
+        def reload(system, paths):
+            fake.listeners = []
+            return "reloaded", "nginx reloaded"
+        monkeypatch.setattr(webserver, "reload", reload)
+    elif why == "invalid":
+        monkeypatch.setattr(webserver, "stage_and_validate", lambda *a, **k: (False, "bad line", None))
+    res = svc.webserver_reset_defaults()
+    assert not res.ok and says in res.summary, res.summary
+    assert "stays on port 9000" in res.summary and "8443 is in use" in res.summary, res.summary
+    assert svc.config().webserver.port == 9000
 
 
 def test_reset_does_not_claim_cessation_while_a_stack_proxy_listener_survives(tmp_path, monkeypatch):
@@ -2366,12 +2521,14 @@ def test_password_section_shows_the_stored_value_and_an_edit_command(tmp_path, w
     doc = parse(body)
     section = doc.by_id("stack-password-graywolf")
     assert section is not None and any(s.text == "Password" for s in doc.within(section).find("summary"))
-    # MASKED on screen by CSS; `Show` (the reveal script's `data-reveal` hook) unmasks it so the
+    # MASKED on screen by CSS; the eye (the reveal script's `data-reveal` hook) unmasks it so the
     # value becomes selectable text, and the copy button reads the element's real text either way.
     box = doc.by_id("uipw-graywolf")
     assert box.tag == "pre" and box.has_class("masked") and box.text == "s3cret-shown-here"
-    assert doc.find("button", **{"data-reveal": "uipw-graywolf"})
-    assert "copy password" in body and f"nano {f}" in body
+    [eye] = doc.find("button", **{"data-reveal": "uipw-graywolf"})
+    assert eye["aria-label"] == "Show the password" and not eye.has_attr("hidden")
+    [copy] = doc.find("button", **{"data-copy": "uipw-graywolf"})
+    assert copy.text.split()[-1] == "copy" and "password" in copy["title"].lower() and f"nano {f}" in body
     assert "cat " + str(f) not in body and "not shown" not in body and "on purpose" not in body
     assert body.count("s3cret-shown-here") == 1          # the value appears ONLY in the secretbox
 
@@ -2526,7 +2683,7 @@ def test_the_bulk_form_preselects_the_policy_the_pages_share(tmp_path, web):
                  allowed_cidrs=["192.168.7.0/24"])
     cur = svc.stack_webs_overview()["current"]
     assert cur == {"mode": "lan", "scheme": "https", "access_mode": "auth-everywhere",
-                   "cidrs": "192.168.7.0/24"}
+                   "cidrs": "192.168.7.0/24", "each": " ".join(["192.168.7.0/24"] * len(eligible))}
     c = web(service_factory=lambda: svc)
 
     def bulk_form():

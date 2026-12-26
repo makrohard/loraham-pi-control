@@ -1218,6 +1218,7 @@ def test_firewall_cli_open_port_ssh_off_needs_the_confirm_phrase(tmp_path, monke
 @pytest.mark.contract
 def test_firewall_cli_recommended_is_exclusive_and_resets(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    monkeypatch.setattr(ControllerService, "_nm_installed", lambda self: False)     # no access point here
     assert main(["bootstrap", "--yes"]) == 0
     assert main(["firewall", "--ap", "on", "--ap-interface", "wlan0",
                  "--ap-cidr", "10.42.0.0/24", "--mode", "compatibility"]) == 0

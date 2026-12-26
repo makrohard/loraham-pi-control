@@ -14,6 +14,7 @@ apply only after confirmation (or --yes).
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 import shlex
 import signal
@@ -29,6 +30,7 @@ from lhpc.version import __version__
 # parser help / the disable branch don't read `ControllerService.HMAC_DISABLE_CONFIRM` at call time —
 # tests monkeypatch the module-level `ControllerService` name with a bare factory lambda.
 _HMAC_DISABLE_CONFIRM = ControllerService.HMAC_DISABLE_CONFIRM
+_IF_INET6 = "/proc/net/if_inet6"
 
 _TOPICS = {
     "safety": (
@@ -284,8 +286,8 @@ def _restore_asks(file: str) -> bool:
         os.close(fd)
 
 
-def _backup_password(ask: bool, file: str | None, *, twice: bool):
-    """The backup password: the first line of `file`, or asked on the terminal (twice for a new file);
+def _ask_password(ask: bool, file: str | None, *, twice: bool):
+    """A password: the first line of `file`, or asked on the terminal (twice for a new one);
     None = no password; False = refused (said here)."""
     import getpass
     if file:
@@ -357,6 +359,187 @@ def _ssh_confirm(r: ActionResult, command: str) -> ActionResult:
     if r.ok or SSH_CLOSE_CONFIRM not in " ".join([r.summary, *r.details]):
         return r
     return ActionResult(False, r.summary, details=r.details, next_commands=[f"{command} --confirm-phrase {SSH_CLOSE_CONFIRM}"])
+
+
+def _network_status(svc) -> int:
+    """`lhpc network`: the Network panel's devices, access point and last change."""
+    from lhpc.core import open_network
+    from lhpc.core.ap_switch import NOT_POSSIBLE
+    view = svc.network_view()
+    on = view["mode"] == "ap"
+    print("OK    network")
+    for d in view["devices"]:
+        wifi = d["kind"] == "wifi"
+        what = ("used by the access point" if on and d["device"] == view["active"].get("device") else
+                " ".join(filter(None, (wifi and d["network"], d["address"])))
+                or ("connected, no address" if not wifi and d["link"] == "1" else "not connected"))
+        print(f"  {d['label']:<13} {d['device']:<16} {what}")
+    if open_network.counted(svc):
+        waits = open_network.why_not(svc) or svc.webserver_apply_pending()
+        for n in open_network.networks(svc, view):
+            saved = f"closed there: {n['opens']}" if n["closed"] else "allowed"
+            print(f"  Web pages in {n['cidr']}: " + (
+                f"a saved change is not applied yet, so this can differ now: {saved}. To apply it: lhpc webserver apply" if waits else
+                f"{saved}. To open: lhpc network --open {n['cidr']}" if n["closed"] else "open"))
+    named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
+    print("  Access point: " + (
+        f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
+        f"on{named} · waiting: it starts when no network with Auto-join can be joined" if view["ap_auto"] else
+        f"on{named}, but its Wi-Fi card is not there" if view["ap_gone"] else
+        f"off{named}" if view["ap"] else
+        f"not possible: {NOT_POSSIBLE[view['can']]}" if view["can"] in NOT_POSSIBLE else
+        "off, not set up yet: the Network panel asks for its name and password"))
+    if view["pending"]:
+        print("  A change is running; look again in a minute.")
+    elif view["outcome"].get("uuid") and view["outcome"].get("ok") is False:
+        print(f"  The last change failed: {view['outcome'].get('error', '')}")
+    if not view["authorized"] and (view["home"] or view["can"] not in ("none", "unmanaged")):
+        print("\nLHPC may not change the network on this box yet. Run this once:\n" + view["install"])
+    return 0
+
+
+def _ssh_device(view: dict) -> str:
+    """The network device the SSH session of this command came in on, "" outside a session, "?" when it is not known."""
+    at, _, zone = [*os.environ.get("SSH_CONNECTION", "").split(), "", "", ""][2].partition("%")
+    if not at or zone:                                      # an IPv6 link-local address names its device
+        return zone
+    if ":" not in at:
+        return next((d["device"] for d in view["devices"] if d["address"].partition("/")[0] == at), "?")
+    try:
+        with open(_IF_INET6, encoding="ascii") as f:        # address (32 hex digits), index, prefix, scope, flags, device
+            own = {line.split()[0]: line.split()[-1] for line in f if line.strip()}
+        return own.get(ipaddress.IPv6Address(at).exploded.replace(":", ""), "?")
+    except (OSError, ValueError):
+        return "?"
+
+
+def _ends_ssh(view: dict, card: str) -> str:
+    """The warning before `card` goes down, "" when it does not carry the SSH session of this command."""
+    on = _ssh_device(view)
+    return f"this {'may end' if on == '?' else 'ends'} the SSH session you are in" if card and on in (card, "?") else ""
+
+
+def _new_access_point(name: str):
+    """(name, password) of the box's first access point, asked on the terminal; None = refused (said here)."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        _render(ActionResult(False, "This box has no access point yet. Switch it on in the Network panel or in a terminal the "
+                                    "first time: it asks for the name and the password"))
+        return None
+    print("This box has no access point yet. Choose its name and its password (8 characters or more).")
+    try:
+        ssid = input(f"Name [{name}]: ").strip() or name
+    except (EOFError, KeyboardInterrupt):
+        print("\nAborted; nothing was switched.")
+        return None
+    psk = _ask_password(True, None, twice=True)
+    return None if psk is False else (ssid, psk)            # the service refuses one that no access point can have
+
+
+def _network_ap(svc, act: str, yes: bool) -> int:
+    """`lhpc network --ap on|off|start|remove`: the Network panel's buttons. `on` ends no connection; one that
+    ends the SSH session it runs in, or the last way to the box, or meets another network's address range, asks first."""
+    from lhpc.core.ap_network import console_open_to, first_host, unread_refusal
+    from lhpc.core.ap_switch import NOT_POSSIBLE, on_warning
+    view = svc.network_view()
+    on, start, runs = act in ("on", "start"), act == "start", view["mode"] == "ap"
+    if on and not view["ap"] and view["can"] in NOT_POSSIBLE:
+        return _render(ActionResult(False, f"Cannot switch the access point on: {NOT_POSSIBLE[view['can']]}"))
+    if not view["authorized"]:
+        return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
+    if start and runs and not view["ap_restart"]:
+        return _render(ActionResult(True, "The access point runs already"))
+    if act == "on" and view["ap_auto"]:
+        return _render(ActionResult(True, "The access point is on already" + (
+            "" if runs else " and waits; `lhpc network --ap start` starts it now")))
+    turn_on = svc.network_ap_now if start else svc.network_ap_on
+    asked = turn_on(card=view["card"]) if on else svc.network_ap_off(remove=act == "remove")
+    if not asked.ok or asked.data.get("done"):
+        return _render(asked)
+    new = None
+    if asked.data.get("make"):
+        if (new := _new_access_point(asked.data["ssid"])) is None:
+            return 1
+        svc._net_view_invalidate()                          # typing took its time: a Wi-Fi card may be gone by now
+        asked = turn_on(card=svc.network_view()["card"])
+    view = svc.network_view()                               # what the question went by
+    if start and not view["read"]:
+        return _render(unread_refusal())
+    runs = view["mode"] == "ap"
+    warn = on_warning(view) if start else ""
+    goes = "" if act == "on" else view["active"].get("device") if runs else view["card"] if start else ""      # its card
+    ssh = _ends_ssh(view, goes)
+    for line in [*asked.details, *(f"  [warn] {w}" for w in (ssh, warn) if w)]:
+        print(line)
+    if (warn or ssh or asked.data.get("warns")) and not yes and not _confirm(f"\n{asked.summary} [y/N] "):
+        return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
+    # The console's settings stay: the panel opened it to this access point, or left it closed, when it was set up.
+    if not on:
+        # With another warning than the one answered, as a cable was pulled meanwhile, the question comes again.
+        while (res := svc.network_ap_off(remove=act == "remove", apply=True, warned=None if yes else asked.data["warns"])).data.get("warns"):
+            asked = res
+            print("\n".join(asked.details))
+            if not _confirm(f"\n{asked.summary} [y/N] "):
+                return _render(ActionResult(False, "Nothing was switched. --yes switches without this question"))
+        return _render(res)
+    res = turn_on(apply=True, allow_console=False, card=view["card"], **({"ssid": new[0], "psk": new[1]} if new else {}))
+    if new and res.ok and not console_open_to(svc, f"{first_host(svc)}/{ipaddress.ip_network(view['ap_cidr']).prefixlen}"):
+        res.details.append(f"  [note] the console stays closed to its devices. To open it, add {view['ap_cidr']} to the Allowed "
+                           "CIDRs on the Webserver page and press Apply")
+    return _render(res)
+
+
+def _network_look(svc, yes: bool) -> int:
+    """`lhpc network --look`: the Network panel's look for the box's networks. It switches the access point off for a while,
+    so it asks first in an SSH session that came in over it."""
+    from lhpc.core.ap_network import unread_refusal
+    view = svc.network_view()
+    if not view["authorized"]:
+        return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
+    if not view["read"]:
+        return _render(unread_refusal("look for your networks"))
+    if view["mode"] == "ap" and (ends := _ends_ssh(view, view["active"].get("device", ""))):
+        print(f"  [warn] {ends}")
+        if not yes and not _confirm("\nLook for your networks now? [y/N] "):
+            return _render(ActionResult(False, "Nothing was switched. --yes looks without this question"))
+    return _render(svc.network_look_now())
+
+
+def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
+    """`lhpc network --open [CIDR]`: Home's question in a terminal, for a network the box is in. `no_login`: the yes to what
+    has no login, which `yes` alone is not."""
+    from lhpc.core import open_network
+    if why := open_network.why_not(svc):
+        return _render(ActionResult(False, why))
+    nets = open_network.networks(svc, svc.network_view())
+    try:
+        cidr = str(ipaddress.ip_network(cidr, strict=False)) if cidr else ""
+    except ValueError:
+        return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
+    hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"])]
+    if nets and not (hit or cidr) and svc.webserver_apply_pending():    # saved, not let in yet: the Apply says what it waits for
+        return _render(svc.webserver_apply())
+    if not hit:
+        if not nets:
+            return _render(ActionResult(False, "This box is in no network by cable or Wi-Fi now"))
+        where = ", ".join(n["cidr"] for n in nets)
+        return _render(ActionResult(False, f"This box is not in the network {cidr} now, but in: {where}") if cidr else
+                       ActionResult(True, f"Already open to every network this box is in: {where}"))
+    if len(nets) > 1 and not cidr:
+        return _render(ActionResult(False, "This box is in more than one network: name the one to open to. Nothing was changed",
+                                    next_commands=[f"lhpc network --open {n['cidr']}" for n in hit]))
+    [net] = hit
+    if net["closed"]:
+        print(f"  {net['name']} ({net['cidr']}): {net['opens']}")
+        if net["without_login"]:
+            print(f"  [warn] No login: everybody in this network could open {', '.join(net['without_login'].values())}")
+            if yes and not no_login:
+                return _render(ActionResult(False, "Nothing was opened. Add --without-login to open that too"))
+        if not yes and not _confirm("\nOpen to this network? [y/N] "):
+            return _render(ActionResult(False, "Nothing was opened"))
+        svc._invalidate_config()                            # another window may have changed it while the question stood
+        if (now := open_network.here(svc, net["cidr"])) and (now["name"], now["opens"]) != (net["name"], net["opens"]):
+            return _render(ActionResult(False, "The network or what opens there changed meanwhile. Nothing was opened: try again"))
+    return _render(open_network.open_to(svc, net["cidr"], net["without_login"], only=net["ids"]))
 
 
 def _cmd_open_port(svc, args) -> int:
@@ -1009,8 +1192,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_fw.add_argument("--allow-endpoints",
                       help="Endpoint ids allowed DIRECT access, comma/space separated; \"\" = none")
     p_fw.add_argument("--recommended", action="store_true",
-                      help="Safe preset: firewall on, secure-default, no direct access, AP off, "
-                           "only switched-on SSH rows kept")
+                      help="Safe preset: firewall on, secure-default, no direct access, AP rules "
+                           "only while the box's access point is on (lhpc-ap: always), only switched-on SSH rows kept")
     # Open ports: the ports the box accepts from outside (SSH is a row too), the console's Open ports table.
     from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
     p_fws = p_fw.add_subparsers(dest="fw_cmd")
@@ -1029,14 +1212,29 @@ def build_parser() -> argparse.ArgumentParser:
                       help="add: who may connect; home (default) = private networks")
     p_op.add_argument("--confirm-phrase", default=argparse.SUPPRESS, help=ssh_help)
 
-    # NA: the AP subnet setting, the console's Network panel field; the recovery path when a subnet change leaves
-    # the console unreachable. The one apply (network_set_ap_cidr) checks the phrase first, then the value.
-    p_net = sub.add_parser("network", help="The access point's IPv4 subnet (network.ap_cidr)")
-    p_net.add_argument("--ap-cidr", required=True, metavar="CIDR|default",
-                       help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
+    # NA: the console's Network panel in a terminal. --ap-cidr stores the setting (network_set_ap_cidr: the phrase
+    # first, then the value); the AP takes it at its next start.
+    p_net = sub.add_parser("network", help="The box's network devices and its access point: status, on, off, start, remove, "
+                                           "look for networks, open LHPC to one, IPv4 subnet",
+                           description="The box's network devices and its access point. Joining a network, its password and "
+                                       "Auto-join are the system's own Wi-Fi settings: use nmcli or nmtui.")
+    net_do = p_net.add_mutually_exclusive_group()
+    net_do.add_argument("--ap", choices=("on", "off", "start", "remove"),
+                        help="on: the access point starts when no network can be joined; off; start: now; remove. The first "
+                             "time, on and start ask for its name and password")
+    net_do.add_argument("--look", action="store_true",
+                        help="Look now for the networks with Auto-join while the access point has their Wi-Fi card")
+    net_do.add_argument("--open", nargs="?", const="", metavar="CIDR",
+                        help="Open what you opened to a network before also to CIDR, a network the box is in (default: the one)")
+    net_do.add_argument("--ap-cidr", metavar="CIDR|default",
+                        help="Private IPv4 subnet, /16 to /28, e.g. 10.43.0.0/24; 'default' = 10.42.0.0/24")
+    p_net.add_argument("--yes", action="store_true",
+                       help="Switch or open without confirmation, also when that cuts the box's only connection or your SSH session")
+    p_net.add_argument("--without-login", action="store_true",
+                       help="With --open --yes: open also what has no certificate login")
     from lhpc.core.ap_network import AP_CIDR_CONFIRM
     p_net.add_argument("--confirm-phrase", default="",
-                       help=f"Type '{AP_CIDR_CONFIRM}' to confirm the change")
+                       help=f"Type '{AP_CIDR_CONFIRM}' to confirm a new subnet")
 
     p_daemon = sub.add_parser("daemon", help="Monitor a radio's daemon, or apply a live setting")
     p_daemon.add_argument("rid", help="the radio id (r1..r99, the Hardware list's)")
@@ -1136,7 +1334,7 @@ def build_parser() -> argparse.ArgumentParser:
     ws_sub.add_parser("verify", help="Check webserver settings and status and save the result")
     ws_sub.add_parser("apply", help="Validate + activate (reload) the current config")
     ws_sub.add_parser("start-service", help="Generate the config and enable/start nginx (run from a shell, not a unit)")
-    ws_sub.add_parser("disable-remote", help="Disable remote exposure (bind loopback)")
+    ws_sub.add_parser("disable-remote", help="Close the console to the network (bind loopback); stack pages stay as they are")
     ws_sub.add_parser("reset-defaults", help="Reset desired config to safe defaults")
     p_ws_tls = ws_sub.add_parser("tls-renew", help="Renew the HTTPS server certificate")
     _add_clock_override(p_ws_tls)
@@ -1580,12 +1778,12 @@ def _run(argv: list[str] | None = None) -> int:
             return 0
         return _render(_run_apply(source=args.source, tests=tests, tx=args.tx))
     if args.command == "backup":
-        password = _backup_password(args.password, args.password_file, twice=True)
+        password = _ask_password(args.password, args.password_file, twice=True)
         if password is False:
             return 1
         return _render(svc.secrets_backup(args.file, password=password))
     if args.command == "restore":
-        password = _backup_password(_restore_asks(args.file), args.password_file, twice=False)
+        password = _ask_password(_restore_asks(args.file), args.password_file, twice=False)
         if password is False:
             return 1
         only = args.only == "pki"
@@ -1891,7 +2089,16 @@ def _run(argv: list[str] | None = None) -> int:
         from lhpc.core import gps_bridge as _gpsb
         return _gpsb.run(args.consumer, svc.paths, state=args.state)
     if args.command == "network":
-        return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
+        if args.without_login and args.open is None:
+            print("--without-login goes with --open.")
+            return 2
+        if args.ap_cidr is not None:
+            return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
+        if args.open is not None:
+            return _network_open(svc, args.open, args.yes, args.without_login)
+        if args.look:
+            return _network_look(svc, args.yes)
+        return _network_ap(svc, args.ap, args.yes) if args.ap else _network_status(svc)
     if args.command == "firewall":
         import json as _json
 

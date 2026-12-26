@@ -27,8 +27,12 @@ itself: [operations](operations.md).
 
 `bind = 127.0.0.1`, `port = 8443`, HTTPS, loopback clients need no client certificate, remote
 exposure off. Change the port with `lhpc webserver configure --port <n>` (accepted `1–65535`;
-the rootless nginx can bind only `≥ 1024`). This page uses `8443`. Nginx compresses the answers
-under `/static/` (scripts, styles and a missing file's error page); pages and data go out uncompressed.
+the rootless nginx can bind only `≥ 1024`). This page uses `8443`. An address typed with `http://`
+is sent on to `https://`, for the console and for each stack web UI on HTTPS. LHPC sets no HSTS policy:
+a browser would apply it to every port of the box's name, also to the plain-http pages of other
+programs. A rule that a browser kept from an older LHPC ends when it next opens the console by that
+name over `https://` without a certificate warning. Nginx compresses the answers under `/static/` (scripts, styles and a missing file's error
+page); pages and data go out uncompressed.
 
 ## First-time bootstrap
 
@@ -142,7 +146,8 @@ Flags: [CLI](cli.md#webserver).
    `lhpc webserver cert discard-export lhpc-laptop-<hostname> && rm ~/lhpc-laptop-<hostname>.p12`
    (the certificate stays valid).
 
-Back to loopback: `lhpc webserver disable-remote && lhpc webserver apply`, then `verify`.
+Back to loopback: `lhpc webserver disable-remote && lhpc webserver apply`, then `verify`. That is the console; an open
+stack page stays open and the answer names it: `lhpc webserver proxy <page> --mode local`, then the `apply`, closes it.
 
 **Public, no client authentication** (a trusted test rig or LAN only): `lhpc webserver expose
 --cidr 0.0.0.0/0 --access-mode no-auth --confirm-phrase enable-remote-danger`, then `apply` and
@@ -267,7 +272,8 @@ out.
 re-issues the server certificate (a WLAN join under an unverified clock skips the re-issue instead). The check runs before anything is written (for
 `reissue`, before the old certificate is revoked). The clock counts as verified when the kernel
 reports it synchronised, its estimated error is at most 1 s, and it reads no earlier than
-2025-01-01 (compiled in). Otherwise:
+2025-01-01 (compiled in). On a PC whose hardware clock keeps local time, the kernel never reports
+that with systemd-timesyncd; there timesyncd's own mark of a good sync counts. Otherwise:
 
 ```
 ERR   refusing to reissue the certificate for 'phone': the clock is not synchronised
@@ -340,6 +346,10 @@ client certificate ("400 The SSL certificate error").
 **The access log** (`logs/nginx-access.log`) records every non-2xx/3xx request and, on the console
 and on the stack web UIs, the first request of each TLS connection with a full handshake and a
 verified client certificate, with its subject (`CN=<label>`) as the user in nginx's `combined` layout.
+The query of an address is logged as `?...`: it can hold a login token (openHop's dashboard sends one).
+For the same reason `logs/nginx-error.log` leaves out nginx's `[error]` lines for requests to a stack web
+UI; the access log has a failed request with its status. A line of level `crit` or higher is still written and can
+quote the address.
 
 ## Verifying effective state
 
@@ -378,21 +388,34 @@ with `nginx -t` **before activating**; a failed validation leaves the previous c
 active. It then reloads (or, for a bind change, restarts) the running LHPC-owned nginx and reports
 success only once the listeners match the desired exposure.
 
+- **Port in use**: when another program listens on the console's port or on a stack page's port
+  (on the same address, or on all addresses on either side), `apply` and `start-service` refuse and
+  name the port and, if there is one within 20 ports, the next free one; nginx keeps what it runs. "May be in use"
+  means that the program listens on all IPv6 addresses, which can take IPv4 too. The console's
+  **Use 8445** button (with that free port) saves the port and applies it. For a listener
+  that is open to the network it puts the port into the listener's own form: type the confirmation there and press
+  **Apply**; after an Apply from another form the message names the port to set there. From the console, a program of
+  LHPC's own user on a port that nginx's settings already name is taken for nginx; `lhpc webserver apply` in a shell
+  tells them apart.
 - **Bind change** (loopback ↔ `0.0.0.0`, console or proxy): a reload cannot rebind a held
   socket, so `apply` restarts `lhpc-nginx` (it may log `bind() … failed` lines first). If the
   console does not come back:
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
 - **Apply in the console** (LHPC Webserver, Web Proxies All Stacks, a stack's own proxy, Firewall): when nginx must
-  restart, the console answers with the "Restarting" page first and restarts nginx about 1 s later. The page does not
-  reload itself; its button opens the console with the result of the Apply. When the console's scheme or port changes,
-  or it closes to loopback while the browser is not on the box, the page links the new address, which shows the result
-  too; it also does when the record of the last Apply is lost. Until the restart is done, the button stays on the old
-  address: if the console still opens there, it shows the result, and why if the change is not in force. After a move that
-  worked, the old address no longer opens the console.
+  restart, the console answers with the "Restarting" page first and restarts nginx about 1 s later. After three
+  such restarts within a minute, the next one waits; the old listener stays until then. The
+  page does not reload itself; its button opens the console with the result of the Apply. When the console's scheme or
+  port changes, or it closes to loopback while the browser is not on the box, the page links the new address, which
+  shows the result too; it also does when the record of the last Apply is lost. Until the restart is done, the button
+  stays on the old address: if the console still opens there, it shows the result, and why if the change is not in
+  force. After a move that worked, the old address no longer opens the console, except after a change from HTTP to
+  HTTPS on the same port: there it leads to the new one.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
-  setting was in an earlier Apply; else nginx stays as it is and the message says to press Apply. On the command line
-  `lhpc hardware remove` names `lhpc webserver apply` as the next step while nginx may still have a page of the radio.
+  setting was in an earlier Apply and the console did not restart nginx three times in the last minute; else nginx stays
+  as it is and the message says to press Apply. Enable names each page that is open again without a login, and its
+  networks. On the command line `lhpc hardware remove` names `lhpc webserver apply` as the next step while nginx may
+  still have a page of the radio.
 - **Renew server certificate in the console**: it also requests an immediate reload of a running nginx, for the new
   certificate. Saved settings that wait for an Apply keep waiting. If the reload command fails, the message says so;
   press Apply then.
@@ -403,9 +426,10 @@ success only once the listeners match the desired exposure.
 `lhpc webserver reset-defaults` sets desired config back to loopback:8443 /
 https / `local-open-remote-auth` / remote off, clears the CIDRs and disables every stack proxy (port
 cleared, mode/CIDRs kept). It never deletes CA keys, certificates, the CRL, revocation history,
-`.p12` exports or the session secret. A reload cannot move a console nginx holds on `0.0.0.0` back
-to loopback, so from an operator shell reset then restarts `lhpc-nginx`; from the console it
-says so, and Apply completes it. `verify` then proves the remote listener is gone. A box that came up loopback-only:
+`.p12` exports or the session secret. While another program holds 8443, the console keeps its port.
+A reload cannot move a console nginx holds on `0.0.0.0` back to loopback, so from an operator shell
+reset then restarts `lhpc-nginx`; from the console it says so, and Apply completes it. `verify` then
+proves the remote listener is gone. A box that came up loopback-only:
 [the firewall's boot gate](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
 
 ## Local dependencies
