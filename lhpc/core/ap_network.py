@@ -430,7 +430,7 @@ def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None
         return ActionResult(False, f"the firewall's AP rules are still on ({res.summary}): switch them off on the "
                                    "Firewall page", details=res.details, data={"reason": "ap-rules-not-saved"},
                             next_commands=["lhpc firewall --ap off"])
-    return ActionResult(False, f"Cannot switch to AP: the firewall's AP rules could not be saved: {res.summary}",
+    return ActionResult(False, f"Cannot switch the access point on: the firewall's AP rules could not be saved: {res.summary}",
                         details=res.details, data={"reason": "ap-rules-not-saved"},
                         next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
 
@@ -462,7 +462,7 @@ def config_refusal(svc) -> ActionResult | None:
     """The refusal while the local configuration cannot be read, else None."""
     if svc.config().network.valid:
         return None
-    return ActionResult(False, "Cannot switch to AP: the local configuration cannot be read, so the AP subnet is unknown",
+    return ActionResult(False, "Cannot switch the access point on: the local configuration cannot be read, so the AP subnet is unknown",
                         data={"reason": "config-unreadable"})
 
 
@@ -549,15 +549,15 @@ def firewall_refusal(svc) -> ActionResult | None:
         return None
     if state == "partial":                 # not repaired by a pass here: it would apply before the AP rules are saved
         cmds = svc._fw_apply_lines()
-        return ActionResult(False, "Cannot switch to AP: the firewall is only partly installed or a change to it is not "
+        return ActionResult(False, "Cannot switch the access point on: the firewall is only partly installed or a change to it is not "
                                    "finished, so LHPC cannot tell whether it lets the AP's clients in. Try again in a "
                                    "minute",
-                            details=["If it stays so, apply the firewall, then switch:"] + [f"  {c}" for c in cmds],
+                            details=["If it stays so, apply the firewall, then try again:"] + [f"  {c}" for c in cmds],
                             next_commands=cmds, data={"reason": "firewall-partial"})
     cand, iface, fw = str(ap_subnet.validate(effective(svc))), _ap_interface(svc), svc.config().firewall
     saved, cmd = fw.ap_cidr, f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cand}"
     if iface and saved and saved != cand:
-        return ActionResult(False, f"Cannot switch to AP: the firewall's AP subnet is {saved}, the AP subnet "
+        return ActionResult(False, f"Cannot switch the access point on: the firewall's AP subnet is {saved}, the AP subnet "
                                    f"setting is {cand}: align them first",
                             details=[f"  {cmd}", "  then make the firewall's AP rules live"],
                             next_commands=[cmd, *svc._fw_apply_lines()], data={"reason": REASON_DIFFERS})
@@ -569,8 +569,8 @@ def firewall_refusal(svc) -> ActionResult | None:
     cmds = svc._fw_apply_lines()
     if iface and not (fw.ap_enabled and fw.ap_interface == iface):      # an apply alone brings no AP rules
         cmds.insert(0, cmd)
-    return ActionResult(False, f"Cannot switch to AP: {line}",
-                        details=["Make the firewall's AP rules live, then switch:"] + [f"  {c}" for c in cmds],
+    return ActionResult(False, f"Cannot switch the access point on: {line}",
+                        details=["Make the firewall's AP rules live, then try again:"] + [f"  {c}" for c in cmds],
                         next_commands=cmds, data={"reason": "ap-rules-not-live"})
 
 

@@ -1496,7 +1496,7 @@ def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path,
     dr = svc.network_ap_now(apply=False)
     assert any(d.startswith("  [warn] ") and "only if they are live" in d for d in dr.details)    # rule-10: a sentence's end; the result carries no typed field
     res = svc.network_ap_now(apply=True)
-    assert not res.ok and res.summary.startswith("Cannot switch to AP: ")    # rule-10: a sentence's opening; the result carries no typed field
+    assert not res.ok and res.summary.startswith("Cannot switch the access point on: ")    # rule-10: a sentence's opening; the result carries no typed field
     assert "saved, not applied (wlan0, 10.42.0.0/24)" in res.summary
     fw = svc.config().firewall
     assert (fw.ap_enabled, fw.ap_interface, fw.ap_cidr) == (True, "wlan0", "10.42.0.0/24")

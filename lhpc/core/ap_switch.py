@@ -70,7 +70,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
         return ActionResult(False, "network controls are not available on this box")
     stack, err = svc._net_op_lock("network-ap", "access point")
     if err:
-        return ActionResult(False, f"Cannot switch to AP: {err}")
+        return ActionResult(False, f"Cannot switch the access point on: {err}")
     with stack:
         if (conns := net_devices.connections(svc)) is None:             # a new one could stand beside a hidden `lhpc-ap`
             return ActionResult(False, "Cannot switch the access point on: NetworkManager does not list this box's "
@@ -214,7 +214,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
                               "without_login": list(without_login) if allow_console else [], "made": made, "cidr": cidr, "was": was,
                               "pages": pages}, psk)
     if why:
-        return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network")
+        return ActionResult(False, f"Cannot switch the access point on: {why} — the box stays on its current network")
     if joins:
         return ActionResult(True, ("Restarting the access point" if restart else "Switching the access point on")
                                   + f" NOW — reconnect your device to '{joins}' and open {url}")
