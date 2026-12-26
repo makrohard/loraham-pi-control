@@ -380,7 +380,7 @@ try:
     _src = next(s.id for s in svc.stacks() if svc.is_installed(s.id) and svc.stack_lane(s.id) == "")
     assert [name for name, on in _lanes(_src) if on] == ["Known working"], ("update: the installed lane", _src, _lanes(_src))
     assert _lanes("daemon")[0] == ("Binary (prebuilt)", True) and _lanes("daemon")[-1][0] == "Manual (empty)", _lanes("daemon")
-    _tok = _re.search(r'name="_csrf"\s+value="([0-9a-f]+)"', c.get("/").get_data(as_text=True)).group(1)
+    _tok = htmlq.parse(c.get("/").get_data(as_text=True)).find("input", name="_csrf")[0]["value"]
     for _pin, _says in (("1" * 40, "Manual (pin set)"), ("", "Manual (empty)")):
         c.post("/stacks/daemon/remotes", data={"_csrf": _tok, "pin_radiolib": _pin})
         assert _lanes("daemon")[-1][0] == _says, ("a pin saved in the demo", _pin, _lanes("daemon"))

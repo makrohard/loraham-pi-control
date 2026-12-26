@@ -3784,7 +3784,8 @@ def test_install_takes_one_part_to_manual_as_update_does(bin_box, capsys, target
     if missing:
         assert box.cli("uninstall", "br", "--yes") == 0 and box.now()[2] is None
     box.pins(app=1, br=2)
-    assert box.cli("install", target, "--source", "manual", "--check") == 0 and box.now()[2] != want[2]
+    before = box.now()
+    assert box.cli("install", target, "--source", "manual", "--check") == 0 and box.now() == before
     rc, out = _run(box, capsys, "install", target, "--source", "manual", "--yes")
     assert rc == 0 and box.now() == tuple((box.c[p[0]], p[1]) if isinstance(p, tuple) else p for p in want), out
 
@@ -3800,9 +3801,10 @@ def test_install_takes_a_part_only_on_manual_and_only_a_known_one(bin_box, capsy
 def test_install_of_a_part_keeps_a_commit_made_while_the_question_is_open(box, git, capsys, monkeypatch):
     assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
     _pin(box, box.c[1])
-    monkeypatch.setattr(cli, "_confirm", lambda prompt: _local_commit(box, git))
+    mine = []
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: mine.append(_local_commit(box, git)) or True)
     rc, out = _run(box, capsys, "install", "app", "--source", "manual")
-    assert rc != 0 and (box.dest / "local.txt").exists(), out
+    assert rc != 0 and [box.head()] == mine, out
 
 
 def test_a_cleared_pin_in_the_binary_before_the_yes_changes_nothing(bin_box, capsys, monkeypatch):
@@ -3882,6 +3884,13 @@ def test_the_web_takes_an_app_from_its_binary_to_manual_as_an_install_job(bin_bo
         [argv] = started
         assert [argv[argv.index(o) + 1] for o in ("install", "--source", "--expect-pins")] == ["s", "manual", _sent(shown)["pins"]]
         assert _sent(shown)["pins"]
+    box.pins()                                       # without a pin it stays on its binary, and what goes beside it is confirmed
+    started.clear()
+    shown = htmlq.parse(_action(client, csrf, op="install", source="manual").get_data(as_text=True))
+    _action(client, csrf, **_sent(shown))
+    [argv] = started
+    assert [argv[argv.index(o) + 1] for o in ("install", "--source", "--expect-pins")] == ["s", "manual", _sent(shown)["pins"]]
+    assert _sent(shown)["pins"]
 
 
 def test_the_web_moves_a_part_in_the_binary_to_no_other_lane(bin_box, web, csrf):
@@ -3912,21 +3921,21 @@ def test_a_web_update_that_leaves_the_list_alone_keeps_the_pin_beside_the_binary
 @pytest.mark.parametrize("why", ["the bridge", "a system package"])
 def test_a_binary_chosen_by_name_that_fails_names_a_retry_on_binary(bin_box, capsys, monkeypatch, why):
     """The bridge is still recorded on Manual: a bare install would start there and leave the binary for a pin in it."""
-    from types import SimpleNamespace
-
     from lhpc.core import binary_install
-    box = bin_box
+    box, upstream = bin_box, bin_box.work.parent / "up.git"
     box.on_binary()
     box.pins(br=1)
     assert box.cli("update", "s", "--source", "manual", "--yes") == 0
     box.pins(br=1, app=1)
     with monkeypatch.context() as m:
         if why == "the bridge":
-            m.setattr(ControllerService, "_adopt_dev_fallback", lambda self, *a, **k: SimpleNamespace(status="failed", detail="no network"))
+            upstream.rename(upstream.with_name("away"))
         else:
             box.receipt(version="0")
             m.setattr(binary_install, "missing_runtime_deps", lambda entry, installed: ["libulfius2.7"])
         rc, out = _run(box, capsys, "install", "s", "--source", "binary", "--yes")
+    if why == "the bridge":
+        upstream.with_name("away").rename(upstream)
     retry = out.rstrip().splitlines()[-1].split()
     assert rc != 0 and retry == "lhpc install s --source binary --yes".split(), out
     assert box.cli(*retry[1:]) == 0 and box.now() == (True, None, (box.c[0], "pinned"))
@@ -3962,12 +3971,14 @@ def test_an_address_that_only_the_installer_reads_is_not_the_confirmed_one(bin_b
     assert rc != 0 and "nothing was changed" in out and box.now() == before, out
 
 
-@pytest.mark.parametrize("pins", [{}, {"br": 1}], ids=["no pin", "beside the binary"])
-def test_auto_install_on_manual_runs_no_host_test_on_a_row_that_keeps_its_binary(bin_box, pins):
+@pytest.mark.parametrize("pins", [{}, {"br": 1}, {"app": 1}], ids=["no pin", "beside the binary", "in the binary"])
+def test_auto_install_on_manual_runs_the_host_test_only_of_an_app_that_it_builds(bin_box, pins):
     box = bin_box
-    box.manifest.write_text(box.manifest.read_text().replace("build_steps =", 'test_argv = ["true"]\nbuild_steps ='))
+    box.manifest.write_text(box.manifest.read_text().replace("build_steps =", 'test_argv = ["touch", "tested"]\nbuild_steps ='))
     box.on_binary()
     box.pins(**pins)
     assert box.svc().auto_install(apply=True, source="manual", tests=True, emit=lambda line: None).ok
     [row] = box.svc().auto_install_status()["stacks"]
-    assert row["tests"] == {"ran": False, "ok": None, "detail": "skipped (binary install \u2014 no source tree)"}
+    assert box.now()[0] is ("app" not in pins) and (box.rt / REL / "tested").exists() is ("app" in pins)
+    assert (row["tests"]["ran"], row["tests"]["ok"]) == ((True, True) if "app" in pins else (False, None)), row
+    assert "app" in pins or "binary install" in row["tests"]["detail"]

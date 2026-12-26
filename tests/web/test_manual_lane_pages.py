@@ -40,7 +40,7 @@ def test_repositories_has_one_address_and_one_pin_per_repository(web, sid, rows)
     fields, form = _repos(web(), sid)
     assert set(fields) == {f"{field}_{part}" for field in ("remote", "pin") for part in rows}
     assert all(not value for name, value in fields.items() if name.startswith("pin_"))
-    shared = [th.text for th in form.find("th") if "one repository, one pin" in th.text]
+    shared = [th.text for th in form.find("th") if form.within(th).find("small")]
     assert len(shared) == (sid != "daemon"), shared                            # the daemon's page names its own parts only
 
 
