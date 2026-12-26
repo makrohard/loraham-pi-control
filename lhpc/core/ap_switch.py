@@ -268,25 +268,28 @@ def _goes_back(svc, uuid: str, card: str, was: dict) -> bool:
 def undo_join(svc, uuid: str, made: bool, card: str, was: dict) -> str:
     """The one way back after a join of `uuid` on `card` that failed or does not count, whatever the reason. The box goes back to
     `was`, what it was on, Wi-Fi or access point: `ap_network.join_again` takes the card for it, also from a network that does not
-    end. When that fails, or it was on nothing, only an access point that is switched on counts: `uuid` is ended for it, as
-    NetworkManager starts that one only on a free card. Without one `uuid` is not ended when it is still, or again, on the
-    card, as it would not start by itself any more. The profile that the join `made` is removed. What to add to the join's message."""
+    end. When that fails, or it was on nothing, an access point that is switched on is next: `uuid` is ended for it, as
+    NetworkManager starts that one only on a free card. Without one the box stays in `uuid`, or goes back into it when the try for
+    `was` took it off the card. Else the profile that the join `made` is removed. What to add to the join's message."""
     tried = ap_network.join_again(svc, uuid, was)
-    act = ap_network.active(svc, only=card)
-    left = svc._net_drop_made(uuid) if made else ""                     # it ends with its profile
+    act, back = ap_network.active(svc, only=card), way_back(svc, card)
+    waits = back == BACK and was.get("uuid") != uuid
     if act and act["uuid"] == was.get("uuid"):
-        return tried + left
-    back = way_back(svc, card)
-    if not made:
-        waits = back == BACK and was.get("uuid") != uuid
-        if act == {} and waits:                                         # NetworkManager can choose `uuid` again, by its Auto-join
+        return tried + (svc._net_drop_made(uuid) if made else "")
+    if not waits:
+        if act == {} and tried:
+            svc._nmcli(["connection", "up", uuid, "ifname", card], timeout=ap_network.UP_S)
+            act = ap_network.active(svc, only=card)
+        if (tried or not made) and (act is None or act.get("uuid") == uuid):      # None: it may be on
+            return tried and f"{tried} — the box stays on that network"
+    left = svc._net_drop_made(uuid) if made else ""                     # it ends with its profile
+    if waits and not made:
+        if act == {}:                                                   # NetworkManager can choose `uuid` again, by its Auto-join
             ap_fallback.settled_on(svc, card)
             act = ap_network.active(svc, only=card)
-        if act is None or act.get("uuid") == uuid:                      # None: it may be on
-            if not waits:
-                return tried and f"{tried} — the box stays on that network"
-            if svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0 and svc._nm_active(only=card).get("uuid") == uuid:
-                return f"{tried} — the box could not leave that network"
+        if (act is None or act.get("uuid") == uuid) and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0 \
+                and svc._nm_active(only=card).get("uuid") == uuid:
+            return f"{tried} — the box could not leave that network"
     return f"{tried} — {back or KNOWN}{left}"
 
 

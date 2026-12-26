@@ -2612,7 +2612,7 @@ def test_nothing_is_started_while_networkmanager_does_not_say_what_the_start_wou
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
 @pytest.mark.parametrize("auto, ups, on, says", [
     ("no", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no", ["no address"], HOME, "; the box is back on HomeWiFi"),
-    ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again — "), ("no", ["no address", "fails"], "", "; HomeWiFi could not be joined again — "),
+    ("no", ["fails"] * 3, "", "; HomeWiFi could not be joined again — "), ("no", ["no address", "fails", "fails"], "", "; HomeWiFi could not be joined again — "),
     ("yes", ["fails"], HOME, "; the box is back on HomeWiFi")],
     ids=["no Auto-join", "no address", "it is gone", "no address, and it is gone", "Auto-join"])
 def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, monkeypatch, stored, auto, ups, on, says, waits):
@@ -2707,6 +2707,25 @@ def test_a_network_that_does_not_end_does_not_keep_the_box_when_lhpc_is_not_open
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
     out = _helper(svc)
     assert not out["ok"] and nm.on == on and "nginx said no" in out["error"] and out["error"].endswith(says)
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
+@pytest.mark.parametrize("again", [True, False], ids=["it comes back", "it is gone too"])
+def test_a_box_whose_old_wifi_is_gone_goes_back_into_the_network_it_joined(pc, monkeypatch, stored, again):
+    """LHPC is not open there, but without an access point the box would be on nothing: the try for HomeWiFi has ended it."""
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.ups = "no", ["ok", "fails", "ok" if again else "fails"]
+    if stored:
+        nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), allow_console=True, apply=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    out = _helper(svc)
+    says = "the box stays on that network" if again else ap_switch.KNOWN
+    assert not out["ok"] and out["error"].endswith(f"; HomeWiFi could not be joined again — {says}")
+    assert nm.profiles.get(nm.on, {}).get("connection.id") == ("Club" if again else None)
+    assert ("Club" in {p["connection.id"] for p in nm.profiles.values()}) is (again or stored)
 
 
 @pytest.mark.parametrize("late", [False, True], ids=["at once", "a moment later"])
