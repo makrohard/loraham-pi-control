@@ -216,6 +216,7 @@ def test_spi_chips_alone_make_a_stack_follow_its_saved_backend(tmp_path):
     m = tmp_path / "m.toml"
     m.write_text(m.read_text().replace('backend_depends = { daemon = ["x-helper"] }', ""))
     svc = ControllerService(manifest_path=m, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    assert svc.stack("x").component("x-main").backend_depends == ()             # no other backend key is left
     radios_fixture.reticulum_backend(tmp_path, ["r4"], "spi", sid="x")
     assert instances.access(svc, svc.stack("x"), "r4") == "spi" and instances.access(svc, svc.stack("x"), "r2") == "daemon"
 
