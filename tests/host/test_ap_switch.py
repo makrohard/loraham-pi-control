@@ -4590,6 +4590,33 @@ def test_look_now_says_why_there_is_nothing_to_do(pc, monkeypatch, what, says):
     assert not res.ok and says in res.summary and nm.did("up") == []
 
 
+ON_THE_PAGE = {
+    "scan": lambda svc: svc.network_scan(),
+    "connect": lambda svc: svc.network_connect(ssid="Club", psk=PSK, apply=True),
+    "autojoin": lambda svc: svc.network_autojoin(HOME, False),
+    "password": lambda svc: svc.network_password(HOME, PSK),
+    "forget": lambda svc: svc.network_forget(HOME),
+    "look": lambda svc: svc.network_look_now(),
+    "ap": lambda svc: svc.network_ap_now(apply=True),
+    "ap-on": lambda svc: svc.network_ap_on(apply=True),
+    "ap-cidr": lambda svc: svc.network_set_ap_cidr("192.168.77.0/24", ap_network.AP_CIDR_CONFIRM),
+    "ap-off": lambda svc: svc.network_ap_off(apply=True),
+    "ap-remove": lambda svc: svc.network_ap_off(remove=True, apply=True)}
+
+
+@pytest.mark.parametrize("op", ON_THE_PAGE)
+def test_no_action_of_the_page_asks_networkmanager_for_a_change_without_the_permission(pc, op):
+    svc, nm, spawned = pc
+    _away(svc, nm)
+    assert ap_switch.actions(svc) == set(ON_THE_PAGE)
+    nm.allowed, svc._net_auth_cache = "auth", None
+    nm.calls.clear()
+    spawned.clear()
+    res = ON_THE_PAGE[op](svc)
+    assert not res.ok and ("not available on this box" in res.summary or "does not authorize" in res.summary)
+    assert [c for c in nm.calls if c[0] not in ("-t", "-g") or "--rescan" in c] == [] and spawned == []     # only questions
+
+
 @pytest.mark.parametrize("what", ["the network is forgotten", "the access point ended"])
 def test_a_look_that_changes_overtook_does_nothing(pc, what):
     svc, nm, _ = pc
