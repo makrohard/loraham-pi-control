@@ -367,7 +367,7 @@ def _network_status(svc) -> int:
         for n in open_network.networks(svc, view):
             saved = f"closed there: {n['opens']}" if n["closed"] else "allowed"
             print(f"  Web pages in {n['cidr']}: " + (
-                f"{saved}, but a saved change is not applied yet. To apply it: lhpc webserver apply" if waits else
+                f"a saved change is not applied yet, so this can differ now: {saved}. To apply it: lhpc webserver apply" if waits else
                 f"{saved}. To open: lhpc network --open {n['cidr']}" if n["closed"] else "open"))
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (

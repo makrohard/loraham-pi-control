@@ -158,7 +158,7 @@ def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypat
         rc, out = box.run(*args, "--yes")
         assert rc == 1 and says in out and "sudo bash firewall-apply.sh" in out and HOME not in out and box.camp() == 0
         out = box.run()[1]
-        assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in out and f"{CAMP}: open" not in out
+        assert f"Web pages in {CAMP}: a saved change is not applied yet, so this can differ now: allowed." in out and f"{CAMP}: open" not in out
 
 
 @pytest.mark.parametrize("device, args, says", [
@@ -175,12 +175,12 @@ def test_a_network_the_box_is_not_in_applies_nothing_while_a_saved_change_waits(
 
 def test_the_status_says_when_the_saved_settings_are_not_applied(box):
     box.lists(HOME, CAMP, page=(HOME, CAMP), apply=False)
-    assert f"Web pages in {CAMP}: allowed, but a saved change is not applied yet" in box.run()[1] and box.camp() == 0
+    assert f"Web pages in {CAMP}: a saved change is not applied yet, so this can differ now: allowed." in box.run()[1] and box.camp() == 0
     box.apply()
     assert f"Web pages in {CAMP}: open" in box.run()[1] and box.camp() == 2
     box.lists(HOME, apply=False)                                          # taken out again: nginx still lets it in
     out = box.run()[1]
-    assert "closed there: LHPC and Graywolf APRS @r1, but a saved change is not applied yet. To apply it: lhpc webserver apply" in out
+    assert f"Web pages in {CAMP}: a saved change is not applied yet, so this can differ now: closed there: LHPC and Graywolf APRS @r1. To apply it: lhpc webserver apply" in out
     assert "--open" not in out and box.camp() == 2
     box.apply()
     assert f"To open: lhpc network --open {CAMP}" in box.run()[1] and box.camp() == 0
