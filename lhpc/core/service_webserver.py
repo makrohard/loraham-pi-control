@@ -1430,8 +1430,7 @@ class WebserverOpsMixin:
             san_notes = self._expose_add_san_and_reissue(lan_ip, accept_unverified)[1]
         return ActionResult(
             True, "remote exposure enabled (saved) — run apply to move the listener to "
-            f"0.0.0.0:{self.config().webserver.port} (until then it stays on "
-            "loopback and remote clients get connection refused)",
+            f"0.0.0.0:{self.config().webserver.port} (until then nginx listens as before)",
             details=[*san_notes,
                      "lhpc webserver apply           # restart nginx: new bind AND the reissued cert",
                      "lhpc webserver start-service   # if nginx is not running yet"],

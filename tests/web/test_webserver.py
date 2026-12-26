@@ -3609,6 +3609,12 @@ def test_expose_survives_an_uninitialized_pki(tmp_path, monkeypatch):
     assert any("lhpc webserver init" in d for d in res.details)
 
 
+def test_expose_does_not_call_an_open_console_loopback_only(tmp_path):
+    res = _console_apply(tmp_path).webserver_expose(["10.0.0.0/24"], confirm=True, confirm_public=True,
+                                                    replace_certificate=True)
+    assert res.ok and "0.0.0.0:8443" in res.summary and "loopback" not in res.summary
+
+
 def test_expose_gating(tmp_path):
     svc = _svc_webserver_service(tmp_path)
     assert not svc.webserver_expose([], confirm=True).ok                       # no CIDR
