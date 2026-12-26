@@ -4,6 +4,8 @@
 
 - **Manual**: install any commit of an app's repositories: enter it as **Manual Pin** under Repositories and choose the lane
   **Manual**; an empty field is Known working. In the terminal: `--source manual`, for an app or one part
+- **Manual** also takes a version number, for Graywolf, Meshtastic's web client and command line tool, and Sideband's
+  program. It is looked up before it is saved
 - **Install** and **Update** have their lane list beside the button, for an app and each of its parts; the page after it
   shows the plan of that lane only
 - **Update** takes your own repository address also for an app that is installed already; before, it refused
