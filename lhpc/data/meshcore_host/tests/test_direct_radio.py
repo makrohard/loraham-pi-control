@@ -414,6 +414,7 @@ def test_a_lost_stick_is_a_failed_run(tmp_path, stick, monkeypatch, caplog):
     assert main([str(_toml(tmp_path, port=port))]) == 1
     text = caplog.text
     assert text.index("USB stick is gone") < text.index("MeshCore host stopped")
+    assert "Fatal" not in text                                        # the time limit ended it: also exit code 1
 
 
 @pytest.mark.parametrize("lost", [True, False])
