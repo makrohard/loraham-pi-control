@@ -316,7 +316,7 @@ def open_to(svc, cidr: str, approved=(), restart_later: bool = False, only=None)
     says = f"Opened to {cidr}: {did['opened']}." if did["opened"] else f"Nothing was opened to {cidr}." if left else ALREADY.format(cidr)
 
     def result(ar):
-        if ar.ok and did["opened"] and not firewall_lets_in(svc, cidr):
+        if ar.ok and not firewall_lets_in(svc, cidr):
             ar = ActionResult(False, f"{KEPT_OUT.format(cidr)}.", next_commands=svc._fw_apply_lines()[:1])
         more = [*left, *([note] if note else [])]
         if ar.ok:

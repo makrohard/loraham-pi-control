@@ -12,6 +12,7 @@ import re
 
 import pytest
 
+from lhpc.adapters.cli import main as cli
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
@@ -1212,3 +1213,26 @@ def test_homes_yes_says_that_the_firewall_keeps_the_network_out(tmp_path, monkey
     next(e for e in cand["proxy_ingress"] if e["port"] == 8443)["allow_cidrs"] = [OLD, NEW]
     assert lab.apply(cand=cand) == fh.EXIT_OK
     assert yes().ok
+
+
+@pytest.mark.parametrize("named", [NEW, ""], ids=["named", "not named"])
+def test_a_second_open_in_the_terminal_does_not_say_already_open_while_the_firewall_keeps_it_out(tmp_path, monkeypatch, capsys, named):
+    """nginx lets the network in since the first one."""
+    lab = _box(tmp_path, monkeypatch)
+    monkeypatch.setattr(open_network, "why_not", lambda *_a: "")
+    monkeypatch.setattr(open_network, "networks", lambda svc, *_a: [
+        {"cidr": NEW, "name": "Club", "ip": "192.168.7.50", "opens": "LHPC", "without_login": {}, "ids": None,
+         "closed": bool(open_network.closed(open_network.counted(svc), NEW))}])
+
+    def run():
+        svc = lab.svc()
+        _nginx_stubs(monkeypatch, svc)
+        monkeypatch.setattr(svc, "webserver_apply_pending", lambda: False)
+        rc = cli._network_open(svc, named, True, False)
+        return rc, capsys.readouterr().out
+    for _ in "12":
+        rc, out = run()
+        assert rc != 0 and f"does not let {NEW} in yet" in out and "firewall-apply.sh" in out and "Already open" not in out
+    assert lab.apply() == fh.EXIT_OK
+    rc, out = run()
+    assert rc == 0 and "Already open" in out

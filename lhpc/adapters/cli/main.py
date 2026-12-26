@@ -520,7 +520,7 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
         cidr = str(ipaddress.ip_network(cidr, strict=False)) if cidr else ""
     except ValueError:
         return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
-    hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"])]
+    hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"] or not open_network.firewall_lets_in(svc, n["cidr"]))]
     if nets and not (hit or cidr) and svc.webserver_apply_pending():    # saved, not let in yet: the Apply says what it waits for
         return _render(svc.webserver_apply())
     if not hit:
