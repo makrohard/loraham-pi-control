@@ -10,10 +10,10 @@ import stat
 def leave_lost_terminal() -> None:
     """After a hang-up: stdout and stderr, when they are the lost terminal, go to /dev/null. Each print there would fail
     and could break off what still has to run."""
-    null = os.open(os.devnull, os.O_WRONLY)
-    for fd in (1, 2):
-        if stat.S_ISCHR(os.fstat(fd).st_mode) and not os.isatty(fd):
-            os.dup2(null, fd)
+    with open(os.devnull, "wb", buffering=0) as null:
+        for fd in (1, 2):
+            if stat.S_ISCHR(os.fstat(fd).st_mode) and not os.isatty(fd):
+                os.dup2(null.fileno(), fd)
 
 
 class AbortFlag:
