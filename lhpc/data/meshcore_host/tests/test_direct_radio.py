@@ -3,11 +3,9 @@ What the chip is told, what openHop may still ask of the radio, the RF log, and 
 from __future__ import annotations
 
 import asyncio
-import os
 import signal
 import socket
 import sys
-import threading
 import tomllib
 from pathlib import Path
 
@@ -15,6 +13,7 @@ import pytest
 from meshcore_host import config as config_mod
 from meshcore_host import direct_radio
 from meshcore_host.__main__ import main
+from meshcore_host.app import HostApp
 from meshcore_host.config import ConfigError, load_config
 from meshcore_host.loraham_radio import LoRaHAMRadio
 from meshcore_host.radio import RadioStartError, make_radio
@@ -405,17 +404,14 @@ async def test_a_stick_pulled_out_stops_the_program(tmp_path, stick, plugged_in,
     await radio.aclose()
 
 
-def test_a_lost_stick_is_a_failed_run(tmp_path, stick, caplog):
+def test_a_lost_stick_is_a_failed_run(tmp_path, stick, monkeypatch, caplog):
     """The chat role end to end: it starts, its stick is not there (NO_STICK), it stops in order and reports a failure."""
     caplog.set_level("INFO")
     with socket.create_server(("127.0.0.1", 0)) as s:                 # the only test here that opens its port
         port = s.getsockname()[1]
-    late = threading.Timer(20, os.kill, (os.getpid(), signal.SIGTERM))       # without the watch it would run for ever
-    late.start()
-    try:
-        assert main([str(_toml(tmp_path, port=port))]) == 1 and late.is_alive()
-    finally:
-        late.cancel()
+    run = HostApp.run_until_signal                                    # without the watch it would run for ever
+    monkeypatch.setattr(HostApp, "run_until_signal", lambda self: asyncio.wait_for(run(self), 20))
+    assert main([str(_toml(tmp_path, port=port))]) == 1
     text = caplog.text
     assert text.index("USB stick is gone") < text.index("MeshCore host stopped")
 
