@@ -475,10 +475,12 @@ def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
     yet gets its number put in effect: the build of its app brings it, and beside a binary it is downloaded here. A pin that
     the user changed meanwhile is not the confirmed one: that part stays. `parts_failed` names the ones that failed: the app
     itself is on the box and still gets its build."""
+    from . import manual_pin
     failed, retries = [], []
     for cid, lane, number in moves:
+        pins = manual_pin.confirmation(svc.config(), manifest_stacks(svc), [manifest_part(svc, cid)])     # before the comparison
         try:
-            part = _move(svc, cid, lane) if _target(svc, cid, lane)[0] == number else ActionResult(
+            part = _move(svc, cid, lane, pins) if _target(svc, cid, lane)[0] == number else ActionResult(
                 False, f"not changed: its pin changed after the plan ({number} then).",
                 next_commands=[f"lhpc update {cid} --source {lane} --yes"])
         except (reslock.ResourceBusy, OSError, PathContainmentError) as exc:
@@ -495,15 +497,16 @@ def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
         next_commands=[*retries, *res.next_commands], data={**res.data, **({"parts_failed": failed} if res.ok else {})})
 
 
-def _move(svc, cid: str, lane: str) -> ActionResult:
+def _move(svc, cid: str, lane: str, pins: str) -> ActionResult:
+    """`pins`: of the number that was compared with the plan. A pin that is saved from then on is refused by `install`."""
     from . import web_client
     have, number = installed(svc, cid), _target(svc, cid, lane)[0]
     if cid != GRAYWOLF and (have or (cid == WEB and svc.on_binary_channel(_CARRIER[TOOL]))) and (have != number or _from_a_channel(svc, cid)):
-        return web_client.install(svc, lane, apply=True) if cid == WEB else update_tool(svc, lane, apply=True)
-    return _put_in_effect(svc, cid, lane, have, number)
+        return web_client.install(svc, lane, True, None, pins) if cid == WEB else update_tool(svc, lane, True, None, pins)
+    return _put_in_effect(svc, cid, lane, have, number, pins)
 
 
-def _put_in_effect(svc, cid: str, lane: str, have: str, number: str) -> ActionResult:
+def _put_in_effect(svc, cid: str, lane: str, have: str, number: str, pins: str) -> ActionResult:
     from . import web_client
 
     def record() -> ActionResult:
@@ -511,7 +514,7 @@ def _put_in_effect(svc, cid: str, lane: str, have: str, number: str) -> ActionRe
             with web_client.lock(svc._paths):
                 web_client.record_binary(svc)
         return ActionResult(True, f"at {number}, nothing was downloaded." if have == number else f"its build installs {number}.")
-    return install(svc, cid, True, record) if lane == LANE else build_at(svc, cid, None, record)
+    return install(svc, cid, True, record, pins) if lane == LANE else build_at(svc, cid, None, record)
 
 
 # ---- the Meshtastic command line tool alone -----------------------------------------------------

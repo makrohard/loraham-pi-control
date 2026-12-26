@@ -933,6 +933,25 @@ def test_a_pin_saved_while_the_app_is_installed_waits_for_the_next_run(box, app,
     assert _state(box)[0] == (box.known(BOTH[0]), "binary", True)
 
 
+@pytest.mark.parametrize("part, there", [(BOTH[0], True), (BOTH[1], True), (BOTH[1], False)])
+def test_a_pin_saved_when_the_part_has_its_turn_is_not_installed(box, app, monkeypatch, part, there):
+    """After the comparison with the plan: while the installed version is read. `there`: else its build would bring it."""
+    if not there:
+        shutil.rmtree(box.svc._paths.under("build", "tools", "meshtastic-cli"))
+    _pins(box, web=OWN, tool=OWN)
+    moves, installed, reads = version_pin.app_moves(box.svc, "meshtastic", "manual"), version_pin.installed, []
+
+    def late(svc, cid):
+        if cid == part and not reads.append(cid) and len(reads) == 1:
+            _pins(box, web=OTHER, tool=OTHER)
+        return installed(svc, cid)
+    monkeypatch.setattr(version_pin, "installed", late)
+    before = version_pin.in_effect(box.svc._paths).get(part), installed(box.svc, part)
+    res = version_pin.follow_app(box.svc, [m for m in moves if m[0] == part], ActionResult(True, "Meshtastic"))
+    assert not res.ok and res.data["parts_failed"] == [part] and res.next_commands == [f"lhpc update {part} --source manual"]
+    assert (version_pin.in_effect(box.svc._paths).get(part), installed(box.svc, part)) == before
+
+
 # --- Auto-install's row of an app that it builds ---
 
 def _row(box, app, lane):
