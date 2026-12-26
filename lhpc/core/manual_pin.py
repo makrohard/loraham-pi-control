@@ -1,8 +1,8 @@
 """The user's own pins: `[pins]` in config/local.toml, one per repository, a full commit sha that the lane Manual installs.
 
 One repository has one pin and one address: every component whose manifest names the same address shares them, also from
-another folder (the daemon and Chat). A box that gave one of them its own address earlier keeps both until the next save
-of either; a pin is then looked up at both. A pin is looked up at its address before it is saved.
+another folder (the daemon and Chat). A box that gave one of them its own address earlier keeps both until an address of
+either is saved; a pin is then looked up at both. A pin is looked up at its address before it is saved.
 
 A part that is downloaded as a release has a version number as its pin instead (version_pin.py)."""
 from __future__ import annotations

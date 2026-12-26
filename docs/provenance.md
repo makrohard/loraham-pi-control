@@ -205,6 +205,7 @@ other saved value is the operator's.
 - **`signature-verified`**: pin verified **and** signed by a configured trusted signer.
 - **`signature-unavailable`**: pin verified, signers configured, but no valid trusted signature: refused.
 - **`user-pin`**: `HEAD` is exactly the commit you pinned (`--source manual`), not the manifest's (not production-safe).
+  With trusted signers configured the signature decides, as for every pin.
 - **`mutable-dev` / `mutable-stable`**: explicit mutable selection (not production-safe).
 - **`unverified-blocked`**: no pin, or `HEAD != pin`, and no explicit mutable choice.
 - **`artifact-head`**: a declared artifact source.
@@ -216,7 +217,7 @@ commit, else `git verify-commit --raw` on the pinned commit, and parses the GPG 
 signature on anything but the pin never counts.
 A signature counts **only** when git exits 0 **and** a `VALIDSIG` fingerprint matches a
 configured trusted signer (full GPG fingerprints). Without configured signers the status stays
-`pinned-verified`. With signers configured the signature is enforced: a source install or update whose
+`pinned-verified` or `user-pin`. With signers configured the signature is enforced: a source install or update whose
 pin carries no trusted signature is refused before activation; installed sources keep running, and the
 binary channel is not affected.
 
@@ -225,7 +226,7 @@ binary channel is not affected.
 A per-component remote override (`[remotes]` in `local.toml`) must be `https://` or scp-style
 `git@host:path`; it is validated before any Git use, and a non-string value is dropped at config
 load. One repository has one address: an override counts for every component whose manifest names the same
-repository, the daemon and Chat for example, from the next save of either. An installed source is cloned from its new
-address by the next update that moves it, while its origin and commit are the recorded ones. It changes only where the
-source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a commit
+repository, the daemon and Chat for example, from the next time an address of either is saved. An installed source is
+cloned from its new address by the next update that moves it, while its origin and commit are the recorded ones. It
+changes only where the source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a commit
 of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)); the lane `manual` needs none.
