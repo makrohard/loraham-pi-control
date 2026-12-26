@@ -1068,6 +1068,14 @@ def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc,
     assert (any(says in line for line in red), len(red)) == (warns, int(warns))
 
 
+def test_a_network_without_auto_join_stays_away_whatever_networkmanager_does_not_describe(pc):
+    svc, nm, _ = pc
+    nm.on, nm.profiles[HOME][AUTO], nm.mute = HOME, "no", {"details"}
+    _fresh(svc)
+    [red] = [line for line in svc.power_action("reboot").details if "[warn]" in line]
+    assert "the box does not join HomeWiFi by itself" in red
+
+
 @pytest.mark.parametrize("mute", ["active", "devices", "details"])
 @pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
 def test_the_question_before_reboot_is_quiet_when_the_access_point_starts_by_itself_then(pc, home, mute):

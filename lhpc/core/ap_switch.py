@@ -325,7 +325,7 @@ def only_until_lost(view: dict) -> str:
     known = {c["name"] for c in joins(view)}
     if _back_after_restart(view) or not here or here & known or here - {c["name"] for c in view["stored"]}:
         return ""
-    if any(c["password"] == "" for c in view["stored"]):    # it was not described
+    if _undescribed(view):
         return NOT_TOLD
     names, unless = " or ".join(sorted(here)), f", unless {' or '.join(sorted(known))} is in range" if known else ""
     if here <= {c["name"] for c in joins(view, logged_in=True)}:
