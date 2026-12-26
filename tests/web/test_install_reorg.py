@@ -1,5 +1,5 @@
 """UI-REORG c3 (plan v7 s2): every stack's Install holds Actions (today's body without its two dependency includes),
-Repositories (the source remotes, their own form: remotes only), Dependencies and System dependencies, each ONCE; the
+Repositories (the source remotes, their own form: remotes and pins only), Dependencies and System dependencies, each ONCE; the
 old daemon Repositories URL forwards to the new level."""
 from __future__ import annotations
 

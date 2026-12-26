@@ -461,11 +461,7 @@ class ParamsConfigMixin:
                      "startable": self.optional_role(c) == "tickable"}
                     for c in members if self.optional_role(c) != "hidden"]
         main = s.main_component if s else None
-        sources = [{"id": c.id, "name": c.name,
-                    "remote": cfg.remotes.get(c.id) or c.source.remote,
-                    "default": c.source.remote,
-                    "overridden": c.id in cfg.remotes}
-                   for c in members if c.source and c.source.remote]
+        sources = manual_pin.fields(cfg, self.stacks(), members)
         bands = self.stack_bands(target)
         view = {
             # Each component carries its OWN field-name map (`fields`) and its OWN

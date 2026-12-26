@@ -46,6 +46,24 @@ def pin_of(config, stacks, comp) -> str:
     return ""
 
 
+def fields(config, stacks, comps) -> list:
+    """The rows of the page Repositories for `comps`: one per repository, named by its first part, with the address and the
+    pin saved for it. `ships_page`: LHPC brings the ready-made page of a part, a pin changes only the program behind it."""
+    rows, seen = [], set()
+    for c in comps:
+        if not (c.source and c.source.remote) or c.id in seen:
+            continue
+        same = [d for d in repository(stacks, c) if d in comps]
+        seen.update(d.id for d in same)
+        argv = [a for d in same for args in (d.run_argv, *(s["argv"] for s in d.build_steps)) for a in args]
+        remote = next((config.remotes[d.id] for d in same if config.remotes.get(d.id)), "")
+        rows.append({"id": c.id, "name": ", ".join(d.name for d in same), "shared": len(same) > 1,
+                     "remote": remote or c.source.remote, "default": c.source.remote, "overridden": bool(remote),
+                     "pin": pin_of(config, stacks, c),
+                     "ships_page": any(a.startswith("{asset}/") and a.endswith("-dist") for a in argv)})
+    return rows
+
+
 def target(config, stacks, comp) -> tuple[str, str]:
     """(commit, label) that the lane Manual installs for `comp`: the pin of its repository, without one the manifest's;
     ("", "") for a source that has neither (a declared artifact: the plan takes its default branch, as every lane)."""

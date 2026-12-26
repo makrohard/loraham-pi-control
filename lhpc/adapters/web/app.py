@@ -3020,17 +3020,18 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/stacks/<stack_id>/remotes")
     def stack_remotes_save(stack_id: str):
-        """Install › Repositories saves the source remotes ONLY (the config save would clear absent flag
-        fields and auto-start ticks). A COMPLETE map (blank reverts to the default), one transaction."""
+        """Install › Repositories saves the source remotes and pins ONLY (the config save would clear absent flag
+        fields and auto-start ticks). A COMPLETE map (blank: the default, no pin), one transaction."""
         if service.stack(stack_id) is None:
             abort(404)
         if not _csrf_ok():
             abort(400)
-        remotes = {}
+        remotes, pins = {}, {}
         for src in service.config_view(stack_id, "")["sources"]:
             field = request.form.get("remote_" + src["id"], src["remote"])
             remotes[src["id"]] = "" if field.strip() == src["default"] else field.strip()
-        result = service.save_config_bundle(stack_id, remotes=remotes)
+            pins[src["id"]] = request.form.get("pin_" + src["id"], src["pin"]).strip()
+        result = service.save_config_bundle(stack_id, remotes=remotes, pins=pins)
         flash(result.summary + (" " + "; ".join(result.details) if result.details else ""),
               "ok" if result.ok else "warn")
         rep = f"stack-install-{stack_id}--repositories"

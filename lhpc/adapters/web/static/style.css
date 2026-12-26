@@ -507,6 +507,9 @@ input.wide { width: 100%; min-width: 16rem; }
 .paramgrid { width: auto; margin: .3rem 0 .8rem; }
 .paramgrid th { width: 11rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: .92rem; }
 .paramgrid td { padding: .3rem .8rem; }
+.repos td { vertical-align: top; }
+.repos label, .repos small { display: block; }
+@media (min-width: 821px) { .repos { width: 100%; } .repos td { width: 42%; } }
 
 .cfgreset { margin-top: 1.4rem; }                    /* keeps Reset away from Save */
 hr.sep { border: 0; border-top: 1px solid var(--line, #333); margin: 1.4rem 0 .6rem; }

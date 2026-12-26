@@ -1,6 +1,6 @@
 """A15: the daemon's repository section is headed "Repositories" (the per-band wording "Repository & RadioLib
 (applies to both bands)" is gone); the form under it keeps its fields. UI-REORG c3: it is Install › Repositories (was a
-Settings child holding the whole config form); its own form posts the remotes only."""
+Settings child holding the whole config form); its own form posts the remotes and the pins only."""
 from htmlq import parse
 
 
@@ -16,4 +16,5 @@ def test_the_daemon_repository_section_is_headed_repositories(web):
     assert "Repositories" in summaries and not any("both bands" in t for t in summaries), summaries
     form = next(f for f in s.find("form") if f["action"] == "/stacks/daemon/remotes")
     names = {i["name"] for i in s.within(form).find("input")}
-    assert names == {"_csrf", "remote_libch341", "remote_loraham-daemon", "remote_radiolib"}, names
+    assert names == {"_csrf", *(f"{field}_{part}" for field in ("remote", "pin")
+                              for part in ("libch341", "loraham-daemon", "radiolib"))}, names
