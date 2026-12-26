@@ -2447,9 +2447,10 @@ def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault
 
 @pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
 @pytest.mark.parametrize("auto, ups, on, says", [
+    ("no", ["no address", "ok"], HOME, "; the box is back on HomeWiFi"),
     ("no", ["fails", "ok"], HOME, "; the box is back on HomeWiFi"), ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"),
     ("yes", ["fails"], HOME, ""), ("no, but Club", ["fails"], CLUB, "")],
-    ids=["no Auto-join", "it is gone", "Auto-join", "another one has Auto-join"])
+    ids=["no address", "no Auto-join", "it is gone", "Auto-join", "another one has Auto-join"])
 def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_wifi(pc, made, auto, ups, on, says):
     """NetworkManager ends the Wi-Fi for the start, and joins it again by itself only with Auto-join."""
     svc, nm, _ = pc
