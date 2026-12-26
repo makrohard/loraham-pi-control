@@ -14,6 +14,7 @@ import radios_fixture
 from lhpc.adapters.cli import main as cli
 from lhpc.core import pki, webserver
 from lhpc.core.probes.backends import CommandResult
+from lhpc.core.services import ActionResult, ControllerService
 
 _KIDS = [("pki", "PKI", {"/webserver/init"}, {"ws-init-confirm"}),
          ("server", "Server certificate", {"/webserver/tls-renew"}, {"ws-tls-clock"}),
@@ -172,9 +173,9 @@ class _Renewal(nginx_fixture.Box):
         cert = x509.load_pem_x509_certificate(self.paths.under("config", "tls", "server", "server.crt").read_bytes())
         return format(cert.serial_number, "x")
 
-    def renew(self):
+    def renew(self, route="tls-renew", **typed):
         """The console's button -> (level, message)."""
-        assert self.client.post("/webserver/tls-renew", data={"_csrf": self.token}).status_code == 302
+        assert self.client.post(f"/webserver/{route}", data={"_csrf": self.token, **typed}).status_code == 302
         with self.client.session_transaction() as cookie:
             [flashed] = cookie.pop("_flashes")
         return flashed
@@ -228,3 +229,22 @@ def test_the_command_line_renewal_leaves_nginx_to_the_apply(renewal, monkeypatch
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: renewal.svc())
     assert cli.main(["webserver", "tls-renew"]) == 0
     assert renewal.serial() != old and renewal.nginx.nginx_calls() == []
+
+
+def test_new_cas_say_that_nginx_serves_the_old_ones_until_an_apply(renewal):
+    """A lost device still opens LHPC by then. A reload from here would shut out the browser that asked."""
+    old = renewal.serial()
+    level, message = renewal.renew("init", confirm_phrase="recreate")
+    assert level == "ok" and renewal.serial() != old and renewal.nginx.nginx_calls() == []
+    assert "Until you press Apply" in message and "old certificates still open LHPC" in message and "before you press it" in message
+    renewal.renew("apply")
+    assert renewal.loaded_serials[-1:] == [renewal.serial()]
+
+
+def test_a_first_setup_and_one_that_failed_do_not_speak_of_old_certificates(renewal, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(ControllerService, "webserver_init", lambda self, confirm: ActionResult(False, "webserver init failed: disk full"))
+        assert tuple(renewal.renew("init", confirm_phrase="recreate")) == ("err", "webserver init failed: disk full")
+    renewal.paths.under("config", "tls").rename(renewal.paths.under("config", "tls-away"))
+    level, message = renewal.renew("init")
+    assert level == "ok" and "Until you press Apply" not in message
