@@ -65,6 +65,8 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   AP when that is switched on, else it leaves the box in the new network, or tries to join that once more. A box that was in
   that network before is left there or joined again in the same way, also with its AP switched on. **Start it now** with its
   tick goes back to the Wi-Fi like this, too; when that Wi-Fi is gone, LHPC leaves the AP on, or tries to start it once more.
+  When another stored network has taken the box meanwhile, by its **Auto-join**, it stays there. Do not pull out the Wi-Fi
+  card while LHPC changes the network: the box can end on none.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.
