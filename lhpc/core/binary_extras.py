@@ -74,7 +74,8 @@ def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
         return Parts(lane)
     inst = svc._installer()
     pinned = lane == "manual" and any(manual_pin.saved(svc.config(), svc.stacks(), c) for c in (*extras, *downloads))
-    numbers = version_pin.app_moves(svc, stack_id, "binary" if lane == "manual" and not pinned else lane, auto)
+    no_pin = "" if auto else "binary"        # Auto-install brings a part whose pin was cleared to the number of now
+    numbers = version_pin.app_moves(svc, stack_id, no_pin if lane == "manual" and not pinned else lane, auto)
 
     def lane_of(_sid, comp) -> str:
         rec = manual_pin.record(svc, comp) if lane == "" else None

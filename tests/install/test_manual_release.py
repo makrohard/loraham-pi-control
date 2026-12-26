@@ -825,6 +825,21 @@ def test_auto_install_brings_the_parts_of_the_binary_under_its_own_locks(box, ap
     assert app.calls == 1 and _state(box) == (own if "manual" in (lane, before) else known)
 
 
+def test_auto_install_on_manual_leaves_a_number_whose_pin_was_cleared(box, app):
+    _pins(box, web=OWN, tool=OWN)
+    app.move("update", "manual")
+    _pins(box)
+    _auto_install(box, "meshtastic", "manual", lambda line: None)
+    assert [s[0] for s in _state(box)] == [box.known(p) for p in BOTH]
+
+
+def test_auto_install_on_manual_without_a_pin_leaves_the_parts_of_the_binary(box, app):
+    before = _state(box)
+    box.fetched.clear()
+    _auto_install(box, "meshtastic", "manual", lambda line: None)
+    assert _state(box) == before and box.fetched == []
+
+
 # --- and of a Meshtastic that is built from its sources ---
 
 @pytest.fixture
