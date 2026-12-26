@@ -119,7 +119,9 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, besi
         again = (f"lhpc install {stack_id} --source binary --yes", f"lhpc install {stack_id} --yes")
         return dataclasses.replace(res, next_commands=[
             command(stack_id, beside.lane) if c in again else c for c in res.next_commands])
-    lines, res = [], dataclasses.replace(res, data={**res.data, "pins": beside.pins_inst})
+    lines = []
+    if beside.lane != "binary" or beside.inst is not None:           # else nothing stands beside the binary: its own result
+        res = dataclasses.replace(res, data={**res.data, "pins": beside.pins_inst})
     if beside.lane != "binary":                                      # else the binary install's own words
         lines += [f"  no part in the binary has a pin: on Manual '{stack_id}' uses its ready-made binary"] * (beside.lane == "manual")
         res = dataclasses.replace(res, next_commands=[
