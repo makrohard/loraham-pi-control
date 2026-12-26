@@ -62,6 +62,30 @@
 </form>
 {% endmacro %}
 
+{# The entries of a lane list: `start` is chosen; Manual says, and shows in colour, if a pin is set (`pin_set`). #}
+{% macro lane_options(choices, start, pin_set) %}
+{% for lane in choices %}<option value="{{ lane }}"{% if lane == 'manual' %} class="lane-{{ 'set' if pin_set else 'empty' }}"{% endif %}{% if lane == start %} selected{% endif %}>
+  {{- lane_names.get(lane, lane) }}{% if lane == 'manual' %} ({{ 'pin set' if pin_set else 'empty' }}){% endif %}</option>{% endfor %}
+{% endmacro %}
+
+{# Lanes of parts that are not all on one: "As installed (Binary, Manual)" #}
+{% macro as_installed(lanes) %}As installed{% for lane in lanes %}{{ ' (' if loop.first else ', ' }}{{ lane_names.get(lane, lane) }}{{ ')' if loop.last }}{% endfor %}{% endmacro %}
+
+{# Install or Update with its lane list (manual_pin.lane_list), which counts for that click. #}
+{% macro lane_btn(op, target, label) %}
+{% set ll = lane_list(target, op == 'update') %}
+<form method="post" action="{{ url_for('action') }}" class="act lanes">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+  <input type="hidden" name="op" value="{{ op }}">
+  <input type="hidden" name="target" value="{{ target }}">
+  <label>Lane <select name="source" aria-label="Lane for {{ target }}">
+    {% if not ll.start %}<option value="" selected>{{ as_installed(ll.lanes) }}</option>{% endif %}
+    {{ lane_options(ll.choices, ll.start, pin_set(target)) }}
+  </select></label>
+  <button type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
 {# A start, stop or restart of `target` names its instance: `<target>@<rid>` of the shown radio (`rid`), else one
    radio selector over `run_on` (the runnable and the running radios). #}
 {# `pick`: the page radio to preselect; "?" (a ?radio= the list does not have): no radio until the operator picks one #}
@@ -139,13 +163,19 @@
 {% if has_source %}
   <div class="actline">
     <span class="grouplabel">Source</span>
-    {% if not installed %}{{ action_btn('install', stack_id, 'Install') }}{% endif %}
-    {% if installed %}{{ action_btn('update', stack_id, 'Update') }}{{ action_btn('uninstall', stack_id, 'Uninstall') }}{% endif %}
+    {% if not installed %}{{ lane_btn('install', stack_id, 'Install') }}{% endif %}
+    {% if installed %}{{ lane_btn('update', stack_id, 'Update') }}{{ action_btn('uninstall', stack_id, 'Uninstall') }}{% endif %}
     {{ action_btn('clean', stack_id, 'Clean all') }}
     {# Last in the Source line. Only once installed — there is no local head to compare before that. #}
     {% if installed %}{{ source_check_btn(stack_id) }}{% endif %}
   </div>
   {% if installed %}{{ result_slot('slot-srccheck-' ~ stack_id) }}{% endif %}
+  <p class="muted">The list counts for the button beside it, for all parts of the app; it starts on the installed lane.
+    Binary = a prebuilt, sha256-verified artifact, built from the pinned commits (minutes instead of hours; build and host tests
+    then need a source lane) · Known working = the manifest pin · Development = configured branch tip · Latest stable = newest
+    release tag, else newest tag, else the default branch · Manual = your pins from
+    <a href="{{ url_for('stacks_overview', open=stack_id) ~ '#stack-install-' ~ stack_id ~ '--repositories' }}">Repositories</a>,
+    Known working where none is set; it is built on this box, which can take hours on a small Pi.</p>
 {% endif %}
 {# Setup is offered for an installed source stack AND for a source-less one whose artifact is
    produced by a build step (a fetched package) — the Build button must exist in both cases. #}

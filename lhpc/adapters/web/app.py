@@ -969,6 +969,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     _SRC_LABELS = (("binary", "Binary (prebuilt)"), ("pinned", "Known working"),
                    ("dev", "Development"), ("stable", "Latest stable"), ("manual", "Manual"))
+    app.jinja_env.globals.update(lane_names=dict(_SRC_LABELS), pin_set=lambda target: manual_pin.is_set(service, target),
+                                 lane_list=lambda target, installed=True: manual_pin.lane_list(service, target, installed))
 
     def _auto_install_ctx() -> dict:
         """The auto-install view's context: ONE builder for the /auto-install page and the Install Stacks level's body
@@ -2590,7 +2592,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             missing_deps=(_gate["block"] if _gate else None),
             optional_deps=(_gate["warn"] if _gate else None),
             frm=frm, cancel_href=cancel_href,
-            lane_names=dict(_SRC_LABELS),
             source_choices=(web_client.SELECTORS if target == web_client.COMPONENT and op == "update" else
                             service.allowed_channels(service.stack_of(target) or target)
                             if op in ("install", "update") else None),
@@ -2706,10 +2707,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         elif not confirmed:
             # Stage 1: show the dry-run plan, options and a confirmation form.
             return _render_confirm(op, target, source, frm, inst=inst, rid=rid, band=band)
-        elif op == "update" and source != request.form.get("planned", source):
-            # Another version than the page's plan was for: its own plan and warnings come first.
-            flash("Nothing was changed yet: this is the plan for the version you chose.", "warn")
-            return _render_confirm(op, target, source, frm)
         # Stage 2: apply.
         # DESTRUCTIVE clean: additionally requires the operator to TYPE the stack id —
         # a mismatch re-renders the confirm with ZERO mutation.

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
-{% from "_macros.html" import cmdbox %}
+{% from "_macros.html" import as_installed, cmdbox, lane_options %}
 {% block title %}confirm {{ op }} — LoRaHAM Pi Control{% endblock %}
 {% block content %}
   <div class="card">
@@ -52,9 +52,9 @@
           <input type="hidden" name="target" value="{{ target }}{% if rid %}@{{ rid }}{% endif %}">
           <input type="hidden" name="confirmed" value="yes">
           {% if plan_hash %}<input type="hidden" name="plan_hash" value="{{ plan_hash }}">{% endif %}
-          {# An update's Confirm stands on the version its plan is for and on the HEADs its warnings named #}
+          {# An update's Confirm stands on the HEADs its warnings named #}
           {% if (plan.data or {}).get("pins") %}<input type="hidden" name="pins" value="{{ plan.data.pins }}">{% endif %}
-          {% if op == 'update' %}<input type="hidden" name="planned" value="{{ source }}"><input type="hidden" name="warned_heads" value='{{ (plan.data or {}).get("warned_heads", {}) | tojson }}'>{% endif %}
+          {% if op == 'update' %}<input type="hidden" name="warned_heads" value='{{ (plan.data or {}).get("warned_heads", {}) | tojson }}'>{% endif %}
           {% if band and not rid %}<input type="hidden" name="band" value="{{ band }}">{% endif %}
           {% if frm %}<input type="hidden" name="from" value="{{ frm }}">{% endif %}
           {% if op == 'clean' %}
@@ -85,26 +85,9 @@
             <input type="hidden" name="stop_owners" value="yes">
           {% endif %}
           {% if source_choices %}
-            {# An update that names no lane, as the terminal's bare update: the plan above is the one of this entry. #}
-            {% set as_installed = op == 'update' and source not in source_choices %}
-            <h3>Version to install</h3>
-            <label>source
-              <select name="source">
-                {% if as_installed %}<option value="" selected>As installed
-                  {%- for lane in (plan.data or {}).get('lanes', []) %}{{ ' (' if loop.first else ', ' }}{{ lane_names.get(lane, lane) }}{{ ')' if loop.last }}{% endfor %}</option>{% endif %}
-                {% for ch in source_choices %}
-                  <option value="{{ ch }}" {% if source==ch %}selected{% endif %}>
-                    {%- if target == 'meshtastic-web' %}{{ ch }}{# its channel names as they are #}
-                    {%- else %}{{ lane_names.get(ch, ch) }}{% endif %}</option>
-                {% endfor %}
-              </select>
-            </label>
-            <span class="muted">{% if as_installed %}As installed = each source keeps the version type it was installed as · {% endif %}Binary = download a prebuilt, sha256-verified artifact built
-              from the pinned commits (minutes instead of hours; build and host tests then need
-              a source channel) · Known working = the manifest pin · Development = configured branch tip · Latest stable =
-              newest release tag, else newest tag, else the default branch · Manual = your pins, Known working where
-              none is set</span>
-            <br>
+            {# The lane was chosen beside the button; an update without one is the terminal's bare update. #}
+            <p>Lane: <strong>{% if source %}{{ source if target == 'meshtastic-web' else lane_names.get(source, source) }}{% else %}{{ as_installed(lane_list(target).lanes) }}{% endif %}</strong></p>
+            <input type="hidden" name="source" value="{{ source }}">
           {% endif %}
           <hr class="sep">
           <div class="confirm-btns">
@@ -144,10 +127,7 @@
             <h3>Build from source instead?</h3>
             <label>source
               <select name="source">
-                {% for ch in source_choices if ch != 'binary' %}
-                  <option value="{{ ch }}" {% if ch=='pinned' %}selected{% endif %}>
-                    {{ lane_names.get(ch, ch) }}</option>
-                {% endfor %}
+                {{ lane_options(source_choices | reject('equalto', 'binary'), 'pinned', pin_set(target)) }}
               </select>
             </label>
             <span class="muted">Building from source takes hours on a small Pi.</span>

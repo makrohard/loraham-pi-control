@@ -1,5 +1,5 @@
 {% from "_menu.html" import page_actions -%}
-{% from "_macros.html" import action_btn, instance_btn, source_check_btn, freshness_pill, result_slot -%}
+{% from "_macros.html" import action_btn, as_installed, instance_btn, lane_btn, source_check_btn, freshness_pill, result_slot -%}
 <details class="advcfg" id="comp-{{ comp.id }}"
                 {%- if request.args.get('comp') == comp.id %} open data-force-open="1" data-force-scroll="1"{% endif %}>
                 <summary>{{ comp.id }}
@@ -27,9 +27,9 @@
                     {% endif %}
                     {# Source: `update` on a component clones its source when missing (adopt_source)
                        and refreshes it when present — one button covers first-install and update. #}
-                    {% if comp.source %}
-                      {{ action_btn('update', comp.id,
-                                    'Update' if st.source_state.value in ('match', 'differs', 'dirty') else 'Install') }}
+                    {% if comp.source %}{% set _get = 'Update' if st.source_state.value in ('match', 'differs', 'dirty') else 'Install' %}
+                      {# A firmware is built with its app: its pin counts there, it has no lane of its own. #}
+                      {{ action_btn('update', comp.id, _get) if comp.kind.value == 'firmware' else lane_btn('update', comp.id, _get) }}
                     {% endif %}
                     {% if comp.build_steps %}{{ action_btn('build', comp.id, 'Build') }}{% endif %}
                     {% if comp.test_argv %}{{ action_btn('test', comp.id, 'Test') }}{% endif %}
@@ -39,6 +39,8 @@
                     {% if comp.source and comp.source.remote %}{{ source_check_btn(comp.id) }}{% endif %}
                   </div>
                   {% if comp.source and comp.source.remote %}{{ result_slot('slot-srccheck-' ~ comp.id) }}{% endif %}
+                  {% if comp.kind.value == 'firmware' and comp.source %}<p class="muted">Built with the QEMU node, it follows that lane: choose Manual there or at the app.</p>
+                  {% elif comp.source and pin_set(comp.id) %}<p class="muted">Your pin is set under Repositories; the lane Manual installs it.</p>{% endif %}
                   {% if comp.id == 'meshtastic-web' and g.web_client %}{% set wc = g.web_client %}
                     {# Switch the web client's line (binary / stable / dev / manual) from here. Switch opens the
                        plan page (the exact version, or why not); nothing is installed before Confirm. #}

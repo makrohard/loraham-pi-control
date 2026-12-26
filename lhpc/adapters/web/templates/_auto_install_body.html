@@ -1,6 +1,6 @@
 {#- The body of the /auto-install page and of the Install Stacks level on Apps. `in_tree`: its forms send from=tree, so
     a POST returns to that level. -#}
-{% from "_macros.html" import cmdbox %}
+{% from "_macros.html" import cmdbox, lane_options %}
   {% if needs_ack %}
   <div class="depnote depnote-bad">
     {% if st and st.unsafe %}
@@ -101,7 +101,7 @@
             {# Only the channels this stack allows. #}
             <td><select class="ai-version" name="version:{{ r.id }}" aria-label="Version for {{ r.name }}"
                        {% if r.binary_available %}title="Binary = download a prebuilt, sha256-verified artifact (minutes instead of hours); host tests need a source channel"{% endif %}>
-              {% for key, label in src_labels %}{% if key in r.channels %}<option value="{{ key }}"{% if key == (f.version if f else r.default_channel) %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
+              {{ lane_options(r.channels, f.version if f else r.default_channel, pin_set(r.id)) }}
             </select></td>
             <td><input aria-label="Run Tests for {{ r.name }}" type="checkbox" class="ai-tests" name="tests:{{ r.id }}" value="yes"{% if not r.testable %} disabled{% endif %}{% if f and f.tests %} checked{% endif %}></td>
             <td><input aria-label="TX-Test for {{ r.name }}" type="checkbox" class="ai-tx" name="tx:{{ r.id }}" value="yes"{% if not r.tx_capable %} disabled{% endif %}{% if f and f.tx %} checked{% endif %}></td>

@@ -51,19 +51,14 @@ def test_r2_without_a_binary_index_stable_and_dev_are_disabled_with_the_reason(w
 
 
 def test_r3_switch_opens_the_plan_page_and_installs_nothing(web, csrf, tmp_path):
-    """RED before for the page's own choices (the meshtastic stack's four channels were offered; pinned is refused
-    for the web client): the plan page offers exactly binary / stable / dev / manual, the chosen one selected."""
+    """The plan page is for the line that Switch sent and offers no other; the list beside Switch does (r1)."""
     client, _svc = _console(web, tmp_path, line="binary", version="2.7.2")
     before = (tmp_path / web_client.PROVENANCE_REL).read_text()
     r = client.post("/action", data={"_csrf": csrf(client, "/stacks?open=meshtastic"), "op": "update",
                                      "target": "meshtastic-web", "source": "binary"})
     doc = parse(r.get_data(as_text=True))
     assert r.status_code == 200 and "Plan: install the known-working web client" in doc.text
-    sel = doc.find("select", name="source")[0]
-    opts = doc.within(sel).find("option")
-    assert [(o["value"], o.text.strip()) for o in opts] == [("binary", "binary"), ("stable", "stable"), ("dev", "dev"),
-                                                           ("manual", "manual")]
-    assert [o["value"] for o in opts if o.has_attr("selected")] == ["binary"]
+    assert not doc.find("select", name="source") and [i["value"] for i in doc.find("input", name="source")] == ["binary"]
     assert (tmp_path / web_client.PROVENANCE_REL).read_text() == before
 
 

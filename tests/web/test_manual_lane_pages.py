@@ -8,6 +8,7 @@ import pytest
 from htmlq import parse
 
 from lhpc.core import manual_pin
+from lhpc.core.services import ControllerService
 
 SHA, OTHER = "1" * 40, "2" * 40
 
@@ -68,3 +69,52 @@ def test_a_pin_that_is_refused_saves_nothing_and_says_why(web, csrf, tmp_path, l
     before = local.read_text() if local.exists() else None
     page = _save(client, csrf, "daemon", pin_radiolib=pin, remote_libch341="https://github.com/me/fork")
     assert why in page and (local.read_text() if local.exists() else None) == before
+
+
+def _lane_lists(client, sid):
+    """Every lane list on the page of `sid`: {part: [(value, class, chosen)]}."""
+    doc = parse(client.get(f"/stacks/{sid}/menu/stackrow-{sid}").get_data(as_text=True))
+    out = {}
+    for sel in doc.find("select", name="source"):
+        out[sel["aria-label"].removeprefix("Lane for ")] = [
+            (o["value"], o["class"] or "", o.has_attr("selected")) for o in doc.within(sel).find("option")]
+    return out
+
+
+def _pin(tmp_path, **pins):
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "local.toml").write_text("[pins]\n" + "".join(f'{k.replace("_", "-")} = "{v}"\n' for k, v in pins.items()))
+
+
+def test_every_list_names_and_colours_the_lane_manual_by_its_own_pins(web, tmp_path):
+    client = web()
+    marks = {part: opts[-1][:2] for part, opts in _lane_lists(client, "meshcom").items()}
+    assert set(marks.values()) == {("manual", "lane-empty")}, marks
+    assert {"meshcom", "meshcom-bridge"} <= marks.keys() and "meshcom-firmware" not in marks     # built with the QEMU node
+    _pin(tmp_path, meshcom_bridge=SHA)
+    now = {part: opts[-1][1] for part, opts in _lane_lists(client, "meshcom").items()}
+    assert now == {part: "lane-set" if part in ("meshcom", "meshcom-bridge") else "lane-empty" for part in marks}
+
+
+def test_auto_install_names_and_colours_manual_too(web, tmp_path):
+    _pin(tmp_path, meshcom_bridge=SHA)
+    doc = parse(web().get("/auto-install").get_data(as_text=True))
+    said = {sel["name"]: [(o["class"], o.text.strip()) for o in doc.within(sel).find("option", value="manual")]
+            for sel in doc.find("select", class_="ai-version")}
+    assert said["version:meshcom"] == [("lane-set", "Manual (pin set)")]
+    assert said["version:daemon"] == [("lane-empty", "Manual (empty)")]
+
+
+def test_a_part_in_the_binary_offers_only_manual(web, monkeypatch):
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    monkeypatch.setattr(ControllerService, "on_binary_channel", lambda self, sid: sid == "meshcom")
+    lists = _lane_lists(web(installed=("meshcom",)), "meshcom")
+    assert lists["meshcom-bridge"] == [("manual", "lane-empty", True)]
+    assert [(v, on) for v, _, on in lists["meshcom"] if on or v == "binary"] == [("binary", True)]
+
+
+def test_an_app_on_a_binary_that_is_no_longer_offered_starts_as_installed(web, monkeypatch):
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "")
+    monkeypatch.setattr(ControllerService, "on_binary_channel", lambda self, sid: sid == "meshcom")
+    lists = _lane_lists(web(installed=("meshcom",)), "meshcom")
+    assert [v for v, _, on in lists["meshcom"] if on] == [""] and "binary" not in [v for v, _, _ in lists["meshcom"]]

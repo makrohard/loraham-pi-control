@@ -590,13 +590,17 @@ def _stub_binary_plan(monkeypatch):
     return seen
 
 
-def test_install_confirm_offers_source_versions(monkeypatch, web, csrf):
+def _install_list(client, sid):
+    """The lane list beside Install on the page of `sid`."""
+    doc = parse(client.get(f"/stacks/{sid}/menu/stack-install-{sid}--actions").get_data(as_text=True))
+    return doc.within(next(f for f in doc.find("form") if doc.within(f).find("input", name="op", value="install")))
+
+
+def test_the_list_beside_install_offers_every_lane(monkeypatch, web):
     _stub_binary_plan(monkeypatch)
-    c = web()
-    token = csrf(c)
-    cf = c.post("/action", data={"_csrf": token, "op": "install", "target": "daemon"}).get_data(as_text=True)
-    assert 'name="source"' in cf and "Known working" in cf and "Development" in cf \
-        and "Latest stable" in cf and "Binary (prebuilt)" in cf
+    form = _install_list(web(), "daemon")
+    assert [" ".join(o.text.split()) for o in form.find("option")] == [
+        "Binary (prebuilt)", "Known working", "Development", "Latest stable", "Manual (empty)"]
 
 
 @pytest.mark.contract
@@ -652,14 +656,11 @@ def test_the_update_of_a_stack_on_binary_starts_on_binary(monkeypatch, web, csrf
     assert doc.field_default("source") == "binary" and not doc.find("option", value="")
 
 
-def test_install_confirm_preselects_pinned_where_no_binary_is_published(monkeypatch, web, csrf):
+def test_install_starts_on_pinned_where_no_binary_is_published(monkeypatch, web):
     _stub_binary_plan(monkeypatch)
-    c = web()
-    # kiss declares no [stack.binary] — its confirm preselects the PINNED composition, and the
-    # branch tip stays an offered choice the operator has to pick.
-    cf = c.post("/action", data={"_csrf": csrf(c), "op": "install",
-                                 "target": "kiss"}).get_data(as_text=True)
-    doc = parse(cf)
+    # kiss declares no [stack.binary]: its list starts on the PINNED composition, and the branch tip stays an offered
+    # choice the operator has to pick.
+    doc = _install_list(web(), "kiss")
     assert doc.field_default("source") == "pinned"
     assert not doc.find("option", value="binary")
     assert doc.find("option", value="dev")

@@ -507,6 +507,13 @@ input.wide { width: 100%; min-width: 16rem; }
 .paramgrid { width: auto; margin: .3rem 0 .8rem; }
 .paramgrid th { width: 11rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: .92rem; }
 .paramgrid td { padding: .3rem .8rem; }
+/* A lane list: Manual is green with a pin, red without one; the closed list shows the colour too. */
+.lanes label { white-space: nowrap; }
+option { font-weight: 400; }
+option.lane-set { color: var(--ok); font-weight: 600; }
+option.lane-empty { color: var(--bad); font-weight: 600; }
+select:has(option.lane-set:checked) { color: var(--ok); border-color: var(--ok); font-weight: 600; }
+select:has(option.lane-empty:checked) { color: var(--bad); border-color: var(--bad); font-weight: 600; }
 .repos td { vertical-align: top; }
 .repos label, .repos small { display: block; }
 @media (min-width: 821px) { .repos { width: 100%; } .repos td { width: 42%; } }

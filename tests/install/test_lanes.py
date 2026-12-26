@@ -523,23 +523,32 @@ def test_a_mixed_stack_updates_each_source_on_its_own_lane(box):
     assert (box.head(LIB), box.selector(LIB)) == (tip, "stable")
 
 
-def _update_form(doc):
-    """The Update page's form and its chosen entry."""
-    [form] = [f for f in doc.find("form") if doc.within(f).find("select", name="source")]
-    form = doc.within(form)
+def _button(client, op="update", target="s"):
+    """The form of the button Install or Update of `target` on the install page of s, and the entry its list starts on."""
+    doc = htmlq.parse(client.get("/stacks/s/menu/stackrow-s").get_data(as_text=True))
+    forms = [doc.within(f) for f in doc.find("form") if doc.within(f).find("select", name="source")]
+    [form] = [f for f in forms if f.find("input", name="op", value=op) and f.find("input", name="target", value=target)]
     [chosen] = [o for o in form.find("option") if o.has_attr("selected")]
     return form, chosen
 
 
+def _press(client, op="update", target="s", lane=None):
+    """The page after that button, with the list as it stands or on `lane`."""
+    form, chosen = _button(client, op, target)
+    data = {i["name"]: i["value"] for i in form.find("input", type="hidden")} | {"source": chosen["value"] if lane is None else lane}
+    return htmlq.parse(client.post("/action", data=data, follow_redirects=True).get_data(as_text=True))
+
+
 def _sent(doc):
-    """What a browser sends for the page as it stands."""
-    form, chosen = _update_form(doc)
-    return {i["name"]: i["value"] for i in form.find("input", type="hidden")} | {"source": chosen["value"]}
+    """What a browser sends for the confirm page."""
+    [form] = [doc.within(f) for f in doc.find("form") if doc.within(f).find("input", name="confirmed")]
+    assert not form.find("select")                                # the lane was chosen at the button
+    return {i["name"]: i["value"] for i in form.find("input", type="hidden")}
 
 
-@pytest.mark.parametrize("lib, label", [("", "As installed (Development)"), ("stable", "As installed (Development, Latest stable)")],
+@pytest.mark.parametrize("lib, label, start", [("", "Development", "dev"), ("stable", "As installed (Development, Latest stable)", "")],
                          ids=["one lane", "two lanes"])
-def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, csrf, monkeypatch, lib, label):
+def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, monkeypatch, lib, label, start):
     """Update, then Confirm with nothing chosen, on a box with a published binary: what a browser sends."""
     if lib:
         box.use(GH, lib=True)
@@ -548,30 +557,23 @@ def test_the_consoles_update_as_it_opens_keeps_the_installed_lanes(box, web, csr
     tip = box.advance()
     monkeypatch.setattr(ControllerService, "allowed_channels", lambda self, sid: ("binary", *self.SOURCE_CHOICES))
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
-    doc = htmlq.parse(client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "s"}).get_data(as_text=True))
-    form, chosen = _update_form(doc)
-    assert " ".join(chosen.text.split()) == label
-    assert [o["value"] for o in form.find("option")] == ["", "binary", "pinned", "dev", "stable", "manual"]
-    client.post("/action", data=_sent(doc))
+    form, chosen = _button(client)
+    assert (" ".join(chosen.text.split()), chosen["value"]) == (label, start)
+    assert [o["value"] for o in form.find("option")] == [""] * (not start) + ["binary", "pinned", "dev", "stable", "manual"]
+    shown = _press(client)
+    assert f"Lane: {label}" in " ".join(shown.text.split())
+    client.post("/action", data=_sent(shown))
     assert (box.head(), box.selector()) == (tip, "dev")
     assert not lib or box.selector(LIB) == lib
 
 
-def test_another_version_chosen_on_the_update_page_shows_its_warning_then_moves(box, web, csrf):
-    """The page opens with the plan of "As installed"; an older version chosen there has a warning of its own."""
+def test_another_lane_chosen_at_the_button_shows_its_warning_then_moves(box, web):
     assert box.cli("install", "s", "--source", "dev", "--yes") == 0
     head = box.head()
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
-
-    def page(data):
-        return htmlq.parse(client.post("/action", data=data, follow_redirects=True).get_data(as_text=True))
-
-    opened = page({"_csrf": csrf(client), "op": "update", "target": "s"})
-    shown = page({**_sent(opened), "source": "pinned"})
-    assert box.head() == head and "Nothing was changed yet" in shown.text
-    assert "is older than the installed version" not in opened.text and "is older than the installed version" in shown.text
-    assert _sent(shown)["source"] == "pinned"
-    page(_sent(shown))
+    shown = _press(client, lane="pinned")
+    assert box.head() == head and "is older than the installed version" in shown.text
+    client.post("/action", data=_sent(shown))
     assert (box.head(), box.selector()) == (box.c[0], "pinned")
 
 
@@ -3173,7 +3175,7 @@ def test_the_web_update_shows_the_plan_again_when_the_pin_changed_meanwhile(box,
     _manual(box, box.c[0])
     _pin(box, box.c[1])
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
-    opened = htmlq.parse(_action(client, csrf, op="update").get_data(as_text=True))
+    opened = _press(client)
     assert f"your pin {box.c[1][:9]}" in opened.text
     _pin(box, box.c[2])
     again = htmlq.parse(_action(client, csrf, **_sent(opened)).get_data(as_text=True))
@@ -3188,8 +3190,7 @@ def test_the_web_install_starts_on_manual_only_with_the_pins_its_page_showed(box
     monkeypatch.setattr(Lifecycle, "spawn_job", lambda self, name, argv, cwd, env=None: (started.append(argv), (None, None))[1])
     _pin(box, box.c[1])
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
-    opened = htmlq.parse(_action(client, csrf, op="install").get_data(as_text=True))       # the plan of another lane
-    shown = htmlq.parse(_action(client, csrf, **{**_sent(opened), "source": "manual"}).get_data(as_text=True))
+    shown = _press(client, "install", lane="manual")
     assert started == [] and f"your pin {box.c[1][:9]} from {GH}" in shown.text
     _pin(box, box.c[2])
     again = htmlq.parse(_action(client, csrf, **_sent(shown)).get_data(as_text=True))
@@ -3197,7 +3198,7 @@ def test_the_web_install_starts_on_manual_only_with_the_pins_its_page_showed(box
     _action(client, csrf, **_sent(again))
     [argv] = started
     assert argv[argv.index("--source") + 1] == "manual" and argv[argv.index("--expect-pins") + 1] == _sent(again)["pins"]
-    _action(client, csrf, **{**_sent(again), "source": "pinned"})        # another lane chosen on the page of Manual
+    _action(client, csrf, **_sent(_press(client, "install", lane="pinned")))
     assert started[-1][started[-1].index("--source") + 1] == "pinned" and "--expect-pins" not in started[-1]
 
 
@@ -3787,7 +3788,9 @@ def test_the_web_takes_an_app_from_its_binary_to_manual_as_an_install_job(bin_bo
     monkeypatch.setattr(Lifecycle, "spawn_job", lambda self, name, argv, cwd, env=None: (started.append(argv), (None, None))[1])
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
     for target in ("s", "app"):
-        shown = htmlq.parse(_action(client, csrf, op="update", target=target, source="manual").get_data(as_text=True))
+        # the main part has no row of its own on the page
+        shown = _press(client, lane="manual") if target == "s" else htmlq.parse(
+            _action(client, csrf, op="update", target=target, source="manual").get_data(as_text=True))
         assert f"your pin {box.c[1][:9]}" in shown.text and "retire the binary install" in shown.text
         _action(client, csrf, **_sent(shown))
         assert started[-1][started[-1].index("install") + 1] == "s" and "manual" in started[-1]
@@ -3814,7 +3817,8 @@ def test_a_web_update_that_leaves_the_list_alone_keeps_the_pin_beside_the_binary
     assert box.cli("update", "s", "--source", "manual", "--yes") == 0
     box.pins(br=2)
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
-    shown = htmlq.parse(_action(client, csrf, op="update").get_data(as_text=True))
+    assert " ".join(_button(client)[1].text.split()) == "As installed (Binary (prebuilt), Manual)"
+    shown = _press(client)
     assert _sent(shown)["source"] == "" and f"your pin {box.c[2][:9]}" in shown.text
     _action(client, csrf, **_sent(shown))
     assert box.now() == (True, None, (box.c[2], "manual"))
