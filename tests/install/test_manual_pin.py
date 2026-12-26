@@ -138,6 +138,14 @@ def test_an_address_that_changes_is_asked_for_the_saved_pin(box, save):
     assert box.save(remotes={"app": FORK}, pins={"app": box.fork}).ok and box.asked[-1] == [FORK, box.fork]
 
 
+@pytest.mark.parametrize("value", [False, 0, None])
+def test_a_value_that_is_no_text_clears_nothing(box, value):
+    assert box.save(pins={"app": box.fork}, remotes={"app": FORK}).ok
+    before = box.local.read_text()
+    assert not box.save(pins={"app": value}).ok and not box.save(remotes={"app": value}).ok
+    assert box.local.read_text() == before
+
+
 @pytest.mark.parametrize("theirs", [f'[remotes]\napp = "{FORK}"\n', '[pins]\nlib = "{main}"\n'], ids=["address", "pin"])
 def test_a_save_in_another_window_during_the_lookup_is_not_joined_unseen(box, theirs):
     theirs = theirs.replace("{main}", box.main)

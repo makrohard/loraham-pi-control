@@ -131,6 +131,12 @@ def test_a_v_alone_is_refused_and_the_saved_number_stays(box, text):
     assert box.pins() == {"sideband": "2.3.1"}
 
 
+@pytest.mark.parametrize("value", [False, 0, None])
+def test_a_value_that_is_no_text_leaves_the_saved_number(box, value):
+    assert box.save("reticulum", sideband="2.3.1").ok
+    assert not box.save("reticulum", sideband=value).ok and box.pins() == {"sideband": "2.3.1"}
+
+
 def test_a_number_belongs_to_the_page_of_its_app(box):
     refused = box.save("graywolf", sideband="2.3.1")
     assert not refused.ok and any("sideband" in line for line in refused.details) and box.asked == []

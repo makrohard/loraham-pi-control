@@ -151,7 +151,7 @@ def _normalize_shared(values: dict, *, allowed, stacks, validate, repository, fo
             errors.append(foreign(vid))
             continue
         try:
-            patch[vid] = validate(value or "")                                         # "" clears
+            patch[vid] = validate(value)                                               # "" clears
         except validators.ValidationError as exc:
             errors.append(str(exc))
     notes: list = []

@@ -52,7 +52,7 @@ def normalize(components, pins: dict) -> tuple[dict, list]:
     for c in components:
         if is_numbered(c.id) and c.id in pins:
             try:
-                patch[c.id] = validators.version_number(pins[c.id] or "")
+                patch[c.id] = validators.version_number(pins[c.id])
             except validators.ValidationError as exc:
                 errors.append(f"{c.name}: {exc}")
     return patch, errors
