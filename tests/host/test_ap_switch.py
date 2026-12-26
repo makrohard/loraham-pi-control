@@ -2481,6 +2481,15 @@ def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, mon
     assert not out["ok"] and nm.on == on and out["error"].endswith(says) and nm.profiles[HOME][AUTO] == auto
 
 
+def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypatch):
+    """Without an address for now, but there is nothing else to go back to."""
+    svc, nm, _ = pc
+    monkeypatch.setattr(service_network, "time", ap_network.time)
+    nm.ups = ["no address"]
+    assert svc.network_connect(uuid=HOME, apply=True).ok
+    assert _helper(svc)["error"] == "no IP address received in time" and nm.on == HOME and nm.did("down") == []
+
+
 @pytest.mark.parametrize("cut, net", [("before", "10.42.0"), ("before", "10.43.0"), ("during", "10.42.0"), ("during", "10.43.0"),
                                       ("going back", "10.43.0"), ("", "10.42.0"), ("", "10.43.0")])
 def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_switch_on(two, cut, net):

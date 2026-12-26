@@ -253,9 +253,10 @@ def way_back(svc, card: str) -> str:
 def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None = None) -> str:
     """After a join of `uuid` that failed: the profile that the join `made` is removed. A stored one that is connected
     (`act`: what is on the card) is ended when the box has something to go back to: it can stay with IPv6 alone, and LHPC
-    opens to IPv4 networks only. That is the access point (`back`: `way_back`), else `was`, the Wi-Fi that the join ended,
-    which NetworkManager joins again by itself only with Auto-join. What to add to the join's message."""
-    if act and not made and (not (back == BACK or was) or act.get("uuid") != uuid or not act["address_read"]):
+    opens to IPv4 networks only. That is the access point (`back`: `way_back`), else `was`, the Wi-Fi that the join ended
+    (`uuid` itself when it was joined once more: then it stays), which NetworkManager joins again by itself only with
+    Auto-join. What to add to the join's message."""
+    if act and not made and (not (back == BACK or was.get("uuid", uuid) != uuid) or act.get("uuid") != uuid or not act["address_read"]):
         return ""
     if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0:
         return " — the box could not leave that network"
