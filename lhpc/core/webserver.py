@@ -1161,6 +1161,14 @@ def promote_config(paths: Paths, conf: str) -> dict:
     return before
 
 
+def write_config(paths: Paths, conf: str) -> tuple[dict, str]:
+    """`promote_config` for an answer to the operator: what it returns, and "" or why the config could not be written."""
+    try:
+        return promote_config(paths, conf), ""
+    except (OSError, PathContainmentError) as exc:                      # e.g. a full disk
+        return {}, f"the nginx config could not be written: {exc}; the previous one stays active"
+
+
 # --------------------------------------------------------------------------- reload
 
 def _read_pid(paths: Paths):

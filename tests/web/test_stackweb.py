@@ -9,6 +9,7 @@ Three properties carry the whole feature:
 
 from __future__ import annotations
 
+import errno
 import os
 import pathlib
 import re
@@ -1662,6 +1663,19 @@ def test_reset_switches_off_a_page_that_was_switched_on_right_before_it_and_look
     assert any("meshcom@r1 (port 8444)" in d for d in res.details) == lan
     page = load_config(svc._paths).stackweb["meshcom@r1"]
     assert (page.enabled, page.port, page.mode) == (False, 0, mode)
+
+
+def test_a_reset_that_cannot_write_the_nginx_config_says_what_it_saved(tmp_path, monkeypatch):
+    # The disk gets full after the save: nginx keeps the old settings, remote ones too.
+    svc = _reset_svc(tmp_path, [{"family": "ipv4", "ip": "0.0.0.0", "port": 8443, "inode": 7}])
+    cfgmod.save_webserver_config(svc._paths, port=8443, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.0.0/24"])
+
+    def full(*_a):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    monkeypatch.setattr(webserver, "promote_config", full)
+    res = svc.webserver_reset_defaults()
+    assert not res.ok and res.summary.startswith("defaults saved, but") and os.strerror(errno.ENOSPC) in res.summary
+    assert "remote access not proven off" in res.summary and not load_config(svc._paths).webserver.remote_exposed
 
 
 def _reset_svc_default_port_taken(tmp_path):

@@ -1540,10 +1540,9 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_reset_defaults(self) -> ActionResult:
-        """Reset to the safe defaults (127.0.0.1:8443, https, access mode local-open-remote-auth, remote off, no CIDRs,
-        every stack proxy disabled) and prove that nothing is exposed any more: validate that config, save and promote
-        it, reload a running nginx. It succeeds only when the live listeners then show no remote one; else it says that
-        this is not proven. It deletes no key, certificate, CRL or export."""
+        """Reset to the safe defaults (127.0.0.1:8443, https, access mode local-open-remote-auth, remote off, no CIDRs, every stack
+        proxy disabled) and prove that nothing is exposed any more: validate that config, save and promote it, reload a running
+        nginx. It succeeds only when the live listeners then show no remote one. It deletes no key, certificate, CRL or export."""
         try:
             with _config.config_lock(self._paths):              # another save waits: what is looked at here is what goes off
                 self._invalidate_config()
@@ -1583,7 +1582,9 @@ class WebserverOpsMixin:
         remaining = [sid for sid, c in self.config().stackweb.items() if c.enabled and c.remote]
         detail = ([f"  disabled stack web-UI proxy: {sid}" for sid in disabled]
                   + [f"  STILL REMOTE (reset failed): {sid}" for sid in remaining])
-        before = _ws.promote_config(self._paths, conf)
+        before, unwritten = _ws.write_config(self._paths, conf)
+        if unwritten:
+            return ActionResult(False, f"defaults saved, but {unwritten} — remote access not proven off{kept}", detail, ["lhpc webserver apply"], ev)
         if _ws.nginx_master_active(self._paths):
             state, rmsg = _ws.reload(self._system, self._paths)
             if state == "reloaded":
@@ -2007,10 +2008,9 @@ class WebserverOpsMixin:
         ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config validation failed; previous proven configuration remains active ({msg})")
-        try:
-            applied = _ws.promote_config(self._paths, conf)
-        except (OSError, PathContainmentError) as exc:                  # e.g. a full disk
-            return ActionResult(False, f"the nginx config could not be written: {exc}; the previous one stays active")
+        applied, unwritten = _ws.write_config(self._paths, conf)
+        if unwritten:
+            return ActionResult(False, unwritten)
         # When nginx holds a listener on the other side (loopback or 0.0.0.0), a reload cannot bind the new address: it
         # keeps the old one and logs false errors. So when the last applied snapshot shows that the listener is ours
         # (the same port on the other side), skip the reload: the restart below moves it. In any doubt, reload.

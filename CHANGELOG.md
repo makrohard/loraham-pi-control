@@ -44,8 +44,8 @@
   saying "applied" while nginx kept its old settings, or taking nginx and the console down
 - Webserver, **Apply**: when the certificate for a new address of the box cannot be made, nothing is applied and the
   message says so; before, the console opened to the network with the old certificate
-- Webserver, *Reset to defaults*, changes nothing when nginx is installed and has no certificate, or when the disk fails,
-  and says why; it no longer says that remote access ended while nginx still has an old port open
+- Webserver, *Reset to defaults*, changes nothing when nginx is installed and has no certificate, or when the defaults cannot
+  be saved (a full disk), and says why; it no longer says that remote access ended while nginx still has an old port open
 - New certificate authorities made in the console (*recreate*): it says that the old certificates open LHPC until nginx
   loads the new authorities (with an **Apply**, for example), and that you save your new one before that
 - The console's port: one that needs root rights, such as 443, is refused with the reason; before, it was saved, nginx
