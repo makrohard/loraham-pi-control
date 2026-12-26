@@ -81,12 +81,25 @@ def test_a_save_leaves_the_address_that_another_app_got_earlier(web, csrf, tmp_p
     assert saved() == {}
 
 
-@pytest.mark.parametrize("pin, why", [(OTHER, "has no commit 222222222"), ("main", "main"), ("1234567", "1234567")])
+def test_two_addresses_in_one_row_are_shown_and_a_save_makes_them_one(web, csrf, tmp_path, looked_up):
+    client, local = web(), tmp_path / "config" / "local.toml"
+    one, two = "https://github.com/me/one", "https://github.com/me/two"
+    local.parent.mkdir(exist_ok=True)
+    local.write_text(f'[remotes]\nloraham-kiss-tnc = "{one}"\nloraham-kiss-serial = "{two}"\nloraham-daemon = "{two}"\n')      # by hand
+    page, form = _repos(client, "kiss")
+    assert page["remote_loraham-kiss-tnc"] == one and two in form.find("table")[0].text
+    _save(client, csrf, "kiss", **page)
+    assert tomllib.loads(local.read_text())["remotes"] == {"loraham-kiss-tnc": one, "loraham-kiss-serial": one, "loraham-daemon": two}
+    assert two not in _repos(client, "kiss")[1].find("table")[0].text
+
+
+@pytest.mark.parametrize("pin, why", [(OTHER, "has no commit 222222222"), ("main", "full commit sha"), ("1234567", "full commit sha")])
 def test_a_pin_that_is_refused_saves_nothing_and_says_why(web, csrf, tmp_path, looked_up, pin, why):
     client, local = web(), tmp_path / "config" / "local.toml"
     before = local.read_text() if local.exists() else None
-    page = _save(client, csrf, "daemon", pin_radiolib=pin, remote_libch341="https://github.com/me/fork")
-    assert why in page and (local.read_text() if local.exists() else None) == before
+    page = parse(_save(client, csrf, "daemon", pin_radiolib=pin, remote_libch341="https://github.com/me/fork"))
+    [said] = page.find("p", class_="flash")
+    assert why in said.text and (local.read_text() if local.exists() else None) == before
 
 
 def _lane_lists(client, sid):

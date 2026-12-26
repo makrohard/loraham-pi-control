@@ -13,7 +13,8 @@
               {%- if src.shared %}<br><small class="muted">one repository, one pin</small>{% endif %}</th>
             {% set field = 'Manual Pin (version number)' if src.number else 'Manual Pin (commit sha)' %}
             <td>{% if src.default %}<label>Repository<br><input aria-label="Remote for {{ src.name }}" type="text" name="remote_{{ src.id }}" value="{{ src.remote }}"
-                 placeholder="{{ src.default }}" autocomplete="off" class="wide"></label>{% else %}<span class="muted">downloaded as a release</span>{% endif %}</td>
+                 placeholder="{{ src.default }}" autocomplete="off" class="wide"></label>
+              {%- if src.others %}<small class="muted">Another part has {{ src.others | join(', ') }}. Save gives all parts the address above.</small>{% endif %}{% else %}<span class="muted">downloaded as a release</span>{% endif %}</td>
             <td><label>{{ field }}<br><input aria-label="{{ field }} for {{ src.name }}" type="text" name="pin_{{ src.id }}"
                  value="{{ src.pin }}" autocomplete="off" spellcheck="false" class="wide"></label>
               {%- if src.ships_page %}<small class="muted">Your commit changes the program behind the page. The page itself stays LHPC's own.</small>{% endif %}

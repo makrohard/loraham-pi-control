@@ -50,7 +50,8 @@ def pin_of(config, stacks, comp) -> str:
 def fields(config, stacks, comps) -> list:
     """The rows of the page Repositories for `comps`: one per repository, named by its first part, with the address and the
     pin saved for it. `ships_page`: LHPC brings the ready-made page of a part, a pin changes only the program behind it.
-    `firmware`: it is built with its app. `number`: its pin is a version number; a download has no address (`default` "")."""
+    `firmware`: it is built with its app. `number`: its pin is a version number; a download has no address (`default` "").
+    `others`: addresses that other parts of the same row have, edited by hand."""
     rows, seen = [], set()
     for c in comps:
         number, address = version_pin.is_numbered(c.id), c.source.remote if c.source else ""
@@ -60,8 +61,10 @@ def fields(config, stacks, comps) -> list:
         seen.update(d.id for d in same)
         argv = [a for d in same for args in (d.run_argv, *(s["argv"] for s in d.build_steps)) for a in args]
         remote = next((config.remotes[d.id] for d in same if config.remotes.get(d.id)), "")
+        used = [config.remotes.get(d.id) or d.source.remote for d in same if d.source]
         rows.append({"id": c.id, "name": ", ".join(d.name for d in same), "shared": len(same) > 1,
                      "remote": remote or address, "default": address, "overridden": bool(remote), "number": number,
+                     "others": [u for u in dict.fromkeys(used) if u != (remote or address)],
                      "pin": saved(config, stacks, c), "firmware": c.kind.value == "firmware",
                      "ships_page": any(a.startswith("{asset}/") and a.endswith("-dist") for a in argv)})
     return rows

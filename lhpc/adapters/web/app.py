@@ -3028,8 +3028,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         remotes, pins = {}, {}
         for src in service.config_view(stack_id, "")["sources"]:
-            # Only what was changed: an address counts for the whole repository, and another app may have its own from earlier.
-            if (remote := request.form.get("remote_" + src["id"], src["remote"]).strip()) != src["remote"]:
+            # Only what was changed, or to be one again: an address counts for the whole repository, and another app may have its own from earlier.
+            if (remote := request.form.get("remote_" + src["id"], src["remote"]).strip()) != src["remote"] or src["others"]:
                 remotes[src["id"]] = "" if remote == src["default"] else remote
             if (pin := request.form.get("pin_" + src["id"], src["pin"]).strip()) != src["pin"]:
                 pins[src["id"]] = pin
