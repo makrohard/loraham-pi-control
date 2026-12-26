@@ -742,13 +742,44 @@ def test_a_restart_with_an_unusable_login_secret_is_refused_before_the_stop(env,
     assert calls == [("stop", mm.STACK_ID), ("start", mm.STACK_ID)]
 
 
-def test_an_unusable_login_secret_does_not_hold_up_a_chat_restart(env, monkeypatch):
-    """Without the repeater nothing reads the login-signing secret."""
+@pytest.mark.parametrize("mode", ["chat", "chat+repeater"])
+@pytest.mark.parametrize("value, perm, way_out", [("short", 0o600, "remove the file"), (KEY, 0o644, "chmod 600")],
+                         ids=["not-a-key", "readable-by-others"])
+def test_a_restart_with_an_unusable_chat_key_is_refused_before_the_stop(env, monkeypatch, mode, value, perm, way_out):
+    """LHPC never replaces a chat node's key that is there, so the start would fail on it with the node stopped."""
     from lhpc.core import instances
     svc, helper = env
-    assert svc.save_config(mm.STACK_ID, {"file_mode": "chat", "file_node_name": "Chat"}).ok
+    _secret(svc, mi.REPEATER_IDENTITY_FILENAME, KEY)
+    assert svc.save_config(mm.STACK_ID, {"file_mode": mode, "file_node_name": "Chat", "file_repeater_name": "Relay"}).ok
     svc._invalidate_config()
-    _secret(svc, mi.REPEATER_JWT_FILENAME, "short", rid="r2")
+    if mode != "chat":
+        ops.ensure(svc, None, "10", inst=None)
+    r2 = instances.copy_of(svc, mm.STACK_ID, "r2")[0]
+    key = mi.secret_path(svc._paths, mi.IDENTITY_FILENAME, "r2")
+    _secret(svc, mi.IDENTITY_FILENAME, value, rid="r2")
+    key.chmod(perm)
+    calls = _restart_without_processes(monkeypatch, svc)
+    res = svc.restart(mm.STACK_ID, apply=True, inst=r2)
+    said = " ".join([res.summary, *res.details])
+    assert not res.ok and calls == [], said
+    assert str(key) in said and way_out in said, said
+    _secret(svc, mi.IDENTITY_FILENAME, KEY, rid="r2")
+    key.chmod(0o600)
+    assert svc.restart(mm.STACK_ID, apply=True, inst=r2).ok
+    assert calls == [("stop", mm.STACK_ID), ("start", mm.STACK_ID)]
+
+
+@pytest.mark.parametrize("mode, unused", [("chat", mi.REPEATER_JWT_FILENAME), ("repeater", mi.IDENTITY_FILENAME)])
+def test_an_unusable_secret_of_the_other_mode_does_not_hold_up_a_restart(env, monkeypatch, mode, unused):
+    """Without the repeater nothing reads the login-signing secret, without the chat node nothing reads its key."""
+    from lhpc.core import instances
+    svc, helper = env
+    _secret(svc, mi.REPEATER_IDENTITY_FILENAME, KEY)
+    assert svc.save_config(mm.STACK_ID, {"file_mode": mode, "file_node_name": "Chat", "file_repeater_name": "Relay"}).ok
+    svc._invalidate_config()
+    if mode != "chat":
+        ops.ensure(svc, None, "10", inst=None)
+    _secret(svc, unused, "short", rid="r2")
     calls = _restart_without_processes(monkeypatch, svc)
     res = svc.restart(mm.STACK_ID, apply=True, inst=instances.copy_of(svc, mm.STACK_ID, "r2")[0])
     assert res.ok and calls == [("stop", mm.STACK_ID), ("start", mm.STACK_ID)], res.summary

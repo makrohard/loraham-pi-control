@@ -268,14 +268,21 @@ def start_ensure(svc, target: str, inst, nested: bool = False) -> None:
 def restart_ensure(svc, target: str, inst) -> None:
     """A restart's step, before its shared config guard: the start nested under that guard cannot take the exclusive
     lock `ensure` needs. With every row in openHop's file only the host's `check` runs; otherwise `start_ensure`
-    runs here, refused while the node runs or its stop is unverified. An unusable login-signing secret is refused first:
-    the start would fail on it after the stop."""
-    if not for_start(svc, target, inst):
+    runs here, refused while the node runs or its stop is unverified. An unusable secret file of the mode (the chat
+    node's key, the login-signing secret) is refused first: the start would fail on it after the stop."""
+    from .meshcore_mode import chat_identity_required, repeater_on
+    if target not in (STACK_ID, NODE_ID):
         return
+    mode, rid = svc.meshcore_mode(inst), commands.own_rid(_inst(svc, inst))
     try:
-        _mci.read_secret(svc._paths, _mci.REPEATER_JWT_FILENAME, getattr(_inst(svc, inst), "rid", ""))
+        for name, used in ((_mci.IDENTITY_FILENAME, chat_identity_required(mode)),
+                           (_mci.REPEATER_JWT_FILENAME, repeater_on(mode))):
+            if used:
+                _mci.read_secret(svc._paths, name, rid)
     except (OSError, ValueError) as exc:
         raise OneStoreError(str(exc)) from exc
+    if not repeater_on(mode):
+        return
     try:
         complete = file_path(svc._paths, _inst(svc, inst)).exists() and all(
             v is not None for v in read(svc, [k for k, _s in ROWS.values()], inst).values())

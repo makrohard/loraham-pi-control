@@ -185,7 +185,7 @@ node log is the truth.
 ## Notes
 
 - **Identity.** The private key *is* the node (adverts are signed with it). The host application never mints: a missing or malformed key is a hard startup
-  failure, never replaced. On the first run LHPC adopts a key found in the generated config's
+  failure, never replaced. LHPC refuses a restart with an unusable key file before the stop. On the first run LHPC adopts a key found in the generated config's
   `[identity] key`, else mints one. The public key survives restart, rebuild, update and reinstall.
 - Backend `daemon`: TX is allowed only after the connect handshake verified the daemon READY and MANAGED.
 - The chat node keeps up to 512 messages that no client has fetched yet. After that, the oldest channel message makes
