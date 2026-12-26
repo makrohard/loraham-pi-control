@@ -4337,7 +4337,8 @@ _POSTED = threading.Event()
 
 def network_watch_wait(interval_s, new_service) -> None:
     """Wait out the interval after one watch pass, in slices of at most 30 s. A web POST ends a slice at once, for
-    the firewall pass only; with an interval over 60 s a fresh deferred Apply ends the whole wait."""
+    the firewall pass only; with an interval over 60 s a fresh deferred Apply, or a POST that made the box's first access point,
+    ends the whole wait."""
     deadline = time.monotonic() + interval_s
     while (left := deadline - time.monotonic()) > 0:
         posted = _POSTED.wait(min(30.0, max(0.1, left)))
@@ -4345,7 +4346,7 @@ def network_watch_wait(interval_s, new_service) -> None:
             if posted:
                 _POSTED.clear()
                 new_service().firewall_auto_pass(background=True)
-            if interval_s > 60.0 and new_service().webserver_apply_pending():
+            if interval_s > 60.0 and ((svc := new_service()).webserver_apply_pending() or (posted and svc._net_watched())):
                 return
         except Exception:
             pass
