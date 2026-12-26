@@ -15,7 +15,7 @@ import pytest
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
-from lhpc.core import radios
+from lhpc.core import open_network, radios
 from lhpc.core import service_firewall as sf
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -1116,3 +1116,99 @@ def test_kiss_with_an_open_allow_list_needs_one_apply_after_the_update(tmp_path,
     assert _gate(svc, "meshtastic", "r1")[0]
     assert lab.apply() == fh.EXIT_OK
     assert all(_gate(lab.svc(), sid, "r1")[0] for sid in ("kiss", "graywolf"))
+
+
+# --- a network that is new to the console: nginx lets it in at once, the firewall with its next apply -----------------
+
+OLD, NEW = "192.168.178.0/24", "192.168.7.0/24"
+
+
+def _join(lab, monkeypatch, cidr=NEW, works=True):
+    """What a ticked join of `cidr` stores of the opening, and whether LHPC counts as open there. Without `works` nginx does
+    not take the settings."""
+    svc = lab.svc()
+    _nginx_stubs(monkeypatch, svc)
+    if not works:
+        monkeypatch.setattr(svc, "_webserver_apply_after_gate", lambda *_: ActionResult(False, "nginx said no"))
+    monkeypatch.setattr(open_network, "why_not", lambda *_a: "")          # nginx runs the saved settings
+    opened = svc._net_open_console(out := {"cidr": cidr, "address": cidr.replace("0/24", "50/24")}, [])
+    return opened, out
+
+
+def test_lhpc_is_not_open_to_a_network_that_the_firewall_in_force_keeps_out(tmp_path, monkeypatch):
+    lab = _box(tmp_path, monkeypatch)                                     # no request socket: only the command applies
+    opened, out = _join(lab, monkeypatch)
+    assert NEW in lab.svc().config().webserver.allowed_cidrs              # saved, and the gate let the Apply pass
+    assert not opened and out["console"] == "pending" and out["firewall_cmd"] == _apply_cmds(lab)[0]
+    assert out["console_detail"] == f"the firewall does not let {NEW} in yet"
+    assert _join(lab, monkeypatch, OLD)[0]                                # its own network: nothing else changes
+    assert lab.apply() == fh.EXIT_OK
+    opened, out = _join(lab, monkeypatch)
+    assert opened and out["console"] == "applied" and "firewall_cmd" not in out
+
+
+def test_a_network_that_nginx_let_in_before_is_not_open_either_while_the_firewall_keeps_it_out(tmp_path, monkeypatch):
+    lab = _box(tmp_path, monkeypatch)
+    _join(lab, monkeypatch)                                               # saved
+    monkeypatch.setattr(open_network, "open_there", lambda *_a: {"already": True})
+    opened, out = _join(lab, monkeypatch, works=False)
+    assert not opened and out["console"] == "pending" and out["firewall_cmd"] == _apply_cmds(lab)[0]      # that alone opens it
+    assert lab.apply() == fh.EXIT_OK and _join(lab, monkeypatch, works=False)[0]
+
+
+@pytest.mark.parametrize("change, lets_in", [
+    ({"console": []}, True), ({"console": [NEW]}, True), ({"console": ["192.168.0.0/16"]}, True), ({"console": [OLD]}, False),
+    ({"mode": "compatibility"}, True), ({"off": True}, True), (None, False)],
+    ids=["every address", "that network", "a wider one", "another one", "compatibility", "off", "not verified"])
+def test_the_firewall_in_force_decides_who_is_let_in(tmp_path, monkeypatch, change, lets_in):
+    lab = _box(tmp_path, monkeypatch)
+    cand = lab.svc().firewall_candidate()
+    if change is None:
+        os.unlink(fw.RECEIPT_PATH)
+    elif "console" in change:
+        [row] = [e for e in cand["proxy_ingress"] if e["port"] == 8443]
+        assert row["allow_cidrs"] == [OLD]
+        row["allow_cidrs"] = change["console"]
+        assert lab.apply(cand=cand) == fh.EXIT_OK
+    else:
+        assert lab.apply(cand={**cand, **change}) == fh.EXIT_OK
+    cfgmod.save_webserver_config(lab.svc()._paths, allowed_cidrs=[OLD, NEW])
+    assert open_network.firewall_lets_in(lab.svc(), NEW) is lets_in
+
+
+def test_the_minute_watch_does_not_call_a_network_open_that_the_firewall_keeps_out(tmp_path, monkeypatch):
+    lab = _box(tmp_path, monkeypatch)
+    _opened, out = _join(lab, monkeypatch)
+
+    def tick():
+        svc = lab.svc()
+        _nginx_stubs(monkeypatch, svc)
+        for name, answer in (("_net_watched", True), ("network_view", {"outcome": dict(out)}), ("_network_authorized", True),
+                             ("_net_op_lock", (None, "busy"))):
+            monkeypatch.setattr(svc, name, lambda *_a, answer=answer: answer)
+        svc._network_watch_tick()
+        return len(applied)
+    applied = []
+    monkeypatch.setattr(ControllerService, "webserver_apply",
+                        lambda self, automatic=False: applied.append(1) or ActionResult(True, "applied"))
+    assert tick() == 0
+    assert lab.apply() == fh.EXIT_OK and tick() == 1
+
+
+def test_homes_yes_says_that_the_firewall_keeps_the_network_out(tmp_path, monkeypatch):
+    lab = _box(tmp_path, monkeypatch)
+    monkeypatch.setattr(open_network, "why_not", lambda *_a: "")
+    monkeypatch.setattr(open_network, "here", lambda *_a: {"cidr": NEW, "ip": "192.168.7.50", "without_login": {}})
+
+    def yes():
+        svc = lab.svc()
+        _nginx_stubs(monkeypatch, svc)
+        return open_network.open_to(svc, NEW)
+    res = yes()
+    assert not res.ok and res.next_commands == _apply_cmds(lab)[:1]
+    assert res.summary == f"Saved, but {NEW} is not let in yet: the firewall does not let {NEW} in yet."
+    cfgmod.save_webserver_config(lab.svc()._paths, allowed_cidrs=[OLD])
+    cand = lab.svc().firewall_candidate()
+    next(e for e in cand["proxy_ingress"] if e["port"] == 8443)["allow_cidrs"] = [OLD, NEW]
+    assert lab.apply(cand=cand) == fh.EXIT_OK
+    assert yes().ok

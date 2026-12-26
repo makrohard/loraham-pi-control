@@ -706,9 +706,9 @@ class NetworkOpsMixin:
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
                                                                extra_dns=names, without_login=without_login, first=first, pages=pages)
-        outcome.update(open_network.came_of(self, shut, cidr, without_login, first))
-        outcome["console"] = state               # applied | pending | refused | error
-        outcome["console_detail"] = msg
+        if (before or state == "applied") and not open_network.firewall_lets_in(self, cidr):
+            before, state, pending_cmd, msg = False, "pending", self._fw_apply_lines()[0], open_network.KEPT_OUT.format(cidr)
+        outcome.update(open_network.came_of(self, shut, cidr, without_login, first), console=state, console_detail=msg)
         if state == "pending" and pending_cmd:
             outcome["firewall_cmd"] = pending_cmd
         return before or state == "applied"
@@ -903,7 +903,7 @@ class NetworkOpsMixin:
             done = None
             try:
                 outcome = (view or {}).get("outcome") or {}
-                if outcome.get("console") == "pending" and not self._fw_nginx_decision():
+                if outcome.get("console") == "pending" and not self._fw_nginx_decision() and open_network.firewall_lets_in(self, outcome.get("cidr", "")):
                     res = self.webserver_apply(automatic=True)
                     waits = res.data.get("reason") == "waits"       # stays "pending": the pass after that Apply ends it
                     failed = not (res.ok or waits or res.data.get("firewall_gate"))      # not repeated every minute

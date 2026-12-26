@@ -17,6 +17,7 @@ CONSOLE, CONSOLE_ID = "the console", "console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
+KEPT_OUT = "the firewall does not let {} in yet"
 CHANGED = "What you opened to a network has changed since the question. To be asked again: lhpc network --open {}"
 SAVED = "; {} is saved in the Allowed CIDRs and is let in at the next Apply that works"
 _ASKED_KEPT = 100
@@ -133,6 +134,25 @@ def why_not(svc, first: bool = False) -> str:
     if first and no_record(svc):
         return ""
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
+
+
+def firewall_lets_in(svc, cidr: str) -> bool:
+    """Whether the firewall in force lets the network `cidr` reach all that the saved settings open to it. The gate of an Apply
+    does not ask that: it looks at the ports, and changed networks count only from the firewall's own next apply on. False
+    while its rules cannot be verified."""
+    from .service_firewall import _cidrs_covered, _ingress_key
+    if svc._fw_integration_state() == "absent":
+        return True
+    st = svc.firewall_status()
+    if st.get("config_ok") and st.get("live_ok"):
+        return True
+    if (applied := svc._fw_applied_candidate()) is None:
+        return False
+    if applied.get("off") or applied["mode"] == "compatibility":        # it drops nothing on these ports then
+        return True
+    rows = {_ingress_key(e): e["allow_cidrs"] for e in applied["proxy_ingress"]}
+    return all(_ingress_key(e) in rows and _cidrs_covered([cidr], rows[_ingress_key(e)])
+               for e in svc._fw_proxy_ingress(svc.config(), preopen=False) if _cidrs_covered([cidr], e["allow_cidrs"]))
 
 
 def busy(svc) -> str:
@@ -296,6 +316,8 @@ def open_to(svc, cidr: str, approved=(), restart_later: bool = False, only=None)
     says = f"Opened to {cidr}: {did['opened']}." if did["opened"] else f"Nothing was opened to {cidr}." if left else ALREADY.format(cidr)
 
     def result(ar):
+        if ar.ok and did["opened"] and not firewall_lets_in(svc, cidr):
+            ar = ActionResult(False, f"{KEPT_OUT.format(cidr)}.", next_commands=svc._fw_apply_lines()[:1])
         more = [*left, *([note] if note else [])]
         if ar.ok:
             return ActionResult(bool(did["opened"]) or not left, says, details=more)
