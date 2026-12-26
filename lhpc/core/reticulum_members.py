@@ -20,6 +20,7 @@ import time
 from . import commands, instances, procident, reticulum_node, runtime_fs
 from .assets import asset_path
 from .config import ConfigError, ConfigLockBusy, config_lock, update_stack_config
+from .model import RunState
 from .reticulum_interfaces import NODE_ID, STACK_ID
 
 NODE_LOCK = f"lifecycle.{STACK_ID}"      # held by every start, stop and restart of the stack, on any radio
@@ -32,6 +33,15 @@ _LISTED = re.compile(rf"\[LoRa ({commands.RID_PATTERN})\]$")
 
 def _comp(svc):
     return svc.stack(STACK_ID).component(NODE_ID)
+
+
+def node_starts(svc, op: str, target: str, band: str, inst) -> bool:
+    """Whether `op` ("start", "restart") on `target` starts the node: a restart of the node or its stack, else an
+    operation that finds it not running, by the state the launch asks for. A client leaves a running node as it is."""
+    if op == "restart" and target in (NODE_ID, STACK_ID):
+        return True
+    state = svc.build_snapshot().component_states()[NODE_ID]
+    return instances.start_state(svc, STACK_ID, _comp(svc), inst, band, state.run_state, state) != RunState.RUNNING
 
 
 def _config_dir(svc):

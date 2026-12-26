@@ -1827,6 +1827,29 @@ def test_a_secrets_file_the_loader_refuses_is_refused_before_the_stop_without_th
     assert needle in r.summary and "s3cret" not in r.summary
 
 
+@pytest.mark.parametrize("node_runs, internet, starts", [(True, "no", True), (False, "no", False), (True, "yes", False)])
+@pytest.mark.parametrize("op", ["start", "restart"])
+@pytest.mark.parametrize("client", ["meshchat", "nomadnet", "lxmd", "sideband"])
+def test_a_client_of_a_running_node_needs_no_secrets_file(tmp_path, monkeypatch, client, op, node_runs, internet, starts):
+    """A running node keeps its config, and no client reads a secret; with the Internet interface on, its check still reads
+    the file. The node itself is refused before its stop."""
+    from lhpc.core.probes.backends import FakeSystem, Listener
+    from lhpc.core.services import ControllerService
+    svc = _half_ifac_runtime(tmp_path)
+    assert svc.save_config("reticulum", {"file_internet_enabled": internet}).ok
+    (tmp_path / "config" / "secrets.toml").write_text("[reticulum\n")
+    monkeypatch.setattr(ControllerService, "_rns_driver_has_framing", lambda self: True)
+    fake = FakeSystem()
+    if node_runs:
+        fake.cmdlines_data[4000] = ["loraham-rns-node"]
+        fake.listeners += [Listener("ipv4", "127.0.0.1", port, 1) for port in (37428, 37429, 4242)]
+        fake.paths.add(str(tmp_path / "state/reticulum/ready"))
+    svc = ControllerService(paths=svc._paths, system=fake.system)
+    r = getattr(svc, op)(client, apply=False)
+    assert (r.ok, r.data.get("reason")) == ((True, None) if starts else (False, "secrets-unreadable")), r.summary
+    assert svc.restart("rns", apply=False).data.get("reason") == "secrets-unreadable"
+
+
 def test_a_valid_or_disabled_internet_interface_still_starts(tmp_path):
     """The guard must refuse the broken state only: both halves present, and the interface off,
     pass the preflight (they may still fail later for reasons a fake system cannot satisfy —

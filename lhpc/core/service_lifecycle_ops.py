@@ -1469,7 +1469,7 @@ class LifecycleOpsMixin:
                 continue                     # not a stored value; the launch reports it typed
         # Rules across the values of a config file, which the expansion does not see. The generation checks them too,
         # but in a restart that is after the stop.
-        why, reason = self._reticulum_internet_verdict(order, cfg_band, inst)
+        why, reason = self._reticulum_internet_verdict(order, cfg_band, inst, op, target)
         if why:
             return ActionResult(False, f"Cannot {op} '{target}': {why}",
                                 next_commands=[f"lhpc config {_ri.STACK_ID}"],
@@ -1496,13 +1496,13 @@ class LifecycleOpsMixin:
         venv = self._paths.resolve_source(node.source.path) / ".venv" / "lib"
         return any(venv.glob("python3*/site-packages/loraham_rns/framing.py"))
 
-    def _reticulum_internet_verdict(self, order, band: str, inst=None) -> tuple[str, str]:
+    def _reticulum_internet_verdict(self, order, band: str, inst=None, op="start", target=_ri.STACK_ID) -> tuple[str, str]:
         """`(sentence, reason token)` of the checks of the airtime limits and the Internet interface, both "" when nothing refuses
         or the RNS node is not in the order. The token is `reticulum_interfaces.reason()`'s, or "secrets-unreadable".
 
-        The values must resolve as in the config generation, else a restart stops the node and is refused then: a
-        passphrase that is not a string counts as absent, and a secrets file that the loader refuses is refused here, also
-        with the Internet interface off: the LoRa interface's passphrase is read from it at every start."""
+        The values must resolve as in the config generation, else a restart stops the node and is refused then: a passphrase
+        that is not a string counts as absent. A secrets file that the loader refuses is refused here, with the Internet
+        interface off only when the node starts: it reads the LoRa interface's passphrase then."""
         if not any(c.id == _ri.NODE_ID for _stack, c in order):
             return "", ""
         vals = {n: (self._resolved_param_value(_ri.STACK_ID, "file", _ri.NODE_ID, n, band, inst) or "")
@@ -1512,7 +1512,8 @@ class LifecycleOpsMixin:
         try:
             secrets = _config.load_secrets(self._paths)
         except _config.ConfigError as exc:
-            return str(exc), "secrets-unreadable"
+            needed = _ri.enabled(vals[_ri.ENABLED]) or _rm.node_starts(self, op, target, band, inst)
+            return (str(exc), "secrets-unreadable") if needed else ("", "")
         if not _ri.enabled(vals[_ri.ENABLED]):
             return "", ""
         key = (secrets.get(_ri.STACK_ID) or {}).get(_ri.NETKEY)
