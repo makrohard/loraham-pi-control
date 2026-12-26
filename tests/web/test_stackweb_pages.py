@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 
 import pytest
 import radios_fixture
@@ -544,6 +545,41 @@ def test_denied_routes_answer_200_notice_on_a_flagged_page_else_404():
     assert "403" not in plain + flagged
     assert ("default_type application/json; return 200 "
             "'{\"success\": false, \"error\": \"Managed by LoRaHAM Pi Control\"}';") in flagged
+
+
+def _shipped_blocks(tmp_path):
+    """{page id: its nginx block} of every page of the shipped manifest on a box with one radio, each saved with a port."""
+    radios_fixture.write(tmp_path, (radios_fixture.R1,))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    ids = [p.page_id for p in svc.web_pages()]
+    for port, page_id in enumerate(ids, 8450):
+        cfgmod.save_stackweb_config(svc._paths, page_id, port=port)
+    conf = webserver.render_nginx_config(svc._paths, svc.config().webserver, svc._stack_web_proxies())
+    return {page_id: conf.split(f"# {page_id} web UI")[1].split(" web UI -> ")[0] for page_id in ids}
+
+
+def test_only_meshtastics_page_asks_for_the_start_page_and_after_the_login_check(tmp_path):
+    blocks = _shipped_blocks(tmp_path)
+    assert len(blocks) > 1 and [p for p, block in blocks.items() if "rewrite " in block] == ["meshtastic@r1"]
+    location = blocks["meshtastic@r1"].split("location / {")[1]
+    assert location.index("return 403;") < location.index("rewrite ") < location.index("proxy_pass ")
+
+
+@pytest.mark.parametrize("address, asked", [
+    ("/", "/index.html"), ("/messages", "/index.html"), ("/messages/broadcast/0", "/index.html"),
+    ("/map/13.40/52.52/14", "/index.html"), ("/settings/", "/index.html"), ("/apiary", "/index.html"),
+    ("/index.html", None), ("/index-B6pdVxfq.js", None), ("/sqlite3-DGXXSD5r.wasm", None),
+    ("/i18n/locales/en/common.json", None), ("/api/v1/toradio", None), ("/api/v1/fromradio", None)])
+def test_an_address_of_the_page_gets_the_start_page_and_a_file_or_the_api_does_not(address, asked):
+    _, rule, start, flag = webserver._START_PAGE.rstrip(";\n").split()
+    assert (start if re.search(rule, address) else None, flag) == (asked, "break")
+
+
+def test_the_start_page_must_be_a_yes_or_no(tmp_path):
+    m = tmp_path / "pages.toml"
+    m.write_text(_TWO_PAGES.replace('proxy_deny_paths = [', 'proxy_start_page = "/index.html"\n  proxy_deny_paths = ['))
+    with pytest.raises(ManifestError, match="proxy_start_page must be true or false"):
+        load_manifest(m)
 
 
 # --- the per-radio Webserver submenu (PLAN-UI-v5 K2, U3) ------------------------------------------------------------

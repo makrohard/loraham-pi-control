@@ -263,6 +263,9 @@ class EndpointSpec:
     # backend's own error shape and LHPC's notice, for a dashboard that logs the operator out on a
     # 403 and shows `error` texts (openHop's: docs/openhop-on-lhpc.md).
     proxy_deny_notice: bool = False
+    # The web UI is one page (`/index.html`) that writes its own addresses, such as /nodes, and its server knows only
+    # files: the proxy asks for the start page in their place, or a reload would answer 404.
+    proxy_start_page: bool = False
     # The manifest's address when it carries instance tokens; `address` is its template value (no radio). "" = none.
     address_template: str = ""
     # A web UI's short name, as its proxy entry names it ("Proxy · Graywolf UI · r1"); "" = none (not a web UI).
@@ -632,6 +635,7 @@ class WebPage:
     deny_paths: tuple = ()
     deny_notice: bool = False
     heading: str = ""            # its menu entry and panel heading: "Proxy · <web UI> · rN"
+    start_page: bool = False
 
     @property
     def primary(self) -> bool:
@@ -686,6 +690,7 @@ def web_pages(stack: Stack, instances=None, paths=None) -> tuple:
                         scheme=ep.scheme,
                         deny_paths=tuple(getattr(ep, "proxy_deny_paths", ()) or ()),
                         deny_notice=bool(getattr(ep, "proxy_deny_notice", False)),
+                        start_page=ep.proxy_start_page,
                         # the radio part only where the page is the radio's own (a templated port; a fixed-port
                         # stack's one page serves whichever radio it runs on)
                         heading=f"Proxy · {getattr(ep, 'proxy_name', '') or shown}"

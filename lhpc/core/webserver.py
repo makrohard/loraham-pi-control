@@ -512,11 +512,13 @@ class StackWebProxy:
     deny_paths: tuple = ()           # request paths this proxy refuses (rendered as 404 regex locations)
     deny_notice: bool = False        # refuse with a 200 + the backend's error shape (see below)
     page_id: str = ""                # the page served; `swc.stack_id` is the id its settings are saved under
+    start_page: bool = False         # an address that names no file gets the start page (see _START_PAGE)
 
     @classmethod
     def of(cls, swc, page) -> StackWebProxy:
         """The proxy of `page` (model.WebPage) under its saved settings."""
-        return cls(swc, page.address, page.scheme, page.deny_paths, page.deny_notice, page.page_id)
+        return cls(swc, page.address, page.scheme, page.deny_paths, page.deny_notice, page.page_id,
+                   page.start_page)
 
 
 def nginx_token(stack_id: str) -> str:
@@ -874,6 +876,11 @@ _HTTP_TO_HTTPS = "        error_page 497 https://$http_host$request_uri;\n"
 _HSTS_CLEAR = '        add_header Strict-Transport-Security "max-age=0" always;\n'
 
 
+# The addresses that a one-page web UI writes itself (/nodes, /map/13.4/52.5/14) name no file of its server. The last part
+# of a file's address has a dot: it stays as it is, so a missing file is still a 404, and so does everything under /api/.
+_START_PAGE = "            rewrite ^/(?!api/)(.*/)?[^/.]*$ /index.html break;\n"
+
+
 def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
     """(http_prelude, server_blocks) for the per-stack web-UI proxies. ('', '') when none are
     enabled — which is what keeps a default deployment's config byte-identical."""
@@ -940,7 +947,7 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
             # failed request itself.
             error_log {_abs(paths, _ERR_LOG)} crit;
             if ($lhpc_need_auth_{tok}) {{ return 403; }}
-            # The app decides how large an upload may be: nginx's own limit of 1 MiB refuses a MeshChat message with a
+{_START_PAGE if s.start_page else ""}            # The app decides how large an upload may be: nginx's own limit of 1 MiB refuses a MeshChat message with a
             # photo. The body goes to the app as it arrives, nginx writes no copy of it to the box's disk.
             client_max_body_size 0;
             proxy_request_buffering off;
