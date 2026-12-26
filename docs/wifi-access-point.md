@@ -61,9 +61,9 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   command is needed. A ticked join is refused *before* the box leaves its network when an unverified firewall would block
   the console there, or while an install runs. When LHPC is not open there after the join, because the Apply fails or that
   command is still needed, the join ends like any failed one: LHPC takes the box back to what it was on, the Wi-Fi or
-  its AP, and the panel says why. When it cannot go back, or was on nothing, it goes to its AP when that is switched on, else
-  it stays. A box that was in that network before stays, too. **Start it now** with its tick goes back to the Wi-Fi in the
-  same way.
+  its AP, and the panel says why. When it cannot go back, or was on nothing, it goes to its AP when that is switched on.
+  Without one, a box that was on nothing stays, and one whose old Wi-Fi is gone can end without a network. A box that was in
+  that network before stays, too. **Start it now** with its tick goes back to the Wi-Fi in the same way.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.

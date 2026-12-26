@@ -26,7 +26,7 @@
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
   Only what you had opened before opens; what has no certificate login (`no-auth`) is named first
 - When LHPC cannot be opened to a network you join with that tick, or to the access point you start with it, that fails, and
-  LHPC takes the box back in the same way; before, it stayed where nobody can open LHPC. With no way back it stays
+  LHPC takes the box back in the same way; before, it stayed where nobody can open LHPC
 - Home says in red when others in a network the box is in can open LHPC or a stack page without a login, also in a
   foreign network with the same addresses as yours
 - LHPC names what stays open or opens again: after **Forget**, **Remove access point** and `lhpc webserver
