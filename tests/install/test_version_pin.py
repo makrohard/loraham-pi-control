@@ -281,5 +281,7 @@ def test_a_shortened_number_is_refused_with_the_name_of_its_release(box, monkeyp
 
 def test_the_terminal_lists_only_the_parts_that_can_have_a_pin(box, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)
-    assert cli.main(["pin"]) == 0 and "meshcom-gps\n" not in capsys.readouterr().out          # the relay has a repository
+    assert cli.main(["pin"]) == 0
+    parts = {p.strip() for ln in capsys.readouterr().out.splitlines() for p in ln.split(",")}
+    assert "meshcom-qemu" in parts and "meshcom-gps" not in parts                              # the relay has a repository
     assert cli.main(["pin", "meshcom-gps"]) == 1 and "has no pin" in capsys.readouterr().out

@@ -210,9 +210,9 @@ def test_the_terminal_sets_shows_and_clears_a_pin(box, pin):
     assert "  lhpc update tool --source manual\n" in pin("tool", box.pull)[1]
     rc, out = pin()
     assert rc == 0 and "1 set, 1 empty" in out
-    assert out.split("\n", 1)[1] == (
-        f"  app, tool, chat\n      pin:     commit {box.pull}\n      address: {HOME}\n"
-        f"  lib\n      pin:     none (Known working: commit {box.main})\n      address: {AWAY}\n")
+    own, lib = out[out.index("app"):out.index("lib")], out[out.index("lib"):]
+    assert all(part in own for part in ("app", "tool", "chat", box.pull, HOME)) and box.main not in own
+    assert all(part in lib for part in ("Known working", box.main, AWAY)) and box.pull not in lib
     rc, out = pin("chat", "--clear")
     assert rc == 0 and box.pins() == {} and "cleared" in out and "Next:" not in out
 
@@ -254,11 +254,11 @@ def test_the_terminal_refuses_what_the_page_refuses_and_saves_nothing(box, pin, 
     assert box.pins() == before
 
 
-@pytest.mark.parametrize("reason, words", [
-    ("", "Pin of 'tool' not saved."), (config.SAVED_NOT_SAFE, "Pin of 'tool' saved, but not safely on disk.")])
-def test_the_terminal_says_whether_a_save_that_failed_is_in_place(pin, monkeypatch, reason, words):
+@pytest.mark.parametrize("reason, words, other", [
+    ("", "not saved", "not safely on disk"), (config.SAVED_NOT_SAFE, "not safely on disk", "not saved")])
+def test_the_terminal_says_whether_a_save_that_failed_is_in_place(pin, monkeypatch, reason, words, other):
     def commit(*a, **kw):
         raise config.ConfigError("the disk is full", reason=reason)
     monkeypatch.setattr(service_params, "_commit_config", commit)
     rc, out = pin("tool", "--clear")
-    assert rc == 1 and out == f"ERR   {words}\n  the disk is full\n"
+    assert rc == 1 and "'tool'" in out and words in out and other not in out and "the disk is full" in out

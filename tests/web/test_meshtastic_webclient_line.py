@@ -106,7 +106,8 @@ def test_r7_the_meshtastic_stacks_channel_refusal_names_the_web_client_control(w
                                      "target": "meshtastic", "source": "dev", "confirmed": "yes"},
                     follow_redirects=True)
     said = parse(r.get_data(as_text=True)).text
-    assert "Web client control" in said and all(line in said.partition("Web client control")[2] for line in ("stable", "dev", "manual"))
+    assert "Web client control" in said and all(line in said.partition("Web client control")[2].partition(")")[0]
+                                                for line in ("binary", "stable", "dev", "manual"))
 
 
 def test_r8_control_another_stack_has_no_web_client_control(web, tmp_path):

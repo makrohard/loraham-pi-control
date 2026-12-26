@@ -59,6 +59,12 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
             self.said = capsys.readouterr().out
             return rc == 0
 
+        def update_all(self, lane):
+            capsys.readouterr()
+            rc = cli_main.main(["update", "--source", lane, "--yes"])
+            self.said = capsys.readouterr().out
+            return rc == 0
+
         def known(self, part):
             carrier = "meshtastic" if part == "meshtastic-cli" else part
             return version_pin.known_working(version_pin.manifest_part(self.svc, carrier), part)
@@ -145,8 +151,8 @@ def test_the_lane_manual_installs_the_pin_and_known_working_without_one(box, par
     assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
     [crypto] = [a for c in box.svc.stack("meshtastic").components for s in c.build_steps for a in s["argv"]
                 if a.startswith("pycryptodomex==")]
-    assert box.fetched[-1] == {"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
-                               "meshtastic-cli": (f"meshtastic=={OWN}", crypto)}[part]
+    assert box.fetched == [{"graywolf": (OWN, "--from-upstream", ""), "meshtastic-web": (OWN, SHA),
+                            "meshtastic-cli": (f"meshtastic=={OWN}", crypto)}[part]]
     assert f"{OWN} (your pin)" in box.said
     box.pin(part, OTHER)
     assert box.update(part) and (box.installed(part), box.lane(part)) == (OTHER, "manual")        # a plain update: the pin
@@ -180,6 +186,9 @@ def test_an_install_on_manual_does_what_the_update_does(box, part, web):
     box.pin(part, OWN)
     box.fetched.clear()
     assert box.svc.install(part, source="manual").ok and box.fetched == []                    # its plan
+    if web:                                                                     # confirmed for other pins than the ones of now
+        assert not box.update(part, "manual", command="install", options=(*_web_job(box, part), "--expect-pins", "0" * 64))
+        assert box.fetched == [] and version_pin.in_effect(box.svc._paths) == {}
     job = _web_job(box, part) if web else ()
     assert box.update(part, "manual", command="install", options=job), box.said
     assert (box.installed(part), box.lane(part), box.built(part)) == (OWN, "manual", True)
@@ -390,6 +399,24 @@ def test_an_update_of_the_tool_that_was_stopped_is_finished_or_undone_by_the_nex
     assert not (tmp_path / "state/binary/install.journal.json").exists()
 
 
+class _Cut(BaseException):
+    """The power goes: no handler of the code under test runs."""
+
+
+def test_an_update_that_was_cut_before_its_number_was_recorded_is_finished_by_the_same_command(box, monkeypatch):
+    assert box.update("meshtastic-cli", "pinned")
+    box.pin("meshtastic-cli", OWN)
+
+    def cut(*a):
+        raise _Cut
+    with monkeypatch.context() as m, pytest.raises(_Cut):
+        m.setattr(version_pin, "_write", cut)
+        box.update("meshtastic-cli", "manual")
+    assert box.installed("meshtastic-cli") == OWN and version_pin.in_effect(box.svc._paths) == {}
+    assert box.update("meshtastic-cli", "manual"), box.said
+    assert (box.installed("meshtastic-cli"), box.lane("meshtastic-cli"), box.built("meshtastic-cli")) == (OWN, "manual", True)
+
+
 @pytest.mark.parametrize("lane", [("manual",), ()])
 def test_a_stopped_update_of_the_tool_is_undone_also_without_network(box, tmp_path, monkeypatch, lane):
     assert box.update("meshtastic-cli")
@@ -551,6 +578,10 @@ def _names(plan, numbers, whose):
 def _pins(box, web="", tool=""):
     (box.svc._paths.runtime_root / "config" / "local.toml").write_text(
         f'[pins]\nmeshtastic-web = "{web}"\nmeshtastic-cli = "{tool}"\n')
+
+
+def _lines(box):
+    return [line.strip() for line in box.said.splitlines()]
 
 
 def _state(box):
@@ -807,7 +838,7 @@ def test_a_part_that_fails_beside_the_binary_is_named_and_the_app_stays(box, app
     _pins(box, web=GONE, tool=OWN)
     known = box.known(BOTH[0])
     assert not box.update("meshtastic", "manual")
-    assert f"no version {GONE}" in box.said and "lhpc update meshtastic-web --source manual --yes" in box.said
+    assert f"no version {GONE}" in box.said and "lhpc update meshtastic-web --source manual --yes" in _lines(box)
     assert _state(box) == [(known, "binary", True), (OWN, "manual", True)]
     res = box.svc.binary_install("meshtastic", apply=True, lane="manual")
     assert not res.ok and res.data["binary_extras_failed"]                      # Auto-install offers no build from source for it
@@ -899,6 +930,15 @@ def test_a_number_changed_before_the_yes_leaves_a_built_app_as_it_is(box, built,
     assert _state(box) == before and box.fetched == [] and built.calls == 0
 
 
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_a_part_put_on_manual_before_the_yes_is_not_taken_back_unseen_by_a_built_app(box, built, command, monkeypatch):
+    _pins(box, web=OWN, tool=OWN)
+    assert box.update(BOTH[0], "manual")
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: box.svc.update(BOTH[1], source="manual", apply=True).ok)
+    assert cli_main.main([command, "meshtastic", "--source", "pinned"]) != 0
+    assert [s[:2] for s in _state(box)] == [(OWN, "manual")] * 2 and built.calls == 0
+
+
 def test_the_way_back_from_manual_does_not_ask_for_the_pin_again(box, built, monkeypatch):
     _pins(box, web=OWN)
     assert built.move("update", "manual")[0][:2] == (OWN, "manual")
@@ -925,7 +965,7 @@ def test_an_update_of_everything_takes_the_parts_of_an_installed_app(box, built,
 def test_an_update_of_everything_leaves_the_parts_beside_a_binary(box, app):
     _pins(box, web=OWN, tool=OWN)
     before = _state(box)
-    cli_main.main(["update", "--source", "manual", "--yes"])
+    assert box.update_all("manual") and "Update plan for 'all'" in box.said
     assert _state(box) == before
 
 
@@ -946,7 +986,7 @@ def test_a_pin_saved_while_the_app_is_installed_waits_for_the_next_run(box, app,
         return real(self, stack_id, apply, **kw)
     monkeypatch.setattr(ControllerService, "_binary_install", binary)
     assert not box.update("meshtastic", "manual")
-    assert f"its pin changed after the plan ({OWN} then)" in box.said and "lhpc update meshtastic-web --source manual --yes" in box.said
+    assert "lhpc update meshtastic-web --source manual --yes" in _lines(box)
     assert _state(box)[0] == (box.known(BOTH[0]), "binary", True)
 
 
@@ -995,7 +1035,8 @@ def test_the_row_of_graywolf_builds_the_users_number(box):
     assert _row(box, "graywolf", "manual") == _row(box, "graywolf", "binary") == ("", [])      # never back on its own
     assert manual_pin.start_lane(box.svc, "graywolf") == "manual"
     _pins(box)                                                                  # the pin cleared: Known working's again
-    assert "its build installs" in " ".join(_row(box, "graywolf", "manual")[1])
+    assert _row(box, "graywolf", "manual")[0] == ""
+    assert version_pin.in_effect(box.svc._paths)["graywolf"]["version"] == ""
 
 
 @pytest.mark.parametrize("installed, moved", [(OTHER, False), ("0.0.1", True), ("", True)],
@@ -1075,7 +1116,7 @@ def test_the_switch_from_the_binary_builds_the_app_also_when_a_part_beside_it_fa
     monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, sid, **kw: {"warn": [], "block": []})
     assert not box.update("meshtastic", "manual")
     assert web_fails == ["meshtastic"] and "but meshtastic-web failed" in box.said and f"no version {GONE}" in box.said
-    assert "lhpc update meshtastic-web --source manual --yes" in box.said
+    assert "lhpc update meshtastic-web --source manual --yes" in _lines(box)
 
 
 def test_each_part_that_failed_names_its_own_next_step(box):

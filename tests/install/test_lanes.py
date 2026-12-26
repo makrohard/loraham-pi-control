@@ -3450,7 +3450,7 @@ def test_a_sideband_source_that_cannot_be_moved_keeps_its_number(sideband, capsy
     (sideband.dest / "f").write_text("mine\n")
     rc, out = _run(sideband, capsys, "update", "s", "--yes")
     assert rc != 0 and "local modifications" in out, out
-    assert (sideband.number(), sideband.asked[-1]) == (NUMBER, NEWER)
+    assert (sideband.number(), sideband.asked[-1]) == (NUMBER, NEWER) and (sideband.dest / "f").read_text() == "mine\n"
 
 
 def test_sidebands_number_follows_a_source_whose_old_version_could_not_be_put_away(sideband, monkeypatch):
