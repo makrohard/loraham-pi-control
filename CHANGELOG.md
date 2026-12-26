@@ -87,9 +87,9 @@ Breaking release!
 - openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
   separate password file); a start in mode `repeater` drops the chat node's own
 - "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
-- A MeshCore restart is refused when the chat node's key or the repeater's login-signing secret is unusable, for example
-  readable by others, and the node keeps running; before, it stopped and did not start again
-- So is a Reticulum restart when LHPC cannot use `config/secrets.toml`; before, only with the Internet interface on
+- A MeshCore restart is refused, and the node keeps running, when a secret that the selected mode needs is unusable, for
+  example readable by others: the chat node's key or the repeater's login-signing secret
+- A Reticulum restart is refused, and the node keeps running, when LHPC cannot use `config/secrets.toml`
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends
