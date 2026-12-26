@@ -1546,21 +1546,17 @@ class WebserverOpsMixin:
         every stack proxy disabled) and prove that nothing is exposed any more. The loopback-only config is validated
         and promoted, and a running nginx reloads it. It succeeds only when the live listeners then show no remote one;
         else it says that this is not proven. It deletes no key, certificate, CRL or export."""
-        # What nginx may serve now: the saved ports and those of the last Apply, which can differ.
+        # What nginx may serve now: the saved ports, those of the last Apply and, when its record is lost, those held.
         config, applied = self.config(), _ws.read_applied(self._paths)
         console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
         old_ports = {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}
-        # Another program on the default port: nginx could not move there and would keep its old config, remote pages too.
-        # So the console stays where nginx has it, or on the saved port when another program has that one too.
-        port, kept = _config.WEBSERVER_DEFAULT_PORT, ""
-        if (hit := _ws.port_in_use(self._system, self._paths, _config.WebserverConfig(), (), self._owner_map)) is not None:
-            port = _ws.first_free(self._system, self._paths, [p for p in reversed(console_ports) if p != port], self._owner_map) or port
-            kept = f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
-        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
-        # removes the block; mode and CIDRs stay for a later enable.
         disabled = [sid for sid, swc in config.stackweb.items() if swc.enabled]
         for sid in disabled:
             old_ports.setdefault(config.stackweb[sid].port, sid)      # nginx may still serve the applied proxy there
+        console_ports = sorted(_ws.held_ports(self._system, self._paths) - {*console_ports, *old_ports}) + console_ports
+        port, kept = _ws.reset_port(self._system, self._paths, console_ports, self._owner_map)
+        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
+        # removes the block; mode and CIDRs stay for a later enable.
         try:
             # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
             # console on http could not be reset.

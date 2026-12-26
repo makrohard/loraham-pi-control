@@ -3631,6 +3631,23 @@ def test_a_replacement_certificate_that_fails_stops_the_apply(tmp_path, monkeypa
     assert "192.168.178.66" in pki.server_cert_names(paths)[1][1] and webserver.live_config(paths) != live
 
 
+@pytest.mark.parametrize("told", ["by its sockets", "by its config file"])        # the console's unit cannot read the sockets
+def test_reset_without_a_record_sees_the_port_nginx_still_has(tmp_path, told):
+    # Saved: 9555, never applied. nginx has 9443 open. Another user's programs hold 8443 and 9555.
+    other = os.getuid() + 1
+    save_webserver_config(paths := Paths(runtime_root=tmp_path), port=9555, bind="0.0.0.0", remote_exposed=True,
+                          allowed_cidrs=["192.168.0.0/24"])
+    _live_master(paths)
+    webserver.promote_config(paths, "server {\n    listen 0.0.0.0:9443 ssl;\n}\n" if told == "by its config file" else "")
+    fake = FakeSystem(commands=_apply_cmds(paths), listeners=[
+        Listener("ipv4", "0.0.0.0", 9443, 1, uid=os.getuid()), Listener("ipv4", "127.0.0.1", 8443, 2, uid=other),
+        Listener("ipv4", "127.0.0.1", 9555, 3, uid=other)])
+    fake.owner_incomplete = {1} if told == "by its config file" else set()
+    r = ControllerService(system=fake.system, paths=paths).webserver_reset_defaults()
+    assert not r.ok and "STILL bound remotely" in r.summary and "stays on port 9443" in r.summary, r.summary
+    assert load_config(paths).webserver.port == 9443
+
+
 def test_expose_does_not_call_an_open_console_loopback_only(tmp_path):
     res = _console_apply(tmp_path).webserver_expose(["10.0.0.0/24"], confirm=True, confirm_public=True,
                                                     replace_certificate=True)

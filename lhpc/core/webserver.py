@@ -647,6 +647,16 @@ def _nginx_sockets(system, paths: Paths, listeners) -> set[int]:
     return {ln.inode for ln in listeners if ln.port in told and ln.uid in (None, os.getuid())}
 
 
+def held_ports(system, paths: Paths) -> set[int]:
+    """The ports this box's nginx listens on now (`_nginx_sockets`); none when the listeners cannot be read."""
+    try:
+        live = system.procfs.tcp_listeners()
+    except Exception:
+        return set()
+    nginx = _nginx_sockets(system, paths, live)
+    return {ln.port for ln in live if ln.inode in nginx}
+
+
 # ::ffff:a.b.c.d as /proc/net/tcp6 writes it: an IPv6 socket bound to that IPv4 address, which it takes.
 _MAPPED_V4 = "0000000000000000ffff0000"
 
@@ -674,6 +684,18 @@ def first_free(system, paths: Paths, ports: list, owner_map) -> int:
     no ports."""
     return next((p for p in ports if port_in_use(system, paths, WebserverConfig(port=p), (), owner_map) is None),
                 ports[0] if ports else 0)
+
+
+def reset_port(system, paths: Paths, console_ports: list, owner_map) -> tuple[int, str]:
+    """(the console's port after a reset, what to say when it is not the default one). While another program has the
+    default port, nginx could not move there and would keep its old config, remote pages too: the console stays on the
+    last of `console_ports` that no other program has."""
+    default = WebserverConfig()
+    if (hit := port_in_use(system, paths, default, (), owner_map)) is None:
+        return default.port, ""
+    others = [p for p in reversed(console_ports) if p != default.port]
+    port = first_free(system, paths, others, owner_map) or default.port
+    return port, f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
 
 
 def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_map) -> dict | None:
