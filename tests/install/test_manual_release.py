@@ -1122,6 +1122,21 @@ def test_auto_install_builds_graywolf_at_the_users_number(box, monkeypatch, numb
 
 # --- a part that fails, and the app itself ---
 
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_from_its_sources_to_the_binary_takes_no_part_back_unseen(box, built, command, monkeypatch, capsys):
+    applied = []
+    monkeypatch.setattr(ControllerService, "_binary_install", lambda self, stack_id, apply=False, **kw: (
+        applied.append(apply), ActionResult(True, "binary", data={"changes": 1}))[1])
+    _pins(box, web=OWN)
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: box.update(BOTH[0], "manual"))
+    assert cli_main.main([command, "meshtastic", "--source", "binary"]) != 0
+    assert f"{BOTH[0]}: from {OWN} to {box.known(BOTH[0])} (Known working)" in capsys.readouterr().out
+    assert _state(box)[0][:2] == (OWN, "manual") and applied == [False]
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: True)
+    assert cli_main.main([command, "meshtastic", "--source", "binary"]) == 0
+    assert _state(box)[0][:2] == (box.known(BOTH[0]), "binary") and applied == [False, False, True]
+
+
 @pytest.fixture
 def web_fails(box, built, monkeypatch):
     """The sources of Meshtastic are updated and need a build; the web client's own version does not exist. `web_fails`: the

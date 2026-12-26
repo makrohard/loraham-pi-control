@@ -221,7 +221,7 @@ def channel_update(svc, target: str, source: str, apply: bool, build: bool, expe
     if err := svc.channel_error(target, source):
         why, nxt = build_plan.binary_update_refusal(svc, target, err)
         return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=nxt)
-    return svc.binary_install(target, apply=apply)
+    return svc.binary_install(target, apply=apply, expect_pins=expect_pins)
 
 
 def _switch(svc, target: str, apply: bool, build: bool, expect_pins: str | None) -> ActionResult:
