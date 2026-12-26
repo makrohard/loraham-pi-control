@@ -3587,7 +3587,7 @@ def test_manual_on_an_app_that_is_not_installed(bin_box, capsys, command, pins, 
     box = bin_box
     box.pins(**pins)
     rc, out = _run(box, capsys, command, "s", "--source", "manual")
-    assert rc == 0 and shown in out if "app" not in pins or command == "install" else f"your pin {box.c[1][:9]}" in out, out
+    assert rc == 0 and (shown if "app" not in pins or command == "install" else f"your pin {box.c[1][:9]}") in out, out
     assert ("sha256-verified" in out and READY in out) is ("app" not in pins), out
     assert "lhpc install s --source binary" not in out and "lhpc install s --yes" not in out, out      # it would lose the pin
 
@@ -3887,3 +3887,32 @@ def test_manual_without_a_pin_beside_the_binary_goes_to_no_other_address_than_th
     monkeypatch.setattr(cli, "_confirm", lambda prompt: local.write_text('[remotes]\nbr = "https://github.com/me/bridge"\n') or True)
     rc, out = _run(box, capsys, "update", "s", "--source", "manual")
     assert rc != 0 and "nothing was changed" in out and box.now() == before, out
+
+
+def test_an_address_that_only_the_installer_reads_is_not_the_confirmed_one(bin_box, capsys, monkeypatch):
+    """Saved in between: the plan's own reading still has the confirmed address."""
+    box, real, armed = bin_box, ControllerService._installer, []
+    box.on_binary()
+    box.pins(br=1)
+
+    def installer(self):
+        inst = real(self)
+        if armed:
+            inst.config = dataclasses.replace(inst.config, remotes={"br": "https://github.com/me/bridge"})
+        return inst
+    monkeypatch.setattr(ControllerService, "_installer", installer)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: armed.append(1) or True)
+    before = box.now()
+    rc, out = _run(box, capsys, "update", "s", "--source", "manual")
+    assert rc != 0 and "nothing was changed" in out and box.now() == before, out
+
+
+@pytest.mark.parametrize("pins", [{}, {"br": 1}], ids=["no pin", "beside the binary"])
+def test_auto_install_on_manual_runs_no_host_test_on_a_row_that_keeps_its_binary(bin_box, pins):
+    box = bin_box
+    box.manifest.write_text(box.manifest.read_text().replace("build_steps =", 'test_argv = ["true"]\nbuild_steps ='))
+    box.on_binary()
+    box.pins(**pins)
+    assert box.svc().auto_install(apply=True, source="manual", tests=True, emit=lambda line: None).ok
+    [row] = box.svc().auto_install_status()["stacks"]
+    assert row["tests"] == {"ran": False, "ok": None, "detail": "skipped (binary install \u2014 no source tree)"}
