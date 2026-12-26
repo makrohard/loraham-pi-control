@@ -81,11 +81,13 @@ class Lab:
         return log.read_text().splitlines() if log.exists() else []
 
 
-def test_a_waiting_build_is_what_the_lane_installs(tmp_path):
-    """Also when a build that went public later is there: the waiting one is the one to be tested."""
+@pytest.mark.parametrize("public_at", ["2026-12-02T00:00:00Z", "2099-01-01T00:00:00Z"], ids=["later", "in-the-future"])
+def test_a_waiting_build_is_what_the_lane_installs(tmp_path, public_at):
+    """Also when a build that went public later is there, or one with a time that is still to come (a clock that ran
+    ahead): the waiting one is the one to be tested."""
     lab = Lab(tmp_path)
     lab.build(5)
-    lab.build(6, published_at="2026-12-02T00:00:00Z")
+    lab.build(6, published_at=public_at)
     mine = lab.build(7, published_at="2026-12-01T00:00:00Z", waiting=True)
     lab.build(8, target=PC, waiting=True)
     r = lab.acquire("7 8")

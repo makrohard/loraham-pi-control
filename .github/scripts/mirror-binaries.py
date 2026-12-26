@@ -61,15 +61,18 @@ def _of_run(idx: dict, run: str) -> list[tuple[str, dict]]:
 
 
 def add(index_path, run: str, waiting_path) -> None:
-    """The product installs the entry with the latest `published_at`, so the added one gets the present time: a build
-    that went public after this one was made must not be tested in its place."""
+    """The product installs the entry with the latest `published_at`, and the first of equal ones. So the added one goes
+    first and gets the present time, or the latest one of its stack when that is later (a clock that ran ahead): no
+    public build must be tested in its place."""
     idx, waiting = _index(index_path), _index(waiting_path)
     found = _of_run(waiting, run)
     if len(found) != 1 or sum(map(len, waiting["stacks"].values())) != 1:
         raise SystemExit(f"{waiting_path}: not exactly one entry, of build-binary run {run}")
     stack, entry = found[0]
-    entry["published_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    idx["stacks"][stack] = [entry, *idx["stacks"].get(stack, [])]
+    public = idx["stacks"].get(stack, [])
+    entry["published_at"] = max([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                 *(e.get("published_at") or "" for e in public)])
+    idx["stacks"][stack] = [entry, *public]
     Path(index_path).write_text(json.dumps(idx), encoding="utf-8")
     print(f"waiting build of run {run} added: {entry['filename']}")
 
