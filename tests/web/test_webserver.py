@@ -982,9 +982,9 @@ def test_a_switched_radio_does_not_wait_when_another_restart_takes_the_last_star
     webserver.record_applied(moving.paths, svc._ws_policy(svc._stack_web_proxies(), svc.config()))
     promote = webserver.promote_config
 
-    def another_restart(paths):
+    def another_restart(paths, conf):
         _note_starts(moving, [990.0, 995.0, 1000.0])
-        return promote(paths)
+        return promote(paths, conf)
     monkeypatch.setattr(webserver, "promote_config", another_restart)
     assert proxy_rerender.follow(svc) == proxy_rerender.PRESS_APPLY_LATER
     assert starts == [] and not moving.req.exists() and fake_clock.now < 1002
@@ -1066,8 +1066,8 @@ def test_an_apply_that_ends_later_keeps_the_record_of_the_newer_one(moving, monk
         config.save_stackweb_config(moving.paths, "meshcom@r1", mode="public", port=8444, access_mode=mode)
         return ControllerService(system=moving.fake.system, paths=moving.paths).webserver_apply()
 
-    def promote_then_a_newer_one(paths):
-        before = promote(paths)
+    def promote_then_a_newer_one(paths, conf):
+        before = promote(paths, conf)
         if not newer:
             newer.append(None)
             newer[0] = apply("no-auth")
@@ -1075,6 +1075,36 @@ def test_an_apply_that_ends_later_keeps_the_record_of_the_newer_one(moving, monk
     monkeypatch.setattr(webserver, "promote_config", promote_then_a_newer_one)
     assert apply("auth-everywhere").ok and newer[0].ok
     assert _recorded(moving) == [("0.0.0.0", "no-auth")]
+
+
+@pytest.mark.parametrize("meanwhile, ok", [("older settings", True), ("gone", True), ("disk full", False)])
+def test_an_apply_puts_the_config_in_place_that_it_checked(moving, monkeypatch, meanwhile, ok):
+    """Every Apply and every verify writes the same draft file; another one comes between this Apply's check and its write."""
+    moving.fake.held = {8443: "127.0.0.1", 8444: "0.0.0.0"}                # as saved: nginx only reloads
+
+    def rendered(mode):
+        config.save_stackweb_config(moving.paths, "meshcom@r1", mode="public", port=8444, access_mode=mode)
+        svc = ControllerService(system=moving.fake.system, paths=moving.paths)
+        return svc, webserver.render_nginx_config(moving.paths, svc.config().webserver, svc._stack_web_proxies())
+    draft, promote = moving.paths.under(*webserver.NGINX_CONF_STAGED), webserver.promote_config
+    (_, older), (svc, wanted) = rendered("no-auth"), rendered("auth-everywhere")
+    live = moving.paths.under(*webserver.NGINX_CONF)
+    live.parent.mkdir(exist_ok=True)
+    live.write_text("# the config from before\n")
+    record = webserver.read_applied(moving.paths)
+
+    def later(*args):
+        if meanwhile == "disk full":
+            raise OSError(28, "No space left on device")
+        draft.unlink() if meanwhile == "gone" else draft.write_text(older)
+        return promote(*args)
+    monkeypatch.setattr(webserver, "promote_config", later)
+    res = svc.webserver_apply()
+    assert res.ok is ok and live.read_text() == (wanted if ok else "# the config from before\n") and wanted != older
+    if ok:
+        assert _recorded(moving) == [("0.0.0.0", "auth-everywhere")]
+    else:
+        assert "No space left" in res.summary and webserver.read_applied(moving.paths) == record
 
 
 def test_an_unreadable_config_file_leaves_no_record(moving, monkeypatch):
@@ -3072,7 +3102,7 @@ def test_stage_and_validate_creates_rootless_runtime_dirs(tmp_path):
         ("nginx", "-t", "-c", str(staged)): CommandResult(0, "", "configuration test is successful"),
     })
     ok, msg, out = webserver.stage_and_validate(fake.system, paths, WebserverConfig())
-    assert ok and out == staged
+    assert ok and out == staged.read_text()
     assert (tmp_path / "state" / "run" / "nginx").is_dir()   # temp-path parent nginx needs
     assert (tmp_path / "logs").is_dir()                       # error/access log parent
     assert staged.exists()                                    # config was staged for the -t

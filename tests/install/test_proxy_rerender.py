@@ -538,9 +538,8 @@ def test_the_note_that_cannot_be_written_stops_the_apply_before_the_config_is_re
             raise OSError("no space left")
         return real(paths_, path, *a, **k)
     monkeypatch.setattr(runtime_fs, "atomic_write", disk_full)
-    with pytest.raises(OSError, match="no space left"):
-        svc().webserver_apply()
-    assert _deployed(paths) == previous
+    res = svc().webserver_apply()
+    assert not res.ok and "no space left" in res.summary and _deployed(paths) == previous
 
 
 def test_the_page_of_an_applied_config_holds_its_id_while_nginx_has_it(tmp_path, monkeypatch):

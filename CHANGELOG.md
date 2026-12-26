@@ -16,6 +16,7 @@
   access point comes back
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
+- Two Applies at the same moment: nginx no longer runs the older settings after **Apply** said that the new ones are on
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
   Only what you had opened before opens; what has no certificate login (`no-auth`) is named first
 - Home says in red when others in a network the box is in can open LHPC or a stack page without a login, also in a

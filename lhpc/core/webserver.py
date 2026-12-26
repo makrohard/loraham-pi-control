@@ -1061,9 +1061,9 @@ def validate_config(system, conf_path: str) -> tuple:
 
 
 def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()) -> tuple:
-    """Render the config to the staged path and check it with `nginx -t`: (ok, message, staged path). A config that
-    cannot be written is not ok. The live config is not touched: the caller puts the staged one in its place with
-    `promote_config`."""
+    """Render the config to the staged path and check it with `nginx -t`: (ok, message, the config's text). A config that
+    cannot be written is not ok. The live config is not touched: the caller puts that text in its place with
+    `promote_config`, never the staged file, which every Apply and every verify writes."""
     from . import runtime_fs
     staged = paths.under(*NGINX_CONF_STAGED)
     try:
@@ -1073,11 +1073,12 @@ def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()
         runtime_fs.mkdir(paths, "logs")
         # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
         runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
-        runtime_fs.atomic_write(paths, staged, render_nginx_config(paths, cfg, stack_webs), mode=0o644)
+        conf = render_nginx_config(paths, cfg, stack_webs)
+        runtime_fs.atomic_write(paths, staged, conf, mode=0o644)
     except (OSError, PathContainmentError) as exc:                  # e.g. a full disk
-        return False, f"the nginx config could not be written: {exc}", staged
+        return False, f"the nginx config could not be written: {exc}", ""
     ok, msg = validate_config(system, str(staged))
-    return ok, msg, staged
+    return ok, msg, conf
 
 
 # No external assets: the upstream may be down. The page does not refresh itself.
@@ -1123,16 +1124,14 @@ def live_config(paths: Paths) -> str:
     return runtime_fs.read_text_regular(paths, paths.under(*NGINX_CONF))
 
 
-def promote_config(paths: Paths) -> dict:
-    """Atomically promote the validated staged config to the live path (same-dir rename over
-    the previous file). Only ever called AFTER a successful `nginx -t` on the staged file. Returns the applied record from
-    before, read under the same lock: a record that a later Apply writes is never taken for it."""
+def promote_config(paths: Paths, conf: str) -> dict:
+    """Atomically replace the live config with `conf`, the text that `stage_and_validate` returned with ok. Returns the
+    applied record from before, read under the same lock: a record that a later Apply writes is never taken for it."""
     from . import proxy_rerender, runtime_fs
     with live_lock(paths):
         before = read_applied(paths)
         proxy_rerender.note_replaced(paths)
-        runtime_fs.rename_leaf(paths, paths.under(*NGINX_CONF_STAGED), paths.under(*NGINX_CONF),
-                               replace=True)
+        runtime_fs.atomic_write(paths, paths.under(*NGINX_CONF), conf, mode=0o644)
     return before
 
 
@@ -1432,7 +1431,7 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
 
     # Render + validate a STAGED config (verify NEVER mutates the live config) — the SAME config
     # `apply` would promote, stack proxies included.
-    ok, msg, _staged = stage_and_validate(system, paths, cfg, stack_webs)
+    ok, msg, _conf = stage_and_validate(system, paths, cfg, stack_webs)
     checks["nginx_config_valid"] = "ok" if ok else "failed"
     checks["nginx_config_message"] = msg
 

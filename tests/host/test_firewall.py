@@ -2141,7 +2141,7 @@ def test_boot_gate_falls_back_to_loopback_when_unverified(tmp_path, monkeypatch)
                         lambda system, paths, cfg, proxies: (
                             promoted.__setitem__("bind", cfg.bind) or (True, "", "staged")))
     monkeypatch.setattr("lhpc.core.webserver.promote_config",
-                        lambda paths: promoted.__setitem__("promoted", True) or {})
+                        lambda paths, conf: promoted.__setitem__("promoted", True) or {})
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary
     assert promoted["bind"] == "127.0.0.1" and promoted["promoted"] is True
@@ -2227,7 +2227,7 @@ def test_boot_gate_refusal_names_the_failing_dimension(tmp_path, monkeypatch):
     svc._invalidate_config()
     monkeypatch.setattr(fwm, "BOOT_GATE_WAIT_S", 0)
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate", lambda *a, **k: (True, "", "s"))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: {})
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: {})
 
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(svc, "firewall_status",
@@ -2316,7 +2316,7 @@ def test_boot_gate_fallback_names_the_helper_update(tmp_path, monkeypatch):
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate",
                         lambda system, paths, cfg, proxies: (
                             promoted.__setitem__("bind", cfg.bind) or (True, "", "staged")))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: {})
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: {})
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary and promoted["bind"] == "127.0.0.1"
     assert "firewall helper changed" in r.summary
@@ -2334,7 +2334,7 @@ def test_boot_gate_fallback_survives_a_failing_notice(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(fwm, "BOOT_GATE_WAIT_S", 0)
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate", lambda *a, **k: (True, "", "s"))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: {})
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: {})
 
     def boom(st=None):
         raise RuntimeError("x")
@@ -2681,7 +2681,7 @@ def test_boot_gate_partial_install_goes_loopback_only(tmp_path, monkeypatch):
                         lambda system, paths, cfg, proxies: (
                             promoted.__setitem__("bind", cfg.bind) or (True, "", "staged")))
     monkeypatch.setattr("lhpc.core.webserver.promote_config",
-                        lambda paths: promoted.__setitem__("promoted", True) or {})
+                        lambda paths, conf: promoted.__setitem__("promoted", True) or {})
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary
     assert promoted["bind"] == "127.0.0.1" and promoted["promoted"] is True

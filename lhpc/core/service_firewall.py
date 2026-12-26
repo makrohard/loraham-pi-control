@@ -869,9 +869,9 @@ class FirewallOpsMixin:
         loopback = WebserverConfig(bind="127.0.0.1", port=ws.port, access_mode=ws.access_mode,
                                    remote_exposed=False, allowed_cidrs=(), dns_sans=ws.dns_sans,
                                    ip_sans=ws.ip_sans, scheme=ws.scheme)
-        ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, loopback, ())
+        ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, loopback, ())
         if ok:
-            _ws.promote_config(self._paths)
+            _ws.promote_config(self._paths, conf)
             # NAME the dimension that refused (no receipt, stale receipt, changed intent,
             # half-installed integration): one message for every cause would not show why the gate
             # refused while `lhpc firewall` in the operator's shell says the opposite.
