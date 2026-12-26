@@ -210,10 +210,10 @@ class _Pc:
                 return 0, "shack-pc:90:WPA2\n" + ("" if self.on == HOTSPOT else "Club:70:WPA2\n")
             case ["connection", "modify", *_] if self.stuck:
                 return 4, ""
-            case ["connection", "modify", "--temporary", key, name, value]:
+            case ["connection", "modify", "--temporary", key, *pairs]:
                 p = self.profiles[uuid := self._name(key)]
-                self.kept.setdefault(uuid, {name: p[name]})
-                p[name] = value
+                self.kept.setdefault(uuid, {name: p[name] for name in pairs[::2]})
+                p.update(zip(pairs[::2], pairs[1::2], strict=True))
                 return 0, ""
             case ["connection", "modify", key, *pairs]:
                 p = self.profiles[uuid := self._name(key)]
@@ -2368,6 +2368,19 @@ def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_w
     out = _helper(svc)
     assert not out["ok"] and nm.on == on and len([c for c in nm.did("up") if HOME in c]) == bool(says)
     assert out["error"].endswith(says) and ("HomeWiFi" in out["error"]) is bool(says)
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["the power goes", "it starts"])
+def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_switch_on(two, cut):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = CARD, {CARD: HOME, STICK: ""}
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True, allow_console=False, card=STICK).ok
+    assert cut or _helper(svc)["ok"]
+    nm.restart()
+    ap = nm.profiles[HOTSPOT]
+    assert (ap[AUTO], ap["connection.interface-name"]) == ("yes", CARD if cut else STICK)
 
 
 def test_a_running_access_point_whose_restart_fails_is_not_started_a_third_time(pc):

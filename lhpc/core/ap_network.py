@@ -638,8 +638,9 @@ def store_password(svc, uuid: str, psk: str) -> bool:
 
 def bind(svc, uuid: str, card: str) -> str:
     """Put the panel's profile on this Wi-Fi card, switched off: else NetworkManager starts it there before the gates let it.
-    "" or why not."""
-    rc, _out, err = svc._nmcli(["connection", "modify", uuid, "connection.interface-name", card, "connection.autoconnect", "no"])
+    Until the start has ended the disk keeps what was, for a power cut. "" or why not."""
+    rc, _out, err = svc._nmcli(["connection", "modify", "--temporary", uuid,
+                                "connection.interface-name", card, "connection.autoconnect", "no"])
     return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
 
 
