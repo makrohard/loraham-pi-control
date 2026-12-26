@@ -64,11 +64,11 @@ class NetworkOpsMixin:
     _NET_VIEW_TTL_S: ClassVar[float] = 10.0
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
     # NetworkManager actions the Network panel needs (scan/list are already unprivileged):
-    # join/save a client profile, plus re-activate the box's own shared AP (wifi.share.*) —
-    # without the latter the access point, the way home, cannot be started and the box strands.
+    # join/save a client profile, plus re-activate the box's own shared AP (wifi.share.protected:
+    # it has a password) — without the latter the access point, the way home, cannot be started and
+    # the box strands.
     _NET_ACTIONS: ClassVar[tuple] = ("org.freedesktop.NetworkManager.network-control",
                                      "org.freedesktop.NetworkManager.settings.modify.system",
-                                     "org.freedesktop.NetworkManager.wifi.share.open",
                                      "org.freedesktop.NetworkManager.wifi.share.protected")
 
     # ---- nmcli plumbing --------------------------------------------------------------
@@ -200,8 +200,8 @@ class NetworkOpsMixin:
         return ap_network.fw_ap_live(self, iface, cidr)
 
     def _network_authorized(self) -> bool:
-        """Cached logind-style verdict on `nmcli general permissions`: both required NM
-        actions report `yes` for this process's user. Bounded TTL both ways."""
+        """Cached logind-style verdict on `nmcli general permissions`: every action of `_NET_ACTIONS`
+        reports `yes` for this process's user, also for what needs fewer of them. Bounded TTL both ways."""
         now = time.monotonic()
         cached = getattr(self, "_net_auth_cache", None)
         if cached is not None and now - cached[1] < self._NET_PROBE_TTL_S:

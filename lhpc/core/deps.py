@@ -303,7 +303,8 @@ def power_rule_install_cmd(user: str) -> str:
 # undone ("Start it now"), re-activates the box's OWN AP so there is always a way home.
 # Unprivileged nmcli can scan and list, but joining/saving profiles need `network-control` +
 # `settings.modify.system`, AND re-activating the AP — an `ipv4.method=shared` connection —
-# additionally needs `wifi.share.open`/`wifi.share.protected`. Without the share actions NM
+# additionally needs `wifi.share.protected` (NetworkManager asks for `wifi.share.open` only for an
+# access point without a password, and LHPC makes none). Without the share action NM
 # refuses the AP with "Not authorized to share connections via wifi" and the box strands with
 # no active connection. Granted by this rule, delivered exactly like the power rule (bootstrap
 # scaffold with opt-out, or the dependency-panel copybox on an existing box).
@@ -313,7 +314,7 @@ NETWORK_RULE_PATH = "/etc/polkit-1/rules.d/49-lhpc-network.rules"
 def network_rule_text(user: str) -> str:
     """The polkit rule granting `user` the NetworkManager actions the Network panel needs —
     joining/saving a client profile (`network-control`, `settings.modify.system`) AND
-    re-activating the box's shared AP (`wifi.share.open`, `wifi.share.protected`), without
+    re-activating the box's shared AP (`wifi.share.protected`), without
     which the "way home" is denied. `user` may be a literal account name (copybox) or `$OP`
     (bootstrap scaffold — expanded at script runtime by an unquoted heredoc)."""
     return (
@@ -323,7 +324,6 @@ def network_rule_text(user: str) -> str:
         f'    if (subject.user == "{user}" &&\n'
         '        (action.id == "org.freedesktop.NetworkManager.network-control" ||\n'
         '         action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||\n'
-        '         action.id == "org.freedesktop.NetworkManager.wifi.share.open" ||\n'
         '         action.id == "org.freedesktop.NetworkManager.wifi.share.protected")) {\n'
         "        return polkit.Result.YES;\n"
         "    }\n"
