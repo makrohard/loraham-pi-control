@@ -22,5 +22,9 @@
 # [remotes]
 # loraham-daemon = "https://github.com/<you>/loraham-daemon.git"
 
+# Your own pins, one full commit sha per repository, installed by the lane Manual (--source manual):
+# [pins]
+# loraham-daemon = "<40 characters>"
+
 # [boot]
 # restore = false        # do not restart previously running stacks after a reboot

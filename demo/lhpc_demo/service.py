@@ -111,6 +111,8 @@ class _BoxCommands:
             return CommandResult(returncode=0, stdout="", stderr="")
         if argv[0] == "curl" and argv[-1].endswith("/releases/latest"):
             return CommandResult(returncode=0, stdout=json.dumps({"tag_name": self._svc._latest_release(argv[-1])}), stderr="")
+        if argv[0] == "git" and any("/lhpc-pin-" in a for a in argv):      # a pin's lookup: every full sha is a commit there
+            return CommandResult(returncode=0, stdout="commit", stderr="")
         return self._inner.run(argv, timeout, cwd=cwd, env=env)
 
     def __getattr__(self, name):
@@ -1265,7 +1267,7 @@ class DemoService(ControllerService):
         # so it keeps built=True (else build_snapshot shows it running while restart refuses it as unbuilt). The
         # demo has no "source differs" state, so update is a no-op with a note.
         return ActionResult(True, f"Updated {sid} (simulated) — rebuild + restart to apply." if apply
-                            else f"Would update {sid} (simulated).", data={"lanes": ["pinned"]})
+                            else f"Would update {sid} (simulated).")
 
     def clean(self, target: str, apply: bool = False, purge: bool = False, **k):
         sid = self._sid(target)

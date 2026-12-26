@@ -11,6 +11,7 @@ Which source commit or artifact lhpc may install, and what it records about it.
 - [Verification status](#verification-status)
 - [Signed commits/tags](#signed-commitstags)
 - [Remote overrides](#remote-overrides)
+- [Your own pins](#your-own-pins)
 
 ## Selections
 
@@ -19,6 +20,7 @@ Which source commit or artifact lhpc may install, and what it records about it.
 | `pinned` | Known working | The manifest pin; `HEAD` must equal it. A checkout ahead of it reads "ahead of the pin". | ✅ (immutable) |
 | `dev` | Development | The configured development branch tip; an unobtainable branch is a typed "selector unavailable", never another ref. | ❌ mutable |
 | `stable` | Latest stable | The latest release or tag on the component's branch (below). | ❌ mutable |
+| `manual` | Manual | [Your pin](#your-own-pins) of the repository; without one the manifest pin. | ❌ yours, not proven |
 
 **Latest stable** is chosen on the component's manifest branch (one the upstream lacks is refused by name), by
 history, never by comparing version numbers:
@@ -233,5 +235,17 @@ A per-component remote override (`[remotes]` in `local.toml`) must be `https://`
 load. One repository has one address: an override counts for every component whose manifest names the same
 repository, the daemon and Chat for example, from the next time an address of either is saved. An installed source is
 cloned from its new address by the next update that moves it, while its origin and commit are the recorded ones. It
-changes only where the source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a commit
-of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)); the lane `manual` needs none.
+changes only where the source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the
+pin moved to a commit of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)); the lane `manual`
+needs none.
+
+## Your own pins
+
+A pin (`[pins]` in `local.toml`) is one full commit sha per repository, of any branch or pull request. The console has a
+field for it beside the address, in Install › **Repositories** of the app. Before a save the commit is looked up at its
+address: when it is not there, or there is no answer, nothing is saved. A saved pin changes nothing on the box until an
+install or update on the lane `manual`, the only lane that reads it, and an LHPC update leaves it as it is.
+
+lhpc tests the pins of the manifest together; whether your commit works with the other parts is for you to try. The way
+back is another lane. At MeshChat and MeshCore's web page the commit changes the program behind the page; the page itself
+is the ready-made one that lhpc ships.

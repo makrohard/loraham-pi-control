@@ -1412,7 +1412,7 @@ class MaintenanceOpsMixin:
                 details=update_plan.details(self, items, sel, stable_refs, kept, warned),
                 next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
                 data={"changes": len(items), "warned_heads": {p: head for p, (_, head) in warned.items()},
-                      "lanes": sorted({sel[c.source.path] for _, c in items}), "pins": update_plan.pins(self, config, items, sel, numbers)})
+                      "pins": update_plan.pins(self, config, items, sel, numbers)})
         # Every consumer of an affected path, a shared one too, must be stopped. An update stops nothing itself: the
         # refusal names the commands.
         affected = {c.source.path for _, c in items}

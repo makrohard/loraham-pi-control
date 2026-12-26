@@ -373,11 +373,17 @@ try:
     _done = c.post("/power/reboot", data={"_csrf": _tok, "confirmed": "yes"}, follow_redirects=True).get_data(as_text=True)
     assert "simulated" in _done and json.dumps(svc._demo, sort_keys=True) == _model, \
         "power: the confirmed reboot is simulated, the demo box unchanged"
-    # Update of a stack built from source: the list starts on "As installed" and names the version type
+    # The lane list beside Update starts on the installed lane; Manual says if a pin is set. A pin is saved as on a box.
+    def _lanes(sid):
+        _doc = htmlq.parse(c.get(f"/stacks/{sid}/menu/stack-install-{sid}--actions").get_data(as_text=True))
+        return [(" ".join(o.text.split()), o.has_attr("selected")) for o in _doc.within(_doc.find("select", name="source")[0]).find("option")]
     _src = next(s.id for s in svc.stacks() if svc.is_installed(s.id) and svc.stack_lane(s.id) == "")
-    _upd = htmlq.parse(_action(op="update", target=_src).get_data(as_text=True))
-    _on = [" ".join(o.text.split()) for o in _upd.within(_upd.find("select", name="source")[0]).find("option") if o.has_attr("selected")]
-    assert _on == ["As installed (Known working)"], ("update: the installed version type", _src, _on)
+    assert [name for name, on in _lanes(_src) if on] == ["Known working"], ("update: the installed lane", _src, _lanes(_src))
+    assert _lanes("daemon")[0] == ("Binary (prebuilt)", True) and _lanes("daemon")[-1][0] == "Manual (empty)", _lanes("daemon")
+    _tok = _re.search(r'name="_csrf"\s+value="([0-9a-f]+)"', c.get("/").get_data(as_text=True)).group(1)
+    for _pin, _says in (("1" * 40, "Manual (pin set)"), ("", "Manual (empty)")):
+        c.post("/stacks/daemon/remotes", data={"_csrf": _tok, "pin_radiolib": _pin})
+        assert _lanes("daemon")[-1][0] == _says, ("a pin saved in the demo", _pin, _lanes("daemon"))
     R["radio_targets"] = "Start/Stop/Restart daemon (r1) act on r1 only; a refused start keeps its band"
     # P0 PARITY (PLAN-DEMO2): box H's own texts (PARITY-DEMO-v1 row #; class A rows only, no box-specific data) on the
     # demo's rendered pages while daemon@r1, kiss@r1 and graywolf@r1 run. It runs in every Pages workflow, so a later
