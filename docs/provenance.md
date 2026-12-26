@@ -60,8 +60,8 @@ history copy per upstream and branch under `state/stable-history-v2/` (commits a
 
 Without `--source`, install and `auto-install` (and so the image builder) use the stack's default
 channel (a bare `update` keeps the installed channel): the published **binary** where there is one for this platform, else
-**`pinned`**. A stack with a part recorded on the lane `manual` starts on that lane. The exception is
-`lhpc install` without a stack: one plan covers every stack and
+**`pinned`**. A stack with a part on the lane `manual` that no installed binary covers starts on that lane. The
+exception is `lhpc install` without a stack: one plan covers every stack and
 the binary channel installs one stack at a time, so it uses `pinned`; name a stack for its binary.
 `dev` and `stable` are reached only by naming them.
 

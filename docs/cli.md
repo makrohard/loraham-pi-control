@@ -142,8 +142,8 @@ version, on the lane `manual` with your pin, without network; `meshtastic-cli` o
 root. Channels and defaults: [provenance](provenance.md#selections); the binary channel in
 operation: [operations](operations.md#install-channels).
 
-- Without `--source`, a named stack takes its default channel, `manual` when a part of it is recorded on that lane;
-  `lhpc install` without a stack uses `pinned`; `dev` is always explicit.
+- Without `--source`, a named stack takes its default channel, `manual` when a part of it that no installed
+  binary covers is recorded on that lane; `lhpc install` without a stack uses `pinned`; `dev` is always explicit.
 - `--source manual` also takes one part of a stack, installed or not, and `graywolf`, as
   `lhpc update <part> --source manual` does.
 - A failed binary install asks whether to build from source; it never falls back silently.
@@ -439,7 +439,8 @@ is a host test too; it runs against the pinned upstream in the built environment
   with, nor a fetched release (Graywolf, the Meshtastic web client): name those.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (the
   exceptions: [selections](provenance.md#selections)); the console's list beside Update starts on the installed
-  lane, or on **As installed** when the parts are on several; a named `--source` installs its lane's target wherever it lies, with a warning when back, sideways or over
+  lane, for an app on its binary on **Binary**, and on **As installed** when the parts are on several lanes or one beside
+  the binary is on Manual; a named `--source` installs its lane's target wherever it lies, with a warning when back, sideways or over
   commits not on the configured branch or a tag upstream ([selections](provenance.md#selections)).
 - A fetched release (graywolf) has no checkout; its lanes:
   [keeping stacks current](operations.md#keeping-stacks-current).
