@@ -2317,7 +2317,8 @@ def test_reboot_on_the_access_point_names_the_network_that_takes_its_place(pc, h
     nm.profiles[HOTSPOT][AUTO], nm.on = switch, on
     _fresh(svc)
     asked = svc.power_action("reboot")
-    assert bool(_red(asked)) is warns and ("HomeWiFi" in _red(asked) and "access point does not start" in _red(asked)) is warns
+    says = ("HomeWiFi if it is in range", "access point does not start", "console answers there only if its settings let")
+    assert bool(_red(asked)) is warns and [part in _red(asked) for part in says] == [warns] * 3
     assert any("Wi-Fi AP" in line and ("re-join" in line) is not warns for line in asked.details)
 
 
@@ -2797,7 +2798,8 @@ def test_off_and_the_page_say_when_the_boxs_own_access_point_is_on_again(two, we
     _fresh(svc)
     page = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).text.split())
     assert "On again after the next restart" in page and ("next restart if its Wi-Fi card can be used then" in page) is not there
-    assert all("no network with Auto-join can be joined" in text for text in (said, page))
+    takes = "no network with Auto-join takes " + ("its Wi-Fi card" if there else "it")       # on the other card it runs beside it
+    assert all(takes in text for text in (said, page))
 
 
 @pytest.mark.parametrize("auto, active, says", [("yes", False, "unless Club is in range"), ("yes", True, ""),

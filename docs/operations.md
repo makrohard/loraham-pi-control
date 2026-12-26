@@ -438,8 +438,9 @@ start: start the console again with the [restart-limit recovery](deployment.md#r
 
 The same section has **Reboot…** and **Shut down…** (each behind a confirm page).
 They act through logind (`systemctl reboot|poweroff`), a graceful teardown; running stacks come
-back via boot restore. While the box runs its access point, the Reboot page warns in red when the access point does not
-start after the restart, because its switch is off or because a network with **Auto-join** comes first. A button renders only when logind authorizes that action for the operator
+back via boot restore. While the box runs its access point, the Reboot page warns in red when the access point does
+not start after the restart, because its switch is off or because a network with **Auto-join** comes first. A button
+renders only when logind authorizes that action for the operator
 (`CanReboot` / `CanPowerOff`, probed per button), because the rule file
 `/etc/polkit-1/rules.d/49-lhpc-power.rules` is not readable by the operator on stock Debian.
 Install it: [Pi install step 4](install-pi.md#4-install-dependencies); on an existing box the
