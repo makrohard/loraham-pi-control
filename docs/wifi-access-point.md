@@ -175,23 +175,12 @@ For a manual install or a Desktop box, create the compatible profile (choose you
 a passphrase of at least 8 characters):
 
 ```bash
-sudo nmcli connection add type wifi ifname wlan0 con-name lhpc-ap autoconnect yes ssid "<ssid>"
-sudo nmcli connection modify lhpc-ap \
+sudo nmcli connection add type wifi ifname wlan0 con-name lhpc-ap autoconnect no ssid "<ssid>" \
      802-11-wireless.mode ap 802-11-wireless.band bg \
-     ipv4.method shared \
+     ipv4.method shared ipv4.addresses 10.42.0.1/24 \
      wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp \
      wifi-sec.pmf disable wifi-sec.psk "<passphrase>"
-sudo nmcli connection up lhpc-ap
 ```
-
-`ipv4.method shared` gives the box `10.42.0.1/24`. Keep it WPA2 only: with WPA1 or WPA3
-offered too, a Pi Zero 2 W refuses every device.
-
-`band bg` is 2.4 GHz, the only band of a Pi Zero 2 W. An AP on 5 GHz needs a Wi-Fi adapter and a
-[Wi-Fi country](#the-managed-ap) that allow one on the chosen channel; this guide has no tested commands for it.
-
-Remove the AP with `sudo nmcli connection delete lhpc-ap`; the panel then treats the box like
-[a PC](#an-access-point-on-a-pc-or-a-desktop-box).
 
 While the managed firewall is on, AP clients need its DHCP and DNS rules on that interface (the Lite image sets them
 at first boot):
@@ -202,6 +191,21 @@ lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24
 
 Then run the [managed firewall](firewall.md#the-managed-firewall-one-command)'s command, only if `lhpc firewall`
 asks for it.
+
+Start the AP last. That ends the card's Wi-Fi connection: do it at the box itself or over a cable, not in an SSH session
+over that Wi-Fi. The second command lets it start by itself after a restart, as [the managed AP](#the-managed-ap) does:
+
+```bash
+sudo nmcli connection up lhpc-ap && sudo nmcli connection modify lhpc-ap connection.autoconnect yes
+```
+
+Keep it WPA2 only: with WPA1 or WPA3 offered too, a Pi Zero 2 W refuses every device.
+
+`band bg` is 2.4 GHz, the only band of a Pi Zero 2 W. An AP on 5 GHz needs a Wi-Fi adapter and a
+[Wi-Fi country](#the-managed-ap) that allow one on the chosen channel; this guide has no tested commands for it.
+
+Remove the AP with `sudo nmcli connection delete lhpc-ap`; the panel then treats the box like
+[a PC](#an-access-point-on-a-pc-or-a-desktop-box).
 
 While the firewall is on, `lhpc doctor`, `lhpc firewall` and the Network panel say when the AP rules are not live. They
 also name AP rules that are live but not saved (the next firewall apply would drop them), with the `lhpc firewall --ap
