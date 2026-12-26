@@ -88,6 +88,7 @@ Breaking release!
   separate password file); "Open it logged in" on its Web Proxies panel opens the dashboard without the password
 - A MeshCore restart is refused when the chat node's key or the repeater's login-signing secret is unusable, for example
   readable by others, and the node keeps running; before, it stopped and did not start again
+- So is a Reticulum restart when LHPC cannot use `config/secrets.toml`; before, only with the Internet interface on
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends

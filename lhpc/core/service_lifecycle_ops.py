@@ -1501,20 +1501,20 @@ class LifecycleOpsMixin:
         or the RNS node is not in the order. The token is `reticulum_interfaces.reason()`'s, or "secrets-unreadable".
 
         The values must resolve as in the config generation, else a restart stops the node and is refused then: a
-        passphrase that is not a string counts as absent, and a secrets file that the loader refuses is refused here. A
-        disabled interface needs no secret, so it is asked before the secrets are read."""
+        passphrase that is not a string counts as absent, and a secrets file that the loader refuses is refused here, also
+        with the Internet interface off: the LoRa interface's passphrase is read from it at every start."""
         if not any(c.id == _ri.NODE_ID for _stack, c in order):
             return "", ""
         vals = {n: (self._resolved_param_value(_ri.STACK_ID, "file", _ri.NODE_ID, n, band, inst) or "")
                 for n in (*_ri.AIRTIME, _ri.ENABLED, _ri.HOST, _ri.PORT, _ri.NETNAME)}
         if why := _ri.airtime_problem(vals, self._panel_owned(_ri.STACK_ID, inst)):
             return why, _ri.REASON_AIRTIME
-        if not _ri.enabled(vals[_ri.ENABLED]):
-            return "", ""
         try:
             secrets = _config.load_secrets(self._paths)
         except _config.ConfigError as exc:
             return str(exc), "secrets-unreadable"
+        if not _ri.enabled(vals[_ri.ENABLED]):
+            return "", ""
         key = (secrets.get(_ri.STACK_ID) or {}).get(_ri.NETKEY)
         vals[_ri.NETKEY] = key if isinstance(key, str) else ""
         return _ri.problem(vals), _ri.reason(vals)

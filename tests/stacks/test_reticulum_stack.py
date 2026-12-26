@@ -1804,6 +1804,29 @@ def test_every_secret_input_generation_rejects_is_refused_before_the_stop(
     assert "private" not in r.summary, "it names the location of the secret, never the netname"
 
 
+@pytest.mark.parametrize("target", ["rns", "reticulum"])
+@pytest.mark.parametrize("body, mode, needle", [
+    ('[reticulum]\nifac_netkey = "s3cret"\n', 0o644, "chmod 600"), ("[reticulum\n", 0o600, "secrets.toml")],
+    ids=["readable-by-others", "not-toml"])
+def test_a_secrets_file_the_loader_refuses_is_refused_before_the_stop_without_the_internet_interface(
+        tmp_path, monkeypatch, target, body, mode, needle):
+    """Every start reads the LoRa interface's passphrase from it, so a restart would leave the node stopped."""
+    from lhpc.core.services import ControllerService
+    svc = _half_ifac_runtime(tmp_path)
+    assert svc.save_config("reticulum", {"file_internet_enabled": "no"}).ok
+    secrets = svc._paths.runtime_root / "config" / "secrets.toml"
+    secrets.write_text(body)
+    secrets.chmod(mode)
+    svc._invalidate_config()
+    assert any(w.status == "failed" for w in svc.write_config_files("rns"))
+    stopped = []
+    monkeypatch.setattr(ControllerService, "_rns_driver_has_framing", lambda self: True)
+    monkeypatch.setattr(ControllerService, "_restart_impl", lambda self, t, apply=False, **k: stopped.append(t))
+    r = svc.restart(target, apply=True)
+    assert stopped == [] and not r.ok and r.data.get("reason") == "secrets-unreadable"
+    assert needle in r.summary and "s3cret" not in r.summary
+
+
 def test_a_valid_or_disabled_internet_interface_still_starts(tmp_path):
     """The guard must refuse the broken state only: both halves present, and the interface off,
     pass the preflight (they may still fail later for reasons a fake system cannot satisfy —

@@ -56,7 +56,8 @@ join it — [Radios of one node](#radios-of-one-node).
 
 The IFAC passphrase lives only in `<runtime>/config/secrets.toml` (`[reticulum] ifac_netkey`),
 written as RNS's `passphrase`; lhpc refuses to load that file with any group/other permission
-bit (`install -m 0600 /dev/null <runtime>/config/secrets.toml` before editing). Set **both** the
+bit (`install -m 0600 /dev/null <runtime>/config/secrets.toml` before editing), and then refuses to start
+or restart the node or one of its clients, before it stops anything. Set **both** the
 network name and the passphrase, or neither — a half-configured IFAC fails the start ("interface
 … was not registered"); a missing key never becomes an empty key. Pins, chip type, TCXO and PA
 come from `lhpc hardware`, not settings: a wrong PA or TCXO value can damage the module.
