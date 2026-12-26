@@ -1177,6 +1177,18 @@ def test_the_firewall_in_force_decides_who_is_let_in(tmp_path, monkeypatch, chan
     assert open_network.firewall_lets_in(lab.svc(), NEW) is lets_in
 
 
+@pytest.mark.parametrize("page, lets_in", [([OLD], True), ([OLD, NEW], False)], ids=["closed to it", "opened to it"])
+def test_a_page_counts_only_when_it_is_opened_to_that_network(tmp_path, monkeypatch, page, lets_in):
+    lab = _box(tmp_path, monkeypatch, rows=(R1, R2, R3))
+    paths = lab.svc()._paths
+    cfgmod.save_webserver_config(paths, allowed_cidrs=[OLD, NEW])
+    cfgmod.save_stackweb_config(paths, "graywolf@r1", port=8451, mode="lan", allowed_cidrs=[OLD])
+    assert lab.apply() == fh.EXIT_OK
+    cfgmod.save_stackweb_config(paths, "graywolf@r1", port=8451, mode="lan", allowed_cidrs=page)
+    lab.radios((R1, R2))                                                  # another change that waits for its apply
+    assert not lab.svc().firewall_status()["config_ok"] and open_network.firewall_lets_in(lab.svc(), NEW) is lets_in
+
+
 def test_the_minute_watch_does_not_call_a_network_open_that_the_firewall_keeps_out(tmp_path, monkeypatch):
     lab = _box(tmp_path, monkeypatch)
     _opened, out = _join(lab, monkeypatch)
@@ -1208,6 +1220,7 @@ def test_homes_yes_says_that_the_firewall_keeps_the_network_out(tmp_path, monkey
     res = yes()
     assert not res.ok and res.next_commands == _apply_cmds(lab)[:1]
     assert res.summary == f"Saved, but {NEW} is not let in yet: the firewall does not let {NEW} in yet."
+    assert yes().summary == res.summary                                   # asked again: by now nginx lets it in
     cfgmod.save_webserver_config(lab.svc()._paths, allowed_cidrs=[OLD])
     cand = lab.svc().firewall_candidate()
     next(e for e in cand["proxy_ingress"] if e["port"] == 8443)["allow_cidrs"] = [OLD, NEW]
