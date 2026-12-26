@@ -349,6 +349,16 @@ def test_nginx_token_sanitizes_ids_unusable_as_nginx_variables():
     assert webserver.nginx_token("meshcom") == "meshcom"
 
 
+@pytest.mark.parametrize("mode, key", [("local-open-remote-auth", "$lhpc_peer:$ssl_client_verify"),
+                                       ("auth-everywhere", "$ssl_client_verify")])
+def test_a_visitor_no_line_of_the_login_map_names_is_refused(mode, key):
+    """1 = refused is the default of the console's map and of a page's: no other line names a remote visitor without a
+    certificate ("remote:NONE") or with a revoked one ("remote:FAILED:...")."""
+    page = _proxy("graywolf", mode="lan", port=8451, access_mode=mode, allowed_cidrs=("10.0.0.0/8",))
+    conf = webserver.render_nginx_config(_paths(), WebserverConfig(access_mode=mode), [page])
+    assert re.findall(r'map "([^"]+)" \$lhpc_need_auth\S* \{\s+default (\d);', conf) == [(key, "1")] * 2
+
+
 def test_hyphenated_stack_id_never_reaches_a_variable_name():
     conf = webserver.render_nginx_config(_paths(), WebserverConfig(),
                                          [_proxy("mesh-com", mode="local", port=8444)])
