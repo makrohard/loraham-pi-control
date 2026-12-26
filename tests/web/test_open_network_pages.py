@@ -273,6 +273,13 @@ def test_open_in_an_old_window_opens_nothing_that_its_question_did_not_name(home
     assert "MeshCore" in q.text and home.ask("open").status_code == 302 and home.camp() == 3
 
 
+def test_a_page_that_is_opened_right_after_the_check_stays_closed_there(home, monkeypatch):
+    real = open_network.open_to
+    monkeypatch.setattr(open_network, "open_to", lambda *a, **kw: home.opens_meshcore_too() or real(*a, **kw))
+    assert home.ask("open").status_code == 302 and home.camp() == 2
+    assert f"Opened to {CAMP}: LHPC and Graywolf APRS @r1." in home.see()[0].text
+
+
 @pytest.mark.parametrize("answer", ["open", "later"])
 def test_an_answer_counts_only_for_the_network_that_the_page_named(home, answer):
     """Another Wi-Fi with the same addresses, joined after the page was opened."""

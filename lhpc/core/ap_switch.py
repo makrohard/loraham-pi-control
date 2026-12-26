@@ -60,9 +60,9 @@ def on_question(svc, card: str = "") -> ActionResult:
 
 
 def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_login,
-              now: bool = True) -> ActionResult:
+              now: bool = True, pages=None) -> ActionResult:
     """Switch the access point on; `now`: start it at once through the detached helper. `ssid` and `psk` make the panel's
-    own when the box has none, `card` is its Wi-Fi card ("" = the best one), `without_login` as in `network_connect`. A
+    own when the box has none, `card` is its Wi-Fi card ("" = the best one), `without_login` and `pages` as in `network_connect`. A
     refusal removes the profile this call made."""
     if not svc._network_authorized():
         return ActionResult(False, "network controls are not available on this box")
@@ -99,7 +99,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             if was != card and (why := ap_network.bind(svc, ap["uuid"], card)):
                 return ActionResult(False, f"Cannot switch the access point on: {why}")
             res = _start(svc, name, ap["uuid"], allow_console=allow_console, without_login=without_login, was=was,
-                         armed=armed, now=now)
+                         armed=armed, now=now, pages=pages)
             if was != card and not res.ok:
                 res.summary += ap_network.put_back(svc, ap["uuid"], was, armed)
             return res if res.ok else _without_rules(svc, res, card, off)
@@ -113,7 +113,8 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
         uuid, why = _create(svc, ssid, card)
         if not uuid:
             return ActionResult(False, f"Cannot create the access point: {why}")
-        res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True, now=now)
+        res = _start(svc, name, uuid, psk=psk, allow_console=allow_console, without_login=without_login, made=True, now=now,
+                     pages=pages)
         if not res.ok:
             res.summary += ap_network.drop_profile(svc, uuid)
         return res if res.ok else _without_rules(svc, res, card, True)
@@ -186,7 +187,7 @@ def _create(svc, ssid: str, card: str) -> tuple[str, str]:
 
 
 def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = False, without_login=(),
-           made: bool = False, was: str = "", armed: bool = False, now: bool = True) -> ActionResult:
+           made: bool = False, was: str = "", armed: bool = False, now: bool = True, pages=None) -> ActionResult:
     """The gates, then `_stand_by`, or for `now` the hand-over to the detached helper, which also writes the subnet's address
     into the profile. It starts 1.5 s later and gives up while this call still holds the network lock: nothing is asked
     after the hand-over."""
@@ -204,12 +205,12 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     if (act := ap_network.active(svc)) is None:             # no answer is not "the AP is off"
         return ap_network.unread_refusal()
     if not now:
-        return _stand_by(svc, uuid, psk, allow_console, without_login, act.get("name") == name)
+        return _stand_by(svc, uuid, psk, allow_console, without_login, pages, act.get("name") == name)
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
     url, joins = svc._console_url(ap_network.first_host(svc)), ap_network.ssid(svc) if home or restart else ""
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
                               "without_login": list(without_login) if allow_console else [], "made": made, "cidr": cidr, "card": was,
-                              "armed": armed}, psk)
+                              "armed": armed, "pages": pages}, psk)
     if why:
         return ActionResult(False, f"Cannot switch: {why} — the box stays on its current network")
     if joins:
@@ -219,7 +220,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
                               + (f" and open {url}" if allow_console else ""))
 
 
-def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, runs: bool) -> ActionResult:
+def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, pages, runs: bool) -> ActionResult:
     """On without a start: the address and the password into the profile, then NetworkManager may start it by itself, at
     once when its card is free. The console is opened by the detached helper: nginx may restart for it."""
     why = ("" if runs else ap_network._set_address(svc, ap_network.set_address(svc))) or (
@@ -229,7 +230,7 @@ def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, runs
         return ActionResult(False, f"Cannot switch the access point on: {why}")
     svc._safe_unlink(ap_network.unfinished(svc))
     left = svc._net_hand_over({"op": "console", "uuid": uuid, "ssid": svc._ap_profile(), "allow_console": True,
-                               "without_login": list(without_login)}, "") if allow_console else ""
+                               "without_login": list(without_login), "pages": pages}, "") if allow_console else ""
     return ActionResult(True, "The access point is on" + (
         "" if runs else ". It starts by itself when no network with Auto-join can be joined") + (
         f". The console was not opened to it: {left}" if left else ""))

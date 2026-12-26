@@ -8,7 +8,7 @@ import pytest
 import radios_fixture
 
 import lhpc.adapters.cli.main as cli
-from lhpc.core import config
+from lhpc.core import config, open_network
 from lhpc.core.services import ControllerService
 
 HOME, CAMP = "192.168.1.0/24", "192.168.7.0/24"
@@ -74,6 +74,18 @@ def test_a_yes_opens_nothing_that_the_question_did_not_name(box, monkeypatch):
     rc, out = box.run("--open")
     assert rc == 1 and "changed meanwhile. Nothing was opened" in out and box.camp() == 0
     assert box.run("--open")[0] == 0 and box.camp() == 3                  # asked again, with the page named
+
+
+def test_a_page_that_is_opened_right_after_the_check_stays_closed_there(box, monkeypatch):
+    real = open_network.open_to
+
+    def later(*args, **kw):
+        config.save_stackweb_config(box.paths, "meshcore@r2", port=8455, mode="lan", access_mode="auth-everywhere", allowed_cidrs=[HOME])
+        box.apply()
+        return real(*args, **kw)
+    monkeypatch.setattr(open_network, "open_to", later)
+    monkeypatch.setattr(cli, "_confirm", lambda _question: True)
+    assert box.run("--open")[0] == 0 and box.camp() == 2
 
 
 def test_a_yes_counts_only_for_the_network_that_the_question_named(box, monkeypatch):

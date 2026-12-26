@@ -367,6 +367,24 @@ def test_the_helper_opens_only_what_counted_at_the_tick(pc, monkeypatch, way):
     assert [key for key, *_ in open_network.counted(svc)] == ["", "meshcom"]
 
 
+@pytest.mark.parametrize("op, way", [("connect", "network_connect"), ("ap", "network_ap_now"), ("ap-on", "network_ap_on")])
+def test_a_yes_opens_only_what_its_page_named(pc, web, csrf, monkeypatch, op, way):
+    """Another window opens a stack page right after the check that the page is not an old one."""
+    svc, _, _ = pc
+    _console_runs_for(svc, "192.168.1.0/24")
+    c, real = web(service_factory=lambda: svc), getattr(svc, way)
+    _asked, sent = _question(c, {"_csrf": csrf(c), "ssid": "Club"}, f"/network/{op}")
+
+    def later(*args, **kw):
+        _shared_with(svc, "192.168.1.0/24", page=["192.168.1.0/24"])
+        svc._invalidate_config()
+        return real(*args, **kw)
+    monkeypatch.setattr(svc, way, later)
+    c.post(f"/network/{op}", data={**sent, "psk": PSK, "allow_console": "1", "confirmed": "yes"})
+    assert json.loads(svc._net_pending_path().read_text())["pages"] == [""]
+    assert [key for key, *_ in open_network.counted(svc)] == ["", "meshcom"]
+
+
 def test_a_profile_that_stays_behind_is_named(pc, monkeypatch):
     svc, _, _ = pc
     monkeypatch.setattr(svc, "_nmcli", lambda *a, **kw: (4, "", "not authorized"))

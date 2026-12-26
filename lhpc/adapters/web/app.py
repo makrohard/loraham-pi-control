@@ -2206,8 +2206,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         confirmed = request.form.get("confirmed") == "yes"
         back = redirect(url_for("stacks_overview", open="network")
                         + "#controller-network")
-        if (op in ("connect", "ap", "ap-on") and request.form.get("allow_console") == "1" and _changed_since(
-                "shown_opens", _open_network.tick(service, op != "connect")["opens"], "What the tick opens", "the button")):
+        ticked = op in ("connect", "ap", "ap-on") and request.form.get("allow_console") == "1"
+        tick = _open_network.tick(service, op != "connect") if ticked else {}
+        if ticked and _changed_since("shown_opens", tick["opens"], "What the tick opens", "the button"):
             return back
         if op == "scan":
             res = service.network_scan()
@@ -2257,7 +2258,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             plan = None if confirmed else switch(apply=False)
             confirmed = confirmed or (op == "ap-on" and not plan.data.get("make"))
             form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
-                    "without_login": request.form.get("without_login", "").split(), "card": request.form.get("card", "")}
+                    "without_login": request.form.get("without_login", "").split(), "card": request.form.get("card", ""),
+                    "pages": tick.get("ids")}
             res = switch(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
             if op == "ap" and not (res and res.ok) and not service.network_view()["read"]:   # the question would leave its warnings out
                 flash((res or _ap_switch.ap_network.unread_refusal()).summary, "warn")
@@ -2301,7 +2303,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                    question=plan.summary, details=plan.details)
         res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card, hidden=hidden,
                                       allow_console=request.form.get("allow_console") == "1",
-                                      without_login=request.form.get("without_login", "").split(), apply=True)
+                                      without_login=request.form.get("without_login", "").split(), pages=tick.get("ids"), apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 
@@ -3731,9 +3733,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if (net := _open_network.here(service, cidr)) and _changed_since("shown_name", net["name"], "The box's network", "the button"):
             return redirect(back)
         if request.form.get("answer") == "open":
-            if _changed_since("shown_opens", _open_network.tick(service)["opens"], "What opens there", "Open"):
+            tick = _open_network.tick(service)
+            if _changed_since("shown_opens", tick["opens"], "What opens there", "Open"):
                 return redirect(back)
-            return _apply_answer(_open_network.open_to(service, cidr, request.form.get("without_login", "").split(), **_apply_opts()), back)
+            return _apply_answer(_open_network.open_to(service, cidr, request.form.get("without_login", "").split(), only=tick["ids"], **_apply_opts()), back)
         res = _open_network.not_now(service, cidr)
         flash(res.summary, "ok" if res.ok else "warn")
         return redirect(back)

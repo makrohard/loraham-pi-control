@@ -527,7 +527,7 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
         svc._invalidate_config()                            # another window may have changed it while the question stood
         if (now := open_network.here(svc, net["cidr"])) and (now["name"], now["opens"]) != (net["name"], net["opens"]):
             return _render(ActionResult(False, "The network or what opens there changed meanwhile. Nothing was opened: try again"))
-    return _render(open_network.open_to(svc, net["cidr"], net["without_login"]))
+    return _render(open_network.open_to(svc, net["cidr"], net["without_login"], only=net["ids"]))
 
 
 def _cmd_open_port(svc, args) -> int:

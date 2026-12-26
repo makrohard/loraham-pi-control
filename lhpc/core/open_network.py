@@ -81,11 +81,20 @@ def only_saved(svc) -> list[str]:
 
 def tick(svc, first: bool = False) -> dict:
     """What the page before a join shows at its tick, and with `first` the access point's: {opens: the names for its
-    sentence, lhpc: LHPC is one of them, without_login: those without a login, why_not: why the tick cannot be set, saved:
-    `only_saved`, for the access point's}."""
+    sentence, ids: those of `counted`, lhpc: LHPC is one of them, without_login: those without a login, why_not: why the
+    tick cannot be set, saved: `only_saved`, for the access point's}."""
     rows = counted(svc, first)
-    return {"opens": said(rows), "lhpc": any(not key for key, *_ in rows), "without_login": without_login(rows),
-            "why_not": why_not(svc, first), "saved": only_saved(svc) if first else []}
+    return {"opens": said(rows), "ids": [key for key, *_ in rows], "lhpc": any(not key for key, *_ in rows),
+            "without_login": without_login(rows), "why_not": why_not(svc, first), "saved": only_saved(svc) if first else []}
+
+
+def pages_of(svc, rec: dict) -> list | None:
+    """The ids that the pending record of a join or an access point start opens: those its question named, without them all
+    that count now; None without the tick. What is added later stays closed."""
+    if not rec["allow_console"]:
+        return None
+    named = rec.get("pages")
+    return named if named is not None else [key for key, *_ in counted(svc, rec["op"] != "connect")]
 
 
 def open_without_login(svc, cidr: str) -> list[str]:
@@ -200,8 +209,8 @@ def kept(svc) -> str:
 
 def networks(svc, view: dict) -> list[dict]:
     """The networks the box is in by cable or Wi-Fi, from a `network_view`, without its own access point: {device, name,
-    cidr, ip, closed: the names that do not let all of it in, opens: the same for a sentence, without_login: those of them
-    without a login, new: nothing that counts lets it in}."""
+    cidr, ip, ids: of those that do not let all of it in, closed: their names, opens: the same for a sentence,
+    without_login: those of them without a login, new: nothing that counts lets it in}."""
     rows, out = counted(svc), {}
     for d in view["devices"]:
         if d["kind"] not in ("cable", "wifi") or not d["address"] or net_devices.has_ap(view, d):
@@ -211,8 +220,8 @@ def networks(svc, view: dict) -> list[dict]:
             continue
         shut = closed(rows, cidr := str(own.network))
         out.setdefault(cidr, {"device": d["device"], "name": d["network"] or d["label"], "cidr": cidr, "ip": str(own.ip),
-                              "closed": [name for _, name, _ in shut], "opens": said(shut), "without_login": without_login(shut),
-                              "new": bool(rows) and len(shut) == len(rows)})
+                              "ids": [key for key, *_ in shut], "closed": [name for _, name, _ in shut], "opens": said(shut),
+                              "without_login": without_login(shut), "new": bool(rows) and len(shut) == len(rows)})
     return list(out.values())
 
 
@@ -258,16 +267,16 @@ def here(svc, cidr: str) -> dict | None:
 
 
 @invalidates_snapshot
-def open_to(svc, cidr: str, approved=(), restart_later: bool = False) -> ActionResult:
+def open_to(svc, cidr: str, approved=(), restart_later: bool = False, only=None) -> ActionResult:
     """Open to `cidr`, a network the box is in now, all that counts and does not let it in; then apply. `approved`: the
     ids without a login that the answer was given under; with another one now, nothing opens. `restart_later`: see
-    `webserver_apply`."""
+    `webserver_apply`, `only`: `let_in`."""
     if (net := here(svc, cidr)) is None:
         return ActionResult(False, f"This box is not in the network {cidr} now. Nothing was opened.")
     if unseen := [name for key, name in net["without_login"].items() if key not in approved]:
         return ActionResult(False, f"Nothing was opened: everybody in {cidr} could open {', '.join(unseen)} without a login.")
     host, shut = socket.gethostname(), closed(counted(svc), cidr)
-    why, note = let_in(svc, cidr, net["ip"], (host, f"{host}.local"), approved, False)
+    why, note = let_in(svc, cidr, net["ip"], (host, f"{host}.local"), approved, False, only)
     if why:
         return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
     did = came_of(svc, shut, cidr, approved, False)

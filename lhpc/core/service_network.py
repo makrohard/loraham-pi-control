@@ -414,11 +414,12 @@ class NetworkOpsMixin:
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
                         allow_console: bool = False, without_login=(), apply: bool = False,
-                        card: str = "", hidden: bool = False) -> ActionResult:
+                        card: str = "", hidden: bool = False, pages=None) -> ActionResult:
         """Join a WLAN: new (ssid [+psk], `hidden` when it does not send its name) or a stored profile (uuid), on `card` ("" = best).
         Respond-first: the detached finalize helper performs the activation and writes the outcome the panel shows.
         `allow_console`: the question's tick, for what its `data` names (`open_network.tick`); `without_login`: the ids
-        of what it named there as open without a login; with more than those now, nothing is joined."""
+        of what it named there as open without a login; with more than those now, nothing is joined. `pages`: the ids of all
+        that it named (None: all that count now)."""
         host = socket.gethostname()
         card, no_card = net_devices.join_card(self, card, uuid, apply)
         if (conns := net_devices.connections(self)) is None and uuid:
@@ -496,7 +497,7 @@ class NetworkOpsMixin:
                 return ActionResult(False, "Cannot join: no stored network with that id — rescan and pick again")
 
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
-                                       "without_login": list(without_login) if allow_console else [], "made": created, "card": card}, psk)
+                                       "without_login": list(without_login) if allow_console else [], "made": created, "card": card, "pages": pages}, psk)
             if why:     # A profile THIS call created goes again. A profile the operator had stored stays.
                 return ActionResult(False, f"Cannot join: {why} — nothing was changed{self._net_drop_made(uuid) if created else ''}")
             self._net_view_invalidate()
@@ -529,8 +530,7 @@ class NetworkOpsMixin:
         # the pending record: no secrets-adjacent path in a command line.
         pwfile = self._paths.under("state", f"network-psk-{op_id}")
         rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else "",
-               # the tick opens nothing that is added after it
-               "pages": [key for key, *_ in open_network.counted(self, rec["op"] != "connect")] if rec["allow_console"] else None}
+               "pages": open_network.pages_of(self, rec)}
         what = "the Wi-Fi password could not be written"
         try:
             if psk:
@@ -835,16 +835,16 @@ class NetworkOpsMixin:
 
     @invalidates_snapshot
     def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
-                       without_login=(), card: str = "") -> ActionResult:
+                       without_login=(), card: str = "", pages=None) -> ActionResult:
         """Start the access point now, or restart the running one on the set subnet. The box looks for its networks again
         once nobody has used it for a while. The arguments are for the panel's own access point. Respond-first, as a join."""
-        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login) if apply else ap_switch.question(self, card)
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, pages=pages) if apply else ap_switch.question(self, card)
 
     @invalidates_snapshot
     def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
-                      without_login=(), card: str = "") -> ActionResult:
+                      without_login=(), card: str = "", pages=None) -> ActionResult:
         """Switch the access point on: it starts when no network can be joined, and what is connected stays connected."""
-        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self, card)
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False, pages=pages) if apply else ap_switch.on_question(self, card)
 
     @invalidates_snapshot
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, warned: str | None = None) -> ActionResult:
