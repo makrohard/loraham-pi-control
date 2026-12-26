@@ -18,7 +18,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
-HOME, CAMP, CAMP_IP = "192.168.1.0/24", "192.168.7.0/24", "192.168.7.50"
+HOME, CAMP, CAMP_IP, ALL = "192.168.1.0/24", "192.168.7.0/24", "192.168.7.50", "0.0.0.0/0"
 PAGE, OTHER = "graywolf@r1", "graywolf@r2"
 PORTS = {"console": 8443, PAGE: 8451, OTHER: 8452}
 LOGIN, NO_LOGIN = "local-open-remote-auth", "no-auth"
@@ -44,7 +44,7 @@ def _save(box, console=(HOME,), pages=None, access=LOGIN):
     config.save_webserver_config(box.paths, access_mode=access, remote_exposed=bool(console), allowed_cidrs=list(console or ()),
                                  bind="0.0.0.0" if console else "127.0.0.1")
     for page, (mode, *cidrs) in (pages or {}).items():
-        config.save_stackweb_config(box.paths, page, port=PORTS[page], mode="lan", access_mode=mode, allowed_cidrs=cidrs)
+        config.save_stackweb_config(box.paths, page, port=PORTS[page], mode="public" if ALL in cidrs else "lan", access_mode=mode, allowed_cidrs=cidrs)
 
 
 def _opened(box, **settings):
@@ -198,8 +198,10 @@ def test_a_box_that_was_never_opened_has_no_new_network(settings):
     ({"access": NO_LOGIN, "console": (HOME, CAMP), "pages": {PAGE: (LOGIN, HOME), OTHER: (NO_LOGIN, HOME)}},
      ["console", PAGE, OTHER], ["console", PAGE]),
     ({"pages": {PAGE: (LOGIN, "192.168.0.0/16")}}, ["console"], ["console"]),
+    ({"pages": {PAGE: (LOGIN, ALL), OTHER: (LOGIN, HOME)}}, ["console", OTHER], ["console", OTHER]),
     ({"pages": {PAGE: (LOGIN, "192.168.1.9/32")}}, ["console"], ["console"])],
-    ids=["logins", "a page without", "a console without", "a console without, open there already", "a page with a wider range", "a page for one device"])
+    ids=["logins", "a page without", "a console without", "a console without, open there already", "a page with a wider range", "a public page",
+         "a page for one device"])
 def test_a_network_opens_what_counts_and_what_has_no_login_only_after_a_yes(box, saved, opens, without_answer, answer):
     svc = _opened(box, **saved)
     before = _lets_in(box)
