@@ -63,7 +63,7 @@ class NetworkOpsMixin:
     _NET_PROBE_TTL_S: ClassVar[float] = 60.0
     _NET_VIEW_TTL_S: ClassVar[float] = 10.0
     _NET_BUSY: ClassVar[str] = "another network step is running. Try again in a minute."
-    _nm_asks = 1                                        # 2 in the detached helper (`net_devices.nmcli`)
+    _nm_asks = 1                                        # 2 in the detached helper (`net_devices.nmcli`, `addresses`)
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
     # NetworkManager actions the Network panel needs: join/save a client profile, plus start the box's own shared AP
     # (wifi.share.protected: it has a password), without which the box strands. The rule grants `wifi.scan`, too; it is
@@ -120,7 +120,7 @@ class NetworkOpsMixin:
         act = {"uuid": rows[0][0], "name": rows[0][1], "device": rows[0][3]} if rows else {}
         if act:
             # The kernel's: NetworkManager itself still gives the last network's for a moment after a change.
-            known = net_devices.addresses(self)
+            known = net_devices.addresses(self, timeout)
             act["address"], act["address_read"] = (known or {}).get(act["device"], ""), known is not None
         return act
 

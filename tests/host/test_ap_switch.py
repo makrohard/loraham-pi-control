@@ -1838,7 +1838,7 @@ def test_an_access_point_whose_profile_names_no_card_ends_like_one_that_does(pc,
     nm.profiles[HOTSPOT]["connection.interface-name"], nm.on = "", HOTSPOT if on else HOME
     assert svc.network_ap_off(remove=remove, apply=True).ok
     if on:
-        monkeypatch.setattr(net_devices, "addresses", lambda svc: {CARD: "10.42.0.1/24"})           # for a moment longer
+        monkeypatch.setattr(net_devices, "addresses", lambda svc, *_a: {CARD: "10.42.0.1/24"})           # for a moment longer
     out = _helper(svc)
     assert out["ok"] and "note" not in out and not _rules(svc)[0]
     assert ("10.42.0.0/24" in svc.config().webserver.allowed_cidrs) is not remove
@@ -1853,7 +1853,7 @@ def test_remove_keeps_the_lists_only_for_another_device_with_the_access_points_a
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: types.SimpleNamespace(ok=True, summary=""))
     nm.on, nm.cable = HOME, "10.42.0.1/24" if card != CARD else ""
     if card == CARD:
-        monkeypatch.setattr(net_devices, "addresses", lambda svc: {CARD: "10.42.0.1/24"})
+        monkeypatch.setattr(net_devices, "addresses", lambda svc, *_a: {CARD: "10.42.0.1/24"})
     assert svc.network_ap_off(remove=True, apply=True).ok
     out = _helper(svc)
     assert out["ok"] and HOTSPOT not in nm.profiles
@@ -3026,6 +3026,15 @@ def test_only_the_helper_asks_again_and_no_command_is_given_twice(pc):
     _helper(svc)
     assert nm.calls.count(list(svc._NM_ACTIVE)) == 3 and nm.did("up") == []          # it asks twice, and has not left anything yet
     assert svc._nmcli(svc._NM_ACTIVE)[0] == 8 and nm.calls.count(list(svc._NM_ACTIVE)) == 4
+
+
+def test_only_the_helper_asks_ip_again(pc):
+    svc, nm, _ = pc
+    asked = []
+    svc._system.runner.run = lambda argv, timeout=None, **kw: asked.append(timeout) or nm._res(1, "") if argv[0] == "ip" else nm.run(argv, timeout, **kw)
+    assert svc._nm_active(timeout=2.0) == {"uuid": HOME, "name": "HomeWiFi", "device": CARD, "address": "", "address_read": False}
+    svc._nm_asks = 2
+    assert not svc._nm_active()["address_read"] and asked == [2.0, 5.0, 5.0]
 
 
 def test_a_join_from_the_access_point_takes_the_address_of_the_new_network(pc, monkeypatch):

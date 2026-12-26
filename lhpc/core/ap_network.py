@@ -216,7 +216,7 @@ def _ap_interface(svc) -> str:
 
 
 def active(svc, only: str = "") -> dict | None:
-    """`_nm_active`; None when NetworkManager does not say which Wi-Fi is on, or its address."""
+    """`_nm_active`; None when NetworkManager does not say which Wi-Fi is on, or `ip` not its address."""
     listed = svc._nmcli(svc._NM_ACTIVE, timeout=READ_S)[:2]
     act = svc._nm_active(listed, timeout=READ_S, only=only)
     return act if listed[0] == 0 and act.get("address_read", True) else None

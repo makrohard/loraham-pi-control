@@ -36,10 +36,14 @@ def _kind(fs, dev: str) -> str:
     return "cable" if hw_type == "1" and fs.exists(f"{here}/device") else "other"
 
 
-def addresses(svc) -> dict[str, str] | None:
-    """The first IPv4 address of each device, as `ip` prints it; None when it does not answer, also when it is asked again."""
-    run, argv = svc._system.runner.run, ["ip", "-4", "-o", "addr", "show"]
-    if (r := run(argv, 5.0)).returncode != 0 and (r := run(argv, 5.0)).returncode != 0:
+def addresses(svc, timeout: float = 5.0) -> dict[str, str] | None:
+    """The first IPv4 address of each device, as `ip` prints it; None when it does not answer. The detached helper asks once
+    more, as in `nmcli`."""
+    for _ in range(svc._nm_asks):
+        r = svc._system.runner.run(["ip", "-4", "-o", "addr", "show"], min(timeout, 5.0))
+        if r.returncode == 0:
+            break
+    else:
         return None
     out: dict[str, str] = {}
     for line in (r.stdout or "").splitlines():
