@@ -74,8 +74,8 @@
   that network in
 - Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
 - **Use recommended settings** (firewall) no longer cuts devices off from the box's own access point: its rules stay on
-- Firewall: before its first install, and after a save that switches the access point's rules off, LHPC says when the
-  access point is on and names the command for its rules; before, a device that joined got no address, without a warning
+- Firewall: before its first install, and after a save of access point rules that are off or do not fit the access point,
+  LHPC names the command for the right ones; before, a device that joined got no address, without a warning
 - The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
   most they looked like any other button
 - Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The

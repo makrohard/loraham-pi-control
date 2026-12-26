@@ -1994,6 +1994,11 @@ def test_a_save_that_leaves_the_access_point_without_the_firewalls_rules_says_wh
     assert said(ap_enabled=False) is on
     assert not said(enabled=False)                      # without a firewall they get one
     assert said(enabled=True) is on
+    assert said(ap_enabled=True, ap_interface=STICK, ap_cidr="10.42.0.0/24") is on
+    assert said(ap_enabled=True, ap_interface=CARD, ap_cidr="10.43.0.0/24") is on
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")                  # its next start moves it there
+    svc._invalidate_config()
+    assert not said(ap_enabled=True, ap_interface=CARD, ap_cidr="10.43.0.0/24")
 
 
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
@@ -4690,3 +4695,20 @@ def test_a_start_that_is_refused_leaves_the_wifi_alone(pc, monkeypatch):
     svc._system.runner.run = quiet
     out = _helper(svc)
     assert not out["ok"] and nm.did("up") == [] and "HomeWiFi" not in out["error"], out["error"]
+
+
+def test_the_rules_that_a_start_on_another_card_asks_for_are_no_mistake(two, monkeypatch):
+    """The answer to the command that the refused start names must not send the person back to the card from before."""
+    svc, _nm, _ = two
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: iface == CARD)
+    assert _on(svc, card=CARD).ok and _helper(svc)["ok"]
+    _fresh(svc)
+    asks = f"lhpc firewall --ap on --ap-interface {STICK} --ap-cidr 10.42.0.0/24"
+    assert asks in _again(svc, card=STICK).next_commands
+    done = svc.firewall_configure(ap_enabled=True, ap_interface=STICK, ap_cidr="10.42.0.0/24")
+    assert done.ok and not any(RULES_ON in d for d in done.details)
+    done = svc.firewall_configure(ap_enabled=True, ap_interface="wlan9", ap_cidr="10.42.0.0/24")      # no such card
+    assert done.ok and any(RULES_ON in d for d in done.details)

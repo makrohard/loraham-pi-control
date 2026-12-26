@@ -249,10 +249,14 @@ def switched_on(svc) -> tuple[str, str] | None:
 
 def rules_off(svc, fw) -> tuple[str, str] | None:
     """What the firewall settings `fw`, once applied, mean for the box's access point, and the command that gives it its
-    rules. None when they are on, the firewall or the access point's switch is off, or there is none."""
-    on = switched_on(svc) if fw.enabled and not fw.ap_enabled else None
-    return ("The access point is on, but the firewall's AP rules are off: with that applied, a device that joins it gets no "
-            "address.", f"lhpc firewall --ap on --ap-interface {on[0]} --ap-cidr {on[1]}") if on else None
+    rules. None when it has them (also for the set subnet or another card of the box, which its next start may take), the
+    firewall or the access point's switch is off, or there is none."""
+    on = switched_on(svc) if fw.enabled else None
+    if not on or (fw.ap_enabled and fw.ap_interface in (on[0], *net_devices.cards(svc)) and fw.ap_cidr in (on[1], effective(svc))):
+        return None
+    what = f"for {fw.ap_interface}, {fw.ap_cidr}, not for {on[0]}, {on[1]}" if fw.ap_enabled else "off"
+    return (f"The access point is on, but the firewall's AP rules are {what}: with that applied, a device that joins it gets "
+            "no address.", f"lhpc firewall --ap on --ap-interface {on[0]} --ap-cidr {on[1]}")
 
 
 def _switch(svc) -> tuple[str, str] | str | None:
