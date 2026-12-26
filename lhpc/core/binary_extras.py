@@ -62,7 +62,7 @@ class Parts:
     inst: object = None     # the installer, with the addresses of that moment
     numbers: tuple = ()     # `version_pin.app_moves`: the downloaded parts whose number changes
     pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual and of `numbers`
-    pins_inst: str = ""     # the same by the installer's addresses: another one = saved in between
+    pins_inst: str = ""     # the same by the installer's configuration, read first: the plan carries it, so a save in between is refused
 
 
 def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
@@ -119,7 +119,7 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, besi
         again = (f"lhpc install {stack_id} --source binary --yes", f"lhpc install {stack_id} --yes")
         return dataclasses.replace(res, next_commands=[
             command(stack_id, beside.lane) if c in again else c for c in res.next_commands])
-    lines, res = [], dataclasses.replace(res, data={**res.data, "pins": beside.pins})
+    lines, res = [], dataclasses.replace(res, data={**res.data, "pins": beside.pins_inst})
     if beside.lane != "binary":                                      # else the binary install's own words
         lines += [f"  no part in the binary has a pin: on Manual '{stack_id}' uses its ready-made binary"] * (beside.lane == "manual")
         res = dataclasses.replace(res, next_commands=[

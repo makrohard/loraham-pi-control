@@ -3162,29 +3162,31 @@ def test_a_commit_made_while_the_question_is_open_stays(box, git, capsys, monkey
     assert rc != 0 and (box.dest / "local.txt").exists() and f"HEAD is now {box.head()[:9]}" in out, out
 
 
-@pytest.mark.parametrize("command", ["install", "update"])
-@pytest.mark.parametrize("at", [1, 2, 3])
-def test_a_pin_saved_while_the_plan_is_read_is_not_confirmed_unseen(box, capsys, monkeypatch, command, at):
-    """The other window saves after the `at`-th time that the plan reads a target. What is installed is what the plan showed, or nothing."""
-    if command == "update":
-        _manual(box, box.c[0])
-    _pin(box, box.c[1])
-    real, reads = manual_pin.target, []
+@pytest.mark.parametrize("command", ["install", "update", "update beside the binary"])
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_pin_saved_while_the_plan_is_read_is_not_confirmed_unseen(bin_box, capsys, monkeypatch, command, at):
+    """The other window saves after the `at`-th time that the plan reads a target: refused, and nothing on the box is changed."""
+    box, verb, cid = bin_box, command.split()[0], "br" if "binary" in command else "app"
+    if cid == "br":
+        box.on_binary()
+    elif verb == "update":
+        assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    box.pins(**{cid: 1})
+    before, real, reads = box.now(), manual_pin.target, []
 
     def target(*a):
-        got = real(*a)
-        reads.append(got)
+        reads.append(real(*a))
         if len(reads) == at:
-            _pin(box, box.c[2])
-        return got
+            box.pins(**{cid: 2})
+        return reads[-1]
+
+    def answer(prompt):
+        assert len(reads) >= at and box.svc().config().pins == {cid: box.c[2]}         # saved while the plan was read
+        return True
     monkeypatch.setattr(manual_pin, "target", target)
-    monkeypatch.setattr(cli, "_confirm", lambda prompt: shown.append(capsys.readouterr().out) or True)
-    shown = []
-    rc, out = _run(box, capsys, command, "s", "--source", "manual")
-    if box.dest.exists() and box.head() != box.c[0]:
-        assert rc == 0 and f"your pin {box.head()[:9]}" in shown[0], shown
-    else:
-        assert rc != 0 and "nothing was changed" in out, out
+    monkeypatch.setattr(cli, "_confirm", answer)
+    rc, out = _run(box, capsys, verb, "s", "--source", "manual")
+    assert rc != 0 and "nothing was changed" in out and box.now() == before, out
 
 
 CHANGES = {"pin": lambda box: _pin(box, box.c[2]),
