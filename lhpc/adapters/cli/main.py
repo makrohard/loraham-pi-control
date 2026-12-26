@@ -384,6 +384,7 @@ def _network_status(svc) -> int:
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (
         f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
+        "not known: NetworkManager does not answer" if view["silent"] else
         f"on{named} · waiting: it starts when no network with Auto-join can be joined" if view["ap_auto"] else
         f"on{named}, but its Wi-Fi card is not there" if view["ap_gone"] else
         f"off{named}" if view["ap"] else

@@ -1254,6 +1254,34 @@ def test_look_now_does_not_say_that_the_access_point_is_off_when_nobody_knows(pc
     assert not res.ok and res.data == {"reason": "wifi-state-unread"}
 
 
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+@pytest.mark.parametrize("mute, knows", [({"active"}, False), ({"devices"}, True), ({"active", "devices", "profiles", "profile"}, False)],
+                         ids=["what is on", "the cards", "nothing"])
+def test_a_state_that_networkmanager_does_not_tell_is_not_called_off(pc, web, cli, home, mute, knows):
+    """The access point runs. "Off, not set up yet" would send its user to set it up again."""
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    for nm.mute, says in ((mute, knows), (set(), True)):
+        svc._net_cap_cache = None
+        _fresh(svc)
+        [line] = [x for x in cli.run()[1].splitlines() if "Access point:" in x]
+        page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
+        assert ("on · name shack-pc" in line, "not known: NetworkManager does not answer" in line) == (says, not says)
+        assert ("Not known: NetworkManager does not answer" in page.by_id("network-ap").text) is not says
+        assert ("AP running" if says else "AP not known") in page.by_id("controller-network").text
+
+
+@pytest.mark.parametrize("gone, says", [(CARD, "no Wi-Fi card was found"), ("nmcli", "NetworkManager does not manage the Wi-Fi card")])
+def test_without_a_wifi_card_or_networkmanager_the_answer_is_not_that_it_does_not_answer(pc, cli, gone, says):
+    svc, nm, _ = pc
+    nm.mute, files = {"active", "devices", "profiles", "profile"}, svc._system.fs
+    if gone == CARD:
+        files.dirs["/sys/class/net"].remove(CARD)
+    else:
+        del files.files["/usr/bin/nmcli"]
+    assert f"Access point: not possible: {says}" in cli.run()[1]
+
+
 @pytest.mark.parametrize("mute, on, nmcli, warns", [
     ("active", "a cable", True, False), ("active", HOME, True, True), ("devices", HOME, True, True), ("profiles", HOME, True, True),
     ("details", HOME, True, True), ("active", "", True, False), ("active", HOME, False, False), ("", HOME, True, False)],

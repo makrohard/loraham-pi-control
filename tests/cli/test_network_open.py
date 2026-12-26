@@ -32,7 +32,7 @@ def box(tmp_path, monkeypatch, capsys):
                 self.apply()
 
         def at(self, *devices):
-            view = {"ap": "", "mode": "client", "active": {}, "ap_ssid": "", "ap_auto": False, "ap_gone": False, "can": "yes", "pending": {}, "outcome": {},
+            view = {"ap": "", "mode": "client", "active": {}, "ap_ssid": "", "ap_auto": False, "ap_gone": False, "silent": False, "can": "yes", "pending": {}, "outcome": {},
                     "authorized": True, "devices": [{"kind": k, "device": d, "address": a, "network": n, "label": k, "link": "1"}
                                                     for k, d, a, n in devices]}
             monkeypatch.setattr(ControllerService, "network_view", lambda self: view)

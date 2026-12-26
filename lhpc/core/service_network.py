@@ -304,7 +304,7 @@ class NetworkOpsMixin:
     def network_view(self) -> dict:
         """Cached panel/dashboard state (GET-safe beyond the bounded cache refresh). `home`: the box has its own
         `lhpc-ap` profile; `ap`: the name of the one it has; `cuts`: the only connection an access point on `card`
-        would cut; `devices`, `card`, `can`: see `net_devices.read`. Without `read`, "off" can mean "not told"."""
+        would cut; `devices`, `card`, `can`: see `net_devices.read`. `silent`: "off" can mean "not told"."""
         now = time.monotonic()
         cached = getattr(self, "_net_view_cache", None)
         if cached is not None and now - cached[1] < self._NET_VIEW_TTL_S:
@@ -323,13 +323,13 @@ class NetworkOpsMixin:
         view |= {"ap_cidr": ap_network.effective(self), "ap_cidr_confirm": ap_network.AP_CIDR_CONFIRM,     # the panel's fields
                  "same_range": ap_network.same_range(self, view, view["card"])}
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
-        view["active"] = act
-        view["ap_ssid"] = ""
+        view["active"], view["ap_ssid"] = act, ""
         if name:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", ap_network._key(self)])
             view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
         conns = (told := net_devices.connections(self)) or []
         view["read"] = view["read"] and listed[0] == 0 and told is not None
+        view["silent"] = not view["read"] and self._nm_installed() and (view["home"] or view["can"] != "none")
         view["ap_auto"] = net_devices.ap_starts(self, conns)
         view["ap_gone"] = bool(net_devices.ap_profile(self, conns).get("autoconnect")) and not view["ap_auto"]
         stored = [c for c in conns if c["type"].startswith("802-11-wireless")

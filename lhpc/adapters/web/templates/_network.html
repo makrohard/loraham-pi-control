@@ -51,6 +51,7 @@
     {% elif wifi_on %}<span class="pill pill-ok">{{ wifi_on.network or wifi_on.label }}</span>
     {% elif nv.mode != 'ap' %}<span class="pill pill-warn">offline</span>{% endif %}
     {% if nv.mode == 'ap' %}<span class="pill pill-ok">AP running</span>
+    {% elif nv.silent %}<span class="pill pill-warn">AP not known</span>
     {% elif nv.can == 'none' and not nv.home %}<span class="pill pill-off">no Wi-Fi</span>
     {% else %}<span class="pill pill-off">{{ 'AP on, waiting' if nv.ap and nv.ap_auto else 'AP on, no card' if nv.ap_gone else 'AP off' }}</span>{% endif %}
     {% if needs_right and not nv.authorized %}<span class="pill pill-warn">not authorized</span>{% endif %}
@@ -144,7 +145,9 @@
     {% set waits_for = nv.looks|default([]) %}
     <section class="cfgsec" id="network-ap">
       <h3>Access point</h3>
-      {% if nv.home %}
+      {% if nv.silent and nv.mode != 'ap' %}
+        <p>Not known: NetworkManager does not answer. Until it does, what stands here about Wi-Fi can be wrong too.</p>
+      {% elif nv.home %}
         {{ ap_switch(ap_is_on, waits_for) }}
       {% elif nv.can == 'none' %}
         <p>Not possible without a Wi-Fi card.<br>
