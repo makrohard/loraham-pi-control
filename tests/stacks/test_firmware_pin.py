@@ -5,7 +5,7 @@ import pytest
 from seams import readable_heads
 
 from lhpc.core import binary_receipt as binary_receipt_mod
-from lhpc.core import source_registry
+from lhpc.core import firmware_pin, source_registry, update_plan
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
@@ -124,3 +124,29 @@ def test_values_edited_by_hand_that_are_no_commit_and_no_address_are_not_used(bo
     box.lane("manual")
     box.save(pin="dev", remote="--upload-pack=x")
     assert box.svc.stacks() == manifest
+
+
+def test_an_update_of_the_node_alone_is_confirmed_for_the_firmware_too(box):
+    """The node's build fetches it: its pin and its address are part of the plan."""
+    parts = [(box.svc.stack("meshcom"), box.node())]
+
+    def plan(lane):
+        sel = {box.node().source.path: lane}
+        return update_plan.pins(box.svc, box.svc.config(), parts, sel, ()), update_plan.details(box.svc, parts, sel, {}, {}, {})[1:]
+    box.lane("manual")
+    box.save(pin=PIN)
+    first, lines = plan("manual")
+    assert len(lines) == 1 and lines[0].startswith("  meshcom-firmware: ") and PIN[:9] in lines[0] and box.manifest[0] in lines[0]
+    box.save(pin=LATER)
+    second, _ = plan("manual")
+    box.save(pin=LATER, remote=FORK)
+    third, lines = plan("manual")
+    assert len({first, second, third}) == 3 and FORK in lines[0]
+    assert plan("pinned")[1] == []                                              # another lane has no pin to confirm
+
+
+def test_the_firmware_updated_with_its_node_is_in_the_plan_once(box):
+    box.lane("manual")
+    firmware = box.svc.stack("meshcom").component("meshcom-firmware")
+    assert firmware_pin.with_node(box.svc, [box.node()]) == [firmware]
+    assert firmware_pin.with_node(box.svc, [box.node(), firmware]) == firmware_pin.with_node(box.svc, [firmware]) == []

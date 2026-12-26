@@ -31,6 +31,13 @@ def in_effect(svc, base: tuple) -> tuple[str, str]:
     return "" if pin == source.pin_commit else pin, "" if same else remote
 
 
+def with_node(svc, parts) -> list:
+    """The firmware, when the node is updated without it: the node's build fetches it, so its commit is confirmed too."""
+    ids = {c.id for c in parts}
+    return [c for st in svc.stacks() if st.id == STACK for c in st.components
+            if c.id == FIRMWARE and NODE in ids and FIRMWARE not in ids]
+
+
 def stacks_of(svc, base: tuple) -> tuple:
     """`base` with the firmware's pin and address in effect in the node's build. One request reads them once."""
     pin, remote = svc._request_memo(("firmware-pin",), lambda: in_effect(svc, base))

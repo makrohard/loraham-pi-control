@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from . import manual_pin, source_fs, stable_lane, stackupdates, version_pin
+from . import (
+    firmware_pin,
+    manual_pin,
+    source_fs,
+    stable_lane,
+    stackupdates,
+    version_pin,
+)
 from .service_base import ActionResult
 
 
@@ -25,6 +32,8 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
             out.append(f"  {c.id}: {words}{_pin_move(svc, c, rec, commit, label, remote)}{version_pin.on_manual(svc, c)}")
         else:
             out.append(f"  {c.id}: {words}this update fetches the {sel[path]} version from {remote or 'local checkout'}")
+    for c in firmware_pin.with_node(svc, [c for _, c in items if sel[c.source.path] == "manual"]):
+        out.append(f"  {c.id}: {manual_pin.target(svc.config(), svc.stacks(), c)[1]} from {svc._effective_remote(c)}, fetched by the build")
     return out
 
 
@@ -32,8 +41,9 @@ def pins(svc, config, items, sel: dict, numbers) -> str:
     """What an update of `items` on the lanes `sel`, with `numbers` (`version_pin.app_moves`), is confirmed for
     (`manual_pin.confirmation`). The dry run takes `config` before it reads what it shows: a pin saved in between is then
     refused, never confirmed unseen."""
+    parts = [c for _, c in items if sel[c.source.path] == "manual"]
     return manual_pin.confirmation(config, svc.stacks(), [
-        *(c for _, c in items if sel[c.source.path] == "manual"), *version_pin.confirmed(svc, numbers)])
+        *parts, *firmware_pin.with_node(svc, parts), *version_pin.confirmed(svc, numbers)])
 
 
 def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
