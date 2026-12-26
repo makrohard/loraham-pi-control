@@ -118,6 +118,12 @@ class _Pc:
             self.profiles[uuid].update(was)
         self.kept, self.ended = {}, set()
 
+    def _by_itself(self, card, but=""):
+        """What NetworkManager starts on a card that is free: of those with Auto-join, the access point too, the first in rank."""
+        elsewhere = {u for c, u in self.where.items() if c != card}
+        return max((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
+                    and u not in elsewhere | self.ended | {but}), key=self._rank, default="")
+
     def _rank(self, uuid):
         return int(self.profiles[uuid].get("connection.autoconnect-priority", "0"))
 
@@ -188,10 +194,8 @@ class _Pc:
                 if how in ("hangs", "later"):            # no address, and nothing else starts meanwhile; or joined after the try
                     self.where[card] = uuid
                     return 4, ""
-                if how == "fails":                       # NetworkManager starts what connects automatically, on this card
-                    elsewhere = {u for c, u in self.where.items() if c != card}
-                    self.where[card] = max((u for u, p in self.profiles.items() if p["connection.autoconnect"] == "yes"
-                                            and u not in elsewhere | self.ended | {uuid}), key=self._rank, default="")
+                if how == "fails":
+                    self.where[card] = self._by_itself(card, but=uuid)
                     return 4, ""
                 self.where = {c: "" if u == uuid else u for c, u in self.where.items()} | {card: uuid}
                 self.address = how != "no address"
@@ -210,9 +214,8 @@ class _Pc:
                 self.ended.add(uuid)
                 if uuid == self.where.get(STICK):
                     self.where[STICK] = ""
-                elif uuid == self.on:                    # NetworkManager joins the usual Wi-Fi by itself
-                    usual = self.profiles.get(HOME, {}).get("connection.autoconnect") == "yes" and HOME not in self.ended
-                    self.on, self.address = HOME if usual else "", True
+                elif uuid == self.on:
+                    self.on, self.address = self._by_itself(CARD), True
                 return 0, ""
             case ["-t", "-f", "SSID,SIGNAL,SECURITY", *_]:
                 return 0, "shack-pc:90:WPA2\n" + ("" if self.on == HOTSPOT else "Club:70:WPA2\n")
@@ -757,6 +760,7 @@ def _with_a_cable_of_its_name(nm):
         rc, out = answer(args)
         return rc, re.sub(rf"^({CLUB}:lhpc-hotspot:)802-11-wireless", r"\g<1>802-3-ethernet", out, flags=re.M) if args[-2:] == ["connection", "show"] else out
     nm._answer = wired
+    nm.ended.add(CLUB)                                      # it never starts on the Wi-Fi card
     return dict(nm.profiles[CLUB])
 
 
@@ -2371,7 +2375,7 @@ def test_a_join_on_a_pc_is_kept_only_when_it_worked(pc, monkeypatch, fault):
     assert nm.profiles[HOTSPOT]["connection.autoconnect"] == "no"          # it would start before the helper has the password
     out = _helper(svc)
     assert out["ok"] is not bool(fault) and "own AP" not in out.get("error", "")
-    assert fault != "fails" or "goes back to a Wi-Fi it knows" in out["error"]
+    assert not fault or out["error"].endswith("; the box is back on HomeWiFi")
     assert [p["connection.autoconnect"] for u, p in nm.profiles.items() if u != HOME] == ([] if fault else ["yes"])
     assert nm.profiles[HOME]["connection.autoconnect"] == "yes" and PSK not in json.dumps(nm.calls)
 
@@ -2453,9 +2457,11 @@ def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, consol
     assert all(x in text for x in says) and not any(x in text for x in never), text
 
 
+@pytest.mark.parametrize("was_on", [HOME, ""], ids=["from HomeWiFi", "from nothing"])
 @pytest.mark.parametrize("fault", ["fails", "later", "no address"])
-def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fault):
+def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fault, was_on):
     svc, nm, _ = pc
+    nm.on = was_on
     monkeypatch.setattr(service_network, "time", ap_network.time)
     nm.ups = [fault]
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
@@ -2466,15 +2472,17 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
 
 
 @pytest.mark.parametrize("case, does, says", [
-    ("no address", "down", ap_switch.BACK), ("cannot end it", "down", "the box could not leave that network"),
-    ("a new one", "delete", ap_switch.BACK), ("not told", "down", ap_switch.BACK), ("no way back", "down", "; the box is back on lhpc-ap"), ("on another by then", "", ""),
+    ("no address", "", "; the box is back on its access point"), ("it does not come", "down", f"; its access point could not be started again — {ap_switch.BACK}"),
+    ("cannot end it", "down", "; its access point could not be started again — the box could not leave that network"),
+    ("a new one", "delete", "; the box is back on its access point"), ("not told", "", "; the box is back on its access point"), ("off by now", "", "; the box is back on its access point"),
+    ("on another by then", "", "; the box is back on its access point"),
     ("at the last moment", "", None), ("while it is asked", "", None), ("after another one", "", None)])
 def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
     """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
     svc, nm, _ = pc
     _home_box(nm)
     nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
-    nm.profiles[HOTSPOT][AUTO] = "no" if case == "no way back" else "yes"
+    nm.profiles[HOTSPOT][AUTO] = "no" if case == "off by now" else "yes"
     _fresh(svc)
     assert svc.network_connect(uuid=CLUB, apply=True).ok
     if case == "a new one":
@@ -2485,7 +2493,9 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     nm.ups, late = ["no address"], clock.monotonic() + svc.NET_HELPER_BUDGET_S
 
     def run(argv, timeout=None, **kw):
-        if argv[1:3] == ["-g", "IP4.ADDRESS"] and not nm.did("down"):
+        if case in ("it does not come", "cannot end it") and argv[1:4] == ["connection", "up", HOTSPOT]:
+            return nm._res(4, "")
+        if argv[1:3] == ["-g", "IP4.ADDRESS"] and len(nm.did("up")) == 1 and not nm.did("down"):
             if case == "not told":
                 return nm._res(8, "")
             nm.address = case == "after another one" or case in ("at the last moment", "while it is asked") and clock.monotonic() >= late
@@ -2499,9 +2509,9 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     svc._system.runner.run = run
     out = _helper(svc)
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
-    assert (nm.on == CLUB) is (case not in ("no address", "a new one", "not told", "no way back", "on another by then")) and out["ok"] is (says is None)
+    assert nm.on == (CLUB if case == "cannot end it" or says is None else HOTSPOT) and out["ok"] is (says is None)
     if says is not None:
-        assert out["error"] == "no IP address received in time" + (says if says[:1] in ("", ";") else f" — {says}")
+        assert out["error"] == f"no IP address received in time{says}"
 
 
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IP address"), ("later", "")],
@@ -2532,7 +2542,7 @@ def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault
     ("no", ["no address", "ok"], HOME, "; the box is back on HomeWiFi"),
     ("no", ["fails", "ok"], HOME, "; the box is back on HomeWiFi"), ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"),
     ("no", ["fails", "no address"], HOME, "; HomeWiFi could not be joined again"),
-    ("yes", ["fails"], HOME, ""), ("no, but Club", ["fails"], CLUB, "")],
+    ("yes", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no, but Club", ["fails", "ok"], HOME, "; the box is back on HomeWiFi")],
     ids=["no address", "no Auto-join", "it is gone", "it gives no address", "Auto-join", "another one has Auto-join"])
 def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_wifi(pc, made, auto, ups, on, says):
     """NetworkManager ends the Wi-Fi for the start, and joins it again by itself only with Auto-join."""
@@ -2546,8 +2556,8 @@ def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_w
     _fresh(svc)
     assert (_on(svc) if made else svc.network_ap_now(apply=True, allow_console=False)).ok
     out = _helper(svc)
-    assert not out["ok"] and nm.on == on and len([c for c in nm.did("up") if HOME in c]) == bool(says)
-    assert out["error"].endswith(says) and ("HomeWiFi" in out["error"]) is bool(says)
+    assert not out["ok"] and nm.on == on and len([c for c in nm.did("up") if HOME in c]) == (auto == "no")
+    assert out["error"].endswith(says)
 
 
 def test_a_failed_start_of_the_boxs_own_access_point_after_off_goes_back_to_the_wifi(pc):
@@ -2564,19 +2574,21 @@ def test_a_failed_start_of_the_boxs_own_access_point_after_off_goes_back_to_the_
     assert nm.profiles[HOTSPOT][AUTO] == "yes", "the box's own access point starts again after a restart"
 
 
-@pytest.mark.parametrize("came_from, says", [(HOTSPOT, "back on 10.42.0.1/24"), (HOME, "; the box is back on HomeWiFi")])
-def test_a_failed_start_on_a_new_subnet_goes_back_to_what_the_box_was_on(pc, monkeypatch, came_from, says):
+@pytest.mark.parametrize("came_from, ups, on, says", [
+    (HOTSPOT, ["fails", "ok"], HOTSPOT, "back on 10.42.0.1/24"), (HOME, ["fails", "ok"], HOME, "; the box is back on HomeWiFi"),
+    (HOME, ["fails", "fails"], HOTSPOT, "; HomeWiFi could not be joined again")], ids=["the access point", "HomeWiFi", "that fails too"])
+def test_a_failed_start_on_a_new_subnet_goes_back_to_what_the_box_was_on(pc, monkeypatch, came_from, ups, on, says):
     """Not to the access point on its old subnet, for which the firewall has no rules any more, when the box was on a Wi-Fi."""
     svc, nm, _ = pc
     _home_box(nm)
-    nm.on, nm.ups = came_from, ["fails", "ok"]
+    nm.on, nm.ups = came_from, list(ups)
     config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
     monkeypatch.setattr(ap_network, "firewall_refusal", lambda svc: None)
     monkeypatch.setattr(ap_network, "console_refusal", lambda svc, change="": None)
     _fresh(svc)
     assert svc.network_ap_now(apply=True).ok
     out = _helper(svc)
-    assert not out["ok"] and nm.on == came_from and out["error"].endswith(says) and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
+    assert not out["ok"] and nm.on == on and out["error"].endswith(says) and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
 
 
 @pytest.mark.parametrize("question", [0, 1], ids=["which Wi-Fi is on", "what is on its card"])
@@ -2596,25 +2608,27 @@ def test_nothing_is_started_while_networkmanager_does_not_say_what_the_start_wou
     assert nm.on == HOME and nm.did("up") == [] and (HOTSPOT in nm.profiles) is not made
 
 
+@pytest.mark.parametrize("waits", [False, True], ids=["", "the access point waits"])
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
 @pytest.mark.parametrize("auto, ups, on, says", [
     ("no", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no", ["no address"], HOME, "; the box is back on HomeWiFi"),
-    ("no", ["no address", "it ends by itself"], HOME, "; the box is back on HomeWiFi"),
-    ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"), ("yes", ["fails"], HOME, "joins by itself, if one is in range")],
-    ids=["no Auto-join", "no address", "no address, and it ends", "it is gone", "Auto-join"])
-def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, monkeypatch, stored, auto, ups, on, says):
-    """NetworkManager joins that one again by itself only with Auto-join."""
+    ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again — "), ("no", ["no address", "fails"], "", "; HomeWiFi could not be joined again — "),
+    ("yes", ["fails"], HOME, "; the box is back on HomeWiFi")],
+    ids=["no Auto-join", "no address", "it is gone", "no address, and it is gone", "Auto-join"])
+def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, monkeypatch, stored, auto, ups, on, says, waits):
+    """NetworkManager joins that one again by itself only with Auto-join, and an access point that is switched on before it."""
     svc, nm, _ = pc
+    if waits:
+        _made(svc, nm)
+        nm.on, on, says = HOME, on or HOTSPOT, says + ap_switch.BACK * says.endswith("— ")
     monkeypatch.setattr(service_network, "time", ap_network.time)
-    nm.profiles[HOME][AUTO], nm.ups, nm.lingers, answer = auto, [u for u in ups if u != "it ends by itself"], True, nm._answer
-    if "it ends by itself" in ups:                          # right before LHPC ends it: nmcli finds nothing to end
-        monkeypatch.setattr(nm, "_answer", lambda args: answer(args) if args[:2] != ["connection", "down"] else (setattr(nm, "on", ""), (10, ""))[1])
+    nm.profiles[HOME][AUTO], nm.ups, nm.lingers = auto, list(ups), True
     if stored:
         nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
     _fresh(svc)
     assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), apply=True).ok
     out = _helper(svc)
-    assert not out["ok"] and nm.on == on and out["error"].endswith(says) and nm.profiles[HOME][AUTO] == auto
+    assert not out["ok"] and nm.on == on and out["error"].endswith(says + ap_switch.KNOWN * says.endswith("— ")) and nm.profiles[HOME][AUTO] == auto
 
 
 def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypatch):
@@ -2623,7 +2637,11 @@ def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypa
     monkeypatch.setattr(service_network, "time", ap_network.time)
     nm.ups = ["no address"]
     assert svc.network_connect(uuid=HOME, apply=True).ok
-    assert _helper(svc)["error"] == "no IP address received in time" and nm.on == HOME and nm.did("down") == []
+    assert _helper(svc)["error"] == "no IP address received in time" and nm.on == HOME and nm.did("down") == [] and len(nm.did("up")) == 1
+
+
+def _breaks_off(*_a, **_kw):
+    raise RuntimeError("nginx said no")
 
 
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
@@ -2631,14 +2649,17 @@ def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypa
     ("the access point", "yes", "10.42.0.0/24", True), ("the access point", "fails", "10.42.0.0/24", False),
     ("the access point", "refused", "10.42.0.0/24", False), ("the access point", "fails", "192.168.0.0/16", True),
     ("HomeWiFi", "yes", "10.42.0.0/24", True), ("HomeWiFi", "fails", "10.42.0.0/24", False), ("HomeWiFi", "refused", "10.42.0.0/24", False),
-    ("HomeWiFi", "waits", "10.42.0.0/24", False), ("HomeWiFi", "an install runs", "10.42.0.0/24", False), ("nothing", "fails", "10.42.0.0/24", True)])
+    ("HomeWiFi", "waits", "10.42.0.0/24", False), ("HomeWiFi", "an install runs", "10.42.0.0/24", False), ("nothing", "fails", "10.42.0.0/24", True),
+    ("nothing, the access point waits", "fails", "10.42.0.0/24", False), ("HomeWiFi, the access point waits", "yes", "10.42.0.0/24", True), ("HomeWiFi, the access point waits", "fails", "10.42.0.0/24", False),
+    ("HomeWiFi", "breaks off", "10.42.0.0/24", False), ("HomeWiFi, the access point waits", "breaks off", "10.42.0.0/24", False),
+    ("the access point", "breaks off", "10.42.0.0/24", False)])
 def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, came_from, opens, before, stays, stored):
     """Else a box without a screen would be on a network where nobody can open LHPC, and join it again after each restart."""
     svc, nm, _ = pc
-    if came_from == "the access point":
+    if "access point" in came_from:
         _made(svc, nm)
-    else:
-        nm.profiles[HOME][AUTO], nm.on = "no", HOME if came_from == "HomeWiFi" else ""       # only LHPC joins it again
+    if came_from != "the access point":
+        nm.profiles[HOME][AUTO], nm.on = "no", HOME if "HomeWiFi" in came_from else ""       # only LHPC joins it again
     nginx_fixture.console_open(svc, before)
     if stored:
         nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
@@ -2650,12 +2671,131 @@ def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, came
     if opens in ("refused", "an install runs"):             # the install began after the join's own look at the lock
         monkeypatch.setattr(open_network, "let_in", lambda *_a: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or (
             "refused" if opens == "refused" else "error", no))
+    if opens == "breaks off":                               # after the Apply worked
+        monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or ActionResult(True, "applied"))
+        monkeypatch.setattr(open_network, "firewall_lets_in", _breaks_off)
     out = _helper(svc)
     [(joined, auto)] = seen
     assert auto == "no", "a power cut before LHPC is open there: the box does not join it by itself"
     assert (out["ok"], nm.on == joined) == (stays, stays) and nm.profiles.get(joined, {}).get(AUTO) == ("yes" if stays else "no" if stored else None)
-    assert stays or (no in out["error"] and out["error"].endswith(ap_switch.BACK if came_from == "the access point" else "back on HomeWiFi"))
-    assert stays or came_from != "HomeWiFi" or nm.on == HOME
+    says = {"the access point": "; the box is back on its access point", "nothing, the access point waits": f" — {ap_switch.BACK}"}
+    assert stays or (no in out["error"] and out["error"].endswith(says.get(came_from, "; the box is back on HomeWiFi")))
+    assert stays or nm.on == (HOTSPOT if came_from in says else HOME)
+
+
+@pytest.mark.parametrize("ups, waits, on, says", [
+    (["ok"], False, HOME, "; the box is back on HomeWiFi"),
+    (["ok", "fails"], True, CLUB, "; HomeWiFi could not be joined again — the box could not leave that network"),
+    (["ok", "fails"], False, CLUB, "; HomeWiFi could not be joined again — the box stays on that network")],
+    ids=["HomeWiFi takes the card", "HomeWiFi is gone", "HomeWiFi is gone, no access point"])
+def test_a_network_that_does_not_end_does_not_keep_the_box_when_lhpc_is_not_open_there(pc, monkeypatch, ups, waits, on, says):
+    svc, nm, _ = pc
+    if waits:
+        _made(svc, nm)
+        nm.on = HOME
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = "no", {"connection.id": "Club", AUTO: "no"}
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(uuid=CLUB, allow_console=True, apply=True).ok
+    real, nm.ups = nm._answer, list(ups)
+
+    def answer(args):
+        if args[:3] == ["connection", "up", HOME] and nm.ups == ["fails"]:              # it is out of range, Club stays on the card
+            return 4, ""
+        return (4, "") if args[:2] == ["connection", "down"] else real(args)
+    monkeypatch.setattr(nm, "_answer", answer)
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == on and "nginx said no" in out["error"] and out["error"].endswith(says)
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["at once", "a moment later"])
+@pytest.mark.parametrize("waits", [True, False], ids=["the access point waits", "no access point"])
+def test_a_network_that_starts_by_itself_does_not_come_back_before_the_access_point(pc, monkeypatch, waits, late):
+    """LHPC is not open in Club, and HomeWiFi is gone: NetworkManager chooses then, `late` not in the same instant, and Club has
+    Auto-join. Without an access point the box stays there: ended by hand, Club would not start again before a restart."""
+    svc, nm, _ = pc
+    if waits:
+        _made(svc, nm)
+        nm.on = HOME
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = "no", {"connection.id": "Club", AUTO: "yes"}
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(uuid=CLUB, allow_console=True, apply=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    real, asked = nm._answer, []
+
+    def answer(args):
+        if args[:3] == ["connection", "up", HOME]:
+            nm.on = "" if late else nm._by_itself(CARD)
+            return 4, ""
+        if late and not nm.on and args[-1] == "--active":
+            asked.append(1)
+            nm.on = nm._by_itself(CARD) if len(asked) > 1 else ""
+        return real(args)
+    monkeypatch.setattr(nm, "_answer", answer)
+    out = _helper(svc)
+    nm.on = nm.on or nm._by_itself(CARD)                    # what comes after the helper has ended
+    assert not out["ok"] and "HomeWiFi could not be joined again" in out["error"] and nm.on == (HOTSPOT if waits else CLUB)
+
+
+@pytest.mark.parametrize("case, waits, on, says", [
+    ("silent", True, "the access point", ap_switch.BACK), ("silent", False, "Club", "the box stays on that network"),
+    ("another network comes", False, "Other", ap_switch.KNOWN)])
+def test_a_way_back_that_does_not_work_is_not_called_one(pc, monkeypatch, case, waits, on, says):
+    """NetworkManager does not say what is on by then: the network is ended all the same for an access point that waits. Or
+    another network is on the card instead of HomeWiFi."""
+    svc, nm, _ = pc
+    other = "44444444-4444-4444-8444-444444444444"
+    if waits:
+        _made(svc, nm)
+        nm.on = HOME
+    nm.profiles[HOME][AUTO], nm.profiles[CLUB] = "no", {"connection.id": "Club", AUTO: "no"}
+    nm.profiles[other] = {"connection.id": "Other", AUTO: "no"}
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(uuid=CLUB, allow_console=True, apply=True).ok
+    real = nm._answer
+
+    def answer(args):
+        if args[:3] != ["connection", "up", HOME]:
+            return real(args)
+        if case == "silent":
+            nm.mute.add("active")
+            return 4, ""
+        nm.on, nm.address = other, True
+        return 0, ""
+    monkeypatch.setattr(nm, "_answer", answer)
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    out = _helper(svc)
+    assert not out["ok"] and out["error"].endswith(f"; HomeWiFi could not be joined again — {says}")
+    assert nm.on == {"the access point": HOTSPOT, "Club": CLUB, "Other": other}[on]
+
+
+def test_a_failed_second_join_does_not_end_the_network_while_networkmanager_is_silent(pc, monkeypatch):
+    """The box can be on it again, as before the join: an access point that waits does not count then."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on = HOME
+    _fresh(svc)
+    assert svc.network_connect(uuid=HOME, apply=True).ok
+    real = nm._answer
+    monkeypatch.setattr(nm, "_answer", lambda args: (nm.mute.add("active"), (4, ""))[1] if args[:2] == ["connection", "up"] else real(args))
+    out = _helper(svc)
+    assert not out["ok"] and out["error"].startswith("activation failed") and nm.on == HOME and nm.did("down") == []
+
+
+def test_a_second_join_of_the_network_the_box_is_on_keeps_it_there_when_lhpc_cannot_be_opened(pc, monkeypatch):
+    """It was there before, so nothing is lost; the access point that waits would cut it off."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[HOME][AUTO], nm.on = "no", HOME
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(uuid=HOME, allow_console=True, apply=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    out = _helper(svc)
+    assert out["ok"] and nm.on == HOME and "nginx said no" in out["console_detail"] and nm.did("down") == []
 
 
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
@@ -2677,6 +2817,7 @@ def test_nothing_is_joined_while_networkmanager_does_not_say_what_the_join_would
 @pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
 @pytest.mark.parametrize("came_from, opens, before, stays", [
     ("HomeWiFi", "yes", "192.168.1.0/24", True), ("HomeWiFi", "fails", "192.168.1.0/24", False), ("HomeWiFi", "waits", "192.168.1.0/24", False),
+    ("HomeWiFi", "breaks off", "192.168.1.0/24", False),
     ("HomeWiFi", "fails", "10.42.0.0/24", True), ("nothing", "fails", "192.168.1.0/24", True)])
 def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(pc, monkeypatch, made, came_from, opens, before, stays):
     svc, nm, _ = pc
@@ -2689,7 +2830,9 @@ def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(
     assert (_on(svc, allow_console=True) if made else svc.network_ap_now(apply=True, allow_console=True)).ok
     seen = []
     monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append(nm.profiles[HOTSPOT][AUTO]) or ActionResult(
-        opens == "yes", "nginx said no", next_commands=["sudo bash firewall-apply.sh"] if opens == "waits" else []))
+        opens in ("yes", "breaks off"), "nginx said no", next_commands=["sudo bash firewall-apply.sh"] if opens == "waits" else []))
+    if opens == "breaks off":
+        monkeypatch.setattr(open_network, "firewall_lets_in", _breaks_off)
     out = _helper(svc)
     assert seen == ["no"], "a power cut before LHPC is open to it: the box is on its Wi-Fi again"
     assert (out["ok"], nm.on) == ((True, HOTSPOT) if stays else (False, HOME))
@@ -3075,7 +3218,9 @@ def test_a_scan_on_a_pc_leaves_out_its_own_access_point(pc):
     svc, nm, _ = pc
     _made(svc, nm)
     assert "limited while this box runs its own AP" in svc.network_scan().summary
-    nm.on = HOME
+    nm.may_scan = "auth"
+    assert "How to fix" in svc.network_scan().summary, "the box may not scan, also when it is back on a network"
+    nm.on, nm.may_scan = HOME, "yes"
     assert svc.network_scan().ok and [r["ssid"] for r in svc.network_view()["scan"]] == ["Club"]
 
 
@@ -3266,7 +3411,10 @@ def test_a_join_on_the_other_card_does_not_speak_of_the_access_point_coming_back
     _home_box(nm)
     if not home:
         nm.profiles[HOTSPOT]["connection.id"] = "lhpc-hotspot"
-    assert "own access point is not touched" in "\n".join(svc.network_connect(uuid=HOME).details)
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
+    for nm.where[STICK] in (CLUB, ""):
+        _fresh(svc)
+        assert "  [fails] the box's own access point is not touched" in svc.network_connect(uuid=HOME, card=STICK).details
     nm.ups = ["fails"]
     assert svc.network_connect(uuid=HOME, allow_console=False, apply=True).ok
     assert "own access point is not touched" in _helper(svc)["error"] and nm.where == {CARD: HOTSPOT, STICK: ""}
@@ -3384,12 +3532,16 @@ def test_a_join_that_fails_promises_a_known_network_before_the_own_access_point(
     svc, nm, _ = pc
     _home_box(nm) if home else _made(svc, nm)
     nm.profiles[HOME][AUTO], nm.on = "yes", on
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
     _fresh(svc)
     asked = "\n".join(svc.network_connect(ssid="Club").details)
-    nm.ups = ["fails"]
-    assert svc.network_connect(uuid=HOME, apply=True).ok
-    for text in (asked, _helper(svc)["error"]):
-        assert "on a network it joins by itself, or as its own AP when none is in range" in text
+    to = "'HomeWiFi'" if on == HOME else "its AP" if home else "its access point"
+    assert f"the box goes back to {to}; if that fails, {ap_switch.BACK}" in asked
+    nm.ups = ["fails", "fails"]
+    if on == HOME:
+        nm.profiles[HOME][AUTO] = "no"
+    assert svc.network_connect(uuid=CLUB, apply=True).ok
+    assert _helper(svc)["error"].endswith(f"could not be {'joined' if on == HOME else 'started'} again — {ap_switch.BACK}")
 
 
 @pytest.mark.parametrize("auto, cable, warns", [("no", "", True), ("yes", "", False), ("no", "192.168.7.2/24", False)],

@@ -927,6 +927,17 @@ def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, f
     assert [c[c.index("ifname") + 1] for c in nm.calls if "up" in c] == ["wlp2s0", "wlp2s0"]         # there and back
 
 
+@pytest.mark.parametrize("profile", ["10.42.0.1/24", ""], ids=["client", "no-address-named"])
+@pytest.mark.parametrize("fault", ["fails", "no address", "old address"])
+def test_a_failed_ap_start_leaves_it_off_with_its_old_address_when_it_did_not_run(tmp_path, monkeypatch, fault, profile):
+    svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on="", addr=profile, ups=[fault], card="wlp2s0")
+    assert svc.network_ap_now(apply=True).ok
+    monkeypatch.setattr(ap_network, "firewall_refusal", lambda svc: None)
+    out = _helper(svc)
+    assert not out["ok"] and out["error"].startswith("the access point did not start") and nm.addr == "10.42.0.1/24"
+    assert [c[c.index("ifname") + 1] for c in nm.calls if "up" in c] == ["wlp2s0"]                   # not once more on the old one
+
+
 def test_a_failed_restart_on_the_same_subnet_says_only_why(tmp_path, monkeypatch):
     svc, _, _, _ = _changed_box(tmp_path, monkeypatch, on="10.43.0.1/24", addr="10.43.0.1/24", ups=["fails"])
     assert svc.network_ap_now(apply=True).ok

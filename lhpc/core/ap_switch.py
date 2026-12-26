@@ -259,32 +259,43 @@ def way_back(svc, card: str) -> str:
     return BACK if not (card and own) or card == own else "the box's own access point is not touched"
 
 
-def _goes_back(uuid: str, back: str, was: dict) -> bool:
-    """Whether the box has something to go back to after a join of `uuid`: its access point (`back`: `way_back`), else `was`,
-    the Wi-Fi that the join ended (`uuid` itself when it was joined once more)."""
-    return back == BACK or was.get("uuid", uuid) != uuid
+def _goes_back(svc, uuid: str, card: str, was: dict) -> bool:
+    """Whether the box has something to go back to after a join of `uuid` on `card`: `was`, what the join ended (`uuid` itself
+    when it was joined once more: then it stays), else its access point."""
+    return was["uuid"] != uuid if was else way_back(svc, card) == BACK
 
 
-def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None = None) -> str:
-    """After a join of `uuid` that failed: the profile that the join `made` is removed. A stored one that is connected
-    (`act`: what is on the card) is ended when the box has something to go back to (`_goes_back`), else it stays: it can stay
-    with IPv6 alone, and LHPC opens to IPv4 networks only. NetworkManager joins `was` again by itself only with Auto-join.
-    What to add to the join's message."""
-    if act and not made and (not _goes_back(uuid, back, was) or act.get("uuid") != uuid):
-        return ""
-    if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0 \
-            and svc._nm_active(only=act["device"]).get("uuid") == uuid:                 # it can have ended by itself
-        return " — the box could not leave that network"
-    left = svc._net_drop_made(uuid) if made else ""
-    return (ap_network.join_again(svc, uuid, was) or f" — {back or KNOWN}") + left
+def undo_join(svc, uuid: str, made: bool, card: str, was: dict) -> str:
+    """The one way back after a join of `uuid` on `card` that failed or does not count, whatever the reason. The box goes back to
+    `was`, what it was on, Wi-Fi or access point: `ap_network.join_again` takes the card for it, also from a network that does not
+    end. When that fails, or it was on nothing, only an access point that is switched on counts: `uuid` is ended for it, as
+    NetworkManager starts that one only on a free card. Without one the box stays in `uuid`, which would not start by itself any
+    more once it was ended. The profile that the join `made` is removed. What to add to the join's message."""
+    tried = ap_network.join_again(svc, uuid, was)
+    act = ap_network.active(svc, only=card)
+    left = svc._net_drop_made(uuid) if made else ""                     # it ends with its profile
+    if act and act["uuid"] == was.get("uuid"):
+        return tried + left
+    back = way_back(svc, card)
+    if not made:
+        waits = back == BACK and was.get("uuid") != uuid
+        if act == {} and waits:                                         # NetworkManager can choose `uuid` again, by its Auto-join
+            ap_fallback.settled_on(svc, card)
+            act = ap_network.active(svc, only=card)
+        if act is None or act.get("uuid") == uuid:                      # None: it may be on
+            if not waits:
+                return tried and f"{tried} — the box stays on that network"
+            if svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0 and svc._nm_active(only=card).get("uuid") == uuid:
+                return f"{tried} — the box could not leave that network"
+    return f"{tried} — {back or KNOWN}{left}"
 
 
-def end_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict, opened: bool, outcome: dict) -> int:
+def end_join(svc, uuid: str, made: bool, card: str, was: dict, opened: bool, outcome: dict) -> int:
     """The end of a join that has its address, and the helper's exit code. With the tick it counts only when LHPC is
     `opened` there: else `undo_join`, when the box has something to go back to."""
-    if not opened and _goes_back(uuid, back, was):
+    if not opened and _goes_back(svc, uuid, card, was):
         outcome.update(ok=False, error=f"LHPC could not be opened to that network: {outcome['console_detail']}"
-                                       + undo_join(svc, uuid, made, back, was, act))
+                                       + undo_join(svc, uuid, made, card, was))
         return 1
     # Only now: a new profile with Auto-join starts at once, without its password; and after a power cut before LHPC is open
     # there, the access point starts.
@@ -299,11 +310,13 @@ def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) ->
     view, back = svc.network_view(), way_back(svc, card)
     alone = act and not view["ap_auto"] and not any(c["name"] != label for c in joins(view)) \
         and net_devices.only_connection(view["devices"], act["device"], set())
-    leaves = ("the access point goes off, and devices on it are cut off" if act.get("name") == svc.HOTSPOT_PROFILE
-              else f"this box leaves the Wi-Fi '{act['name']}'" if act else "")
+    ap = act.get("name") == svc.HOTSPOT_PROFILE
+    here = "its access point" if ap else f"'{act['name']}'" if act else ""
+    leaves = "the access point goes off, and devices on it are cut off" if ap else f"this box leaves the Wi-Fi {here}" if act else ""
+    first = f"the box goes back to {here}; if that fails, " if act and back == BACK else ""
     return [*([f"  [warn] {leaves}"] if leaves else []), find,
             *([f"  [later] from then on the box joins '{label}' by itself"] if new and not view["home"] else []),
-            f"  [fails] {back}" if back else
+            f"  [fails] {first}{back}" if back else
             f"  [warn] if the join fails and LHPC cannot go back to '{act['name']}', this box has no connection" + (
                 f": it joins {person} only while somebody is logged in at it" if (person := _with_login(view, label)) else
                 " unless it joins another network by itself, which NetworkManager does not tell" if _undescribed(view, label) else

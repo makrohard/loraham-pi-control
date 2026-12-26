@@ -60,8 +60,10 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   changes the ruleset: LHPC applies it itself, or the panel shows the sudo command that it needs; with the AP rules on no
   command is needed. A ticked join is refused *before* the box leaves its network when an unverified firewall would block
   the console there, or while an install runs. When LHPC is not open there after the join, because the Apply fails or that
-  command is still needed, the join ends like any failed one: the box leaves that network for its AP or the Wi-Fi it was
-  on, and the panel says why. A box that had neither stays. **Start it now** with its tick does the same.
+  command is still needed, the join ends like any failed one: LHPC takes the box back to what it was on, the Wi-Fi or
+  its AP, and the panel says why. When it cannot go back, or was on nothing, it goes to its AP when that is switched on, else
+  it stays. A box that was in that network before stays, too. **Start it now** with its tick goes back to the Wi-Fi in the
+  same way.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.
@@ -86,8 +88,9 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   login since, nothing is changed: LHPC says so, and you answer again. A stack page that loses it while the box joins stays closed there, and the panel names it.
   Graywolf and openHop's dashboard still ask for their own password.
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. While its
-  switch is on, the box is back within about a minute after a lost WLAN or a failed join (wrong password, network
-  gone, no IPv4 address), on such a network or as its AP; after **Off** the AP stays away until the next restart, or
+  switch is on, the box is back within about a minute after a lost WLAN, on such a network or as its AP. After a failed
+  join (wrong password, network gone, no IPv4 address) LHPC first takes it back to what it was on, also to a WLAN without
+  **Auto-join**. After **Off** the AP stays away until the next restart, or
   until **On**: with nothing to join, it is then back within a few minutes. When the box joins a WLAN by itself, for
   example after a restart, and gets no IPv4 address there, its AP is back within a few minutes too, if the box has no
   other connection. On a joined network, the console uses the configured scheme and port (default

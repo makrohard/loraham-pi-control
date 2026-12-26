@@ -400,13 +400,14 @@ class NetworkOpsMixin:
         rows = sorted(best.values(), key=lambda r: -r["signal"])
         self._net_scan_cache = (rows, time.monotonic())
         self._net_view_invalidate()
+        if old := net_devices.old_list(self):
+            return ActionResult(False, old)
         if not rows and not card and self._nm_active().get("name") == ap:
             # While the card HOSTS the AP the radio cannot survey other channels: the scan sees only itself (fresh and
             # cached alike). Manual entry is the commissioning path; say so instead of a bare "found 0".
             return ActionResult(True, "found 0 networks — scanning is limited while this "
                                       "box runs its own AP; enter the network name below")
-        old = net_devices.old_list(self)
-        return ActionResult(not old, old or f"found {len(rows)} network(s)")
+        return ActionResult(True, f"found {len(rows)} network(s)")
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",
@@ -437,7 +438,7 @@ class NetworkOpsMixin:
                 f"  [find] PC/iPhone: {self._console_url(host + '.local')}. Android phones: the box asks your router "
                 "for its local DNS name during the join (works on most home routers, whatever their domain) — the "
                 "exact phone address appears in the join outcome on this panel, with the plain IP as the fallback",
-                f"  [self-heal] wrong password / network gone -> {ap_switch.BACK}",
+                f"  [self-heal] wrong password / network gone -> the box goes back to its AP; if that fails, {ap_switch.BACK}",
             ]
             if not runs:
                 details = ap_switch.join_details(self, label, bool(ssid), details[2], act, card)
@@ -621,6 +622,7 @@ class NetworkOpsMixin:
             _lockstack.close()
             return 1
         outcome: dict = {"ok": False, "op": op, "uuid": uuid, "console": "off"}
+        was = None                                  # what a join has ended
         try:
             if op == "ap":
                 return ap_network.start(
@@ -636,27 +638,22 @@ class NetworkOpsMixin:
                 return ap_switch.finish_off(self, uuid, op == "remove", outcome)
             made = rec.get("made") is True
             card = card or net_devices.wifi_card(self)
-            back = ap_switch.way_back(self, card)
-            was = {} if back == ap_switch.BACK else ap_network.active(self, only=card)       # nothing else brings that one back
-            if was is None:                        # the box has not left anything yet
+            if (was := ap_network.active(self, only=card)) is None:         # the box has not left anything yet
                 outcome["error"] = ap_network.unread_refusal("join this network").summary + (self._net_drop_made(uuid) if made else "")
                 return 1
-            # Activation. The passwd-file is read BY nmcli during `up`, so it is
-            # unlinked AFTER the call returns — success and failure alike.
-            args = ["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])]
             try:
-                rc, _out, err = self._nmcli(args, timeout=45.0)
-            finally:
+                rc, _out, err = self._nmcli(["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])], timeout=45.0)
+            finally:                               # nmcli reads the password file during `up`
                 if pwfile:
                     self._safe_unlink(self._paths.under("state", f"network-psk-{op_id}"))
             # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
             if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
-                outcome["error"] = f"activation failed: {err.strip()[:300]}{ap_switch.undo_join(self, uuid, made, back, was)}"
+                outcome["error"] = f"activation failed: {err.strip()[:300]}{ap_switch.undo_join(self, uuid, made, card, was)}"
                 return 1
             act = ap_fallback.with_address(self, card, deadline, uuid)
             addr = act["address"] if act.get("uuid") == uuid else ""
             if not addr:
-                outcome["error"] = f"no IP address received in time{ap_switch.undo_join(self, uuid, made, back, was, act)}"
+                outcome["error"] = f"no IP address received in time{ap_switch.undo_join(self, uuid, made, card, was)}"
                 return 1
             outcome["ok"] = True
             outcome["address"] = addr
@@ -680,9 +677,11 @@ class NetworkOpsMixin:
                 pass
             outcome.update(open_network.open_there(self, cidr))
             opened = not allow_console or self._net_open_console(outcome, without_login, pages=pages)
-            return ap_switch.end_join(self, uuid, made, back, was, act, opened, outcome)
+            return ap_switch.end_join(self, uuid, made, card, was, opened, outcome)
         except Exception as exc:  # a detached helper must never die silently
-            outcome["error"] = f"finalize failed: {exc}"
+            outcome.update(ok=False, error=f"finalize failed: {exc}")
+            if was is not None:
+                outcome["error"] += ap_switch.undo_join(self, uuid, made, card, was)
             return 1
         finally:
             try:

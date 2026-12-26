@@ -678,14 +678,18 @@ def put_back(svc, uuid: str, was: dict, own: bool = True) -> str:
 
 
 def join_again(svc, uuid: str, was: dict) -> str:
-    """After a start of the access point, or a join, of `uuid` that failed: `was`, the Wi-Fi which it ended, is joined again
-    when nothing else is on its card. NetworkManager does that by itself only with Auto-join; it lists `uuid` for some 50 ms
-    after its end. "" or what came of it: it is back once it has an IPv4 address."""
-    if not was or was["uuid"] == uuid or svc._nm_active(timeout=READ_S, only=was["device"], but=uuid):
+    """After a start of the access point, or a join, of `uuid` that failed: `was`, what it ended, is joined again, unless
+    NetworkManager did that already. By itself it does so only with Auto-join, and starts an access point that is switched on
+    before; it lists `uuid` for some 50 ms after its end. "" (it was on nothing) or what came of it: it is back once it has an
+    IPv4 address."""
+    if not was or was["uuid"] == uuid:
         return ""
-    back = svc._nmcli(["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0 and (
-        ap_fallback.with_address(svc, was["device"], time.monotonic() + ap_fallback.SETTLE_S, was["uuid"]).get("address"))
-    return f"; the box is back on {was['name']}" if back else f"; {was['name']} could not be joined again"
+    on = svc._nm_active(timeout=READ_S, only=was["device"], but=uuid).get("uuid") == was["uuid"]
+    act = ap_fallback.with_address(svc, was["device"], time.monotonic() + ap_fallback.SETTLE_S, was["uuid"]) if on or svc._nmcli(
+        ["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0 else {}
+    back = act.get("address") and act["uuid"] == was["uuid"]
+    name, again = ("its access point", "started") if was["uuid"] == _key(svc) else (was["name"], "joined")
+    return f"; the box is back on {name}" if back else f"; {name} could not be {again} again"
 
 
 def says_was(rec: dict, own: bool) -> bool:
@@ -712,10 +716,13 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     if refused:
         up, outcome["error"] = None, f"{refused} — the AP was not started"
     else:
-        up = _start(svc, uuid, approved, outcome, pwfile, *read, act, was)
-        if up and not opened() and before.get("uuid", uuid) != uuid:
-            up = outcome["ok"] = False
-            outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}"
+        try:
+            up = _start(svc, uuid, approved, outcome, pwfile, *read, act, was)
+            if up and not opened() and before.get("uuid", uuid) != uuid:
+                up = outcome["ok"] = False
+                outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}"
+        except Exception as exc:
+            up, outcome["ok"], outcome["error"] = False, False, f"the start broke off: {exc}"
     if up:
         svc._safe_unlink(unfinished(svc))
         ap_fallback.in_use(svc)
