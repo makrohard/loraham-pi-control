@@ -2528,6 +2528,16 @@ def test_a_joined_wifi_with_the_name_of_an_access_points_profile_is_not_taken_fo
     assert nm.profiles[HOTSPOT]["802-11-wireless.ssid"] == ssid and svc.network_forget(HOTSPOT).ok
 
 
+def test_a_view_leaves_a_stale_record_to_the_next_operation(pc):
+    """Without the lock it could remove the record that has just replaced the stale one."""
+    svc, _nm, _ = pc
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+    marker = svc._net_pending_path()
+    marker.write_text(json.dumps({**json.loads(marker.read_text()), "boot_id": "boot-0"}))
+    assert _fresh(svc)["pending"] is False and marker.exists()
+    assert svc.network_autojoin(HOME, True).ok and not marker.exists() and not list(marker.parent.glob("network-psk-*"))
+
+
 def test_an_access_point_whose_card_networkmanager_does_not_tell_is_no_sure_way_back(pc):
     svc, nm, _ = pc
     _made(svc, nm)

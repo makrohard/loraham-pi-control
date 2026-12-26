@@ -55,9 +55,8 @@ class NetworkOpsMixin:
     NETWORK_OP_KEY: ClassVar[str] = "controller-network-op"
     # Pending record TTL recovers ABANDONED/CRASHED helpers only (the helper removes the
     # record in `finally` on every completion path); the helper's own budget stays
-    # strictly below it so the record can never expire under a live helper. One exception: its last step, an Apply, may
-    # wait for earlier nginx restarts (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out
-    # then.
+    # strictly below it so the record can never expire under a live helper. One exception: an Apply may wait for earlier
+    # nginx restarts (`webserver_restart.pause_s`); the network lock, held throughout, keeps others out then.
     NET_PENDING_TTL_S: ClassVar[float] = 240.0
     NET_HELPER_BUDGET_S: ClassVar[float] = 120.0        # a join's; an AP start has its own limits (ap_network.py)
     # Capability/authorization verdicts re-probe at most this often — both ways.
@@ -223,11 +222,12 @@ class NetworkOpsMixin:
     def _net_outcome_path(self):
         return self._paths.under("state", "network-outcome.json")
 
-    def _net_pending_blocked(self, token: str = "") -> tuple[str, str] | None:
+    def _net_pending_blocked(self, token: str = "", prune: bool = True) -> tuple[str, str] | None:
         """(reason, tag) while a network operation is pending THIS boot and younger than
         the TTL — unless `token` matches the record's op_id (the detached helper resuming
         its OWN operation). Mirrors the power-pending validation: malformed refuses and is
-        kept; valid stale/other-boot records are pruned; an unreadable boot id refuses."""
+        kept; valid stale/other-boot records are pruned; an unreadable boot id refuses.
+        `prune` only under the network-op lock: a view could remove the record that replaced a stale one."""
         import math as _math
         p = self._net_pending_path()
         try:
@@ -256,19 +256,19 @@ class NetworkOpsMixin:
         if not cur:
             return ("a network operation may be pending and this boot's identity cannot "
                     "be read — refusing", "network-pending")
+        def stale():
+            if prune:
+                self._safe_unlink(p)
+                self._net_drop_secret(op_id)
         if bid != cur:
-            self._safe_unlink(p)
-            self._net_drop_secret(op_id)
-            return None
+            return stale()
         try:
             now_up = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
         except (OSError, ValueError, IndexError):
             return ("a network operation is pending and its age cannot be determined — "
                     "refusing", "network-pending")
         if now_up - up0 >= self.NET_PENDING_TTL_S:
-            self._safe_unlink(p)              # abandoned/crashed helper — TTL recovery
-            self._net_drop_secret(op_id)
-            return None
+            return stale()                    # abandoned/crashed helper — TTL recovery
         if token and token == op_id:
             return None                       # the operation's OWN helper resumes
         return ("a network operation is in progress (connect/finalize) — retry in a "
@@ -344,7 +344,7 @@ class NetworkOpsMixin:
             out["op"] = "ap"                                # LHPC 0.17.5 and older did not write it
         view["scan"] = list(getattr(self, "_net_scan_cache", ((), 0.0))[0]) \
             if now - getattr(self, "_net_scan_cache", ((), 0.0))[1] < 120.0 else []
-        view["pending"] = self._net_pending_blocked() is not None
+        view["pending"] = self._net_pending_blocked(prune=False) is not None
         self._net_view_cache = (view, now)
         return view
 
