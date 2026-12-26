@@ -194,28 +194,31 @@ def usb_signature(svc) -> str:
     return ",".join(f"{r.id}={usb_pin(svc, r, models, found)['title']}" for r in usb)
 
 
-def usb_precheck(radio, model, system) -> str:
+def usb_precheck(radio, model, system, found=None) -> str:
     """Why the radio may not start (usb_flow.start_precheck), or "". The refusal points at the USB setup when this
-    account has no access to the stick's node."""
+    account has no access to the stick's node. `found`: the caller's own scan."""
     from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     effective, _configured, euid = _groups(system)
-    v = usb_flow.start_precheck(radio, model, lambda: usb_access.scan(system.sys_root),
+    v = usb_flow.start_precheck(radio, model, lambda: found or usb_access.scan(system.sys_root),
                                 lambda d: usb_access.node_access(d, effective, euid))
     if v.outcome == "proceed":
         return ""
     return f"{radio.id}: {v.reason}" + (f"; {USB_SETUP_HINT}" if v.copybox else "")
 
 
-def spi_stick(svc, row) -> tuple:
+def spi_stick(svc, row, model) -> tuple:
     """(device, "") of USB radio `row`'s stick, with its bus and address as the kernel numbers it now (they change when it
-    is plugged in again), or (None, why)."""
+    is plugged in again), or (None, why). The start's check and the config write both ask here: usb_precheck and the
+    address on one scan, so a stick swapped in between is judged by the same rules."""
     found = _scan(svc)
+    if why := usb_precheck(row, model, svc._system, found):
+        return None, why
     port, why = stick_port(row.usb_serial, row.usb_port, found)
     if why:
-        return None, why
+        return None, f"{row.id}: {why}"
     d = next(d for d in found.devices if d.port == port)
     if not (d.busnum.value and d.devnum.value):
-        return None, f"the USB address of the stick on port {port} cannot be read"
+        return None, f"{row.id}: the USB address of the stick on port {port} cannot be read"
     return d, ""
 
 
@@ -235,15 +238,13 @@ def direct_refusal(svc, stack, rid: str) -> str:
     if row is None:
         return ""
     if model.transport != "spi":
-        if why := usb_precheck(row, model, svc._system):
-            return why
-        stick, why = spi_stick(svc, row)
+        stick, why = spi_stick(svc, row, model)
         if stick is not None:                        # known by its serial: usb_precheck leaves the access to the daemon
             from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
             effective, _configured, euid = _groups(svc._system)
             if usb_access.node_access(stick, effective, euid) is usb_access.Probe.ABSENT:
-                why = f"no access to its USB stick on port {stick.port}; {USB_SETUP_HINT}"
-        return f"{rid}: {why}" if why else ""
+                why = f"{rid}: no access to its USB stick on port {stick.port}; {USB_SETUP_HINT}"
+        return why
     cs = radios.variant(row, model).pins["cs"]
     if spi_mode.live_mode() != spi_mode.KERNEL or cs in spi_mode.CE_PINS:
         return ""
@@ -257,7 +258,7 @@ def direct_tokens(svc, target: str, inst) -> tuple:
     the stick has no address now, or "": it can be pulled out after the start's own check, and then no config is written."""
     rid = commands.own_rid(inst)
     row, model = _self_driven(svc, svc.stack(svc.stack_of(target) or target), rid)
-    stick, why = spi_stick(svc, row) if row and model.transport != "spi" else (None, "")
+    stick, why = spi_stick(svc, row, model) if row and model.transport != "spi" else (None, "")
     return {"{radio_preset}": row_preset(svc._paths, rid) if row else "",
             "{usb_device}": f"{int(stick.busnum.value)}:{int(stick.devnum.value)}" if stick else ""}, why
 
