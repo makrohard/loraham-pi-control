@@ -2447,6 +2447,20 @@ def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_s
     assert (ap[AUTO], ap["connection.interface-name"]) == ("yes", CARD if cut else STICK)
 
 
+def test_a_failed_start_on_the_other_card_is_undone_on_the_disk_too(two):
+    """The new subnet's address goes to the disk before the start, and the move to the other card with it."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT] |= {"connection.interface-name": CARD, AUTO: "no"}
+    nm.where, nm.ups = {CARD: HOME, STICK: ""}, ["fails"]
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
+    svc._invalidate_config()
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True, allow_console=False, card=STICK).ok and not _helper(svc)["ok"]
+    nm.restart()
+    assert nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
+
+
 def test_a_running_access_point_whose_restart_fails_is_not_started_a_third_time(pc):
     """The new subnet, then the way back to the old one: with one more start the helper could take longer than its record lives."""
     svc, nm, _ = pc
