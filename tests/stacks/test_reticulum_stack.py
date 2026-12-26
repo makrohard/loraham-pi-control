@@ -1847,7 +1847,9 @@ def test_a_client_of_a_running_node_needs_no_secrets_file(tmp_path, monkeypatch,
     svc = ControllerService(paths=svc._paths, system=fake.system)
     r = getattr(svc, op)(client, apply=False)
     assert (r.ok, r.data.get("reason")) == ((True, None) if starts else (False, "secrets-unreadable")), r.summary
-    assert svc.restart("rns", apply=False).data.get("reason") == "secrets-unreadable"
+    for node in ("rns", "reticulum"):
+        r = svc.restart(node, apply=False)
+        assert (r.ok, r.data.get("reason")) == (False, "secrets-unreadable"), node
 
 
 def test_a_valid_or_disabled_internet_interface_still_starts(tmp_path):

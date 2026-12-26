@@ -213,6 +213,24 @@ def test_sticks_swapped_after_the_starts_check_are_judged_again_by_the_config_fi
     assert [_file(svc, tmp_path, r)["STICK"] for r in ("r2", "r3")] == ["1:68", "1:69"]
 
 
+@pytest.mark.parametrize("own_first", [True, False])
+def test_a_stick_swapped_while_the_config_file_is_written_is_judged_and_addressed_by_one_scan(
+        tmp_path, monkeypatch, own_first):
+    """r2's own stick and r3's change places at port 1-1 between two scans: the first scan alone counts."""
+    scans = []
+    for stick in (("1-1", "65", ""), ("1-1", "67", "PINE0003")):
+        svc = _direct(tmp_path, monkeypatch, stick)
+        scans.append(usb_access.scan(""))
+    in_turn = iter(scans if own_first else scans[::-1])
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: next(in_turn))
+    r2 = svc.write_config_files("x", inst=instances.copy_of(svc, "x", "r2")[0])[0]
+    f = tmp_path / "config/files/r2/x.env"
+    if own_first:
+        assert r2.status == "written" and "STICK=1:65\n" in f.read_text()
+    else:
+        assert r2.status == "failed" and _names(r2.detail, "port 1-1", "PINE0003") and not f.exists()
+
+
 def test_a_stick_without_access_refuses_the_start_known_by_its_port_or_its_serial(tmp_path, monkeypatch):
     svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""), ("1-2", "66", "PINE0003"), access=usb_access.Probe.ABSENT)
     for rid in ("r2", "r3"):
