@@ -274,6 +274,9 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
       meaning. An update no longer refuses an own address, an older lane confirmed in the console, or after a deletion
       that was cut off. New refusals: a MeshCore CLI port out of range on its radio at the save, a save over an address
       changed elsewhere meanwhile, a terminal update over a commit made while its question was open.
+    - 0.17.6: while `config/local.toml` cannot be read, everything that could act on its defaults is refused: starting a
+      stack or nginx, saving, installing, updating a stack, building, making certificates, applying the firewall,
+      applying or verifying the webserver. Acting on them opened SSH to every address.
   - **Changing a unit** takes two releases, so a box restores at boot after an update and after a
     downgrade between them. First a release that only ACCEPTS the new bytes: a `staged` variant in
     `_COMPATIBLE_EDITS` (`lhpc/core/updater_units.py`), pinned in `unit-templates-compatible.sha256`;
