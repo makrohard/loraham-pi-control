@@ -1298,6 +1298,33 @@ def test_while_networkmanager_is_down_every_button_says_so_and_nobody_is_sent_to
     assert c.post("/network/nonsense", data={"_csrf": token}).status_code == 404
 
 
+@pytest.mark.parametrize("op", ["scan", "connect", "autojoin", "password", "forget", "look", "ap", "ap-on", "ap-cidr", "ap-off"])
+def test_a_button_says_so_too_while_lhpc_still_knows_the_access_point_but_no_longer_the_right(pc, web, csrf, op):
+    """The two answers are kept for a minute each, from different moments."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    svc._net_cap_cache = None
+    _fresh(svc)
+    c = web(service_factory=lambda: svc)
+    token = csrf(c)
+    assert svc.network_view()["authorized"] and svc.network_supported()
+    svc._net_view_cache = svc._net_auth_cache = None
+    nm._answer = lambda args: (8, "")
+    said = c.post(f"/network/{op}", data={"_csrf": token, "uuid": HOME, "confirmed": "yes", "psk": "12345678",
+                                          "ap_cidr": "10.43.0.0/24", "confirm_phrase": "change-ap-subnet"}, follow_redirects=True)
+    assert "Nothing was changed: NetworkManager does not answer" in said.get_data(as_text=True)
+
+
+def test_the_subnet_command_says_that_networkmanager_does_not_answer(pc, cli):
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm._answer = lambda args: (8, "")
+    _fresh(svc)
+    svc._net_cap_cache = svc._net_auth_cache = None             # as in a command of its own
+    code, said = cli.run("--ap-cidr", "10.43.0.0/24", "--confirm-phrase", "change-ap-subnet")
+    assert code and "NetworkManager did not list this box's networks" in said
+
+
 @pytest.mark.parametrize("gone, says", [(CARD, "no Wi-Fi card was found"), ("nmcli", "NetworkManager does not manage the Wi-Fi card")])
 def test_without_a_wifi_card_or_networkmanager_the_answer_is_not_that_it_does_not_answer(pc, cli, gone, says):
     svc, nm, _ = pc

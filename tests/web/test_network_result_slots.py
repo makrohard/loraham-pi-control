@@ -15,7 +15,7 @@ def _net(uuid, name):
 
 
 def _view(stored):
-    return {"home": True, "authorized": True, "mode": "ap", "active": {}, "stored": list(stored),
+    return {"home": True, "silent": False, "authorized": True, "mode": "ap", "active": {}, "stored": list(stored),
             "hostname": "zero2w-ref", "outcome": {}, "scan": [], "pending": False}
 
 

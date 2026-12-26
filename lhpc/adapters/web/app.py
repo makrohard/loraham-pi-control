@@ -2209,8 +2209,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         back = redirect(url_for("stacks_overview", open="network")
                         + "#controller-network")
+        silent = service.network_view()["silent"]      # first: it also reads anew which access point the box has
         if op not in _ap_switch.actions(service):
-            if not service.network_view()["silent"]:
+            if not silent:
                 abort(404)
             flash(_ap_switch.SILENT, "warn")
             return back

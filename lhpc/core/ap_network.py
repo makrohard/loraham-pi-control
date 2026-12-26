@@ -88,6 +88,8 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     except cfgmod.ConfigError as exc:
         return _recover(svc, value, exc)        # only the default, from a broken state: the recovery needs no gate
     if not svc._network_authorized():        # the gate of every network write
+        if svc.network_view()["silent"]:
+            return unlisted_refusal("change the AP subnet")
         return ActionResult(False, "Not changed: network controls are not available on this box",
                             data={"reason": "not-authorized"})
     if (conns := net_devices.connections(svc)) is None:
