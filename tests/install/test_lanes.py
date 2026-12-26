@@ -3378,6 +3378,12 @@ def test_a_check_for_updates_compares_sidebands_number_too(sideband, capsys):
     _pin(sideband, "", "sideband")
     assert _check_detail(sideband, capsys, "sideband")[0] == "update available"
     assert sideband.cli("update", "s", "--yes") == 0 and _check_detail(sideband, capsys, "sideband")[0] == "current"
+    known = sideband.number()
+    _pin(sideband, known, "sideband")                                        # the same number, the user's from now on
+    assert _check_detail(sideband, capsys, "sideband")[0] == "pin changed"
+    assert sideband.cli("update", "s", "--yes") == 0 and sideband.number() == known
+    assert version_pin.in_effect(sideband.svc()._paths)["sideband"]["version"] == known
+    assert _check_detail(sideband, capsys, "sideband")[0] == "as pinned"
 
 
 @pytest.mark.parametrize("changed", [True, False])

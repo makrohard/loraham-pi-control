@@ -216,7 +216,7 @@ def manual_verdict(svc, comp, rec, head: str, remote: str, lhpc: tuple[str, str]
         return {"status": ERROR}
     moved = source_registry.norm_remote(rec.remote) != source_registry.norm_remote(remote)
     at = head == want and (                                      # Sideband's program: the number of its last update
-        comp.id != version_pin.SIDEBAND or version_pin.sideband_number(svc) == version_pin.wanted(svc, comp.id)[0])
+        comp.id != version_pin.SIDEBAND or version_pin.behind(svc, comp.id, version_pin.sideband_number(svc)) is False)
     out = {"upstream_head": want, "status": BEHIND if moved or not at else UP_TO_DATE}
     if manual_pin.saved(svc.config(), svc.stacks(), comp):
         out["words"] = "pin changed" if not at else "address changed" if moved else "as pinned"

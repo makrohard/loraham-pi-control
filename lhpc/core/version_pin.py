@@ -260,8 +260,11 @@ def wanted(svc, cid: str) -> tuple[str, str]:
 
 
 def behind(svc, cid: str, installed: str) -> bool | None:
-    """On the lane Manual: whether an update of `cid` changes the `installed` version. None on another lane."""
-    return installed != wanted(svc, cid)[0] if cid in in_effect(svc._paths) else None
+    """On the lane Manual: whether an update of `cid` changes the `installed` version, or only whose number it is: the user's
+    stays when LHPC's moves on. None on another lane."""
+    own = in_effect(svc._paths).get(cid)
+    return None if own is None else (installed != wanted(svc, cid)[0]
+                                     or own["version"] != number_of(svc.config(), manifest_part(svc, cid)))
 
 
 def state_on_lane(svc, cid: str, state: dict) -> dict:
@@ -418,7 +421,7 @@ def app_moves(svc, app: str, lane: str, auto: bool = False) -> list:
         if lane == LANE or (not lane and cid in on_lane):
             now = installed(svc, cid) or on_lane.get(cid, {}).get("version") or _target(svc, cid, "")[0]
             pinned = number_of(svc.config(), manifest_part(svc, cid))
-            if (cid not in on_lane or now != wanted(svc, cid)[0]) and not (
+            if behind(svc, cid, now) is not False and not (
                     auto and not pinned and _from_a_channel(svc, cid)):
                 out.append((cid, LANE, _target(svc, cid, LANE)[0]))
         elif lane and cid in on_lane and not (auto and installed(svc, cid) != _target(svc, cid, lane)[0]):

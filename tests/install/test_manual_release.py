@@ -545,6 +545,31 @@ def test_meshtastic_on_manual_brings_its_parts_to_their_numbers(box):
     assert _follow(box, "") == _follow(box, "pinned") == []                     # not on Manual: as before this lane
 
 
+def test_the_number_of_today_as_a_pin_becomes_the_users_without_a_download(box, monkeypatch):
+    """Else it would leave with LHPC's own, when that moves on."""
+    monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))
+    known = [box.known(p) for p in BOTH]
+    assert box.update(BOTH[0], "manual") and box.update(BOTH[1], "manual")
+    for web, tool, origin in ((*known, "your pin"), ("", "", "no pin set: Known working")):
+        _pins(box, web=web, tool=tool)
+        assert _follow(box, "") == [f"  {p}: at {k} ({origin}), nothing is downloaded" for p, k in zip(BOTH, known, strict=True)]
+        assert [version_pin.in_effect(box.svc._paths)[p]["version"] for p in BOTH] == [web, tool]
+        assert box.fetched == [] and _follow(box, "") == []
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_without_a_pin_a_part_is_behind_when_lhpcs_number_has_moved_on(box, part):
+    assert box.update(part, "manual")
+    assert version_pin.behind(box.svc, part, box.known(part)) is False
+    assert version_pin.behind(box.svc, part, "0.0.1") is True                  # what an older LHPC installed
+
+
+def test_the_number_of_today_as_graywolfs_pin_is_an_update(box):
+    assert box.update("graywolf", "manual") and not box.svc.fetched_version_state("graywolf")["has_update"]
+    box.svc._paths.under("config", "local.toml").write_text(f'[pins]\ngraywolf = "{box.known("graywolf")}"\n')
+    assert box.svc.fetched_version_state("graywolf")["has_update"]
+
+
 @pytest.mark.parametrize("app", ["daemon", "graywolf", "reticulum"])
 def test_another_app_brings_no_part(box, app):
     assert version_pin.app_moves(box.svc, app, "manual") == []
