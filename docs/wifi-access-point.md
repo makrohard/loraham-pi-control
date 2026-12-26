@@ -203,7 +203,8 @@ asks for it.
 While the firewall is on, `lhpc doctor`, `lhpc firewall` and the Network panel say when the AP rules are not live. They
 also name AP rules that are live but not saved (the next firewall apply would drop them), with the `lhpc firewall --ap
 on …` that keeps them. When an unfinished firewall change or a partly installed firewall leaves open whether the rules
-are live, they say so, even if the firewall was off before.
+are live, they say so, even if the firewall was off before. Before the firewall is installed, and after a save that leaves
+the rules off while the access point is on, the Firewall page and `lhpc firewall` name that command too.
 
 With the managed firewall installed, **On** and **Start it now** go on only with the AP rules live, also while
 the firewall is off. If the matching rules are live but not saved, LHPC saves them before it changes the AP profile. While the

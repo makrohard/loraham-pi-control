@@ -1279,11 +1279,11 @@ class FirewallOpsMixin:
             return ActionResult(False, f"firewall settings not saved — {exc}")
         self._invalidate_config()
         self.firewall_auto_pass()
-        details = []
+        details = [f"{gap[0]} To switch them on:", f"  {gap[1]}"] if (gap := ap_network.rules_off(self, prospective)) else []
         st = self.firewall_status()
         if not st.get("live_ok"):
-            details = ["Apply the firewall to activate the change:" + firewall_auto.refusal_note(self, st),
-                       f"  {self.firewall_settings_view()['apply_cmd']}"]
+            details += ["Apply the firewall to activate the change:" + firewall_auto.refusal_note(self, st),
+                        f"  {self.firewall_settings_view()['apply_cmd']}"]
         return ActionResult(True, "firewall settings saved", details=details)
 
     @invalidates_snapshot

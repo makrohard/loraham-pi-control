@@ -1870,6 +1870,43 @@ def test_without_lhpcs_firewall_a_start_without_an_answer_leaves_the_rules_alone
     assert not out["ok"] and out["error"] and _rules(svc) == before and "firewall" not in out["error"]
 
 
+RULES_ON = f"lhpc firewall --ap on --ap-interface {CARD} --ap-cidr 10.42.0.0/24"
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_before_the_firewall_is_installed_its_first_apply_is_not_offered_without_the_access_points_rules(pc, on):
+    """On saves no rules while there is no firewall: its first apply would leave the devices that join without an address."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert on or svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+    line = svc.firewall_settings_view()["auto_line"]
+    assert not _rules(svc)[0] and (RULES_ON in line) is on and "Run the apply command once" in line
+    assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
+    svc._invalidate_config()
+    assert RULES_ON not in svc.firewall_settings_view()["auto_line"]
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_a_save_that_leaves_the_access_point_without_the_firewalls_rules_says_what_it_means(pc, monkeypatch, on):
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {})
+    monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: True)
+    monkeypatch.setattr(svc, "firewall_auto_pass", lambda *a, **k: None)
+    _made(svc, nm)
+    assert on or svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
+
+    def said(**kw):
+        res = svc.firewall_configure(**kw)
+        svc._invalidate_config()
+        assert res.ok, res.summary
+        return any("gets no address" in d for d in res.details) and any(RULES_ON in d for d in res.details)
+    assert not said(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24")
+    assert said(ap_enabled=False) is on
+    assert not said(enabled=False)                      # without a firewall they get one
+    assert said(enabled=True) is on
+
+
 def test_the_firewall_rules_stay_saved_when_the_start_waits_for_their_apply(pc, monkeypatch):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")

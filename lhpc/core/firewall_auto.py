@@ -180,7 +180,10 @@ def advice(svc, st) -> tuple[str, str]:
         return ("A firewall operation is in progress or was interrupted. Run the apply command only if the operation "
                 "has stopped and this status persists."), svc._fw_apply_lines()[0]
     if not ready(svc):
-        return "Run the apply command once, then LHPC applies changes itself.", svc._fw_apply_lines()[0]
+        from . import ap_network  # it reaches this module through the service
+        gap = ap_network.rules_off(svc, svc.config().firewall)
+        return ((f"{gap[0]} Switch them on first ({gap[1]}). " if gap else "")
+                + "Run the apply command once, then LHPC applies changes itself."), svc._fw_apply_lines()[0]
     why = refusal(svc, st)
     if not why and st.get("config_ok") and not st.get("live_ok"):      # a pass asks for nothing then
         why = "the live rules are not verified"
