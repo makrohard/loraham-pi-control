@@ -197,7 +197,7 @@ radio of the band does not block a start, one whose radio is not known holds the
 the chip selects are driven from userspace as GPIOs); kernel chip selects are below. The daemon's 433 radio
 is CS 8, its 868 radio CS 7, and meshtasticd's 868 radio CS 7. The daemon and the Reticulum
 interface take `spi0.lock`; meshtasticd and meshcore on backend `spi` do not. LHPC refuses meshtastic + reticulum together and
-allows daemon + meshtastic on different radios. On backend `daemon` meshtasticd never opens the bus (its frames go
+allows daemon + meshtastic on different radios; meshcore on a HAT runs beside no other user of the bus. On backend `daemon` meshtasticd never opens the bus (its frames go
 through the daemon), so this policy and the warning below are about backend `spi` only.
 
 Chip-select mode (`lhpc/core/spi_mode.py`). Two boot configurations are supported:

@@ -236,7 +236,8 @@ A component with a per-radio `backend` enum param (Reticulum, Meshtastic: `daemo
 `spi_radio_default = "<value>"` is what an unsaved instance on an SPI-model radio reads, and `spi_chips = ["sx1262"]` names
 the radio chips the stack's `spi` drives, on the SPI bus or a USB stick; without it, `spi` takes any radio on the SPI bus.
 A `require` with a `backend` may add `needs_if = "spi"` or `"usb"`: it is needed only when a radio on that backend has that
-transport (`/dev/spidev0.0` is not, with a USB stick alone).
+transport (`/dev/spidev0.0` is not, with a USB stick alone), and also while no radio is on that backend or the hardware
+list cannot be read.
 `backend_marker = { <value> = "<text>" }` with `marker_path` (runtime-root relative) and `marker_note`: that backend
 needs the text inside that file; the start refuses it otherwise (`<stack>@<rid>: backend <value> needs <marker_note>`),
 and an unsaved instance's first start saves the param's default only when its marker is found. Nothing else reads the
