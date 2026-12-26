@@ -200,6 +200,8 @@ def test_a_stick_without_access_refuses_the_start_known_by_its_port_or_its_seria
     for rid in ("r2", "r3"):
         why = _start_refusal(svc, rid)
         assert f"{rid}: no access to " in why and radio_start.USB_SETUP_HINT in why
+    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: usb_access.Probe.UNKNOWN)     # cannot be told: the start decides
+    assert [_start_refusal(svc, rid) for rid in ("r2", "r3")] == ["", ""]
 
 
 def test_spi_chips_alone_make_a_stack_follow_its_saved_backend(tmp_path):
