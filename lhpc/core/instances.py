@@ -255,9 +255,10 @@ def _marker_comp(stack):
 
 
 def _marker_present(svc, comp, backend: str) -> bool:
-    """`backend`'s marker of `comp` is inside its `marker_path` file (a backend without a marker: True)."""
+    """`backend`'s marker of `comp` is inside a file that `marker_path` names, which may have a `*` (a backend without a
+    marker: True)."""
     needle = dict(comp.backend_marker).get(backend)
-    return not needle or marker_ok(svc._paths.runtime_root / comp.marker_path, needle)
+    return not needle or any(marker_ok(f, needle) for f in svc._paths.runtime_root.glob(comp.marker_path))
 
 
 def first_start_backend(svc, sid: str, rid: str) -> str:

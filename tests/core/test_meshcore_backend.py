@@ -8,6 +8,7 @@ import contextlib
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 import pytest
 import radios_fixture
@@ -239,3 +240,18 @@ def test_the_spi_bus_is_the_one_shipped_key_claimed_shared_and_alone(tmp_path):
     for r in (r for s in svc.stacks() for c in s.components for r in c.resources if not r.advisory):
         modes.setdefault(r.key, set()).add(r.mode)
     assert {k for k, m in modes.items() if {ResourceMode.EXCLUSIVE, ResourceMode.COOPERATIVE} <= m} == {"spi.bus.0"}
+
+
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_a_build_from_before_the_backend_is_refused_on_spi_only(tmp_path, plugged_in, op):
+    """The host of an older build ignores `backend` and waits for the daemon for ever, with nothing said."""
+    host = tmp_path / "src/openhop-core/.venv/lib/python3.13/site-packages/meshcore_host/config.py"
+    host.parent.mkdir(parents=True)
+    shipped = (Path(__file__).resolve().parents[2] / "lhpc/data/meshcore_host/meshcore_host/config.py").read_text()
+    with _box(tmp_path, spi=("r1",)) as svc:
+        def refused(rid):
+            return "lhpc build meshcore" in getattr(svc, op)("meshcore", inst=_inst(svc, "meshcore", rid)).summary
+        host.write_text("[radio] without the key")
+        assert refused("r1") and not refused("r2")
+        host.write_text(shipped)
+        assert not refused("r1")

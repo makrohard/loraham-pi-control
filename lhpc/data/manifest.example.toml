@@ -2625,6 +2625,10 @@ main = "meshcore-node"
   reads_position = true
   depends_on = ["meshcore-gps"]
   backend_depends = { daemon = ["loraham-daemon"] }   # the daemon backend reaches the radio through it (instances.for_backend)
+  # A build from before backend spi ignores the setting and waits for the daemon without a word, so its start is refused.
+  backend_marker = { spi = "spi_txpower" }
+  marker_path = "src/openhop-core/.venv/lib/python3*/site-packages/meshcore_host/config.py"
+  marker_note = "a newer build of MeshCore: run lhpc build meshcore --yes"
   # The repeater program is a second pinned upstream source (LIBRARY component below): it is
   # installed into THIS venv, so both roles import the same pinned openHop Core.
   build_requires = ["openhop-repeater-src"]
