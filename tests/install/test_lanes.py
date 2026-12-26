@@ -4000,6 +4000,25 @@ def test_the_part_beside_the_binary_put_on_manual_before_the_yes_is_not_taken_ba
     assert rc == 0 and f"update br (pinned {box.c[0][:9]})" in out and box.now()[2] == (box.c[0], "pinned"), out
 
 
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_manual_without_a_pin_does_not_take_back_a_part_put_on_manual_before_the_yes(bin_box, capsys, monkeypatch, command):
+    box = bin_box
+    box.on_binary()
+    box.write_manifest(pin=box.c[2])                  # the bridge has a move to confirm
+
+    def meanwhile(prompt):
+        box.pins(br=1)
+        moved = box.cli("update", "br", "--source", "manual", "--yes") == 0
+        box.pins()
+        return moved
+    monkeypatch.setattr(cli, "_confirm", meanwhile)
+    rc, out = _run(box, capsys, command, "s", "--source", "manual")
+    assert rc != 0 and "nothing was changed" in out and box.now() == (True, None, (box.c[1], "manual")), out
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: True)
+    rc, out = _run(box, capsys, command, "s", "--source", "manual")
+    assert rc == 0 and box.now() == (True, None, (box.c[2], "pinned")), out
+
+
 def test_an_install_from_sources_does_not_take_back_a_part_put_on_manual_before_the_yes(bin_box, capsys, monkeypatch):
     box = bin_box
     box.on_binary()
