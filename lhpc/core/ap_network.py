@@ -692,25 +692,29 @@ def join_again(svc, uuid: str, was: dict) -> str:
     """After a start of the access point, or a join, of `uuid` that failed: `was`, what it ended, is joined again, unless
     NetworkManager did that already. By itself it does so only with Auto-join, and starts an access point that is switched on
     before; it lists `uuid` for some 50 ms after its end. "" (it was on nothing) or what came of it: it is back once it has an
-    IPv4 address, or is connected when it had none before (IPv6 alone)."""
+    IPv4 address, or NetworkManager calls it connected (IPv6 alone)."""
     if not was or was["uuid"] == uuid:
         return ""
     on = svc._nm_active(timeout=READ_S, only=was["device"], but=uuid).get("uuid") == was["uuid"]
     act = ap_fallback.with_address(svc, was["device"], time.monotonic() + ap_fallback.SETTLE_S, was["uuid"]) if on or svc._nmcli(
         ["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0 else {}
-    back = act.get("uuid") == was["uuid"] and (act.get("address") or (not was.get("address") and net_devices.state(svc, was["device"]) == "100"))
+    back = act.get("uuid") == was["uuid"] and (act.get("address") or net_devices.state(svc, was["device"]) == "100")
     name, again = ("its access point", "started") if was["uuid"] == _key(svc) else (was["name"], "joined")
-    return f"; the box is back on {name}" if back else f"; {name} could not be {again} again"
+    if not back:
+        return f"; {name} could not be {again} again"
+    return f"; the box is back on {name}" + ("" if act.get("address") else ", without an IPv4 address")
 
 
 def on_card(svc, card: str, uuid: str, was: dict) -> dict | None:
-    """`active` of the card after a failed way back. A network other than `uuid`, the old one or NetworkManager's own choice, that
-    is listed without an IPv4 address can still be joining: it gets the time for one, {} when none comes. The old
-    one, `was`, counts without one when it had none before (IPv6 alone) and is still there then."""
+    """`active` of the card after a failed way back. A network other than `uuid`, the old one or NetworkManager's own choice, can
+    still be joining: it counts once it has an IPv4 address, {} when none comes in time. The old one, `was`, also counts once
+    NetworkManager calls it connected (IPv6 alone)."""
     deadline = time.monotonic() + ap_fallback.SETTLE_S
     while (act := active(svc, only=card)) and act["uuid"] != uuid and not act.get("address"):
+        if act["uuid"] == was.get("uuid") and net_devices.state(svc, card) == "100":
+            return act
         if time.monotonic() >= deadline:
-            return act if act["uuid"] == was.get("uuid") and not was.get("address") else {}
+            return {}
         time.sleep(2.0)
     return act
 

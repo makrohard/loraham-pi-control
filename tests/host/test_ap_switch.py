@@ -2600,7 +2600,7 @@ def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault
 @pytest.mark.parametrize("auto, ups, on, says", [
     ("no", ["no address", "ok"], HOME, "; the box is back on HomeWiFi"),
     ("no", ["fails", "ok"], HOME, "; the box is back on HomeWiFi"), ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"),
-    ("no", ["fails", "no address"], HOME, "; HomeWiFi could not be joined again"),
+    ("no", ["fails", "no address"], HOME, "; the box is back on HomeWiFi, without an IPv4 address"),
     ("yes", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no, but Club", ["fails", "ok"], HOME, "; the box is back on HomeWiFi")],
     ids=["no address", "no Auto-join", "it is gone", "it gives no address", "Auto-join", "another one has Auto-join"])
 def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_wifi(pc, made, auto, ups, on, says):
@@ -2882,14 +2882,15 @@ def test_a_start_that_does_not_come_to_an_end_says_so(pc, monkeypatch):
     assert "activation failed: NetworkManager did not finish within 45 seconds" in _helper(svc)["error"]
 
 
+@pytest.mark.parametrize("before", ["IPv6 alone", "an IPv4 address, too"])
 @pytest.mark.parametrize("what", ["join, stored", "join, new", "start"])
-def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what):
-    """HomeWiFi has never had an IPv4 address: the box is back on it, and what has just failed is not tried again."""
+def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what, before):
+    """HomeWiFi gives no IPv4 address any more, or never did: the box is back on it, and what has just failed is not tried again."""
     svc, nm, _ = pc
     router, stored = nm._address, what == "join, stored"
     nm.profiles[HOME][AUTO], nm.ups = "no", ["ok" if what == "start" else "fails"]
     nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if stored else {}
-    monkeypatch.setattr(nm, "_address", lambda uuid: "" if uuid == HOME else router(uuid))
+    monkeypatch.setattr(nm, "_address", lambda uuid: "" if uuid == HOME and (before == "IPv6 alone" or nm.did("up")) else router(uuid))
     nginx_fixture.console_open(svc, "10.9.0.0/24")
     _fresh(svc)
     assert (_on(svc, allow_console=True) if what == "start" else svc.network_connect(uuid=CLUB, apply=True) if stored else
@@ -2897,11 +2898,11 @@ def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what):
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
     out = _helper(svc)
     assert not out["ok"] and nm.on == HOME and [c[2] for c in nm.did("up")] == [CLUB if stored else HOTSPOT, HOME]
-    assert "; the box is back on HomeWiFi" in out["error"]
+    assert "; the box is back on HomeWiFi, without an IPv4 address" in out["error"]
 
 
-@pytest.mark.parametrize("before", ["an IPv4 address", "IPv6 alone, now still joining"])
-def test_the_old_wifi_without_an_address_is_not_called_back(pc, monkeypatch, before):
+@pytest.mark.parametrize("before", ["an IPv4 address", "IPv6 alone"])
+def test_the_old_wifi_that_is_still_joining_is_not_called_back(pc, monkeypatch, before):
     svc, nm, _ = pc
     nm.profiles[HOME][AUTO], nm.ups, real = "no", ["fails"], nm._answer
     nm.address = before == "an IPv4 address"
@@ -2910,24 +2911,25 @@ def test_the_old_wifi_without_an_address_is_not_called_back(pc, monkeypatch, bef
 
     def answer(args):
         if args[:3] == ["connection", "up", HOME]:
-            nm.on, nm.address, nm.state = HOME, False, "100 (connected)" if before == "an IPv4 address" else "70 (connecting)"
+            nm.on, nm.address, nm.state = HOME, False, "70 (connecting)"
             return 0, ""
         return real(args)
     monkeypatch.setattr(nm, "_answer", answer)
     assert "; HomeWiFi could not be joined again" in _helper(svc)["error"]
 
 
-def test_a_network_with_ipv6_alone_that_the_box_never_left_is_not_joined_again(pc, monkeypatch):
+@pytest.mark.parametrize("how", ["no address", "hangs"], ids=["IPv6 alone", "still joining"])
+def test_a_network_without_an_address_that_the_box_never_left_is_not_joined_again(pc, monkeypatch, how):
     """HomeWiFi's profile is gone: the try for it does not touch the card."""
     svc, nm, _ = pc
-    nm.profiles[HOME][AUTO], nm.ups, real = "no", ["no address"], nm._answer
+    nm.profiles[HOME][AUTO], nm.ups, real = "no", [how], nm._answer
     nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
     _fresh(svc)
     assert svc.network_connect(uuid=CLUB, apply=True).ok
+    nm.address = False
     monkeypatch.setattr(nm, "_answer", lambda args: (10, "") if args[:3] == ["connection", "up", HOME] else real(args))
     out = _helper(svc)
-    assert out["error"].endswith("; HomeWiFi could not be joined again — the box stays on that network")
-    assert nm.on == CLUB and [c[2] for c in nm.did("up")] == [CLUB, HOME]
+    assert not out["ok"] and nm.on == CLUB and [c[2] for c in nm.did("up")] == [CLUB, HOME]
 
 
 @pytest.mark.parametrize("again", [True, False], ids=["it comes back", "it is gone"])
@@ -3028,21 +3030,21 @@ def test_a_way_back_that_does_not_work_is_not_called_one(pc, monkeypatch, case, 
 OTHER = "44444444-4444-4444-8444-444444444444"
 
 
-@pytest.mark.parametrize("then", ["it gets one", "it is gone", "it stays without one"])
-@pytest.mark.parametrize("listed, before", [(HOME, True), (HOME, False), (OTHER, True), (OTHER, False)],
-                         ids=["HomeWiFi", "HomeWiFi, no address at the click", "another stored one", "another one, no address at the click"])
+@pytest.mark.parametrize("then, after", [("it gets one", 5), ("it gets one", 29), ("it is connected with IPv6 alone", 5), ("it is gone", 5),
+                                         ("it stays without one", 0)])
+@pytest.mark.parametrize("listed", [HOME, OTHER], ids=["HomeWiFi", "another stored one"])
 @pytest.mark.parametrize("what, worked", [("start, new", HOTSPOT), ("start, stored", HOTSPOT), ("join, new", HOTSPOT), ("join, stored", CLUB)],
                          ids=["start, new", "start, stored", "join, new", "join, stored"])
-def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeypatch, what, worked, listed, before, then):
+def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeypatch, what, worked, listed, then, after):
     """LHPC is not open where the box is, and what NetworkManager lists after the try for HomeWiFi is still being joined.
-    `then`: what comes of that 5 s later. `before`: whether HomeWiFi had an address at the click; else it can have IPv6 alone,
-    and counts when it stays."""
+    `then`: what comes of that `after` seconds; it is waited for up to 30 seconds. With IPv6 alone only the old one counts: LHPC opens to
+    IPv4, and the network that worked has that."""
     svc, nm, _ = pc
-    clock, tries, run = ap_network.time, [], nm.run
+    clock, tries, ends, run = ap_network.time, [], [], nm.run
     if what == "start, stored":
         _made(svc, nm)
         nm.profiles[HOTSPOT][AUTO] = "no"
-    nm.profiles[HOME][AUTO], nm.on, nm.address = "no", HOME, before
+    nm.profiles[HOME][AUTO], nm.on = "no", HOME
     nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if what == "join, stored" else {}
     nginx_fixture.console_open(svc, "10.9.0.0/24")
     _fresh(svc)
@@ -3053,19 +3055,22 @@ def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeyp
 
     def later(argv, timeout=None, **kw):
         if argv[1:4] == ["connection", "up", HOME]:
-            nm.on, nm.address = listed, False
-            tries.append(clock.monotonic() + 5)
+            nm.on, nm.address, nm.state = listed, False, "70 (connecting)"
+            tries.append(clock.monotonic())
             return nm._res(4, "")
-        if tries and nm.on == listed and clock.monotonic() >= tries[0]:
-            nm.on, nm.address = "" if then == "it is gone" else listed, then != "it stays without one"
+        if tries and argv[1:3] == ["connection", "up"]:
+            ends.append(clock.monotonic() - tries[0])
+        elif tries and nm.on == listed and then != "it stays without one" and clock.monotonic() >= tries[0] + after:
+            nm.on, nm.address = "" if then == "it is gone" else listed, then == "it gets one"
+            nm.state = "100 (connected)" if then == "it is connected with IPv6 alone" else nm.state
         return run(argv, timeout, **kw)
     svc._system.runner.run = later
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
-    out = _helper(svc)
-    clock.sleep(5)
-    stays = then == "it gets one" or (then == "it stays without one" and listed == HOME and not before)
-    assert svc._nm_active() and not out["ok"] and len(tries) == 1
-    assert (nm.on, nm.address) == ((listed, then == "it gets one") if stays else (worked, True))
+    assert not _helper(svc)["ok"] and len(tries) == 1
+    if then == "it gets one" or (then == "it is connected with IPv6 alone" and listed == HOME):
+        assert (nm.on, nm.address) == (listed, then == "it gets one") and not ends
+    else:
+        assert (nm.on, nm.address) == (worked, True) and len(ends) == 1 and ends[0] == pytest.approx(6 if then == "it is gone" else 30)
 
 
 def test_a_failed_second_join_does_not_end_the_network_while_networkmanager_is_silent(pc, monkeypatch):
