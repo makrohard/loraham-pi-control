@@ -250,6 +250,18 @@ def test_a_record_that_cannot_be_read_is_known_working(box, text):
     assert box.svc.stacks() == before
 
 
+def test_a_damaged_entry_of_the_record_leaves_the_other_parts_at_their_numbers(box):
+    record = box.svc._paths.under("state", "version-pins.json")
+    for part, number in (("graywolf", "0.14.12"), ("sideband", "2.3.1")):
+        assert box.save(box.svc.stack_of(part), **{part: number}).ok and _on_manual(box.svc, part).ok
+    text = json.loads(record.read_text())
+    text["graywolf"]["version"] = "?"
+    record.write_text(json.dumps(text))
+    assert {p: n["version"] for p, n in version_pin.in_effect(box.svc._paths).items()} == {"sideband": "2.3.1"}
+    assert box.save("meshtastic", meshtastic_web="2.8.2").ok and _on_manual(box.svc, "meshtastic-web").ok
+    assert sorted(json.loads(record.read_text())) == ["meshtastic-web", "sideband"]
+
+
 @pytest.mark.parametrize("part, short, name", [("meshtastic-cli", "2.7", "2.7.0"), ("sideband", "1.8", "1.8.0")])
 def test_a_shortened_number_is_refused_with_the_name_of_its_release(box, monkeypatch, capsys, part, short, name):
     monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)

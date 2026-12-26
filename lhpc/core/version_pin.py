@@ -9,6 +9,7 @@ recorded inputs and the marker name, so a build follows it; a pin that is only s
 `manifest_stacks` keeps the numbers of Known working."""
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import dataclasses
 import json
@@ -122,13 +123,15 @@ def in_effect(paths) -> dict:
 
 
 def _recorded(paths) -> dict:
-    """The record; one that cannot be read is none."""
+    """The record; one that cannot be read is none, and so is a single damaged entry."""
     try:
-        rec = json.loads(runtime_fs.read_text_regular(paths, paths.under(*RECORD.split("/")), max_bytes=4096))
-        return {cid: {"version": validators.version_number(rec[cid]["version"]), "sha256": str(rec[cid]["sha256"])}
-                for cid in NUMBERED if cid in rec}
-    except (OSError, ValueError, KeyError, TypeError, PathContainmentError):
+        rec, out = json.loads(runtime_fs.read_text_regular(paths, paths.under(*RECORD.split("/")), max_bytes=4096)), {}
+    except (OSError, ValueError, PathContainmentError):
         return {}
+    for cid in NUMBERED:
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            out[cid] = {"version": validators.version_number(rec[cid]["version"]), "sha256": str(rec[cid]["sha256"])}
+    return out
 
 
 def signature(paths):
