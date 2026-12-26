@@ -575,9 +575,11 @@ def ap_start_gate(svc) -> ActionResult | None:
     return firewall_refusal(svc)
 
 
-def _set_address(svc, address: str) -> str:
-    """Write `address` into the AP profile; "" or why not. A running AP keeps its own until it is started again."""
-    rc, _out, err = svc._nmcli(["connection", "modify", _key(svc), "ipv4.addresses", address], timeout=MODIFY_S)
+def _set_address(svc, address: str, moved: bool = False) -> str:
+    """Write `address` into the AP profile; "" or why not. A running AP keeps its own until it is started again. `moved` by
+    `bind`: only temporary too, for a stored change takes the move and the switch, off by then, to the disk."""
+    rc, _out, err = svc._nmcli(["connection", "modify", *(["--temporary"] if moved else []), _key(svc), "ipv4.addresses", address],
+                               timeout=MODIFY_S)
     return "" if rc == 0 else f"the AP profile's address could not be set: {err.strip()[:300]}"
 
 
@@ -648,7 +650,7 @@ def store_password(svc, uuid: str, psk: str) -> bool:
 
 def bind(svc, uuid: str, card: str) -> str:
     """Put the panel's profile on this Wi-Fi card, switched off: else NetworkManager starts it there before the gates let it.
-    The disk keeps what was, for a power cut, until the start has ended or writes a new address. "" or why not."""
+    The disk keeps what was, for a power cut, until the start has ended. "" or why not."""
     rc, _out, err = svc._nmcli(["connection", "modify", "--temporary", uuid,
                                 "connection.interface-name", card, "connection.autoconnect", "no"])
     return "" if rc == 0 else f"its profile could not be moved to {card}: {err.strip()[:200]}"
@@ -656,7 +658,7 @@ def bind(svc, uuid: str, card: str) -> str:
 
 def put_back(svc, uuid: str, card: str, armed: bool) -> str:
     """Undo `bind`: the profile is on its old `card` again, and switched on if it was (`armed`). "" or what is left."""
-    # Stored, for the start may have stored the move, with a new address; and in one command, which leaves no half on the disk.
+    # Stored, with the new address; and in one command, which leaves no half on the disk.
     why = ap_fallback._modify(svc, uuid, "connection.interface-name", card, "connection.autoconnect", "yes" if armed else "no")
     return f"; its profile could not be moved back to {card or 'any card'}: {why}" if why else ""
 
@@ -678,7 +680,8 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     `own`) stay, it is back after a restart. `approved`: the subnet the gate let go on, from the pending record."""
     iface = _ap_interface(svc)
     before = svc._nm_active(timeout=READ_S, only=iface) if own else {}
-    rc = _start(svc, uuid, approved, outcome, pwfile)
+    moved = own and was != iface                                    # by `bind`
+    rc = _start(svc, uuid, approved, outcome, pwfile, moved)
     if rc == 0:
         svc._safe_unlink(unfinished(svc))
         ap_fallback.in_use(svc)
@@ -686,14 +689,14 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
             outcome["note"] = f"the access point runs, but it does not start by itself: {why}"
     elif made:
         outcome["error"] += drop_profile(svc, uuid)
-    elif own and was != iface:                  # `bind` moved it
+    elif moved:
         outcome["error"] += put_back(svc, uuid, was, armed)
     if rc and own:
         outcome["error"] += rules_off_again(svc, iface, off=made) + join_again(svc, uuid, before)
     return rc
 
 
-def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
+def _start(svc, uuid: str, approved, outcome: dict, pwfile: str, moved: bool) -> int:
     """Under the helper's network lock: the set subnet's address into the profile, the AP up, its
     address there. When that fails and the AP was on another subnet, the old address goes back and the AP starts on it,
     but for a panel-made AP that was off."""
@@ -712,7 +715,7 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
     home, was_on = name == svc.AP_PROFILE, act.get("name") == name
     card, stored, old = read[0] or (act["device"] if was_on else net_devices.first_card(svc)), read[1], old_address(svc, read[1], act)
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
-    if stored != wanted and (why := _set_address(svc, wanted)):
+    if stored != wanted and (why := _set_address(svc, wanted, moved)):
         outcome["error"] = f"{why} — the AP was not started"
         return 1
     if not (why := _bring_up(svc, uuid, wanted, card, pwfile)):
@@ -722,7 +725,7 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str) -> int:
         outcome["error"] = f"the access point did not start: {why}"
     elif came_from == net:
         outcome["error"] = why
-    elif back := _set_address(svc, old) or _bring_up(svc, uuid, old, card):
+    elif back := _set_address(svc, old, moved) or _bring_up(svc, uuid, old, card):
         outcome["error"] = f"{why}; going back to {old} failed too: {back}"
     else:
         outcome["error"] = f"{why}; the box's Wi-Fi is back on {old}"

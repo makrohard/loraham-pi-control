@@ -212,7 +212,7 @@ class _Pc:
                 return 4, ""
             case ["connection", "modify", "--temporary", key, *pairs]:
                 p = self.profiles[uuid := self._name(key)]
-                self.kept.setdefault(uuid, {name: p[name] for name in pairs[::2]})
+                self.kept[uuid] = {name: p[name] for name in pairs[::2]} | self.kept.get(uuid, {})
                 p.update(zip(pairs[::2], pairs[1::2], strict=True))
                 return 0, ""
             case ["connection", "modify", key, *pairs]:
@@ -2463,21 +2463,37 @@ def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_w
     assert out["error"].endswith(says) and ("HomeWiFi" in out["error"]) is bool(says)
 
 
-@pytest.mark.parametrize("cut", [True, False], ids=["the power goes", "it starts"])
-def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_switch_on(two, cut):
+@pytest.mark.parametrize("cut, net", [("before", "10.42.0"), ("before", "10.43.0"), ("during", "10.42.0"), ("during", "10.43.0"),
+                                      ("going back", "10.43.0"), ("", "10.42.0"), ("", "10.43.0")])
+def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_switch_on(two, cut, net):
+    """The disk keeps the old card and address until the start has ended: a stored address would take the move and "off" with
+    it. `net`: the set subnet, the old one or a new one; "going back": to the old one, after a start on the new one failed."""
     svc, nm, _ = two
     _made(svc, nm)
-    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = CARD, {CARD: HOME, STICK: ""}
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = CARD, {CARD: HOTSPOT if cut == "going back" else HOME, STICK: ""}
+    config.set_network(svc._paths, ap_cidr=f"{net}.0/24")
+    svc._invalidate_config()
     _fresh(svc)
     assert svc.network_ap_now(apply=True, allow_console=False, card=STICK).ok
+    answer, nm.ups = nm._answer, ["fails"] if cut == "going back" else []
+
+    def power_goes(args):
+        if args[:2] == ["connection", "up"] and not nm.ups:
+            raise KeyboardInterrupt
+        return answer(args)
+    if cut in ("during", "going back"):
+        nm._answer = power_goes
+        with pytest.raises(KeyboardInterrupt):
+            _helper(svc)
     assert cut or _helper(svc)["ok"]
     nm.restart()
     ap = nm.profiles[HOTSPOT]
-    assert (ap[AUTO], ap["connection.interface-name"]) == ("yes", CARD if cut else STICK)
+    assert (ap[AUTO], ap["connection.interface-name"], ap["ipv4.addresses"]) == (
+        ("yes", CARD, "10.42.0.1/24") if cut else ("yes", STICK, f"{net}.1/24"))
 
 
 def test_a_failed_start_on_the_other_card_is_undone_on_the_disk_too(two):
-    """The new subnet's address goes to the disk before the start, and the move to the other card with it."""
+    """Only the old card and the switch come back: the profile keeps the new subnet's address, also after a restart."""
     svc, nm, _ = two
     _made(svc, nm)
     nm.profiles[HOTSPOT] |= {"connection.interface-name": CARD, AUTO: "no"}
@@ -2487,7 +2503,8 @@ def test_a_failed_start_on_the_other_card_is_undone_on_the_disk_too(two):
     _fresh(svc)
     assert svc.network_ap_now(apply=True, allow_console=False, card=STICK).ok and not _helper(svc)["ok"]
     nm.restart()
-    assert nm.profiles[HOTSPOT]["connection.interface-name"] == CARD
+    ap = nm.profiles[HOTSPOT]
+    assert (ap[AUTO], ap["connection.interface-name"], ap["ipv4.addresses"]) == ("no", CARD, "10.43.0.1/24")
 
 
 def test_a_way_back_that_is_cut_short_leaves_the_access_points_switch_on(two):
