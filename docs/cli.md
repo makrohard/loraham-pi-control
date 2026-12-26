@@ -168,7 +168,7 @@ operation: [operations](operations.md#install-channels).
 Show, set or clear your own pins, which the lane `manual` installs. A save checks the same as the console's.
 
 ```
-lhpc pin                       # every repository and download: its parts, your pin, its address
+lhpc pin                       # every repository and download: its parts, your pin, the address of a repository
 lhpc pin <stack>|<part>        # the same for one stack or part
 lhpc pin <part> <commit>       # a repository: the full commit sha (40 characters), of any branch or pull request
 lhpc pin <part> <version>      # graywolf, meshtastic-web, meshtastic-cli, sideband: a version number
@@ -177,9 +177,10 @@ lhpc pin <part> --clear        # no pin: the lane manual installs Known working
 
 - One repository has one pin: it counts for every part of it, in other stacks too (the daemon and Chat). The name of a
   stack will do when it has one repository.
-- The commit or version is looked up at its address before it is saved (network). Not there, or no answer: nothing is
-  saved, exit 1.
-- A pin changes nothing on the box until `lhpc install` or `lhpc update` with `--source manual`; the answer names the command.
+- A commit or version that changes is looked up before it is saved (network). Not there, or no answer: nothing is saved,
+  exit 1.
+- A pin changes nothing on the box until the next install or update on the lane Manual: with `--source manual`, or a plain
+  `lhpc update` of what is on Manual already. The answer names the command.
 
 ---
 

@@ -75,7 +75,8 @@ radio. A console that never answers lets a start wait up to ~54 min (both window
 - **Firmware**: `scripts/setup.sh --src <the meshcom-firmware remote> --ref {pin:src/MeshCom-Firmware}`
   fetches the firmware at the `meshcom-firmware` pin into `.work/` (in the manifest always the
   `{pin:…}` token, never a literal commit). An own address for it counts on every source lane, an own pin while the QEMU node is on
-  the lane Manual; both are recorded beside the image, so a change reads "not built". `apply-overlay.sh` copies the QEMU overlay's files (fails closed on a
+  the lane Manual; both are recorded beside the image, so a change reads "not built". A build takes the address and the
+  pin that are saved when it starts. `apply-overlay.sh` copies the QEMU overlay's files (fails closed on a
   modified tracked file), `prepare-openeth.sh` resolves the ESP32 platform,
   `build.sh --env qemu-headless-extradio-gpsd` produces `flash.bin`.
 
