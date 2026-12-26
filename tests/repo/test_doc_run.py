@@ -62,7 +62,7 @@ case $cmd in
   "cat /etc/machine-id") m=$(cat "$G/idmode")
     case $m in fail) exit 255;; host) exec cat "$FAKE_DRIVER/machine-id";; empty) exit 0;; *) echo "$m"; exit 0;; esac;;
   "cat /proc/sys/kernel/random/boot_id /proc/1/stat") cat "$G/boot"; [ ! -e "$G/next" ] || mv "$G/next" "$G/boot"; exit 0;;
-  "sudo systemctl reboot") b=boot-2; [ ! -e "$G/wsl" ] || b=boot-1
+  "sudo systemctl reboot") b=6fa459ea-ee8a-3ca4-894e-db77e160355e; [ ! -e "$G/wsl" ] || b=1b4e28ba-2fa1-11d2-883f-0016d3cca427
     printf '%s\n1 (systemd) S 0 1 1 0 -1 4194560 10 11 12 13 14 15 16 17 20 0 1 0 7001 23068672\n' "$b" > "$G/next"; exit 0;;
   "systemctl is-system-running") echo running; exit 0;;
   "sudo "*|"timeout "*) echo "fake ssh: no answer for: $cmd" >&2; exit 97;;     # never a real sudo or transfer
@@ -142,7 +142,7 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
         d.mkdir(parents=True, exist_ok=True)
     (g / "home" / ".profile").write_text(f'PATH="{tools}:$PATH"\n')
     (g / "idmode").write_text(idmode)
-    (g / "boot").write_text("boot-1\n1 (systemd) S 0 1 1 0 -1 4194560 10 11 12 13 14 15 16 17 20 0 1 0 9 23068672\n")
+    (g / "boot").write_text("1b4e28ba-2fa1-11d2-883f-0016d3cca427\n1 (systemd) S 0 1 1 0 -1 4194560 10 11 12 13 14 15 16 17 20 0 1 0 9 23068672\n")
     if wsl:
         (g / "wsl").write_text("")
     if fail_on:
@@ -268,7 +268,7 @@ def test_a_red_block_stops_the_run_with_its_rc(tmp_path):
     assert len(runs(g)) == 3
 
 
-@pytest.mark.parametrize("wsl, after", [(False, "boot-2 7001"), (True, "boot-1 7001")], ids=["own-kernel", "wsl2"])
+@pytest.mark.parametrize("wsl, after", [(False, "6fa459ea-ee8a-3ca4-894e-db77e160355e 7001"), (True, "1b4e28ba-2fa1-11d2-883f-0016d3cca427 7001")], ids=["own-kernel", "wsl2"])
 def test_a_reboot_block_is_a_reboot_the_run_waits_for(tmp_path, wsl, after):
     p, g, ev = _run(tmp_path, page(FETCH, CLONE, "sudo reboot", "echo after > m4"), wsl=wsl)
     assert p.returncode == 0, p.stdout + p.stderr
