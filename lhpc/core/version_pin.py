@@ -1,7 +1,8 @@
 """The parts that LHPC downloads as a release: their Manual Pin is a version number, not a commit sha (manual_pin.py).
 
-A number is looked up before it is saved, at the place its download is checked against: GitHub's sha256 of the web
-client's archive, Graywolf's own checksums.txt, PyPI's list of files. A GitHub release without a checksum is refused.
+A number is looked up before it is saved, at the place its download is checked against: the registry's sha256 of the web
+client's files (for a version without a container GitHub's of its archive), Graywolf's own checksums.txt, PyPI's list of
+files. A release without a checksum is refused.
 
 The number IN EFFECT is a record of its own (`RECORD`), written once a build on the lane Manual has succeeded and removed by
 every other lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the
@@ -14,6 +15,7 @@ import contextvars
 import dataclasses
 import json
 import os
+import re
 import secrets
 
 from . import instances, jobresult, reslock, runtime_fs, stable_lane, validators
@@ -66,16 +68,59 @@ def number_of(config, comp) -> str:
         return ""
 
 
-def _get(run, url: str) -> tuple[str, str]:
+def _get(run, url: str, *flags: str) -> tuple[str, str]:
     """One GET: (HTTP code, "" when the call itself failed; body)."""
-    out = stable_lane.api_run(run, url, 10, 12.0, "-sSL", "-w", "\n%{http_code}")
+    out = stable_lane.api_run(run, url, 10, 12.0, "-sSL", "-w", "\n%{http_code}", *flags)
     body, _, code = (out.stdout or "").rpartition("\n")
     return (code if out.returncode == 0 else ""), body
 
 
+def _not_asked(where: str, number: str, code: str) -> str:
+    return f"{where} could not be asked for version {number}{f' (HTTP {code})' if code else ''}: try again later"
+
+
+_REGISTRY = "ghcr.io/meshtastic/web"
+# The registry refuses a request that does not accept its index formats, and one without a token; it takes any token.
+_REGISTRY_FLAGS = ("-H", "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, "
+                         "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+                   "-H", "Authorization: Bearer QQ==")
+
+
+def _web_layer(run, number: str) -> tuple[str, str]:
+    """(HTTP code, "404" when upstream has no container of this version; the sha256 of its layer with the web client, "" when
+    the answers name none or more than one). The container's own history says which layer the client was added with. The files
+    are the same for every processor; LHPC's pin is the arm64 container's."""
+    host, _, name = _REGISTRY.partition("/")
+    code, body = _get(run, f"https://{host}/v2/{name}/manifests/v{number}", *_REGISTRY_FLAGS)
+    if code != "200":
+        return code, ""
+    try:
+        arm = [m["digest"] for m in json.loads(body)["manifests"]
+               if (m["platform"]["os"], m["platform"]["architecture"]) == ("linux", "arm64")]
+        code, body = _get(run, f"https://{host}/v2/{name}/manifests/{arm[0]}", *_REGISTRY_FLAGS)
+        image = json.loads(body) if code == "200" else {}
+        if image:
+            code, body = _get(run, f"https://{host}/v2/{name}/blobs/{image['config']['digest']}", *_REGISTRY_FLAGS)
+        if code != "200":
+            return "" if code == "404" else code, ""                # half an answer: the version is there
+        steps = [h["created_by"] for h in json.loads(body)["history"] if not h.get("empty_layer")]
+        found = [layer["digest"] for step, layer in zip(steps, image["layers"], strict=True)
+                 if re.match(r"ADD \S*/web/dist \.(\s|$)", step)]
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        found = []
+    return "200", found[0].removeprefix("sha256:") if len(found) == 1 else ""
+
+
 def lookup(run, cid: str, number: str) -> tuple[str, str]:
     """(why `number` cannot be installed for `cid`, "" when that release can be downloaded and checked; the sha256 of the
-    web client's archive, which its fetch script is given)."""
+    web client's download, which its fetch script is given)."""
+    if cid == WEB:
+        code, sha = _web_layer(run, number)
+        if code == "200":
+            return ("", sha) if validators.is_hex(sha, 64) else (
+                f"{_REGISTRY} gave no usable answer for version {number}: try again later", "")
+        if code != "404":
+            return _not_asked(_REGISTRY, number, code), ""
     if cid in _PYPI:
         where, url = "PyPI", f"https://pypi.org/pypi/{_PYPI[cid]}/{number}/json"
     elif cid == WEB:
@@ -87,7 +132,7 @@ def lookup(run, cid: str, number: str) -> tuple[str, str]:
     if code == "404":
         return f"{where} has no version {number}", ""
     if code != "200":
-        return f"{where} could not be asked for version {number}{f' (HTTP {code})' if code else ''}: try again later", ""
+        return _not_asked(where, number, code), ""
     if cid == GRAYWOLF:
         arch = run(["dpkg", "--print-architecture"], timeout=10.0)
         deb = f"graywolf_{number}_{arch.stdout.strip()}.deb"

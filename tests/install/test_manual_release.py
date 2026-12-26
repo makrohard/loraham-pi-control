@@ -101,8 +101,15 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
         b.asked.append(argv[-1])
         b.asking()
         number = next((n for n in (OWN, OTHER) if f"/v{n}" in argv[-1] or argv[-1].endswith(f"/meshtastic/{n}/json")), "")
-        body = ('{"info": {"version": "%s"}, "urls": [{}]}' % argv[-1].split("/")[-2] if "pypi.org" in argv[-1] else json.dumps({"assets": [{"name": "build.tar", "digest": f"sha256:{SHA}"}]}) if "/meshtastic/web/" in argv[-1]
-                else f"{SHA}  graywolf_{number}_arm64.deb\n")
+        if "ghcr.io" in argv[-1]:                              # one answer for the registry's three: index, image, history
+            number = number or ("any" if "/sha256:" in argv[-1] else "")
+            layer = {"digest": f"sha256:{SHA}"}
+            body = json.dumps({"manifests": [{**layer, "platform": {"os": "linux", "architecture": "arm64"}}], "config": layer,
+                               "layers": [layer], "history": [{"created_by": "ADD ./apps/web/dist . # buildkit"}]})
+        elif "pypi.org" in argv[-1]:
+            body = '{"info": {"version": "%s"}, "urls": [{}]}' % argv[-1].split("/")[-2]
+        else:
+            body = f"{SHA}  graywolf_{number}_arm64.deb\n"
         return CommandResult(0, f"{body}\n200" if number else "\n404", "")
 
     def pip(argv):
@@ -175,6 +182,7 @@ def _web_job(box, part, replaced=False):
     assert jobresult.reserve(paths, log, aid, "install", part, part, [])
 
     def another_job():
+        box.asking = lambda: None                                              # once: a lookup may ask more than once
         assert jobresult.terminalize(paths, log, aid, "failed") and jobresult.reserve(paths, log, "d" * 32, "install", part, part, [])
     box.asking = another_job if replaced else box.asking                      # after the child passed its first gate
     return ("--web-result", log, "--attempt-id", aid)

@@ -135,6 +135,11 @@ class _BoxCommands:
         *_, repo, number, end = argv[-1].split("/")
         if "/pypi.org/" in argv[-1]:
             return json.dumps({"info": {"version": number}, "urls": [{}]}) + "\n200"
+        if "/ghcr.io/" in argv[-1]:                    # one answer for the registry's three: index, image, history
+            sha = "sha256:" + "a" * 64
+            return json.dumps({"manifests": [{"digest": sha, "platform": {"os": "linux", "architecture": "arm64"}}],
+                               "config": {"digest": sha}, "layers": [{"digest": sha}],
+                               "history": [{"created_by": "ADD ./apps/web/dist . # buildkit"}]}) + "\n200"
         if repo == "releases" and number == "tags":
             return json.dumps({"assets": [{"name": "build.tar", "digest": "sha256:" + "a" * 64}]}) + "\n200"
         return f"{'a' * 64}  graywolf_{number[1:]}_arm64.deb\n\n200" if end == "checksums.txt" else None

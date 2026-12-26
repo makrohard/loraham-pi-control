@@ -403,8 +403,14 @@ unclean: check the handler first. Plugins stay blocked until a reboot.
 **Two pins are not commits**, and the bot moves both: the Meshtastic web client (meshtastic/web
 release version + a sha256) and the Meshtastic CLI (a pip version in a build step). The sha256 is the
 digest of one layer of upstream's container `ghcr.io/meshtastic/web:v<version>` (linux/arm64): the one that
-its history names `ADD ./apps/web/dist .`. By hand: put version and digest into the
-`meshtastic-web-assets.sh` step, and open the UI through the proxy on the box before tagging, also its map
+its history names `ADD ./apps/web/dist .`. By hand: this prints it, in a checkout of this repository, as the second value;
+put version and digest into the `meshtastic-web-assets.sh` step.
+
+```bash
+python3 -c 'from lhpc.core import version_pin as v; from lhpc.core.probes.backends import RealCommandRunner as R; print(v.lookup(R().run, "meshtastic-web", "2.8.3"))'
+```
+
+Then open the UI through the proxy on the box before tagging, also its map
 and a node's page: what it loads from another site must still show.
 The web client is its own component (`meshtastic-web`, [provenance](provenance.md#the-web-client)):
 its move changes only that step, republishes nothing, and a box on `binary` reads *behind* until

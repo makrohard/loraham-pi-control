@@ -1,6 +1,7 @@
 """The Manual Pin of the four parts that LHPC downloads as a release: a version number, looked up before it is saved.
 
 Through `save_config_bundle` on the packaged manifest; the answers of GitHub and PyPI are recorded ones."""
+import hashlib
 import json
 import tomllib
 
@@ -19,27 +20,57 @@ SHA = "0123456789" * 4
 DEB = "https://github.com/chrissnell/graywolf/releases/download/v{}/checksums.txt"
 WEB = "https://api.github.com/repos/meshtastic/web/releases/tags/v{}"
 PYPI = "https://pypi.org/pypi/{}/{}/json"
+REGISTRY = "https://ghcr.io/v2/meshtastic/web/{}"
+CLIENT = "ADD ./apps/web/dist . # buildkit"
 
 
 def _web(*digests):
     return json.dumps({"assets": [{"name": "build.tar", "digest": d} for d in digests]})
 
 
+def _container(number, steps=((CLIENT, "c"),), arch="arm64", config="200", lost=0):
+    """The registry's answers for one version: its index, the image of `arch` and the image's history. `steps`: (command, the
+    letter of its layer's sha256, "" for a command without a layer); the history leaves out the first `lost`."""
+    def digest(what):
+        return "sha256:" + hashlib.sha256(f"{number} {what}".encode()).hexdigest()
+    other = {"digest": digest("amd64"), "platform": {"os": "linux", "architecture": "amd64"}}
+    index = {"manifests": [other, {"digest": digest(arch), "platform": {"os": "linux", "architecture": arch}}]}
+    image = {"config": {"digest": digest("config")}, "layers": [{"digest": f"sha256:{c * 64}"} for _, c in steps if c]}
+    history = {"history": [{"created_by": by, **({} if c else {"empty_layer": True})} for by, c in steps[lost:]]}
+    return {REGISTRY.format(f"manifests/v{number}"): ("200", json.dumps(index)),
+            REGISTRY.format(f"manifests/{digest(arch)}"): ("200", json.dumps(image)),
+            REGISTRY.format(f"blobs/{digest('config')}"): (config, json.dumps(history))}
+
+
 ANSWERS = {
+    **_container("2.8.2", [("ADD alpine.tar.gz / # buildkit", "a"), ("CMD [\"sh\"]", ""), (CLIENT, "c"), ("EXPOSE 8080", ""),
+                           ("COPY nginx.conf /etc/nginx/ # buildkit", "b")]),
+    **_container("2.6.7", [("ADD ./packages/web/dist . # buildkit", "d")]),
+    **_container("3.0.0", [("COPY ./site . # buildkit", "a")]),
+    **_container("3.0.1", [(CLIENT, "a"), (CLIENT, "b")]),
+    **_container("3.0.2", arch="riscv64"),
+    **_container("3.0.3", config="404"),
+    **_container("3.0.4", config="503"),
+    **_container("3.0.5", [("ADD alpine.tar.gz / # buildkit", "a"), (CLIENT, "c")], lost=1),
+    REGISTRY.format("manifests/v2.8.1"): ("403", "denied"),
+    REGISTRY.format("manifests/v2.8.0"): ("200", "<html>"),
     DEB.format("0.14.12"): ("200", f"{'a' * 64}  graywolf_0.14.12_amd64.deb\r\n{'b' * 64} *graywolf_0.14.12_arm64.deb\n"),
     DEB.format("0.9.1"): ("200", "unavailable  graywolf_0.9.1_arm64.deb\n"),
     DEB.format("0.9.0"): ("200", f"{'a' * 64}  graywolf_0.9.0_armhf.deb\n"),
-    WEB.format("2.8.2"): ("200", _web("sha256:" + "c" * 64)),
+    WEB.format("2.6.6"): ("200", _web("sha256:" + "e" * 64)),          # from before upstream's containers
+    WEB.format("3.0.3"): ("200", _web("sha256:" + "e" * 64)),
     WEB.format("2.6.4"): ("200", _web(None)),              # GitHub states a digest since mid-2025 only
     WEB.format("2.6.5"): ("200", _web()),                  # a release without the archive
-    WEB.format("2.8.1"): ("403", '{"message": "rate limit"}'),
-    WEB.format("2.8.0"): ("200", "<html>"),
+    WEB.format("2.6.3"): ("403", '{"message": "rate limit"}'),
+    WEB.format("2.6.2"): ("200", "<html>"),
     PYPI.format("meshtastic", "2.7.10"): ("200", '{"info": {"version": "2.7.10"}, "urls": [{"filename": "x.whl"}]}'),
     PYPI.format("sbapp", "2.3.1"): ("200", '{"info": {"version": "2.3.1"}, "urls": [{"filename": "x.whl"}]}'),
     PYPI.format("sbapp", "2.3.0"): ("200", '{"info": {"version": "2.3.0"}, "urls": []}'),
 }
 RIGHT = [("graywolf", "graywolf", "0.14.12"), ("meshtastic", "meshtastic-web", "2.8.2"),
-         ("meshtastic", "meshtastic-cli", "2.7.10"), ("reticulum", "sideband", "2.3.1")]
+         ("meshtastic", "meshtastic-web", "2.6.6"), ("meshtastic", "meshtastic-cli", "2.7.10"),
+         ("reticulum", "sideband", "2.3.1")]
+ASKED = {"2.8.2": 3, "2.6.6": 2}                   # the web client: the registry's three answers, or its "no" and GitHub's
 
 
 @pytest.fixture
@@ -70,6 +101,14 @@ def box(tmp_path, monkeypatch):
         if not b.online:
             return CommandResult(6, "", "could not resolve host")
         code, body = ANSWERS.get(argv[-1], ("404", ""))
+        if "ghcr.io" in argv[-1]:                              # as the registry does
+            headers = " ".join(argv)
+            if "Authorization: Bearer " not in headers:
+                code = "401"
+            elif not all(f"application/vnd.{f}" in headers for f in (
+                    "oci.image.index.v1+json", "docker.distribution.manifest.list.v2+json",
+                    "oci.image.manifest.v1+json", "docker.distribution.manifest.v2+json")):
+                code = "404"
         return CommandResult(0, f"{body}\n{code}", "")
     monkeypatch.setattr(backends.RealCommandRunner, "run", run)
     return b
@@ -79,11 +118,18 @@ def box(tmp_path, monkeypatch):
 def test_a_version_that_exists_is_saved_and_a_blank_clears_it(box, stack, part, number):
     saved = box.save(stack, **{part: f" v{number} "})
     assert saved.ok, saved.details
-    assert box.pins() == {part: number} and len(box.asked) == 1
+    asked = ASKED.get(number, 1)
+    assert box.pins() == {part: number} and len(box.asked) == asked
     comp = box.svc.stack(stack).component(part)
     assert manual_pin.saved(box.svc.config(), box.svc.stacks(), comp) == number
-    assert box.save(stack, **{part: number}).ok and len(box.asked) == 1       # unchanged: nobody is asked
-    assert box.save(stack, **{part: ""}).ok and box.pins() == {} and len(box.asked) == 1
+    assert box.save(stack, **{part: number}).ok and len(box.asked) == asked       # unchanged: nobody is asked
+    assert box.save(stack, **{part: ""}).ok and box.pins() == {} and len(box.asked) == asked
+
+
+@pytest.mark.parametrize("number, letter", [("2.8.2", "c"), ("2.6.7", "d"), ("2.6.6", "e")])
+def test_the_web_clients_checksum_is_that_of_the_layer_it_was_added_with(box, number, letter):
+    """The layers are listed without their commands; the commands that made none are in the history only."""
+    assert version_pin.lookup(box.svc._system.runner.run, "meshtastic-web", number) == ("", letter * 64)
 
 
 @pytest.mark.parametrize("stack, part, number", RIGHT)
@@ -108,7 +154,15 @@ def test_no_answer_saves_nothing(box, stack, part, number):
     ("meshtastic", "meshtastic-web", "2.6.4", "states no checksum"),
     ("meshtastic", "meshtastic-web", "2.6.5", "states no checksum"),
     ("meshtastic", "meshtastic-web", "2.8.1", "HTTP 403"),
-    ("meshtastic", "meshtastic-web", "2.8.0", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "2.8.0", "ghcr.io/meshtastic/web gave no usable answer"),
+    ("meshtastic", "meshtastic-web", "2.6.3", "HTTP 403"),
+    ("meshtastic", "meshtastic-web", "2.6.2", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "3.0.0", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "3.0.1", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "3.0.2", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "3.0.5", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "3.0.3", "could not be asked"),      # never GitHub's incomplete archive instead
+    ("meshtastic", "meshtastic-web", "3.0.4", "HTTP 503"),
     ("graywolf", "graywolf", "0.9.0", "no package for this box"),
     ("graywolf", "graywolf", "0.9.1", "no package for this box, or no checksum for it"),
     ("reticulum", "sideband", "2.3.0", "nothing to download")])
@@ -198,7 +252,7 @@ def test_the_number_in_effect_is_what_is_downloaded_and_recorded(box, stack, par
     assert number in announce or part == "sideband"                  # its line names no number
     want, recorded = {
         "graywolf": ([number, "--from-upstream"], marker.endswith(f".lhpc-built-{number}")),
-        "meshtastic-web": ([number, "c" * 64], True),                # web.provenance records it, from the script's arguments
+        "meshtastic-web": ([number, {"2.8.2": "c", "2.6.6": "e"}.get(number, "") * 64], True),                # web.provenance records it, from the script's arguments
         # The record beside meshtasticd stays the manifest's: a binary install's receipt holds its hash.
         "meshtastic-cli": ([f"meshtastic=={number}"], inputs.get("meshtastic-cli") == known),
         "sideband": ([f"sbapp=={number}"], inputs.get("sbapp") == number)}[part]
