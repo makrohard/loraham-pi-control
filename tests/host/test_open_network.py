@@ -303,6 +303,16 @@ def test_a_read_that_fails_once_never_opens_anything_by_the_defaults(box, monkey
     assert all("box.lan" in names for names in issued)
 
 
+@pytest.mark.parametrize("told", [open_network.kept, lambda svc: open_network.open_there(svc, HOME).get("unsure")],
+                         ids=["after a Forget", "after a join"])
+def test_a_read_that_fails_once_hides_nothing_that_is_open(box, monkeypatch, told):
+    svc = _opened(box, access=NO_LOGIN)
+    assert open_network.open_there(svc, HOME)["open"] == "LHPC"
+    svc._invalidate_config()
+    reads = settings_fixture.fail_once(monkeypatch, 1)
+    assert told(svc) and reads
+
+
 def test_nothing_is_said_to_be_closed_while_the_settings_do_not_read(box):
     svc = _opened(box)
     settings_fixture.spoil(box.paths.runtime_root)

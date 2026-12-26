@@ -111,7 +111,8 @@ def open_there(svc, cidr: str) -> dict:
     """What lets the network `cidr` in, for the outcome of a join: {already: all that was opened to a network does, open: the
     names of those that do, for a sentence, without_login: see `open_without_login`}. Only {unsure: True} while the saved web
     server settings are not those of the last Apply."""
-    rows, ran, config = counted(svc), _ws.read_applied(svc._paths), svc.config()
+    config = svc.config()                                               # before `counted`: only a good read is kept for it
+    rows, ran = counted(svc), _ws.read_applied(svc._paths)
     if (rows or ran) and not proxy_rerender.confirmed(svc._ws_policy(svc._stack_web_proxies(config), config), ran):
         return {"unsure": True}
     shut = closed(rows, cidr)
@@ -248,7 +249,7 @@ def came_of(svc, shut: list, cidr: str, approved, first: bool) -> dict:
 def kept(svc) -> str:
     """What a Forget leaves, "" while nothing is opened to a network. A stored network's addresses are not known here."""
     return ("LHPC stays open to its addresses if you opened it to them: the Allowed CIDRs on the Webserver page and on each "
-            "stack page keep them") if counted(svc) or svc.config().unreadable else ""
+            "stack page keep them") if svc.config().unreadable or counted(svc) else ""      # in this order, as in `open_there`
 
 
 def networks(svc, view: dict) -> list[dict]:
