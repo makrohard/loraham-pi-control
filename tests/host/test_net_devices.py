@@ -52,7 +52,7 @@ def _box(tmp_path, devices, addresses=(), nm=None, links=(), home=None, radio="e
 def test_each_kind_of_device_has_its_row_and_the_boxes_inner_ones_have_none(tmp_path):
     svc, _ = _box(tmp_path, {
         "lo": {"type": "772"}, "docker0": {"type": "1", "bridge": ""}, "veth12ab": {"type": "1"}, "hwsim0": {"type": "803"},
-        "wg0": {"type": "65534"}, "wwan0": {**PORT, "carrier": "1"}, "usb0": {**PORT, "carrier": "0"}, "enx02": PORT,
+        "wg0": {"type": "65534"}, "wwan0": {**PORT, "carrier": "1"}, "usb0": {**PORT, "carrier": "0"}, "enx02": {**PORT, "carrier": "1"},
         "enp3s0": {**PORT, "carrier": "1"}, "wlp2s0": WLAN},
         addresses=[("lo", "127.0.0.1/8"), ("docker0", "172.17.0.1/16"), ("veth12ab", "169.254.3.4/16"),
                    ("wg0", "10.8.0.2/24"), ("enx02", "192.168.42.7/24"), ("enp3s0", "192.168.1.40/24"),
@@ -81,9 +81,10 @@ def test_an_unplugged_port_inside_a_bridge_does_not_carry_the_bridges_address(tm
 
 
 @pytest.mark.parametrize("dev, rows_without_cable", [("eth0", [("eth0", "")]), ("usb0", [])], ids=["a port", "the box's USB port"])
-@pytest.mark.parametrize("plugged", [False, True], ids=["cable out", "cable in"])
-def test_a_port_that_keeps_its_address_without_its_cable_is_no_connection(tmp_path, dev, rows_without_cable, plugged):
-    svc, _ = _box(tmp_path, {dev: {**PORT, "carrier": str(int(plugged))}}, addresses=[(dev, "192.168.1.9/24")])
+@pytest.mark.parametrize("carrier", ["0", "", "1"], ids=["cable out", "switched off", "cable in"])
+def test_a_port_that_keeps_its_address_without_its_cable_is_no_connection(tmp_path, dev, rows_without_cable, carrier):
+    plugged = carrier == "1"
+    svc, _ = _box(tmp_path, {dev: {**PORT, "carrier": carrier}}, addresses=[(dev, "192.168.1.9/24")])
     got = net_devices.read(svc)
     assert [(r["device"], r["address"]) for r in got["devices"]] == ([(dev, "192.168.1.9/24")] if plugged else rows_without_cable)
     assert (got["uplink"] is not None) == any(map(net_devices.connects, got["devices"])) == plugged

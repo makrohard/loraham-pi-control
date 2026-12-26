@@ -244,7 +244,7 @@ def pc(tmp_path, monkeypatch):
     (tmp_path / "state").mkdir()
     fake = FakeSystem(files={"/usr/bin/nmcli": "x", "/usr/sbin/dnsmasq": "x", "/proc/uptime": "100.0 200.0\n",
                              f"/sys/class/net/{CARD}/phy80211": "", "/sys/class/net/enp3s0/type": "1\n",
-                             "/sys/class/net/enp3s0/device": "", "/sys/class/net/wg0/type": "65534\n"})
+                             "/sys/class/net/enp3s0/device": "", "/sys/class/net/enp3s0/carrier": "1", "/sys/class/net/wg0/type": "65534\n"})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     svc._system.fs.dirs["/sys/class/net"] = [CARD, "enp3s0", "wg0"]
     nm, spawned, now = _Pc(), [], [1000.0]
@@ -2515,6 +2515,15 @@ def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, way_
     assert auto == "no", "a power cut before LHPC is open there: the box does not join it by itself"
     assert (out["ok"], nm.on == joined) == (stays, stays) and nm.profiles.get(joined, {}).get(AUTO) == ("yes" if stays else "no" if stored else None)
     assert stays or (no in out["error"] and out["error"].endswith(ap_switch.BACK))
+
+
+def test_an_access_point_whose_card_networkmanager_does_not_tell_is_no_sure_way_back(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.silent = HOME, HOTSPOT
+    view = _fresh(svc)
+    assert not (view["read"] or view["ap_auto"] or view["ap_gone"])
+    assert not svc.network_autojoin(HOME, False, ask=True).ok and nm.profiles[HOME][AUTO] == "yes"
 
 
 @pytest.mark.parametrize("cut, net", [("before", "10.42.0"), ("before", "10.43.0"), ("during", "10.42.0"), ("during", "10.43.0"),

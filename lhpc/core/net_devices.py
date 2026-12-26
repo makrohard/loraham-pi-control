@@ -73,12 +73,13 @@ def ap_known(svc) -> tuple:
     return known
 
 
-def ap_starts(svc, conns: list) -> bool:
-    """Whether NetworkManager starts the access point by itself: its switch is on, and the card its profile names is there."""
+def ap_starts(svc, conns: list) -> bool | None:
+    """Whether NetworkManager starts the access point by itself: its switch is on, and the card its profile names is there.
+    None when it does not say which card that is."""
     if not (ap := ap_profile(svc, conns)).get("autoconnect"):
         return False
     card = _profile_card(svc, ap["uuid"])
-    return not card or card in cards(svc)
+    return None if card is None else not card or card in cards(svc)
 
 
 def _nm_devices(svc) -> dict[str, dict] | None:
@@ -162,8 +163,8 @@ def read(svc, card: str = "") -> dict:
             continue
         link = fs.read_text(f"{_SYS}/{dev}/carrier", 8).strip()
         # A device inside a bridge or bond has its address there, also while its own cable is out.
-        # The kernel keeps the fixed address of a port whose cable is out: nobody reaches the box there.
-        address = "" if kind in ("cable", "usb") and link == "0" else addresses.get(dev, "") or (
+        # The kernel keeps the fixed address of a port whose cable is out or that is off: nobody reaches the box there.
+        address = "" if kind in ("cable", "usb") and link != "1" else addresses.get(dev, "") or (
             addresses.get(fs.readlink(f"{_SYS}/{dev}/master").rpartition("/")[2], "") if link == "1" else "")
         if kind not in ("cable", "wifi") and not address and not (kind in ("modem", "usb") and link == "1"):
             continue

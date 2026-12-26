@@ -23,7 +23,8 @@ def box(tmp_path, web):
     no_wifi_on = {("nmcli", *ControllerService._NM_ACTIVE): CommandResult(0, "", ""),
                   ("nmcli", "-t", "-f", net_devices._NM_FIELDS, "device", "show"): CommandResult(0, "", ""),
                   ("nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"):
-                      CommandResult(0, "U1:lhpc-ap:802-11-wireless:yes:0\n", "")}
+                      CommandResult(0, "U1:lhpc-ap:802-11-wireless:yes:0\n", ""),
+                  ("nmcli", "-g", "connection.interface-name", "connection", "show", "U1"): CommandResult(0, "\n", "")}
     svc = ControllerService(system=FakeSystem(files={"/proc/uptime": "100.0 200.0\n"}, commands=no_wifi_on).system,
                             paths=Paths(runtime_root=tmp_path))
     with patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"), \

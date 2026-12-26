@@ -325,10 +325,10 @@ class NetworkOpsMixin:
             rc, out, _err = self._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", ap_network._key(self)])
             view["ap_ssid"] = self._nm_split(out.strip())[0] if rc == 0 else ""       # nmcli escapes ":"
         conns = (told := net_devices.connections(self)) or []
-        view["read"] = view["read"] and listed[0] == 0 and told is not None
-        view["silent"] = not view["read"] and self._nm_installed() and (view["home"] or view["can"] != "none")
         view["ap_auto"] = net_devices.ap_starts(self, conns)
-        view["ap_gone"] = bool(net_devices.ap_profile(self, conns).get("autoconnect")) and not view["ap_auto"]
+        view["read"] = view["read"] and listed[0] == 0 and told is not None and view["ap_auto"] is not None
+        view["silent"] = not view["read"] and self._nm_installed() and (view["home"] or view["can"] != "none")
+        view["ap_gone"] = bool(net_devices.ap_profile(self, conns).get("autoconnect")) and view["ap_auto"] is False
         stored = [c for c in conns if c["type"].startswith("802-11-wireless")
                   and c["name"] not in (self.AP_PROFILE, self.HOTSPOT_PROFILE)]
         in_use = {line.partition(":")[0] for line in listed[1].splitlines()} if listed[0] == 0 else set()
