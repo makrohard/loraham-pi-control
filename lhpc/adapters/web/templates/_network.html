@@ -89,7 +89,7 @@
     {% if nv.authorized %}
     {# "switched off" is old news once the access point is on again #}
     {% if nv.outcome and nv.outcome.uuid and not (nv.outcome.ok and nv.outcome.op in ('off', 'remove') and ap_is_on) %}
-      <div class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console in ('pending', 'refused', 'error') or nv.outcome.note or nv.outcome.left_out else '' }}">
+      <div id="network-outcome" class="depnote {{ 'depnote-warn' if not nv.outcome.ok or nv.outcome.console in ('pending', 'refused', 'error') or nv.outcome.note or nv.outcome.left_out else '' }}">
         {% set ap_start = nv.outcome.op == 'ap' %}
         {% set ended = {'off': 'switched off', 'remove': 'removed'}.get(nv.outcome.op) %}
         <strong>{{ 'Last AP start:' if ap_start else 'Access point:' if ended or nv.outcome.op == 'console' else 'Last look:' if nv.outcome.op == 'look' else 'Last join:' }}</strong>

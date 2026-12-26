@@ -1115,7 +1115,7 @@ def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, mo
     shown = page.by_id("controller-network").text
     assert said in shown and "Allowed from there" not in shown and ("without a login:" in shown) is bool(commands)
     assert ("is let in at the next Apply" in shown) is not bool(commands)            # the firewall's step names its own way
-    box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
+    box = page.by_id("network-outcome")
     assert box.has_class("depnote-warn") and page.present("network-fw-apply") is bool(commands)
 
 
@@ -1128,7 +1128,7 @@ def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path,
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
     svc._net_view_invalidate()
     page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
-    box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
+    box = page.by_id("network-outcome")
     assert box.has_class("depnote-warn") and "Console NOT extended: more is open now" in box.text
 
 

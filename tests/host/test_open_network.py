@@ -278,10 +278,10 @@ def test_a_busy_config_lock_opens_nothing(box, monkeypatch):
     assert _let_in(svc) == "error" and _lets_in(box) == {"console": [HOME]}
 
 
-@pytest.mark.parametrize("access, bad, answer", [
-    (NO_LOGIN, 1, "refused"), (LOGIN, 1, "refused"), (LOGIN, 2, "error"), (LOGIN, 3, "applied"), (LOGIN, 4, "applied"),
-    (LOGIN, 5, "applied"), (LOGIN, 6, "error")])
-def test_a_read_that_fails_once_never_opens_anything_by_the_defaults(box, monkeypatch, access, bad, answer):
+@pytest.mark.parametrize("access, bad, answer, renewed", [
+    (NO_LOGIN, 1, "refused", False), (LOGIN, 1, "refused", False), (LOGIN, 2, "error", False), (LOGIN, 3, "applied", True),
+    (LOGIN, 4, "applied", False), (LOGIN, 5, "applied", False), (LOGIN, 6, "error", True)])
+def test_a_read_that_fails_once_never_opens_anything_by_the_defaults(box, monkeypatch, access, bad, answer, renewed):
     """The six reads of one opening: what counts, the save, the certificate's names, and the Apply with its own."""
     config.save_webserver_config(box.paths, dns_sans=["box.lan"])
     svc = _opened(box, access=access)
@@ -293,14 +293,14 @@ def test_a_read_that_fails_once_never_opens_anything_by_the_defaults(box, monkey
             state, _cmd, said = svc._network_extend_console(CAMP, ip=CAMP_IP, extra_dns=["box.local"])
         except config.ConfigError as exc:                                       # the Apply's own refusal
             state, said = "error", str(exc)
-    assert len(reads) >= bad and state == answer and ("config/local.toml" in said or answer == "applied")
+    assert len(reads) >= bad and state == answer and ("config/local.toml" in said) is (bad != 3)
     after = config.load_config(box.paths).webserver
     if bad < 3:
         assert after == before
     else:
         assert after.allowed_cidrs == (HOME, CAMP) and {"box.lan", "box.local"} <= set(after.dns_sans)
     assert _lets_in(box)["console"] == ([HOME, CAMP] if answer == "applied" else [HOME])
-    assert all("box.lan" in names for names in issued)
+    assert len(issued) == renewed and all("box.lan" in names for names in issued)
 
 
 @pytest.mark.parametrize("told", [open_network.kept, lambda svc: open_network.open_there(svc, HOME).get("unsure")],

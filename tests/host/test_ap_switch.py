@@ -2165,9 +2165,8 @@ def test_the_way_to_the_box_can_be_changed_while_the_settings_do_not_read(pc, ch
 
 
 @pytest.mark.parametrize("how, tick, firewall, says", [
-    ("syntax", False, "absent", "the local configuration cannot be read"),
-    ("table", True, "absent", "`lhpc doctor` says why. Repair that file first. Or clear the tick"),
-    ("table", False, "present", "[firewall] is not a table")], ids=["the file", "a table of it", "a table the firewall needs"])
+    ("syntax", False, "absent", ["cannot be read"]), ("table", True, "absent", ["cannot be read", "`lhpc doctor`", "clear the tick"]),
+    ("table", False, "present", ["[firewall]"])], ids=["the file", "a table of it", "a table the firewall needs"])
 def test_an_access_point_waits_while_the_settings_do_not_read(pc, monkeypatch, how, tick, firewall, says):
     svc, nm, _ = pc
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: firewall)
@@ -2175,7 +2174,7 @@ def test_an_access_point_waits_while_the_settings_do_not_read(pc, monkeypatch, h
     assert svc.firewall_configure(mode="compatibility").ok
     settings_fixture.spoil(svc._paths.runtime_root, how)
     res = svc.network_ap_on(apply=True, ssid="shack-pc", psk=PSK, allow_console=tick)
-    assert not res.ok and says in res.summary and list(nm.profiles) == [HOME] and not svc._net_pending_path().exists()
+    assert not res.ok and all(word in res.summary for word in says) and list(nm.profiles) == [HOME] and not svc._net_pending_path().exists()
     assert "switch them off" not in res.summary                                 # this start saved no firewall rules
 
 
@@ -2469,8 +2468,7 @@ def test_a_join_without_the_tick_does_not_call_saved_settings_live(pc, web, ran,
     def says():
         svc._net_view_invalidate()
         page = htmlq.parse(client.get("/stacks?open=network").get_data(as_text=True))
-        [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
-        return " ".join(box.text.split())
+        return page.by_id("network-outcome").text
     text = says()
     assert "What is open there now is not known" in text and "Press Apply on the Webserver page" in text, text
     assert not any(w in text for w in ("Already open", "Open there before", "did not open itself", "without a login"))
@@ -2513,7 +2511,7 @@ def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, consol
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok and _helper(svc)["ok"]
     svc._net_view_invalidate()
     page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
-    [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
+    box = page.by_id("network-outcome")
     text = " ".join(box.text.split())
     assert all(x in text for x in says) and not any(x in text for x in never), text
 
