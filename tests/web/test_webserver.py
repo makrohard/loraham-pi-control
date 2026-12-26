@@ -12,7 +12,7 @@ import pytest
 import re
 import sys
 import threading
-from lhpc.core import webserver, pki, proxy_rerender, runtime_fs, validators, config, service_selfupdate, webserver_restart
+from lhpc.core import webserver, pki, proxy_rerender, reslock, runtime_fs, validators, config, service_selfupdate, webserver_restart
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem, Listener, CommandResult as CR
 from lhpc.core.service_base import ActionResult
@@ -1110,19 +1110,21 @@ def test_an_apply_puts_the_config_in_place_that_it_checked(moving, monkeypatch, 
 def test_nginx_checks_the_applys_own_draft_and_not_the_one_of_another_apply(moving, monkeypatch):
     """A second Apply with a good config comes while nginx is about to read the first one's, which it refuses."""
     paths, cfg, render = moving.paths, config.load_config(moving.paths).webserver, webserver.render_nginx_config
-    texts, others = ["# refused\n", "# good\n"], []
+    texts, others, at_the_lock, lock = ["# refused\n", "# good\n"], [], threading.Event(), reslock.operation_lock
     monkeypatch.setattr(webserver, "render_nginx_config", lambda *a, **k: render(*a, **k) + texts.pop(0))
+    monkeypatch.setattr(reslock, "operation_lock", lambda *a, **k: (others and at_the_lock.set(), lock(*a, **k))[1])
 
     def check(system, path):
         if not others:
             others.append(threading.Thread(target=webserver.stage_and_validate, args=(system, paths, cfg), daemon=True))
             others[0].start()
+            assert at_the_lock.wait(10)
             others[0].join(0.5)                                             # ends only when nothing holds it back
         return "refused" not in Path(path).read_text(), "nginx's answer"
     monkeypatch.setattr(webserver, "validate_config", check)
     ok, _msg, conf = webserver.stage_and_validate(moving.fake.system, paths, cfg)
     others[0].join(10)
-    assert not ok and conf.endswith("# refused\n")
+    assert not others[0].is_alive() and not ok and conf.endswith("# refused\n")
     assert paths.under(*webserver.NGINX_CONF_STAGED).read_text().endswith("# good\n")          # its turn came
 
 

@@ -122,6 +122,14 @@ def test_authorization_verdict_cached_both_ways(tmp_path):
     assert svc._network_authorized() is True
 
 
+def test_a_failed_permission_query_allows_nothing_and_is_asked_again(tmp_path):
+    svc = _svc(tmp_path)
+    svc._nmcli = lambda args, **_kw: (1, PERMS_YES, "")
+    assert svc._network_authorized() is False
+    svc._nmcli = lambda args, **_kw: (0, PERMS_YES, "")
+    assert svc._network_authorized() is True
+
+
 @pytest.mark.parametrize("card, entry", [("yes", True), (None, False)], ids=["a Wi-Fi card", "no Wi-Fi card"])
 def test_dependency_entry_on_a_box_without_an_access_point_follows_its_wifi_card(tmp_path, card, entry):
     svc = _svc(tmp_path)
