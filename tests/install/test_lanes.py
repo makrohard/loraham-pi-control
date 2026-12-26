@@ -3115,7 +3115,7 @@ def test_a_change_of_the_lane_alone_fetches_nothing_and_is_followed_by_the_next_
     assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
     box.git_calls.clear()
     rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
-    assert rc == 0 and f"Known working {box.c[0][:9]}" in out and "nothing is fetched" in out, out
+    assert rc == 0 and f"at Known working {box.c[0][:9]} (no pin set) from {GH}, nothing is fetched" in out, out
     assert not [c for c in box.git_calls if "clone" in c or "fetch" in c]
     assert box.selector() == "manual"
     _pin(box, box.c[1])

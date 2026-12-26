@@ -50,7 +50,7 @@ def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
     src = svc._paths.resolve_source(comp.source.path)
     head = stable_lane.assess(svc._system.runner.run, src) if source_fs.source_present(svc._paths, src) else ""
     if head == commit and manual_pin.stands_at(rec, commit, remote):
-        return f"at {label}, nothing is fetched"
+        return f"at {label} from {remote or 'local checkout'}, nothing is fetched"
     return f"{f'from {head[:9]} to' if head else 'installs'} {label}, fetched from {remote or 'local checkout'}"
 
 
