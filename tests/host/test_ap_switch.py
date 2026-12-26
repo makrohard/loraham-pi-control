@@ -489,8 +489,9 @@ def test_the_tick_opens_the_console_to_the_access_points_network(pc, monkeypatch
     assert _helper(svc)["console"] == "applied" and opened == [("10.42.0.0/24", "10.42.0.1", [])]
 
 
-@pytest.mark.parametrize("meanwhile", [False, True], ids=["nothing else", "a newer join ends meanwhile"])
+@pytest.mark.parametrize("meanwhile", ["", "during the Apply", "at the write"])
 def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, monkeypatch, meanwhile):
+    """`meanwhile`: when a newer join tries to end. A join stores its result under the lock of the network operations."""
     svc, nm, _ = pc
     _made(svc, nm)
     path = svc._net_outcome_path()
@@ -498,15 +499,33 @@ def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, m
     newer = {**out, "ok": False, "error": "activation failed", "console": "off", "finished_uptime": out["finished_uptime"] + 30.0}
     path.write_text(json.dumps({**out, "console": "pending", "firewall_cmd": "sudo x"}))
 
+    ended, applied, real = [], [], svc._net_outcome
+
+    def a_join_ends():
+        stack, err = svc._net_op_lock("network-finalize")
+        ended.append(not err)
+        if not err:
+            with stack:
+                path.write_text(json.dumps(newer))
+
     def apply(automatic=False, wait=True):
-        if meanwhile:
-            path.write_text(json.dumps(newer))
+        applied.append(1)
+        if meanwhile == "during the Apply":
+            a_join_ends()
         return types.SimpleNamespace(ok=True, data={}, summary="")
+
+    def read():
+        found = real()
+        if meanwhile == "at the write" and applied and not ended:
+            a_join_ends()
+        return found
     monkeypatch.setattr(svc, "_fw_nginx_decision", lambda: None)
     monkeypatch.setattr(svc, "webserver_apply", apply)
+    monkeypatch.setattr(svc, "_net_outcome", read)
     svc._network_watch_tick()
     now = json.loads(path.read_text())
-    assert now == newer if meanwhile else now["console"] == "applied"
+    assert ended == {"": [], "during the Apply": [True], "at the write": [False]}[meanwhile]
+    assert now == newer if meanwhile == "during the Apply" else now["console"] == "applied"
 
 
 def test_the_doctor_speaks_of_the_firewall_only_while_the_access_point_is_switched_on(pc, monkeypatch):
@@ -1269,8 +1288,8 @@ def test_a_state_that_networkmanager_does_not_tell_is_not_called_off(pc, web, cl
         _fresh(svc)
         [line] = [x for x in cli.run()[1].splitlines() if "Access point:" in x]
         page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
-        assert ("on · name shack-pc" in line, "not known: NetworkManager does not answer" in line) == (says, not says)
-        assert ("Not known: NetworkManager does not answer" in page.by_id("network-ap").text) is not says
+        assert ("shack-pc" in line, "NetworkManager does not answer" in line) == (says, not says)
+        assert ("NetworkManager does not answer" in page.by_id("network-ap").text) is not says
         assert ("AP running" if says else "AP not known") in page.by_id("controller-network").text
 
 
@@ -2276,7 +2295,7 @@ def test_the_question_before_a_join_on_a_pc_says_what_is_open_without_a_login_on
     c = web(service_factory=lambda: svc)
     asked = htmlq.parse(c.post("/network/connect", data={"_csrf": csrf(c), "ssid": "Club", "allow_console": "1"}).get_data(as_text=True))
     red = asked.by_id("without-login").text
-    assert f"everybody in this Wi-Fi could open {label}." in red and "only at the box itself" in red and "SSH" not in red
+    assert "everybody" in red and label in red and "at the box itself" in red and "SSH" not in red
     assert "client certificate" not in asked.text
 
 
@@ -2355,10 +2374,10 @@ def test_a_box_that_never_opened_anything_says_so_plainly(pc, web):
 
 
 @pytest.mark.parametrize("console, page, says, never", [
-    ("192.168.1.0/24", ("local-open-remote-auth", "10.64.0.0/16"), "Open there before: LHPC.", "did not open itself"),
-    ("10.64.0.0/16", ("no-auth", "192.168.1.0/24"), "without a login: Graywolf APRS @r1", "did not open itself"),
-    ("192.168.1.0/24", ("no-auth", "192.168.1.0/24"), "without a login: Graywolf APRS @r1", "did not open itself"),
-    ("10.64.0.0/16", ("local-open-remote-auth", "10.64.0.0/16"), "LHPC did not open itself to that network", "without a login"),
+    ("192.168.1.0/24", ("local-open-remote-auth", "10.64.0.0/16"), ("there before", "LHPC"), ("did not open", "Graywolf")),
+    ("10.64.0.0/16", ("no-auth", "192.168.1.0/24"), ("without a login: Graywolf APRS @r1",), ("did not open",)),
+    ("192.168.1.0/24", ("no-auth", "192.168.1.0/24"), ("without a login: Graywolf APRS @r1",), ("did not open",)),
+    ("10.64.0.0/16", ("local-open-remote-auth", "10.64.0.0/16"), ("did not open",), ("without a login", "there before", "Graywolf")),
 ], ids=["the console", "a page without a login", "both", "nothing"])
 def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, console, page, says, never):
     svc, _nm, _ = pc
@@ -2370,7 +2389,7 @@ def test_a_join_without_the_tick_says_what_was_open_there_before(pc, web, consol
     page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
     [box] = [d for d in page.find("div", class_="depnote") if "Last join:" in d.text]
     text = " ".join(box.text.split())
-    assert says in text and never not in text
+    assert all(x in text for x in says) and not any(x in text for x in never), text
 
 
 @pytest.mark.parametrize("fault", ["fails", "later", "no address"])

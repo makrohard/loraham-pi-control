@@ -5,7 +5,9 @@ and a password, and no other network profile of the box is changed for it. On le
 network can be joined (ap_fallback.py); "start now" starts it at once. Both pass the same gate (ap_network.py)."""
 from __future__ import annotations
 
+import contextlib
 import ipaddress
+import json
 import re
 import socket
 import time
@@ -369,6 +371,15 @@ def only_until_lost(view: dict) -> str:
                 f"cable until then{unless}")
     return (f"the box does not join {names} by itself: once that connection is lost, or after a restart, it cannot be reached "
             f"without a cable{unless}")
+
+
+def store_completed(svc, outcome: dict | None) -> None:
+    """The result of a join whose Apply the minute watch has completed, stored under the caller's lock of the network
+    operations: no join ends meanwhile, and one that has ended since keeps its own."""
+    if outcome and svc._net_outcome().get("finished_uptime") == outcome.get("finished_uptime"):
+        with contextlib.suppress(OSError, PathContainmentError):
+            runtime_fs.atomic_write(svc._paths, svc._net_outcome_path(), json.dumps(outcome), 0o600)
+        svc._net_view_invalidate()
 
 
 def after_restart(svc) -> str:
