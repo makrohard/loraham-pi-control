@@ -288,8 +288,10 @@ gh workflow run testlab.yml --ref <ref> -f pc_verify=true -f waiting="<run id> <
 ```
 
 - Every job that installs binaries then takes these builds before any public one, the release lane too. A build for
-  another machine than the job's is left out.
-- A run id with neither a waiting file nor a public entry stops the job: a public build is never tested in its place.
+  another machine than the job's is left out. Of two waiting builds of one stack and machine only the later run is
+  installed and tested: name only that one.
+- A run id with neither a waiting file nor a public entry stops the job. For a run that is public already the job
+  installs the newest public build, as a box does.
 - Without `waiting` the release lane installs from the public release, as a box does.
 - Green: make them public with **publish-waiting** in lhpc-binaries. The daemon's build is only checked for its entry
   here (the lab simulates the daemon). A build for Ubuntu 26.04 (`amd64-resolute`) runs in no lab job; `install-pc`

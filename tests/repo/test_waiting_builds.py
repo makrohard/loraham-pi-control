@@ -206,7 +206,7 @@ def test_the_release_lane_reads_the_mirror_only_for_waiting_builds(name):
     assert set(job["env"]["BIN_STACKS"].split()) == {s.id for s in manifest.load_manifest() if s.binary is not None}
     assert order.index(ACQUIRE) < order.index(PROVE) < order.index("Release verification")
     assert steps[ACQUIRE]["if"] == steps[PROVE]["if"] == "${{ inputs.waiting }}"
-    lane = steps["Release verification"]["run"]
+    lane = "\n".join(x for x in steps["Release verification"]["run"].splitlines() if not x.lstrip().startswith("#"))
     assert 'if [ -n "${BIN_MIRROR:-}" ]; then binmirror=(-v "$BIN_MIRROR":/binmirror:ro); fi' in lane
     assert '"${binmirror[@]}"' in lane.partition("\nLANE\n")[2]
     assert "if [ -d /binmirror ]; then export LHPC_BINARY_MIRROR=/binmirror; fi" in lane.partition("\nLANE\n")[0]
