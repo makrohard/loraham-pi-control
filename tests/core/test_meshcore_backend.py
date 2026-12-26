@@ -242,6 +242,11 @@ def test_the_spi_bus_is_the_one_shipped_key_claimed_shared_and_alone(tmp_path):
     assert {k for k, m in modes.items() if {ResourceMode.EXCLUSIVE, ResourceMode.COOPERATIVE} <= m} == {"spi.bus.0"}
 
 
+def _named(svc, rid):
+    """MeshCore on radio `rid` with its node name, without which every start is refused."""
+    assert svc.save_config_bundle("meshcore", values={"file_node_name": "Chat 1"}, inst=_inst(svc, "meshcore", rid)).ok
+
+
 @pytest.mark.parametrize("op", ["start", "restart"])
 def test_a_build_from_before_the_backend_is_refused_on_spi_only(tmp_path, plugged_in, op):
     """The host of an older build ignores `backend` and waits for the daemon for ever, with nothing said."""
@@ -249,9 +254,13 @@ def test_a_build_from_before_the_backend_is_refused_on_spi_only(tmp_path, plugge
     host.parent.mkdir(parents=True)
     shipped = (Path(__file__).resolve().parents[2] / "lhpc/data/meshcore_host/meshcore_host/config.py").read_text()
     with _box(tmp_path, spi=("r1",)) as svc:
-        def refused(rid):
-            return "lhpc build meshcore" in getattr(svc, op)("meshcore", inst=_inst(svc, "meshcore", rid)).summary
+        for rid in ("r1", "r2"):
+            _named(svc, rid)
+
+        def asked(rid):
+            res = getattr(svc, op)("meshcore", inst=_inst(svc, "meshcore", rid))
+            return res.ok, "lhpc build meshcore" in res.summary
         host.write_text("[radio] without the key")
-        assert refused("r1") and not refused("r2")
+        assert (asked("r1"), asked("r2")) == ((False, True), (True, False))
         host.write_text(shipped)
-        assert not refused("r1")
+        assert asked("r1") == (True, False)
