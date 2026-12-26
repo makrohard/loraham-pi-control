@@ -729,7 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_boot.add_argument("--yes", action="store_true", help="Apply without confirmation")
 
     p_install = sub.add_parser("install", help="Install or verify managed sources in the runtime root")
-    p_install.add_argument("stack", nargs="?", help="Limit to one stack")
+    p_install.add_argument("stack", nargs="?", help="Limit to one stack, with --source manual also to one part of a stack")
     p_install.add_argument("--check", action="store_true", help="Dry run (plan only)")
     p_install.add_argument("--yes", action="store_true", help="Apply without confirmation")
     p_install.add_argument("--source", choices=source_registry.CHANNELS,
@@ -1482,8 +1482,8 @@ def _run(argv: list[str] | None = None) -> int:
                 return rc if rc != 0 else (1 if blocked else 0)
             if _print_install_dep_gate(svc, args.stack, check=False, source=_chan):
                 return 1
-            return _apply_flow_pins(lambda apply, shown: svc.install(args.stack, apply=apply, source=_chan, expect_pins=shown.get("pins")),
-                                    yes=args.yes)
+            return _apply_flow_pins(lambda apply, shown: svc.install(args.stack, apply=apply, source=_chan, expect_pins=shown.get("pins"),
+                                                                     expect_heads=shown.get("warned_heads")), yes=args.yes)
         if not web:
             return _do_install()
         # WEB install: gate on the parent's identity tracking + clear the startup flag, then enter the service

@@ -1288,12 +1288,14 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
     @instances.warns_unsupported
     def install(self, stack_id: str | None = None, apply: bool = False,
                 source: str = "pinned", auto_install_ctx=None, on_admit=None,
-                expect_pins: str | None = None) -> ActionResult:
+                expect_pins: str | None = None, expect_heads: dict | None = None) -> ActionResult:
         if (_r := self._controller_refusal(stack_id)) is not None:
             return _r
         if source == version_pin.LANE and version_pin.is_downloaded(stack_id):      # what `update` does with it
             return version_pin.install_manual(self, stack_id, apply, on_admit, expect_pins)
         if stack_id and self.stack(stack_id) is None:
+            if source == "manual" and self._with_source(stack_id):          # one part alone: what `update` does with it
+                return self.update(stack_id, apply=apply, source=source, expect_pins=expect_pins, expect_heads=expect_heads)
             return self._unknown_stack(stack_id)
         # ---- CHANNEL dispatch (before any source planning) -------------------------------
         if manual_pin.channel(self, stack_id, source) == self.BINARY_CHANNEL:

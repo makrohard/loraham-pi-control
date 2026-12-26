@@ -3720,6 +3720,36 @@ def test_a_pin_changed_before_the_yes_leaves_the_binary_and_the_part_beside_it(b
     assert rc != 0 and "nothing was changed" in out and box.now() == before and True not in taken, out
 
 
+@pytest.mark.parametrize("target, missing, want", [
+    ("br", False, (True, None, (2, "manual"))), ("br", True, (True, None, (2, "manual"))),
+    ("app", False, (False, (1, "manual"), (2, "manual")))], ids=["beside the binary", "not installed", "in the binary"])
+def test_install_takes_one_part_to_manual_as_update_does(bin_box, capsys, target, missing, want):
+    box = bin_box
+    box.on_binary()
+    if missing:
+        assert box.cli("uninstall", "br", "--yes") == 0 and box.now()[2] is None
+    box.pins(app=1, br=2)
+    assert box.cli("install", target, "--source", "manual", "--check") == 0 and box.now()[2] != want[2]
+    rc, out = _run(box, capsys, "install", target, "--source", "manual", "--yes")
+    assert rc == 0 and box.now() == tuple((box.c[p[0]], p[1]) if isinstance(p, tuple) else p for p in want), out
+
+
+@pytest.mark.parametrize("argv", [("br",), ("br", "--source", "dev"), ("nobody", "--source", "manual")], ids=" ".join)
+def test_install_takes_a_part_only_on_manual_and_only_a_known_one(bin_box, capsys, argv):
+    box = bin_box
+    box.pins(br=2)
+    rc, out = _run(box, capsys, "install", *argv, "--yes")
+    assert rc != 0 and box.now() == (False, None, None) and ("is a component of the 's' stack" if argv[0] == "br" else "Unknown stack") in out, out
+
+
+def test_install_of_a_part_keeps_a_commit_made_while_the_question_is_open(box, git, capsys, monkeypatch):
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _pin(box, box.c[1])
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: _local_commit(box, git))
+    rc, out = _run(box, capsys, "install", "app", "--source", "manual")
+    assert rc != 0 and (box.dest / "local.txt").exists(), out
+
+
 def test_a_cleared_pin_in_the_binary_before_the_yes_changes_nothing(bin_box, capsys, monkeypatch):
     box = bin_box
     box.on_binary()

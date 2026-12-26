@@ -137,15 +137,15 @@ version, on the lane `manual` with your pin, without network; `meshtastic-cli` o
 `lhpc bootstrap [--yes]` — create the runtime root and a starter config.
 
 ### install
-`lhpc install [<stack>] [--check] [--source binary|pinned|dev|stable|manual] [--yes]`
+`lhpc install [<stack>|<part>] [--check] [--source binary|pinned|dev|stable|manual] [--yes]`
 — download the published **binary** artifact, or install or verify managed sources in the runtime
 root. Channels and defaults: [provenance](provenance.md#selections); the binary channel in
 operation: [operations](operations.md#install-channels).
 
 - Without `--source`, a named stack takes its default channel, `manual` when a part of it is recorded on that lane;
   `lhpc install` without a stack uses `pinned`; `dev` is always explicit.
-- `--source manual` also takes the parts `meshtastic-web` and `meshtastic-cli`; for them and for `graywolf` it does the
-  same as `lhpc update --source manual`.
+- `--source manual` also takes one part of a stack, installed or not, and `graywolf`, as
+  `lhpc update <part> --source manual` does.
 - A failed binary install asks whether to build from source; it never falls back silently.
 - `--check` — dry run: the plan plus missing mandatory system dependencies (the apply refuses
   until they are installed). Never prompts or applies.
