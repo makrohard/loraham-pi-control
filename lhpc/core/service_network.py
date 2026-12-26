@@ -487,8 +487,7 @@ class NetworkOpsMixin:
         if err:
             return ActionResult(False, f"Cannot join '{label}': {err}")
         with stack:
-            created = False
-            if not uuid:
+            if created := not uuid:
                 if not ssid:
                     return ActionResult(False, "Cannot join: no network given")
                 args = ["connection", "add", "type", "wifi", "ifname", card or net_devices.wifi_card(self),
@@ -501,10 +500,10 @@ class NetworkOpsMixin:
                 if rc != 0 or not m:
                     return ActionResult(False, f"Cannot create the Wi-Fi profile: {(cerr or out).strip()[:200]}")
                 uuid = m.group(1)
-                created = True
-            else:
-                if not any(c["uuid"] == uuid for c in self._nm_connections() or conns):     # no answer is not "gone"
-                    return ActionResult(False, "Cannot join: no stored network with that id — rescan and pick again")
+            elif (conns := net_devices.connections(self)) is None:              # no answer is not "gone"
+                return ap_network.unlisted_refusal(f"join '{label}'")
+            elif not any(c["uuid"] == uuid for c in conns):
+                return ActionResult(False, "Cannot join: no stored network with that id — rescan and pick again")
 
             why = self._net_hand_over({"op": "connect", "uuid": uuid, "ssid": ssid, "allow_console": bool(allow_console),
                                        "without_login": list(without_login) if allow_console else [], "made": created, "card": card}, psk)

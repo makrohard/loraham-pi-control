@@ -1012,7 +1012,8 @@ def test_a_join_does_not_call_a_network_gone_that_networkmanager_listed_a_moment
     svc, nm, _ = pc
     lock = svc._net_op_lock
     monkeypatch.setattr(svc, "_net_op_lock", lambda *a: nm.mute.add("profiles") or lock(*a))
-    assert "no stored network" not in svc.network_connect(uuid=HOME, apply=True, allow_console=False).summary
+    res = svc.network_connect(uuid=HOME, apply=True, allow_console=False)
+    assert not res.ok and res.data == {"reason": "wifi-state-unread"} and not svc._net_pending_path().exists()
 
 
 @pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
