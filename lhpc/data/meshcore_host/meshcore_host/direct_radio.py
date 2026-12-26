@@ -97,7 +97,7 @@ class DirectRadio(SX1262Radio):
         try:
             why = "" if super().begin() else "the chip does not answer"
         except Exception as exc:
-            why = str(exc)
+            why = str(exc) or type(exc).__name__
         except SystemExit:                      # upstream's answer to a GPIO pin it cannot have
             why = "a GPIO pin is in use or not allowed, see the lines above"
         if why:

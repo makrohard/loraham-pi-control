@@ -336,6 +336,17 @@ def test_a_radio_that_does_not_start_ends_the_program_with_one_line(tmp_path, st
     assert len(last) == 1 and why in last[0].getMessage() and last[0].exc_info is None
 
 
+async def test_an_error_without_a_text_is_a_failed_start(tmp_path, stick, plugged_in, monkeypatch):
+    def begin(self):
+        raise TimeoutError
+    monkeypatch.setattr(sx1262_wrapper.SX1262Radio, "begin", begin)
+    radio, states = make_radio(load_config(_toml(tmp_path))), []
+    radio.on_link_state = lambda *a: states.append(a)
+    with pytest.raises(RadioStartError, match="TimeoutError"):
+        radio.begin()
+    assert states == []                                               # never reported as running
+
+
 @pytest.mark.parametrize("no_chip", [0x00, 0xFF])
 @pytest.mark.parametrize("board", list(direct_radio.BOARDS))
 async def test_a_bus_without_a_chip_is_a_failed_start(tmp_path, board, no_chip):
