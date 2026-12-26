@@ -575,11 +575,30 @@ def test_an_address_of_the_page_gets_the_start_page_and_a_file_or_the_api_does_n
     assert (start if re.search(rule, address) else None, flag) == (asked, "break")
 
 
-def test_the_start_page_must_be_a_yes_or_no(tmp_path):
+@pytest.mark.parametrize("name, value", [("proxy_start_page", '"/index.html"'), ("proxy_isolated", "1")])
+def test_a_yes_or_no_of_the_proxy_takes_nothing_else(tmp_path, name, value):
     m = tmp_path / "pages.toml"
-    m.write_text(_TWO_PAGES.replace('proxy_deny_paths = [', 'proxy_start_page = "/index.html"\n  proxy_deny_paths = ['))
-    with pytest.raises(ManifestError, match="proxy_start_page must be true or false"):
+    m.write_text(_TWO_PAGES.replace('proxy_deny_paths = [', f'{name} = {value}\n  proxy_deny_paths = ['))
+    with pytest.raises(ManifestError, match=f"{name} must be true or false"):
         load_manifest(m)
+
+
+def test_only_meshtastics_page_is_isolated_on_every_answer(tmp_path):
+    blocks = _shipped_blocks(tmp_path)
+    assert [p for p, block in blocks.items() if "Cross-Origin-" in block] == ["meshtastic@r1"]
+    # At server level: an `add_header` in a location would replace these for its answers.
+    server, *locations = re.split(r"\n        location ", blocks["meshtastic@r1"])
+    assert [line.split()[1:] for line in server.splitlines() if line.startswith("        add_header ")] == [
+        ["Strict-Transport-Security", '"max-age=0"', "always;"],
+        ["Cross-Origin-Opener-Policy", '"same-origin"', "always;"],
+        ["Cross-Origin-Embedder-Policy", '"require-corp"', "always;"]]
+    assert not any("add_header" in location for location in locations)
+
+
+def test_a_page_on_plain_http_gets_no_isolation_headers(tmp_path):
+    page = webserver.StackWebProxy(cfgmod.StackWebConfig(stack_id="x", mode="local", port=8450, scheme="http"),
+                                   "127.0.0.1:9443", "https", isolated=True)
+    assert "Cross-Origin-" not in webserver.render_nginx_config(Paths(runtime_root=tmp_path), cfgmod.WebserverConfig(), [page])
 
 
 # --- the per-radio Webserver submenu (PLAN-UI-v5 K2, U3) ------------------------------------------------------------

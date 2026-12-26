@@ -513,12 +513,13 @@ class StackWebProxy:
     deny_notice: bool = False        # refuse with a 200 + the backend's error shape (see below)
     page_id: str = ""                # the page served; `swc.stack_id` is the id its settings are saved under
     start_page: bool = False         # an address that names no file gets the start page (see _START_PAGE)
+    isolated: bool = False           # its answers carry the two headers of _ISOLATED
 
     @classmethod
     def of(cls, swc, page) -> StackWebProxy:
         """The proxy of `page` (model.WebPage) under its saved settings."""
         return cls(swc, page.address, page.scheme, page.deny_paths, page.deny_notice, page.page_id,
-                   page.start_page)
+                   page.start_page, page.isolated)
 
 
 def nginx_token(stack_id: str) -> str:
@@ -876,6 +877,13 @@ _HTTP_TO_HTTPS = "        error_page 497 https://$http_host$request_uri;\n"
 _HSTS_CLEAR = '        add_header Strict-Transport-Security "max-age=0" always;\n'
 
 
+# With these a browser closes the page off from other sites' pages and gives it the storage for a database. Upstream's guide
+# names `credentialless`; `require-corp` is the stricter form, which Safari and Firefox on Android know too (MDN). They
+# belong beside the line above: an `add_header` inside a `location` would drop both.
+_ISOLATED = ('        add_header Cross-Origin-Opener-Policy "same-origin" always;\n'
+             '        add_header Cross-Origin-Embedder-Policy "require-corp" always;\n')
+
+
 # The addresses that a one-page web UI writes itself (/nodes, /map/13.4/52.5/14) name no file of its server. The last part
 # of a file's address has a dot: it stays as it is, so a missing file is still a 404, and so does everything under /api/.
 _START_PAGE = "            rewrite ^/(?!api/)(.*/)?[^/.]*$ /index.html break;\n"
@@ -919,7 +927,7 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
                 # The SAME client CA as the console: one client certificate authenticates everywhere.
                 tls += (f"        ssl_client_certificate {client_ca};\n"
                         f"        ssl_crl {crl};\n")
-            tls += f"        {_verify_client(swc)}\n" + _HSTS_CLEAR
+            tls += f"        {_verify_client(swc)}\n" + _HSTS_CLEAR + (_ISOLATED if s.isolated else "")
         # A self-signed loopback upstream (meshtasticd) cannot be verified and needs no verification.
         proxy_ssl = "            proxy_ssl_verify off;\n" if s.upstream_scheme == "https" else ""
         blocks.append(f"""
