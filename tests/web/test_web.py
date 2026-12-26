@@ -2689,7 +2689,7 @@ def test_fetched_stack_shows_its_version_and_an_update_when_the_pin_moves(tmp_pa
         "/stacks?open=graywolf").get_data(as_text=True)
     assert f"deb {pinned}" in body_ok
     assert "update →" not in body_ok, "no update pill when installed==pinned"
-    assert _package_line_lanes(body_ok) == ["manual"], "no Update to Known working when installed==pinned"
+    assert "Update" not in _package_line_buttons(body_ok), "no Update to Known working when installed==pinned"
     # The pin moves on (an older install stays on disk) -> update, NAMING the new pin.
     (marker_dir / f".lhpc-built-{pinned}").unlink()
     (marker_dir / ".lhpc-built-0.0.1").write_text("")

@@ -287,9 +287,11 @@ def state_on_lane(svc, cid: str, state: dict) -> dict:
 
 def lane_list(svc, app: str) -> dict:
     """`manual_pin.lane_list` of an app that is a download as a whole (Graywolf). At Known working already, or newer, it is
-    offered Manual alone: there is no update to that number."""
+    offered Manual alone, and nothing without a pin: there is no update to that number."""
     state, lane = svc.fetched_version_state(app), LANE if app in in_effect(svc._paths) else svc.BINARY_CHANNEL
     there = lane != LANE and state["installed"] and not state["has_update"]
+    if there and not number_of(svc.config(), manifest_part(svc, app)):
+        return {"choices": (), "start": "", "lanes": [lane]}
     return {"choices": (LANE,) if there else (svc.BINARY_CHANNEL, LANE), "start": LANE if there else lane, "lanes": [lane]}
 
 

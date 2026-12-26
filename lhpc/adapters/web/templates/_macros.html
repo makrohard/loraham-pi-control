@@ -74,6 +74,7 @@
 {# Install or Update with its lane list (manual_pin.lane_list), which counts for that click. #}
 {% macro lane_btn(op, target, label) %}
 {% set ll = lane_list(target, op == 'update') %}
+{% if ll.choices %}
 <form method="post" action="{{ url_for('action') }}" class="act lanes">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
   <input type="hidden" name="op" value="{{ op }}">
@@ -84,6 +85,7 @@
   </select></label>
   <button type="submit">{{ label }}</button>
 </form>
+{% endif %}
 {% endmacro %}
 
 {# A start, stop or restart of `target` names its instance: `<target>@<rid>` of the shown radio (`rid`), else one

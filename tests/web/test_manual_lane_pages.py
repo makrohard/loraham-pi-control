@@ -201,17 +201,19 @@ def test_an_app_with_only_its_web_client_on_manual_starts_as_installed(web, monk
     assert [v for v, _, on in _lane_lists(client, "meshtastic")["meshtastic"] if on] == [""]
 
 
-@pytest.mark.parametrize("installed, manual, offered, start", [
-    ("", False, ["binary", "manual"], "binary"), ("0.0.1", False, ["binary", "manual"], "binary"),
-    ("1.0.0", False, ["manual"], "manual"), ("999.0.0", False, ["manual"], "manual"),       # no update to Known working
-    ("999.0.0", True, ["binary", "manual"], "manual")])
-def test_graywolf_offers_known_working_and_manual(web, monkeypatch, installed, manual, offered, start):
+@pytest.mark.parametrize("installed, manual, pin, offered, start", [
+    ("", False, "", ["binary", "manual"], "binary"), ("0.0.1", False, "", ["binary", "manual"], "binary"),
+    ("1.0.0", False, "", [], ""), ("999.0.0", False, "", [], ""),                      # Manual without a pin is Known working too
+    ("1.0.0", False, "2.0.0", ["manual"], "manual"), ("999.0.0", False, "2.0.0", ["manual"], "manual"),
+    ("999.0.0", True, "", ["binary", "manual"], "manual")])
+def test_graywolf_offers_known_working_and_manual(web, tmp_path, monkeypatch, installed, manual, pin, offered, start):
+    _pin(tmp_path, graywolf=pin)
     known = {"pinned": "1.0.0", "installed": installed, "has_update": installed == "0.0.1"}
     monkeypatch.setattr(ControllerService, "fetched_version_state", lambda self, sid: known if sid == "graywolf" else {})
     if manual:
         _on_manual(monkeypatch, "graywolf")
-    options = _lane_lists(web(), "graywolf")["graywolf"]
-    assert [v for v, _, _ in options] == offered and [v for v, _, on in options if on] == [start]
+    options = _lane_lists(web(), "graywolf").get("graywolf", [])
+    assert [v for v, _, _ in options] == offered and [v for v, _, on in options if on] == [start] * bool(offered)
 
 
 @pytest.mark.parametrize("manual", [False, True])
