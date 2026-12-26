@@ -46,9 +46,9 @@ repeater is stopped: a running openHop rewrites the whole file on its next save.
 | setting | owner | change it in |
 |---|---|---|
 | radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore): the preset, and the Daemon radio parameters panel. A value applied live on the Daemon page holds until the next start ([after a restart of the daemon: the last one MeshCore read](stacks/daemon.md#radio-parameters)); with daemon 1.5.0 or later a radio value, in FSK only `POWER` and `FREQ`, reaches openHop and the chat node within about 5 s; the radio text openHop sends over MQTT changes at its next start |
-| HTTP bind (`127.0.0.1:8000`, reached through LHPC's proxy), storage folder | LHPC | — |
+| HTTP bind (`127.0.0.1`, port 8000 on r1, + 133 per further radio; reached through LHPC's proxy), storage folder | LHPC | — |
 | where the position comes from while `use_gps` is on; time sync (always off) | LHPC | LHPC GPS / Settings |
-| LHPC's chat node (`chat+repeater`): its key, port, name, advert name and location | LHPC | LHPC Settings (MeshCore) |
+| LHPC's chat node (`chat+repeater`): its key, bind address, port, idle timeout (none), name, advert name and location | LHPC | LHPC Settings (MeshCore) |
 | the dashboard's login-signing secret, how long a login lasts (12 h), first-run setup | LHPC | — |
 | repeater name, behaviour (`forward`/`monitor`/`no_tx`), dashboard password, repeater identity, duty cycle | **one store** | openHop while running, LHPC Settings while stopped |
 | mesh (region, flood policy, path hash, loop detection), delays, advert rate limits | you | openHop |
@@ -57,7 +57,7 @@ repeater is stopped: a running openHop rewrites the whole file on its next save.
 | room servers, further companions | you | openHop |
 | position (`repeater.latitude/longitude`), owner info, guest password, intervals | you | openHop |
 | GPS precision, "advertise GPS location", fallback to the set position; all of GPS while `use_gps` is off (time sync stays off) | you | openHop |
-| how long the database keeps its data (`storage.retention`), web server limits (`http.thread_pool`, ...), the chat node's other settings (`max_contacts`, ...) | you | openHop's file |
+| how long the database keeps its data (`storage.retention`), web server limits (`http.thread_pool`, ...), the chat node's other settings (`max_contacts`, ...; a start in mode `repeater` drops them with its entry) | you | openHop's file |
 
 openHop's log level (`logging.level`) is kept in its file, but LHPC's host logs at INFO
 whatever it says.
