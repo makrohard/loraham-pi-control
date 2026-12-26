@@ -2595,13 +2595,16 @@ def test_nothing_is_started_while_networkmanager_does_not_say_what_the_start_wou
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
 @pytest.mark.parametrize("auto, ups, on, says", [
     ("no", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no", ["no address"], HOME, "; the box is back on HomeWiFi"),
+    ("no", ["no address", "it ends by itself"], HOME, "; the box is back on HomeWiFi"),
     ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"), ("yes", ["fails"], HOME, "joins by itself, if one is in range")],
-    ids=["no Auto-join", "no address", "it is gone", "Auto-join"])
+    ids=["no Auto-join", "no address", "no address, and it ends", "it is gone", "Auto-join"])
 def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, monkeypatch, stored, auto, ups, on, says):
     """NetworkManager joins that one again by itself only with Auto-join."""
     svc, nm, _ = pc
     monkeypatch.setattr(service_network, "time", ap_network.time)
-    nm.profiles[HOME][AUTO], nm.ups, nm.lingers = auto, list(ups), True
+    nm.profiles[HOME][AUTO], nm.ups, nm.lingers, answer = auto, [u for u in ups if u != "it ends by itself"], True, nm._answer
+    if "it ends by itself" in ups:                          # right before LHPC ends it: nmcli finds nothing to end
+        monkeypatch.setattr(nm, "_answer", lambda args: answer(args) if args[:2] != ["connection", "down"] else (setattr(nm, "on", ""), (10, ""))[1])
     if stored:
         nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
     _fresh(svc)

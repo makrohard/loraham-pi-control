@@ -272,7 +272,8 @@ def undo_join(svc, uuid: str, made: bool, back: str, was: dict, act: dict | None
     What to add to the join's message."""
     if act and not made and (not _goes_back(uuid, back, was) or act.get("uuid") != uuid):
         return ""
-    if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0:
+    if act and not made and svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] != 0 \
+            and svc._nm_active(only=act["device"]).get("uuid") == uuid:                 # it can have ended by itself
         return " — the box could not leave that network"
     left = svc._net_drop_made(uuid) if made else ""
     return (ap_network.join_again(svc, uuid, was) or f" — {back or KNOWN}") + left
