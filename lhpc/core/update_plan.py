@@ -1,5 +1,5 @@
 """What an update shows before the question, and what refuses its apply when the box is no longer what was shown. An install
-on the lane Manual shares the lines of the pins and their refusal."""
+on the lane Manual shares the lines of the pins and their refusal. And the result of an update whose build is missing."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -89,3 +89,17 @@ def pins_refusal(op: str, target: str, retry: str, lines: list) -> ActionResult:
     """The refusal when a pin or an address is another one than the confirmed plan had; `lines`: the plan of now."""
     return ActionResult(False, f"Refusing to {op} '{target or 'all'}': a pin or its address changed after the plan you "
                         "confirmed; nothing was changed.", details=lines, next_commands=[retry], data={"pins_changed": True})
+
+
+def needs_rebuild(target: str, sids, why: str, details=()) -> ActionResult:
+    """The result `needs-rebuild`: the update activated new sources, but a stack they feed is not built (its build
+    failed, or could not be started). The previous version is not restored: its build was in the replaced source
+    tree. `lhpc build <stack> --yes` resolves it."""
+    sids = list(sids)
+    who = ", ".join(f"'{sid}'" for sid in sids)
+    return ActionResult(
+        False, f"Update applied for '{target or 'all'}' — needs-rebuild: {who} {why}, so it "
+               "cannot start until it builds: "
+               + "; ".join(f"lhpc build {sid} --yes" for sid in sids),
+        details=list(details), next_commands=[f"lhpc build {sid} --yes" for sid in sids],
+        data={"needs_build": sids, "state": "needs-rebuild"})

@@ -1530,24 +1530,11 @@ class MaintenanceOpsMixin:
         if not build_now and needs_build:
             out.extend(f"  [build needed] {sid}: lhpc build {sid} --yes" for sid in needs_build)
         if failed:
-            return self.needs_rebuild_result(target, failed, "did not build", details=out)
+            return update_plan.needs_rebuild(target, failed, "did not build", details=out)
         return ActionResult(ok, f"Update {'applied' if ok else 'INCOMPLETE'} for "
                             f"'{target or 'all'}'.", details=out,
                             next_commands=["lhpc status --versions"],
                             data={"needs_build": needs_build} if needs_build and not build_now else {})
-
-    def needs_rebuild_result(self, target: str, sids, why: str, details=()) -> ActionResult:
-        """The result `needs-rebuild`: the update activated new sources, but a stack they feed is not built (its build
-        failed, or could not be started). The previous version is not restored: its build was in the replaced source
-        tree. `lhpc build <stack> --yes` resolves it."""
-        sids = list(sids)
-        who = ", ".join(f"'{sid}'" for sid in sids)
-        return ActionResult(
-            False, f"Update applied for '{target or 'all'}' — needs-rebuild: {who} {why}, so it "
-                   "cannot start until it builds: "
-                   + "; ".join(f"lhpc build {sid} --yes" for sid in sids),
-            details=list(details), next_commands=[f"lhpc build {sid} --yes" for sid in sids],
-            data={"needs_build": sids, "state": "needs-rebuild"})
 
     def _remove_source_leaf(self, path: str, comp, consumers: dict, inst,
                             allow_dirty: bool) -> tuple:

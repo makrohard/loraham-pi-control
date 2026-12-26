@@ -216,5 +216,5 @@ def _switch(svc, target: str, apply: bool, build: bool, expect_pins: str | None)
     built = svc.build(sid, apply=True) if left and build else None
     lines = [*res.details, *([f"  [{'built' if built.ok else 'build FAILED'}] {sid}: {built.summary}", *built.details] if built else [])]
     if built and not built.ok:
-        return svc.needs_rebuild_result(target, left, "did not build", details=lines)
+        return update_plan.needs_rebuild(target, left, "did not build", details=lines)
     return dataclasses.replace(res, details=lines, data={**res.data, **({"needs_build": left} if left and not built else {})})

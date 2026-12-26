@@ -67,6 +67,7 @@ from lhpc.core import (
     known_bands,
     manual_pin,
     stackupdates,
+    update_plan,
     web_client,
 )
 from lhpc.core import clock_controls as _clock_controls
@@ -2779,13 +2780,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             sid, *rest = result.data["needs_build"]
             job, admission, reason = service.spawn_web_job("build", sid)
             if admission == "blocked":
-                res = service.needs_rebuild_result(
+                res = update_plan.needs_rebuild(
                     target, [sid, *rest], f"could not start its build ({reason or 'refused'})")
                 flash(f"{res.summary} {' '.join(res.details[:6])}".strip(), "err")
                 return _redirect_for(target, rid)
             flash(f"{result.summary} Building '{sid}' — watch the live output below.", "ok")
             if rest:
-                flash(service.needs_rebuild_result(
+                flash(update_plan.needs_rebuild(
                     target, rest, "is not built yet (one build job runs at a time)").summary, "warn")
             return redirect(url_for("logs_view", target=sid, job=job))
         # On a stop, MANUAL_REQUIRED means "a foreign process is still running, kill it yourself"
