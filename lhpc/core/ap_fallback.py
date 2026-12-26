@@ -134,7 +134,9 @@ def look_when_due(svc, conns: list) -> str:
     if "busy" in rec:
         _note(svc, seen=now, busy=-1.0)
         return "the last device has just left the access point"
-    if not (needs := needs_ap_card(svc, conns)):
+    if (needs := needs_ap_card(svc, conns)) is None:
+        return "NetworkManager does not describe the networks"
+    if not needs:
         return "no network needs its card"
     if any(net_devices.connects(d) and d["device"] != act["device"] for d in net_devices.read(svc)["devices"]):
         return "the box has another connection"

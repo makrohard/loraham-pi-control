@@ -2495,7 +2495,7 @@ def test_a_card_networkmanager_does_not_tell_is_never_guessed(two, silent):
     nm.silent, nm.iw = silent, NOBODY
     svc._net_view_invalidate()
     nm.calls.clear()
-    assert svc._network_watch_tick()[0] and "does not describe them" in svc.network_look_now().summary
+    assert "does not describe the networks" in svc._network_watch_tick()[1] and "does not describe them" in svc.network_look_now().summary
     assert [c["name"] for c in _fresh(svc)["looks"]] == ["HomeWiFi"]           # not known: the page does not say "none"
     for apply in (False, True):
         res = svc.network_connect(uuid=HOME, allow_console=False, apply=apply)
