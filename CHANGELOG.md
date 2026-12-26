@@ -12,8 +12,8 @@
   point too
 - **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
   another one, and the join failed
-- Joining a known Wi-Fi that gives the box no IPv4 address no longer leaves it there, out of reach, while its access
-  point is switched on: the box is back as after any failed join
+- A known Wi-Fi that gives the box no IPv4 address no longer keeps it there, out of reach, while its access point is
+  switched on: after a join or a look, the box is back as after any failed one
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - Two Applies at the same moment: each has its own settings checked and puts them in place, no longer those that the

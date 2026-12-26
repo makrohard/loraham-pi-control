@@ -152,18 +152,29 @@ def look_when_due(svc, conns: list) -> str:
 def look(svc, needs: list, ap: dict, card: str) -> str | None:
     """Try to join; the name of the network the box is on then, "" when it is the access point again, None when that did
     not start either. A failed try leaves the choice to NetworkManager: it knows by then what is in range, and starts the
-    access point when there is nothing. Only when it settles for nothing, as with a network that gives no address, the
-    next one gets its try."""
+    access point when there is nothing. Only when that gives the box no IPv4 address, the next one gets its try."""
     _note(svc, looked=_uptime(svc))
-    for c in needs:
-        up = svc._nmcli(["connection", "up", c["uuid"], "ifname", card], timeout=UP_S)[0] == 0
-        if name := c["name"] if up else settled_on(svc, card):
-            break
-    else:
-        started = svc._nmcli(["connection", "up", ap["uuid"], "ifname", card], timeout=UP_S)[0] == 0
-        name = ap["name"] if started else settled_on(svc, card)
+    name = next(filter(None, (_try(svc, c["uuid"], card) for c in (*needs, ap))), "")
     svc._net_view_invalidate()
     return "" if name == ap["name"] else name or None
+
+
+def _try(svc, uuid: str, card: str) -> str:
+    """Bring `uuid` up on the card: the name of what the box is on then, "" when that is nothing or has no IPv4 address."""
+    if svc._nmcli(["connection", "up", uuid, "ifname", card], timeout=UP_S)[0] != 0 and not settled_on(svc, card):
+        return ""
+    act = with_address(svc, card, time.monotonic() + SETTLE_S)
+    return act["name"] if act and (act["address"] or not act["address_read"]) else ""
+
+
+def with_address(svc, card: str, deadline: float, uuid: str = "") -> dict:
+    """`_nm_active` of the card once it has an IPv4 address (in the network `uuid`), else as it is after the deadline.
+    NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only."""
+    while True:
+        act = svc._nm_active(only=card)
+        if (act.get("address") and uuid in ("", act["uuid"])) or time.monotonic() >= deadline:
+            return act
+        time.sleep(2.0)
 
 
 def look_now(svc, ask: bool) -> ActionResult:

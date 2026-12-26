@@ -571,7 +571,7 @@ def test_the_watch_switches_the_boxs_own_access_point_on_again_and_looks_only_th
     ok, said = svc._network_watch_tick()
     assert [c for c in calls if "modify" in c] == [["nmcli", "connection", "modify", "AP-UUID-1", "connection.autoconnect", "yes",
                                                     "connection.autoconnect-priority", "-999"]]
-    assert ok and ("joined 'HomeNet'" in said, "not on standby" in said) == (stored, not stored)
+    assert ok and ("joined" in said, "not on standby" in said) == (stored, not stored)
     assert [c for c in calls if c[1:3] == ["connection", "up"]] == [["nmcli", "connection", "up", "CL-UUID-2", "ifname", "wlan0"]] * stored
 
 

@@ -656,13 +656,8 @@ class NetworkOpsMixin:
             if rc != 0 and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
                 outcome["error"] = f"activation failed: {err.strip()[:300]} — {back}{self._net_drop_made(uuid) if made else ''}"
                 return 1
-            # Lease: poll until the active connection of the card is OUR uuid with an address; the last look is after the deadline.
-            while True:
-                act = self._nm_active(only=card)
-                addr = act["address"] if act.get("uuid") == uuid else ""
-                if addr or time.monotonic() >= deadline:
-                    break
-                time.sleep(2.0)
+            act = ap_fallback.with_address(self, card, deadline, uuid)
+            addr = act["address"] if act.get("uuid") == uuid else ""
             if not addr:
                 outcome["error"] = f"no IP address received in time{ap_switch.leave_without_address(self, uuid, made, act, back)}"
                 return 1
