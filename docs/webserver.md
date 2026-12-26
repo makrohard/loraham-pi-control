@@ -427,6 +427,8 @@ success only once the listeners match the desired exposure.
 https / `local-open-remote-auth` / remote off, clears the CIDRs and disables every stack proxy (port
 cleared, mode/CIDRs kept). It never deletes CA keys, certificates, the CRL, revocation history,
 `.p12` exports or the session secret. While another program holds 8443, the console keeps its port.
+When nginx refuses that config, nothing changes: a box without a server certificate needs
+`lhpc webserver init` first.
 A reload cannot move a console nginx holds on `0.0.0.0` back to loopback, so from an operator shell
 reset then restarts `lhpc-nginx`; from the console it says so, and Apply completes it. `verify` then
 proves the remote listener is gone. A box that came up loopback-only:

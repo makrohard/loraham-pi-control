@@ -43,6 +43,8 @@
   message says so; before, the console opened to the network with the old certificate
 - Webserver, *Reset to defaults*, no longer says that remote access ended while nginx still has an old port open that no
   record names
+- Webserver, *Reset to defaults*, on a box without a certificate changes nothing and names the command that makes one;
+  before, the settings in use were lost and nginx refused the new ones
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A new Wi-Fi whose join fails, for example with a wrong password, leaves no entry behind on a headless Pi either;

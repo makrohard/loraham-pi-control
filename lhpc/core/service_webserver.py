@@ -1543,9 +1543,9 @@ class WebserverOpsMixin:
     @invalidates_snapshot
     def webserver_reset_defaults(self) -> ActionResult:
         """Reset to the safe defaults (127.0.0.1:8443, https, access mode local-open-remote-auth, remote off, no CIDRs,
-        every stack proxy disabled) and prove that nothing is exposed any more. The loopback-only config is validated
-        and promoted, and a running nginx reloads it. It succeeds only when the live listeners then show no remote one;
-        else it says that this is not proven. It deletes no key, certificate, CRL or export."""
+        every stack proxy disabled) and prove that nothing is exposed any more: validate that config, save and promote
+        it, reload a running nginx. It succeeds only when the live listeners then show no remote one; else it says that
+        this is not proven. It deletes no key, certificate, CRL or export."""
         # What nginx may serve now: the saved ports, those of the last Apply and, when its record is lost, those held.
         config, applied = self.config(), _ws.read_applied(self._paths)
         console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
@@ -1555,15 +1555,21 @@ class WebserverOpsMixin:
             old_ports.setdefault(config.stackweb[sid].port, sid)      # nginx may still serve the applied proxy there
         console_ports = sorted(_ws.held_ports(self._system, self._paths) - {*console_ports, *old_ports}) + console_ports
         port, kept = _ws.reset_port(self._system, self._paths, console_ports, self._owner_map)
+        # Before the save: nginx refuses https on a box without a certificate, and the settings in use would be lost.
+        # Without nginx nothing is served, and the defaults are saved all the same.
+        defaults = {"bind": "127.0.0.1", "port": port, "scheme": "https", "access_mode": "local-open-remote-auth",
+                    "remote_exposed": False, "allowed_cidrs": ()}
+        ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, _dc.replace(config.webserver, **defaults), ())
+        if not ok and _ws.nginx_installed(self._system):
+            init = "" if _pki.pki_status(self._paths)["server_cert"].get("present") else "; run `lhpc webserver init`"
+            return ActionResult(False, "nothing was reset: loopback config invalid — remote access not proven off "
+                                f"({msg}){kept}{init}")
         # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
         # removes the block; mode and CIDRs stay for a later enable.
         try:
             # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
             # console on http could not be reset.
-            _config.save_webserver_config(self._paths, bind="127.0.0.1", port=port, scheme="https",
-                                          access_mode="local-open-remote-auth",
-                                          remote_exposed=False, allowed_cidrs=[],
-                                          pages={sid: {"port": 0} for sid in disabled})
+            _config.save_webserver_config(self._paths, **defaults, pages={sid: {"port": 0} for sid in disabled})
         except (PathContainmentError, OSError) as exc:      # nginx has none of it
             self._invalidate_config()
             return ActionResult(False, f"reset not finished — {exc}; remote access is not proven off")
@@ -1571,13 +1577,9 @@ class WebserverOpsMixin:
         config = self.config()
         cfg = config.webserver
         proxies = self._stack_web_proxies(config)      # now empty of enabled entries
-        # Stage + validate the loopback-only config; promote only on success (never clobber a
-        # proven live config with an invalid one).
-        ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         ev = self._ws_verify(cfg, proxies)
         if not ok:
-            return ActionResult(False, "reset requested; loopback config invalid — remote "
-                                f"access not proven off ({msg}){kept}", data=ev)
+            return ActionResult(False, f"defaults saved; remote access not proven off ({msg}){kept}", data=ev)
         # Claim nothing while a saved proxy is still remote.
         remaining = [sid for sid, c in self.config().stackweb.items() if c.enabled and c.remote]
         detail = ([f"  disabled stack web-UI proxy: {sid}" for sid in disabled]

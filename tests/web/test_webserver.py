@@ -3648,6 +3648,31 @@ def test_reset_without_a_record_sees_the_port_nginx_still_has(tmp_path, told):
     assert load_config(paths).webserver.port == 9443
 
 
+def test_reset_that_nginx_refuses_keeps_every_saved_setting(tmp_path):
+    # A console and a stack page on http; the box has no certificate, which the defaults (https) need.
+    network = dict(scheme="http", access_mode="no-auth", allowed_cidrs=["192.168.0.0/24"])
+    save_webserver_config(paths := Paths(runtime_root=tmp_path), bind="0.0.0.0", remote_exposed=True, **network)
+    config.save_stackweb_config(paths, "meshcom@r1", mode="public", port=9101, **network)
+    _live_master(paths)
+    local = paths.runtime_root / "config" / "local.toml"
+    before = local.read_bytes()
+    fake = FakeSystem(commands={**_apply_cmds(paths), ("nginx", "-t", "-c", _staged(paths)): CR(
+        1, "", "nginx: [emerg] cannot load certificate")})
+    r = ControllerService(system=fake.system, paths=paths).webserver_reset_defaults()
+    assert not r.ok and "nothing was reset" in r.summary and "cannot load certificate" in r.summary
+    assert "lhpc webserver init" in r.summary                      # the console's page shows the summary alone
+    assert local.read_bytes() == before and not _reloaded(fake, paths)
+
+
+def test_reset_on_a_box_without_nginx_saves_the_defaults(tmp_path):
+    save_webserver_config(paths := Paths(runtime_root=tmp_path), port=9555, bind="0.0.0.0", remote_exposed=True,
+                          allowed_cidrs=["192.168.0.0/24"])
+    r = ControllerService(system=FakeSystem().system, paths=paths).webserver_reset_defaults()
+    saved = load_config(paths).webserver
+    assert not r.ok and "defaults saved" in r.summary and "nginx is not installed" in r.summary, r.summary
+    assert (saved.bind, saved.port, saved.remote_exposed) == ("127.0.0.1", 8443, False)
+
+
 def test_expose_does_not_call_an_open_console_loopback_only(tmp_path):
     res = _console_apply(tmp_path).webserver_expose(["10.0.0.0/24"], confirm=True, confirm_public=True,
                                                     replace_certificate=True)
