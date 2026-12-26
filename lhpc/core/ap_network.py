@@ -651,13 +651,23 @@ def put_back(svc, uuid: str, card: str, armed: bool) -> str:
     return f"; it is switched off now: {why}" if why else ""
 
 
+def join_again(svc, uuid: str, was: dict) -> str:
+    """After a start of the access point `uuid` that failed: `was`, the Wi-Fi which that start ended, is joined again when
+    nothing is on its card. NetworkManager does that by itself only with Auto-join. "" or what came of it."""
+    if not was or was["uuid"] == uuid or svc._nm_active(timeout=READ_S, only=was["device"]):
+        return ""
+    back = svc._nmcli(["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0
+    return f"; the box is back on {was['name']}" if back else f"; {was['name']} could not be joined again"
+
+
 def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool = False, was: str = "",
           armed: bool = False, own: bool = True) -> int:
     """The detached helper's AP start (`_start`); one that fails removes the profile it was `made` for, or puts back
-    what `bind` changed (`put_back`; `was` its card, `armed` its switch), and NetworkManager joins the box's usual Wi-Fi by
-    itself. The firewall's AP rules, saved before the start, go off with it unless its switch is on; those of `lhpc-ap` (not
+    what `bind` changed (`put_back`; `was` its card, `armed` its switch), and the box is on its usual Wi-Fi again
+    (`join_again`). The firewall's AP rules, saved before the start, go off with it unless its switch is on; those of `lhpc-ap` (not
     `own`) stay, it is back after a restart. `approved`: the subnet the gate let go on, from the pending record."""
     iface = _ap_interface(svc)
+    before = svc._nm_active(timeout=READ_S, only=iface) if own else {}
     rc = _start(svc, uuid, approved, outcome, pwfile)
     if rc == 0:
         svc._safe_unlink(unfinished(svc))
@@ -669,7 +679,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     elif own and was != iface:                  # `bind` moved it
         outcome["error"] += put_back(svc, uuid, was, armed)
     if rc and own:
-        outcome["error"] += rules_off_again(svc, iface, off=made)
+        outcome["error"] += rules_off_again(svc, iface, off=made) + join_again(svc, uuid, before)
     return rc
 
 

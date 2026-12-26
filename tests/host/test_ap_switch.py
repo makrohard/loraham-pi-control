@@ -2349,6 +2349,39 @@ def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault
     assert out["ok"] is (fault == "later") and says in out.get("error", "")
 
 
+@pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
+@pytest.mark.parametrize("auto, ups, on, says", [
+    ("no", ["fails", "ok"], HOME, "; the box is back on HomeWiFi"), ("no", ["fails", "fails"], "", "; HomeWiFi could not be joined again"),
+    ("yes", ["fails"], HOME, ""), ("no, but Club", ["fails"], CLUB, "")],
+    ids=["no Auto-join", "it is gone", "Auto-join", "another one has Auto-join"])
+def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_wifi(pc, made, auto, ups, on, says):
+    """NetworkManager ends the Wi-Fi for the start, and joins it again by itself only with Auto-join."""
+    svc, nm, _ = pc
+    if not made:
+        _made(svc, nm)
+        nm.profiles[HOTSPOT][AUTO] = "no"
+    if auto == "no, but Club":
+        auto, nm.profiles[CLUB] = "no", {"connection.id": "Club", AUTO: "yes"}
+    nm.profiles[HOME][AUTO], nm.on, nm.ups = auto, HOME, list(ups)
+    _fresh(svc)
+    assert (_on(svc) if made else svc.network_ap_now(apply=True, allow_console=False)).ok
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == on and len([c for c in nm.did("up") if HOME in c]) == bool(says)
+    assert out["error"].endswith(says) and ("HomeWiFi" in out["error"]) is bool(says)
+
+
+def test_a_running_access_point_whose_restart_fails_is_not_started_a_third_time(pc):
+    """The new subnet, then the way back to the old one: with one more start the helper could take longer than its record lives."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
+    svc._invalidate_config()
+    nm.profiles[HOME][AUTO], nm.ups = "no", ["fails"] * 3
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True, allow_console=False).ok
+    assert "failed too" in _helper(svc)["error"] and len(nm.did("up")) == 2
+
+
 @pytest.mark.parametrize("change, says", [("the cable is pulled", "only connection"), ("nothing", "")])
 def test_a_yes_to_forget_counts_for_the_warnings_that_were_shown(pc, change, says):
     svc, nm, _ = pc
