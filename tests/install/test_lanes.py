@@ -3657,6 +3657,14 @@ def test_a_binary_install_that_is_blocked_names_a_retry_on_the_same_lane(bin_box
     assert rc != 0 and out.split("Next:")[-1].split() == retry.split(), out
 
 
+def test_a_binary_that_misses_system_packages_names_a_retry_on_the_same_lane(bin_box, capsys, monkeypatch):
+    from lhpc.core import binary_install
+    bin_box.pins(br=1)
+    monkeypatch.setattr(binary_install, "missing_runtime_deps", lambda entry, installed: ["libulfius2.7"])
+    rc, out = _run(bin_box, capsys, "install", "s", "--source", "manual", "--yes")
+    assert rc != 0 and "libulfius2.7" in out and out.rstrip().endswith("lhpc install s --source manual --yes"), out
+
+
 def test_auto_install_leaves_the_binary_when_its_switch_to_manual_is_refused(bin_box, capsys):
     box = bin_box
     assert box.cli("install", "s", "--source", "pinned", "--yes") == 0          # the checkout that the binary keeps
