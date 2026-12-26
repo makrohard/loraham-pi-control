@@ -170,7 +170,7 @@ wait_ssh() { local t0 n i=0; t0=$(now) || return 1
 boot_mark() { local r id; local -a s
   r=$(g cat /proc/sys/kernel/random/boot_id /proc/1/stat) || return 1
   id=${r%%$'\n'*}; read -r -a s <<< "${r##*) }"      # s: from field 3 on
-  [[ $id =~ ^[^\ ]+$ && $r == "$id"$'\n1 ('* && ${#s[@]} -gt 20 && ${s[19]} =~ ^[0-9]+$ ]] || return 1
+  [[ $id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && $r == "$id"$'\n1 ('* && ${#s[@]} -gt 20 && ${s[19]} =~ ^[0-9]+$ ]] || return 1
   echo "$id ${s[19]}"; }
 
 # Polls until the guest answers with a boot mark other than $2, i.e. it has rebooted; prints the new mark. An ssh that
