@@ -247,12 +247,12 @@ def _named(svc, rid):
     assert svc.save_config_bundle("meshcore", values={"file_node_name": "Chat 1"}, inst=_inst(svc, "meshcore", rid)).ok
 
 
-def _venv(root):
-    """The host's file for the Python that MeshCore's venv runs (3.13) and for another one that ran it before."""
+def _venv(root, runs=13, left_over=12):
+    """The host's file for the Python 3.<runs> that MeshCore's venv runs and for 3.<left_over>, which ran it before."""
     venv = root / "src/openhop-core/.venv"
     (venv / "bin").mkdir(parents=True)
-    (venv / "bin/python").symlink_to("/usr/bin/python3.13")
-    files = [venv / f"lib/python3.{minor}/site-packages/meshcore_host/config.py" for minor in (13, 12)]
+    (venv / "bin/python").symlink_to(f"/usr/bin/python3.{runs}")
+    files = [venv / f"lib/python3.{minor}/site-packages/meshcore_host/config.py" for minor in (runs, left_over)]
     for f in files:
         f.parent.mkdir(parents=True)
     return files
@@ -276,10 +276,11 @@ def test_a_build_from_before_the_backend_is_refused_on_spi_only(tmp_path, plugge
         assert asked("r1") == (True, False)
 
 
+@pytest.mark.parametrize("pythons", [(13, 12), (12, 13)])
 @pytest.mark.parametrize("runs_the_new_one", [True, False])
-def test_the_build_that_counts_is_the_one_of_the_python_the_venv_runs(tmp_path, plugged_in, runs_the_new_one):
+def test_the_build_that_counts_is_the_one_of_the_python_the_venv_runs(tmp_path, plugged_in, runs_the_new_one, pythons):
     """An upgrade of the system leaves the folder of the Python before it in the venv, with the host built then."""
-    runs, left_over = _venv(tmp_path)
+    runs, left_over = _venv(tmp_path, *pythons)
     runs.write_text("spi_txpower" if runs_the_new_one else "an older host")
     left_over.write_text("an older host" if runs_the_new_one else "spi_txpower")
     with _box(tmp_path, spi=("r1",)) as svc:
