@@ -46,8 +46,8 @@
   message says so; before, the console opened to the network with the old certificate
 - Webserver, *Reset to defaults*, changes nothing when nginx is installed and has no certificate, or when the disk fails,
   and says why; it no longer says that remote access ended while nginx still has an old port open
-- New certificate authorities made in the console (*recreate*): it says that the old certificates open LHPC until you
-  press **Apply**, and that you save your new one before that
+- New certificate authorities made in the console (*recreate*): it says that the old certificates open LHPC until nginx
+  loads the new authorities (with an **Apply**, for example), and that you save your new one before that
 - The console's port: one that needs root rights, such as 443, is refused with the reason; before, it was saved, nginx
   could not open it, and with LHPC's firewall installed the console could be gone after a restart of the box
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines

@@ -231,13 +231,13 @@ def test_the_command_line_renewal_leaves_nginx_to_the_apply(renewal, monkeypatch
     assert renewal.serial() != old and renewal.nginx.nginx_calls() == []
 
 
-def test_new_cas_say_that_nginx_serves_the_old_ones_until_an_apply(renewal):
+def test_new_cas_say_that_the_old_certificates_count_until_nginx_loads_the_new_ones(renewal):
     """A lost device still opens LHPC by then. A reload from here would shut out the browser that asked."""
     old = renewal.serial()
     level, message = renewal.renew("init", confirm_phrase="recreate")
     assert level == "ok" and renewal.serial() != old and renewal.nginx.nginx_calls() == []
-    assert "Until you press Apply" in message and "old certificates still open LHPC" in message and "before you press it" in message
-    renewal.renew("apply")
+    assert all(w in message for w in ("old certificates still open LHPC", "Apply, Renew, Revoke or restart", "by itself", "save your new certificate now"))
+    renewal.renew("tls-renew")                      # not only an Apply loads them
     assert renewal.loaded_serials[-1:] == [renewal.serial()]
 
 
@@ -247,4 +247,4 @@ def test_a_first_setup_and_one_that_failed_do_not_speak_of_old_certificates(rene
         assert tuple(renewal.renew("init", confirm_phrase="recreate")) == ("err", "webserver init failed: disk full")
     renewal.paths.under("config", "tls").rename(renewal.paths.under("config", "tls-away"))
     level, message = renewal.renew("init")
-    assert level == "ok" and "Until you press Apply" not in message
+    assert level == "ok" and "old certificates" not in message

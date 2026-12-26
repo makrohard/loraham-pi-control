@@ -4161,8 +4161,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # and an unverified clock yields the fixed provisional window, not dates from the clock.
         r = service.webserver_init(confirm=confirm)
         # nginx takes the new CAs with its next load. Not from here: it would shut out a browser with an old certificate.
-        flash(r.summary + (". Until you press Apply on the Webserver page, the old certificates still open LHPC and new ones do "
-                           "not: issue and save your new one before you press it." if r.ok and confirm else ""), "ok" if r.ok else "err")
+        flash(r.summary + (". The old certificates still open LHPC, and new ones do not, until nginx loads the new authorities: with "
+                           "the next Apply, Renew, Revoke or restart, or when LHPC renews something by itself. Issue and save your new "
+                           "certificate now." if r.ok and confirm else ""), "ok" if r.ok else "err")
         return _ws_back()
 
     @app.route("/webserver/tls-renew", methods=["POST"])
