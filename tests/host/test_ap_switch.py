@@ -3096,6 +3096,13 @@ def test_only_the_helper_asks_again_and_no_command_is_given_twice(pc):
     assert svc._nmcli(svc._NM_ACTIVE)[0] == 8 and nm.calls.count(list(svc._NM_ACTIVE)) == 4
 
 
+def test_a_command_that_fails_is_given_once(pc):
+    svc, nm, _ = pc
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+    nm.ups, nm.stuck = ["fails"], True                      # HomeWiFi has Auto-join: it comes back by itself
+    assert not _helper(svc)["ok"] and [len(nm.did(verb)) for verb in ("up", "delete")] == [1, 1]
+
+
 def test_only_the_helper_asks_ip_again(pc):
     svc, nm, _ = pc
     asked = []
