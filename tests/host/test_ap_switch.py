@@ -2361,8 +2361,10 @@ def test_reboot_on_the_access_point_names_the_network_that_takes_its_place(pc, h
     nm.profiles[HOTSPOT][AUTO], nm.on = switch, on
     _fresh(svc)
     asked = svc.power_action("reboot")
-    says = ("HomeWiFi if it is in range", "access point does not start", "console answers there only if its settings let")
-    assert bool(_red(asked)) is warns and [part in _red(asked) for part in says] == [warns] * 3
+    says = ("may join HomeWiFi instead of starting the access point", "console answers there only if its settings let")
+    assert bool(_red(asked)) is warns and [part in _red(asked) for part in says] == [warns] * 2
+    assert ("If none is in range, the access point does not start after the restart: its switch is off" in _red(asked)) is (
+        switch == "no" and not home)                                # the box's own `lhpc-ap` is on again after a restart
     assert any("Wi-Fi AP" in line and ("re-join" in line) is not warns for line in asked.details)
 
 

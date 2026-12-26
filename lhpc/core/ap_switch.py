@@ -349,20 +349,21 @@ def only_until_lost(view: dict) -> str:
 
 
 def after_restart(svc) -> str:
-    """The warning before Reboot. While the access point runs: the networks that come before it after the restart, or that
-    its switch is off. Else `only_until_lost`, unless it starts then; for a box on Wi-Fi also that NetworkManager does not tell."""
+    """The warning before Reboot. While the access point runs: the networks that can come before it after the restart, and
+    that its switch is off. Else `only_until_lost`, unless it starts then; for a box on Wi-Fi also that NetworkManager does not tell."""
     svc._net_view_invalidate()                              # a cable may have been pulled since the question
     view = svc.network_view()
     alone = {c["name"] for c in joins(view, logged_in=True)} - {c["name"] for c in joins(view)}      # not before somebody logs in
+    off = ("the access point does not start after the restart: its switch is off"
+           if view["read"] and view["mode"] == "ap" and not view["ap_auto"] and not _back_after_restart(view) else "")
     if first := " or ".join(c["name"] for c in view["looks"] if c["name"] not in alone):
-        return (f"after the restart the box joins {first} if it is in range, and the access point does not start: the "
-                "console answers there only if its settings let that network in")
+        return (f"after the restart the box may join {first} instead of starting the access point: the console answers there "
+                f"only if its settings let that network in{'. If none is in range, ' if off else ''}{off}")
     if view["ap_auto"]:
         return ""
     if not view["read"] and svc._nm_installed() and any(d["kind"] == "wifi" and d["address"] for d in view["devices"]):
         return NOT_TOLD
-    off = view["read"] and view["mode"] == "ap" and not _back_after_restart(view)
-    return only_until_lost(view) or ("the access point does not start after the restart: its switch is off" if off else "")
+    return only_until_lost(view) or off
 
 
 def no_way_in(view: dict, goes: str) -> str:
