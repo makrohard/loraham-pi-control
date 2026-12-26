@@ -30,8 +30,8 @@
   disable-remote`, at Enable of a radio whose page has no login, and when you save a stack page
 - **Start it now**, **Off**, **Remove access point**, **Forget**, **Join**, **Change password** and Reboot warn when the
   box could lose its connection, now or after a restart; the first four and Reboot also when you could lose the console
-- An old Webserver or Firewall page saves nothing, and says so, when a join or the access point changed its settings
-  meanwhile; before, it closed LHPC to the network just joined, or took the access point's rules out
+- An old Webserver, stack or Firewall page saves nothing, and says so, when its settings changed meanwhile, in another
+  window, in the terminal or by a join; before, it put the old ones back, and could close LHPC to the network just joined
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused

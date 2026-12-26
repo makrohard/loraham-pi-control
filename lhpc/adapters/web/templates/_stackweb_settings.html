@@ -11,6 +11,7 @@
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <input type="hidden" name="page" value="{{ sw.page_id }}">
           <input type="hidden" name="shown_cidrs" value="{{ sw.cfg.allowed_cidrs|join(',') }}">
+          <input type="hidden" name="shown_page" value="{% if sw.saved %}{{ sw.cfg.mode }} {{ sw.cfg.port }} {{ sw.cfg.scheme }} {{ sw.cfg.access_mode }}{% endif %}">
           <section class="cfgsec">
             <table class="paramgrid dptab">
               <tr>

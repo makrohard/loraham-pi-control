@@ -1175,7 +1175,7 @@ class FirewallOpsMixin:
             "enabled": fwcfg.enabled, "built": built,
             "auto_line": auto_line, "auto_cmd": auto_cmd, "can_apply": firewall_auto.can_apply(self, st),
             "off_note": firewall_auto.OFF_NOTE,
-            "mode": cand["mode"],
+            "mode": cand["mode"], "form_text": _op.form_text(fwcfg, self._system.etc_root),
             "endpoints": rows,
             "proxy_ingress": cand["proxy_ingress"],           # locked/informational
             "port_conflicts": [] if not built else [

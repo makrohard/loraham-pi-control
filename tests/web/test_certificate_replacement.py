@@ -211,7 +211,7 @@ def test_console_the_second_step_does_not_take_back_what_a_join_saved_meanwhile(
     svc, paths = _box(tmp_path, monkeypatch)
     c = web(service_factory=lambda: svc)
     was = svc.config().webserver
-    shown = {"shown_bind": was.bind, "shown_cidrs": ",".join(was.allowed_cidrs), "shown_names": ",".join(was.dns_sans + was.ip_sans)}
+    shown = {"shown_bind": f"{was.bind} {was.port} {was.scheme} {was.access_mode}", "shown_cidrs": ",".join(was.allowed_cidrs), "shown_names": ",".join(was.dns_sans + was.ip_sans)}
     asked = parse(_post(c, csrf, _form(**shown)).get_data(as_text=True))
     config.save_webserver_config(paths, **joined)
     svc._invalidate_config()

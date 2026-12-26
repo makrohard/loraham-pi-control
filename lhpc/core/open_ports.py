@@ -8,6 +8,7 @@ on by default. Switched-on rows become the candidate's `extra_allow` entries, on
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from pathlib import Path
 
@@ -192,6 +193,12 @@ def rows_of(fwcfg, etc_root) -> list[dict]:
         return list(saved)
     return initial_rows(fwcfg.ssh_ports or (), fwcfg.extra_allow or (),
                         sshd_config_ports(etc_root))
+
+
+def form_text(fw, etc_root) -> str:
+    """The saved settings that a save of the Firewall form replaces, as one text: a page opened before they changed holds
+    another one."""
+    return json.dumps([fw.mode, sorted(fw.allow_endpoints), rows_of(fw, etc_root), fw.ap_enabled, fw.ap_interface, fw.ap_cidr])
 
 
 def guard(confirmed, now, new, etc_root) -> str:

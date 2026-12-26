@@ -3805,7 +3805,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         f = request.form
         saved = service.config().webserver
         if (_changed_since("shown_cidrs", ",".join(saved.allowed_cidrs))
-                or _changed_since("shown_bind", saved.bind, "The bind address")
+                or _changed_since("shown_bind", f"{saved.bind} {saved.port} {saved.scheme} {saved.access_mode}",
+                                  "The address, scheme or access mode")
                 or _changed_since("shown_names", ",".join((*saved.dns_sans, *saved.ip_sans)), "The certificate's names")):
             return _ws_back()
         fields = {}
@@ -3872,7 +3873,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if service.stack(stack_id) is None or page is None or page.stack_id != stack_id:
             abort(404)                                   # unknown stack, or not one of its pages
         back = url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2]) + "#stack-webserver-" + page_id
-        if _changed_since("shown_cidrs", ",".join(getattr(service._page_settings(page), "allowed_cidrs", ()))):
+        saved = service._page_settings(page)
+        if (_changed_since("shown_cidrs", ",".join(getattr(saved, "allowed_cidrs", ())))
+                or _changed_since("shown_page", f"{saved.mode} {saved.port} {saved.scheme} {saved.access_mode}" if saved else "",
+                                  "The page's access, port, scheme or access mode")):
             return redirect(back)
         cidrs = [x.strip() for x in f.get("cidrs", "").split(",") if x.strip()]
         phrase = f.get("confirm_phrase", "").strip()
@@ -4097,9 +4101,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 abort(400)
             r = service.firewall_configure(enabled=f["switch"] == "on", confirm_close_ssh=close_ssh)
         else:
-            fw = service.config().firewall
-            if _changed_since("shown_ap", f"{fw.ap_enabled} {fw.ap_interface} {fw.ap_cidr}", "The access point's rules",
-                              "Save firewall settings"):
+            if _changed_since("shown_settings", _open_ports.form_text(service.config().firewall, service._system.etc_root),
+                              "The firewall settings", "Save firewall settings"):
                 return _fw_back()
             allow = [k[len("allow_"):] for k in f if k.startswith("allow_")
                      and f.get(k) in ("on", "yes", "1")]

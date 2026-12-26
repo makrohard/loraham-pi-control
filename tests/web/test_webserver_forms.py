@@ -148,7 +148,9 @@ def test_a_form_opened_before_a_join_does_not_close_what_the_join_opened(box, re
 @pytest.mark.parametrize("shown, saved", [
     ({"bind": "0.0.0.0", "remote_exposed": True}, {"dns_sans": ["pi.lan"], "ip_sans": ["192.168.7.5", "10.1.0.9"]}),
     ({"bind": "127.0.0.1", "remote_exposed": False}, {"bind": "0.0.0.0", "remote_exposed": True}),
-], ids=["a join's names in the certificate", "the console opened by the access point's tick"])
+    ({"bind": "0.0.0.0", "remote_exposed": True}, {"port": 9443}),
+    ({"bind": "0.0.0.0", "remote_exposed": True}, {"access_mode": "auth-everywhere"}),
+], ids=["a join's names in the certificate", "the console opened by the access point's tick", "the port", "the login"])
 def test_the_consoles_old_form_does_not_take_back_what_changed_beside_the_allowed_networks(box, shown, saved):
     client, svc, applies = box                                          # the network was allowed before
     cfgmod.save_webserver_config(svc._paths, allowed_cidrs=["10.1.0.0/16"], ip_sans=["192.168.7.5"], **shown)
@@ -162,6 +164,24 @@ def test_the_consoles_old_form_does_not_take_back_what_changed_beside_the_allowe
     assert svc.config().webserver == joined and applies == []
     assert "changed after this page was opened. Nothing was saved" in parse(r.get_data(as_text=True)).text
     _applied_as_opened(client, applies, CONSOLE, "/webserver/configure")
+
+
+@pytest.mark.parametrize("other", [{"port": 9200}, {"mode": "local"}, {"access_mode": "local-open-remote-auth"}, "reset"],
+                         ids=["port", "mode", "access_mode", "reset"])
+def test_a_pages_old_form_does_not_take_back_what_another_window_saved(box, other):
+    client, svc, applies = box
+    url, action = "/stacks/graywolf/menu/stack-webserver-graywolf@r1--settings", "/stacks/graywolf/webserver"
+    cfgmod.save_stackweb_config(svc._paths, "graywolf@r1", port=9101, **LAN)
+    old = _opened(client, url, action)
+    if other == "reset":
+        svc.webserver_reset_defaults()
+    else:
+        cfgmod.save_stackweb_config(svc._paths, "graywolf@r1", **{"port": 9101, **LAN, **other})
+    before = _saved(svc)
+    r = client.post(action, data={**old, **PHRASE}, follow_redirects=True)
+    assert _saved(svc) == before and applies == []
+    assert "changed after this page was opened. Nothing was saved" in parse(r.get_data(as_text=True)).text
+    _applied_as_opened(client, applies, url, action)
 
 
 # --- Firewall › Apply & commands: a button under both apply commands ----------------------------------------------------
@@ -217,3 +237,15 @@ def test_the_web_server_button_applies_the_saved_settings_once_and_shows_the_res
 def test_the_web_server_button_needs_the_forms_token(box):
     client, _svc, applies = box
     assert client.post("/webserver/apply", data={}).status_code == 400 and applies == []
+
+
+@pytest.mark.parametrize("first", [{"mode": "local", "port": 9200}, {"port": 9101, **LAN, "allowed_cidrs": []}], ids=["local", "lan"])
+def test_a_pages_form_opened_before_the_first_save_does_not_take_back_what_another_window_saved(box, first):
+    client, svc, applies = box
+    url, action = "/stacks/graywolf/menu/stack-webserver-graywolf@r1--settings", "/stacks/graywolf/webserver"
+    old = _opened(client, url, action)
+    cfgmod.save_stackweb_config(svc._paths, "graywolf@r1", **first)
+    before = _saved(svc)
+    r = client.post(action, data={**old, **PHRASE}, follow_redirects=True)
+    assert _saved(svc) == before and applies == []
+    assert "changed after this page was opened. Nothing was saved" in parse(r.get_data(as_text=True)).text
