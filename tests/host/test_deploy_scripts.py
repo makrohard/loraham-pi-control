@@ -1069,7 +1069,7 @@ def test_uninstall_says_first_that_the_access_point_stops_starting(tmp_path, hot
     plan, _, rest = r.stdout.partition("Managed systemd units")
     assert ("only way to this box" in plan) is says, r.stdout + r.stderr
     assert bool(rest) is yes and (r.returncode == 0) is yes          # without a yes nothing is touched
-    assert ("lhpc-hotspot connection.autoconnect yes" in rest) is (yes and says)
+    assert ("then: nmcli connection modify lhpc-hotspot connection.autoconnect yes\n" in rest) is (yes and says)
 
 
 def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):

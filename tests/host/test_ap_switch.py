@@ -2029,9 +2029,11 @@ def test_rules_that_are_off_are_not_kept_quiet_about_while_networkmanager_does_n
         svc._system.fs.dirs["/sys/class/net"] = ["enp3s0"]
     _fresh(svc)
     svc._net_cap_cache = None
-    saved = " ".join(svc.firewall_configure(ap_enabled=False).details)
+    res = svc.firewall_configure(ap_enabled=False)
+    saved = " ".join(res.details)
     svc._invalidate_config()
     told = case == "a Wi-Fi card"
+    assert res.ok
     for said in (saved, svc.firewall_settings_view()["auto_line"]):
         assert ("does not say whether the access point is on" in said, RULES_ON in said) == (told, told)
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
@@ -2949,6 +2951,14 @@ def test_reboot_says_that_a_running_access_point_with_its_switch_off_does_not_co
     _fresh(svc)
     asked = svc.power_action("reboot")
     assert ("its switch is off" in _red(asked)) is not home and any("re-join" in line for line in asked.details) is home
+
+
+def test_reboot_names_the_network_whose_namesake_waits_for_a_login(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.profiles[CLUB] = {"connection.id": "HomeWiFi", AUTO: "yes", "connection.permissions": "user:anna:"}
+    _fresh(svc)
+    assert "may join HomeWiFi instead of starting the access point" in _red(svc.power_action("reboot"))
 
 
 def test_reboot_names_no_network_that_the_other_card_joins(two):
@@ -4186,7 +4196,7 @@ def test_the_rank_stays_while_networkmanager_does_not_say_who_needs_the_card(pc)
 def test_a_start_that_cannot_stay_on_says_so(pc, monkeypatch):
     svc, nm, _ = pc
     assert _on(svc).ok
-    monkeypatch.setattr(ap_network.ap_fallback, "arm", lambda *_a: "NetworkManager did not store it")
+    monkeypatch.setattr(ap_network.ap_fallback, "arm", lambda svc, uuid, address: "NetworkManager did not store it")
     out = _helper(svc)
     assert out["ok"] and "does not start by itself: NetworkManager did not store it" in out["note"]
 
@@ -4429,7 +4439,7 @@ def test_a_wifi_without_an_ipv4_address_gives_the_card_back_in_the_minute_watch(
     nm.profiles[HOTSPOT][AUTO] = "no" if case == "off" else "yes"
     nm.cable = "192.168.5.5/24" if case == "a cable" else ""
     nm.state = "70 (connecting)" if case == "still joining" else nm.state
-    real, late = svc._system.runner.run, ap_fallback.time.monotonic() + 30
+    real, late = svc._system.runner.run, ap_fallback.time.monotonic() + 44     # it waits 45 s
 
     def run(argv, timeout=None, **kw):
         nm.address = nm.address or case == "a late address" and ap_fallback.time.monotonic() >= late

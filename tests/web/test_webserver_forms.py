@@ -175,6 +175,7 @@ def test_a_pages_old_form_does_not_take_back_what_another_window_saved(box, othe
     old = _opened(client, url, action)
     if other == "reset":
         svc.webserver_reset_defaults()
+        assert _saved(svc)["graywolf@r1"].port == 0
     else:
         cfgmod.save_stackweb_config(svc._paths, "graywolf@r1", **{"port": 9101, **LAN, **other})
     before = _saved(svc)

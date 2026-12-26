@@ -8,6 +8,7 @@ operator-identity, SPI-mode, idempotency, fail-closed, and dependency-order guar
 import getpass
 import os
 import pathlib
+import re
 import stat
 import subprocess
 
@@ -1645,9 +1646,8 @@ def test_power_controls_installed_by_default(tmp_path):
     assert "-D -m 0644" in net_log and "/etc/polkit-1/rules.d/49-lhpc-network.rules" in net_log
     nbody = (tmp_path / "network-rule.out").read_text()
     assert f'subject.user == "{_USER}"' in nbody
-    for act in ("NetworkManager.network-control", "NetworkManager.settings.modify.system",
-                "NetworkManager.wifi.share.protected"):
-        assert f"org.freedesktop.{act}" in nbody
+    assert re.findall(r'action\.id == "org\.freedesktop\.NetworkManager\.([^"]+)"', nbody) == [
+        "network-control", "settings.modify.system", "wifi.share.protected"]
     # the clock rule, same guarantees: the text is the copybox's, for the run's operator
     from lhpc.core import deps as deps_mod
     clock_log = (tmp_path / "clock.log").read_text()

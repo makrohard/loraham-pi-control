@@ -190,6 +190,13 @@ def test_shared_ap_way_home_actions_are_required_and_granted(tmp_path):
         assert act in txt, f"{act} required by preflight but not granted by the polkit rule"
 
 
+@pytest.mark.parametrize("denied", [*ControllerService._NET_ACTIONS, ""])
+def test_each_right_that_is_missing_alone_closes_the_panels_controls(tmp_path, denied):
+    svc = _svc(tmp_path)
+    svc._nmcli = lambda *_a, **_k: (0, "".join(f"{a}:{'auth' if a == denied else 'yes'}\n" for a in svc._NET_ACTIONS), "")
+    assert svc._network_authorized() is not bool(denied)
+
+
 # --- connect + PSK hygiene ------------------------------------------------------------------------
 
 

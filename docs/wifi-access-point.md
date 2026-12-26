@@ -26,9 +26,9 @@ deletable from the panel. Its rank in NetworkManager (`connection.autoconnect-pr
 network that joins by itself needs its card, so the network wins, and 999 while none does.
 
 By hand: `lhpc network --ap start` / `--ap off`. After a plain `nmcli connection down lhpc-ap` LHPC starts it again
-within a few minutes, as its switch is still on. Set the Wi-Fi country first
-(`sudo raspi-config` → *Localisation Options* → *WLAN Country*): an AP does not start without
-one.
+within a few minutes, as its switch is still on, but at most once in ten minutes, and not when the box joins a network
+with **Auto-join** first. Set the Wi-Fi country first (`sudo raspi-config` → *Localisation Options* → *WLAN Country*): an
+AP does not start without one.
 
 ## The Network panel
 
@@ -144,7 +144,8 @@ settings, and what is connected stays connected.
   network), and switches the firewall's AP rules for it off. A page that let only this network in goes back to the box
   itself. An address range that the access point had before a change stays in the lists: take it out by hand.
 - **Join** keeps a new network only when the join worked, and switches its **Auto-join** on. When it fails and the access
-  point does not take over, LHPC joins the Wi-Fi again that the box was on, also one without **Auto-join**.
+  point does not take over, LHPC tries to join the Wi-Fi again that the box was on, also one without **Auto-join**, and says
+  when that failed, too.
 
 **Off** is on a box with `lhpc-ap` too; there the access point comes back after a restart, unless
 a network with **Auto-join** takes its Wi-Fi card, or that card is gone or cannot be an access point.
