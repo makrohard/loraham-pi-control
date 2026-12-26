@@ -2260,6 +2260,7 @@ def test_starting_lhpc_nginx_is_bounded_generously(monkeypatch, tmp_path, site):
         assert webserver.restart(fake.system, paths)[0] == "restarted"
     else:
         assert ControllerService(system=fake.system, paths=paths).webserver_start_service().ok
+        assert _live(tmp_path).read_text() == Path(_staged_webserver_corrections(paths)).read_text() != ""    # as checked
     assert seen[tuple(argv)] == 120.0
 
 
