@@ -45,6 +45,8 @@
   record names
 - Webserver, *Reset to defaults*, on a box without a certificate changes nothing and names the command that makes one;
   before, the settings in use were lost and nginx refused the new ones
+- The console's port: one that needs root rights, such as 443, is refused with the reason; before, it was saved, nginx
+  could not open it, and with LHPC's firewall installed the console could be gone after a restart of the box
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
   that quoted them are left out
 - A new Wi-Fi whose join fails, for example with a wrong password, leaves no entry behind on a headless Pi either;

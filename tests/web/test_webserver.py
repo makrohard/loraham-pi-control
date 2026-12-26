@@ -3673,6 +3673,32 @@ def test_reset_on_a_box_without_nginx_saves_the_defaults(tmp_path):
     assert (saved.bind, saved.port, saved.remote_exposed) == ("127.0.0.1", 8443, False)
 
 
+@pytest.mark.parametrize("limit, refused, taken", [("1024\n", 443, 1024), ("80\n", 79, 443), (None, 1023, 1024)],
+                         ids=["the usual limit", "a lower limit", "no limit to read"])
+def test_a_console_port_that_needs_root_rights_is_refused(tmp_path, monkeypatch, limit, refused, taken):
+    # The certificate lacks the box's address: the port is refused before the question about a new certificate.
+    monkeypatch.setattr(webserver, "local_ip", lambda: "192.168.178.66")
+    svc = _console_apply(tmp_path / "root", access_mode="auth-everywhere")
+    monkeypatch.setattr(config, "LOWEST_PORT_FILE", tmp_path / "limit")
+    if limit:
+        (tmp_path / "limit").write_text(limit)
+    for r in (svc.webserver_configure_apply(port=refused, confirm=True), svc.webserver_configure(port=refused)):
+        assert not r.ok and f"port {refused} needs root rights" in " ".join([r.summary, *r.details]), r.summary
+    assert load_config(svc._paths).webserver.port == 8443
+    assert svc.webserver_configure(port=taken).ok and load_config(svc._paths).webserver.port == taken
+
+
+def test_reset_does_not_keep_the_console_on_a_port_that_needs_root_rights(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "LOWEST_PORT_FILE", tmp_path / "none")
+    paths = Paths(runtime_root=tmp_path)
+    save_webserver_config(paths, port=9555)
+    local = tmp_path / "config" / "local.toml"
+    local.write_text(local.read_text().replace("9555", "443"))                 # saved by an older LHPC
+    held = [Listener("ipv4", "127.0.0.1", 8443, 5, uid=os.getuid() + 1)]
+    r = ControllerService(system=FakeSystem(listeners=held).system, paths=paths).webserver_reset_defaults()
+    assert not r.ok and load_config(paths).webserver.port == 8443, r.summary
+
+
 def test_expose_does_not_call_an_open_console_loopback_only(tmp_path):
     res = _console_apply(tmp_path).webserver_expose(["10.0.0.0/24"], confirm=True, confirm_public=True,
                                                     replace_certificate=True)

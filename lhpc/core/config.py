@@ -490,6 +490,7 @@ STACKWEB_MODES = (
     "public",    # like lan; only a public CIDR (0.0.0.0/0) admits everyone (elevated)
 )
 STACKWEB_MIN_PORT = 1024        # rootless nginx cannot bind below this
+LOWEST_PORT_FILE = Path("/proc/sys/net/ipv4/ip_unprivileged_port_start")     # this box's own limit
 
 
 @dataclass(frozen=True)
@@ -1594,6 +1595,16 @@ def _cert_days(value, field: str) -> int:
     return n
 
 
+def console_port_problem(port) -> str:
+    """Why nginx, which runs without root rights, cannot open `port` for the console on this box; "" when it can."""
+    try:
+        lowest = int(LOWEST_PORT_FILE.read_text())
+    except (OSError, ValueError):
+        lowest = STACKWEB_MIN_PORT
+    return "" if int(port) >= lowest else (f"port {port} needs root rights, which nginx does not have: take one from "
+                                           f"{lowest} on")
+
+
 def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=None,
                           remote_exposed=None, allowed_cidrs=None, dns_sans=None,
                           ip_sans=None, server_cert_days=None, client_cert_days=None,
@@ -1612,6 +1623,8 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
         patch["bind"] = validators.host(bind, field="webserver.bind")
     if port is not None:
         patch["port"] = int(validators.port(port, field="webserver.port"))
+        if why := console_port_problem(port):
+            raise ConfigError(why)
     if access_mode is not None:
         if access_mode not in WEBSERVER_ACCESS_MODES:
             raise ConfigError(f"invalid access_mode {access_mode!r}")

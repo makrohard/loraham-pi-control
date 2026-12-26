@@ -77,7 +77,8 @@ def _is_loopback_bind(bind: str) -> bool:
 def plan_exposure(cfg: WebserverConfig) -> dict:
     """Judge a wanted console config, without side effects: `problems` refuse it, `danger` ("none", "normal",
     "elevated") is the confirmation it needs. The caller asks for that confirmation."""
-    problems: list = []
+    from .config import console_port_problem
+    problems: list = [why] if (why := console_port_problem(cfg.port)) else []
     bind_is_remote = not _is_loopback_bind(cfg.bind)
 
     if not cfg.remote_exposed:
@@ -690,10 +691,11 @@ def reset_port(system, paths: Paths, console_ports: list, owner_map) -> tuple[in
     """(the console's port after a reset, what to say when it is not the default one). While another program has the
     default port, nginx could not move there and would keep its old config, remote pages too: the console stays on the
     last of `console_ports` that no other program has."""
+    from .config import console_port_problem
     default = WebserverConfig()
     if (hit := port_in_use(system, paths, default, (), owner_map)) is None:
         return default.port, ""
-    others = [p for p in reversed(console_ports) if p != default.port]
+    others = [p for p in reversed(console_ports) if p != default.port and not console_port_problem(p)]
     port = first_free(system, paths, others, owner_map) or default.port
     return port, f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
 
