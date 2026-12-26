@@ -30,7 +30,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ..version import __version__
-from . import netbudget, runtime_fs
+from . import abortflag, netbudget, runtime_fs
 from .paths import PathContainmentError, Paths
 from .probes.backends import CommandResult, System
 
@@ -883,6 +883,8 @@ def venv_sync(runner, python: str, root, timeout: float, before_stop=lambda: "")
 
     def hold(signum, _frame):
         held.append(signum)
+        if signum == signal.SIGHUP:                       # now: a failed step ends without the hang-up's own way out
+            abortflag.leave_lost_terminal()
         try:
             print("Stop asked: finishing the Python packages first, then the update stops.",
                   file=sys.stderr, flush=True)

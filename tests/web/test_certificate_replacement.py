@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 
+import nginx_fixture
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -204,6 +205,22 @@ def test_console_a_change_between_the_applies_shows_the_replacement_again(tmp_pa
     assert _snapshot(paths) == before
 
 
+@pytest.mark.parametrize("joined", [{"allowed_cidrs": ["10.1.0.0/16"]}, {"ip_sans": ["10.1.0.9"]},
+                                    {"bind": "0.0.0.0", "remote_exposed": True}], ids=["its network", "the box's address there", "the console opened"])
+def test_console_the_second_step_does_not_take_back_what_a_join_saved_meanwhile(tmp_path, monkeypatch, web, csrf, joined):
+    svc, paths = _box(tmp_path, monkeypatch)
+    c = web(service_factory=lambda: svc)
+    was = svc.config().webserver
+    shown = {"shown_bind": f"{was.bind} {was.port} {was.scheme} {was.access_mode}", "shown_cidrs": ",".join(was.allowed_cidrs), "shown_names": ",".join(was.dns_sans + was.ip_sans)}
+    asked = parse(_post(c, csrf, _form(**shown)).get_data(as_text=True))
+    config.save_webserver_config(paths, **joined)
+    svc._invalidate_config()
+    before = _snapshot(paths)
+    carried = {n: v for n in (*shown, "replacement_digest") if (v := asked.field_default(n)) is not None}
+    r = _post(c, csrf, _form(**carried))
+    assert r.status_code == 302 and _snapshot(paths) == before
+
+
 def test_console_an_explicit_san_removal_is_not_unioned_back(tmp_path, monkeypatch, web, csrf):
     svc, paths = _box(tmp_path, monkeypatch, dns=("pi.local", "box.lan"))
     c = web(service_factory=lambda: svc)
@@ -253,9 +270,7 @@ def test_a_due_expose_under_a_held_pki_lock_saves_nothing_a_covered_one_saves(tm
 def _join(svc, monkeypatch, ip, dns):
     monkeypatch.setattr(ControllerService, "webserver_apply",
                         lambda self: ActionResult(True, "applied"))
-    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                 allowed_cidrs=["198.51.100.0/24"],
-                                 access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "198.51.100.0/24")
     return svc._network_extend_console(CIDR, ip=ip, extra_dns=list(dns))
 
 

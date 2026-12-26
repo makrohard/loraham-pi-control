@@ -8,6 +8,7 @@ empty and destroy valid state on the next flush.
 
 import asyncio
 import contextlib
+import copy
 import json
 import os
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ import pytest
 from fake_loraham_daemon import FakeLoRaHAMDaemon
 from harness import host_config, inject_advert, make_peer, wait_for, write_identity
 from meshcore import MeshCore
+from meshcore_host import persistence
 from meshcore_host.app import HostApp
 from meshcore_host.persistence import CompanionStore, StoreError
 
@@ -453,15 +455,19 @@ def test_a_full_store_keeps_what_openhops_own_queue_keeps(tmp_path, monkeypatch)
         assert queue.is_empty()                             # a dropped one too: it must not wait in memory instead
         return " ".join(json.loads(row[0])["text"] for row in store._db().execute("SELECT data FROM messages ORDER BY id"))
 
+    def in_own():
+        return " ".join(m.text for m in iter(copy.deepcopy(own).pop, None))
+
+    assert MessageQueue().max_size == persistence.DEFAULT_OFFLINE_QUEUE_SIZE
     for text in ("d0", "c1", "c2", "d3", "c4"):             # one more than the limit below: kept by an older LHPC
         backlog = receive(text)
     assert backlog == "d0 c1 c2 d3 c4"
     monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 4, raising=False)
-    assert receive("d5") == "d0 d3 c4 d5"
-    assert receive("c6") == "d0 d3 d5 c6"
-    assert receive("d7") == "d0 d3 d5 d7"
-    assert receive("c8") == receive("d9") == "d0 d3 d5 d7"
-    assert " ".join(m.text for m in iter(own.pop, None)) == "d0 d3 d5 d7"
+    assert receive("d5") == in_own() == "d0 d3 c4 d5"
+    assert receive("c6") == in_own() == "d0 d3 d5 c6"
+    assert receive("d7") == in_own() == "d0 d3 d5 d7"
+    assert receive("c8") == in_own() == "d0 d3 d5 d7"
+    assert receive("d9") == in_own() == "d0 d3 d5 d7"
     monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 2)
     assert receive("d10") == "d0 d3 d5 d7"                  # more direct messages than the limit: kept until fetched
     monkeypatch.setattr("meshcore_host.persistence.DEFAULT_OFFLINE_QUEUE_SIZE", 5)

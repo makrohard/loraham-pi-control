@@ -1,6 +1,6 @@
 """L1 (DEC-W339): with LHPC_BINARY_MIRROR=<dir> (set by the test lab only) the binary channel reads the index and its
-artifacts from the mirror and never opens the network; the mirror fails closed (a URL outside the one release, a
-name it lacks, a traversal, an artifact URL whose name is not the entry's file name); its files are still checked by
+artifacts from the mirror and never opens the network; the mirror fails closed (a URL outside the two package releases,
+a name it lacks, a traversal, an artifact URL whose name is not the entry's file name); its files are still checked by
 the index's sha256 and size. Unset, the network door is used as before.
 
 The suite's autouse guard makes the network door `_open_stream` raise, so a mirror-mode test that reached the
@@ -14,6 +14,7 @@ from lhpc.core import binary_install as bi
 
 _REAL_HTTP_GET = bi._http_get        # captured at import, before the conftest's network stub
 REL = "https://github.com/makrohard/lhpc-binaries/releases/download/binaries/"
+REL2 = "https://github.com/makrohard/lhpc-binaries/releases/download/binaries-2/"
 DATA = b"artifact-bytes" * 100
 SHA = hashlib.sha256(DATA).hexdigest()
 NAME = f"demo-{SHA}.tar.zst"
@@ -37,19 +38,21 @@ def mirror(tmp_path, monkeypatch):
     return d
 
 
-def test_the_index_and_an_artifact_come_from_the_mirror_without_the_network(mirror, tmp_path):
+@pytest.mark.parametrize("release", [REL, REL2], ids=["binaries", "binaries-2"])
+def test_the_index_and_an_artifact_come_from_the_mirror_without_the_network(mirror, tmp_path, release):
     assert bi.fetch_index(REL + "index-v3.json") == INDEX
-    bi.download_artifact(_entry(), tmp_path / "dl")
+    bi.download_artifact(_entry(url=release + NAME), tmp_path / "dl")
     assert (tmp_path / "dl").read_bytes() == DATA
 
 
 @pytest.mark.parametrize("url", [
     "https://github.com/makrohard/lhpc-binaries/releases/download/other/" + NAME,
+    "https://github.com/makrohard/lhpc-binaries/releases/download/binaries-3/" + NAME,
     "https://github.com/someone/lhpc-binaries/releases/download/binaries/" + NAME,
     "https://api.github.com/repos/makrohard/lhpc-binaries/releases/assets/1",
     REL + "sub/" + NAME, REL + "..", REL],
-    ids=["other-release", "other-repo", "api", "subdir", "dotdot", "no-name"])
-def test_a_url_outside_the_one_release_is_refused_never_fetched(mirror, url, tmp_path):
+    ids=["other-release", "a-third-release", "other-repo", "api", "subdir", "dotdot", "no-name"])
+def test_a_url_outside_the_two_releases_is_refused_never_fetched(mirror, url, tmp_path):
     with pytest.raises(bi.BinaryInstallError, match="serves only"):
         bi.fetch_index(url)
     with pytest.raises(bi.BinaryInstallError, match="serves only|only at its own name"):

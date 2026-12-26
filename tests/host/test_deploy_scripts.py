@@ -36,14 +36,20 @@ _REAL_GIT = "/usr/bin/git"
 
 
 def _fake_bin(tmp_path: Path, *, git_src: Path | None = None, systemctl: str = "ok",
-              trap_lhpc: bool = False, break_restore: bool = False) -> Path:
+              trap_lhpc: bool = False, break_restore: bool = False, hotspot: str = "") -> Path:
     """A bin dir (prepended to PATH) with fakes. `git_src` makes `git clone` serve a local
     clone of that repo as the canonical origin. `systemctl` = ok|stopfail|reloadfail|absent.
     `trap_lhpc` installs an `lhpc` that fails the test if the uninstaller ever calls it.
     `break_restore` overlays an `mv` that fails ONLY the restore direction (a `*.uninstall-staged`
-    source), to simulate a rollback that cannot complete — staging and all other moves still pass."""
+    source), to simulate a rollback that cannot complete — staging and all other moves still pass.
+    `nmcli` is always a fake: `hotspot` = whether the access point lhpc-hotspot starts by itself ("" = there is none);
+    a "refused" one cannot be changed, and "silent" is a NetworkManager that does not run."""
     b = tmp_path / "fakebin"
     b.mkdir(exist_ok=True)
+    (b / "nmcli").write_text(
+        f'#!/usr/bin/env bash\necho "$*" >> "{tmp_path / "nmcli.log"}"\n[ -n "{hotspot}" ] || exit 10\n[ "{hotspot}" != silent ] || exit 8\n'
+        f'case "$*" in *modify*) [ "{hotspot}" != refused ] ;; *) echo "{"yes" if hotspot == "refused" else hotspot}" ;; esac\n')
+    (b / "nmcli").chmod(0o755)
     if break_restore:
         # The source (second-to-last positional arg of `mv -f SRC DST`) ending in .uninstall-staged
         # marks the restore rename; fail exactly those so restore_staged cannot complete.
@@ -142,7 +148,7 @@ def _offline_pip_env(env):
 
 
 def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, offline_pip=False, stdout=None,
-         stderr=None):
+         stderr=None, no_terminal=False):
     path = f"{fakebin}:/usr/bin:/bin" if not real_first else f"/usr/bin:/bin:{fakebin}"
     env = {**os.environ, "HOME": str(home), "PATH": path}
     env.pop("VIRTUAL_ENV", None)
@@ -154,9 +160,9 @@ def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, off
     # (/etc/lhpc, /etc/systemd/system) in its fail-closed preflight — a host that carries real LHPC
     # firewall state is skipped at module level rather than being handed a doctored script.
     # `stdout` / `stderr`: an open file in place of the captured pipe (/dev/full: every write fails, as on a
-    # terminal that is gone).
+    # terminal that is gone). `no_terminal`: a question reads no answer, also when pytest itself runs in a terminal.
     return subprocess.run(["bash", str(script), *args], env=env, cwd=str(home), stdout=stdout or subprocess.PIPE,
-                          stderr=stderr or subprocess.PIPE, text=True, timeout=600)
+                          stderr=stderr or subprocess.PIPE, text=True, timeout=600, start_new_session=no_terminal)
 
 
 def _deployment(root: Path, *, unit_home: Path, unit_target: Path | None = None,
@@ -490,7 +496,8 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
         # The restart is advised for its one case; the two commands come after it, for a console that is still not there.
         restart, _, still = end.partition("did NOT start")[2].partition("still does not start")
         assert "If system packages were installed" in restart and "restart this machine once" in restart, end
-        assert "systemctl --user status lhpc-web" in still and "logs/lhpc-web.log" in still, end
+        assert [line.strip() for line in still.splitlines() if line.startswith("    ")][:2] == [
+            "systemctl --user status lhpc-web", f"tail {home}/loraham-pi-control/logs/lhpc-web.log"], end
         assert nginx or HOST_NGINX or "sudo apt install -y nginx" in end.partition("TO FINISH SETUP")[2], end
     elif console == "no-service":
         assert "NOT running (no service enabled)" in end and "did NOT start" not in end, end
@@ -684,7 +691,8 @@ def test_install_rollback_stops_the_units_it_started(tmp_path):
     """An install interrupted after it started the console (here: SIGTERM from the fake `loginctl`, the command after
     the start): the rollback stops and disables every unit while its file is still there, then removes the file.
     Nothing keeps running from the removed folder. A second signal while it works (SIGHUP from the fake `systemctl`
-    at its first `disable`; a dropped connection sends two) does not end the rollback."""
+    at its first `disable`; a dropped connection sends two) does not end the rollback. A link that leads nowhere
+    goes too."""
     home = tmp_path / "home"
     home.mkdir()
     root, log = home / "loraham-pi-control", tmp_path / "systemctl.log"
@@ -694,7 +702,7 @@ def test_install_rollback_stops_the_units_it_started(tmp_path):
     (fb / "systemctl").write_text(
         f'#!/usr/bin/env bash\n[ ! -e "{ud}/${{4:-none}}" ] || there=" unit-file-there"\necho "$*${{there:-}}" >> "{log}"\n'
         f'[ "$2" != disable ] || [ -e "{log}.hup" ] || {{ touch "{log}.hup"; kill -HUP "$PPID"; }}\n')
-    (fb / "loginctl").write_text('#!/usr/bin/env bash\nkill -TERM "$PPID"\n')
+    (fb / "loginctl").write_text(f'#!/usr/bin/env bash\nln -s nowhere "{root}/zz"\nkill -TERM "$PPID"\n')
     r = _run(INSTALL, ["--target", str(root), "--no-path"], home, fb)
     assert r.returncode != 0 and "rollback done" in r.stderr, r.stdout + r.stderr
     calls = log.read_text().splitlines()
@@ -1028,6 +1036,40 @@ def test_uninstall_finishes_once_it_deletes(tmp_path, cut):
     assert closed.exists() or cut == "signal"
     assert sorted(p.name for p in root.iterdir()) == [".lhpc-root", "config", "profiles", "state"], r.stderr
     assert [p.name for p in (root / "state").iterdir()] == ["graywolf"]
+
+
+@pytest.mark.parametrize("hotspot, mine, asks, says", [
+    ("yes", True, True, "no longer starts by itself"), ("refused", True, True, "still starts by itself"),
+    ("silent", True, False, "may still start by itself"), ("no", True, False, ""), ("", True, False, ""),
+    ("yes", False, False, ""), ("silent", False, False, "")],
+    ids=["on", "on, not allowed", "no answer", "off", "none", "of another deployment", "of another deployment, no answer"])
+def test_uninstall_leaves_no_access_point_that_starts_by_itself(tmp_path, hotspot, mine, asks, says):
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"
+    _deployment(root, unit_home=home, unit_target=None if mine else home / "other")
+    r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, _fake_bin(tmp_path, hotspot=hotspot))
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = tmp_path / "nmcli.log"
+    asked = [c for c in (log.read_text().splitlines() if log.exists() else []) if "modify" in c]
+    assert asked == ["connection modify lhpc-hotspot connection.autoconnect no"] * asks
+    assert says in r.stdout and ("lhpc-hotspot" in r.stdout) is bool(says)
+
+
+@pytest.mark.parametrize("hotspot, mine, says", [
+    ("yes", True, True), ("no", True, False), ("", True, False), ("silent", True, False), ("yes", False, False)],
+    ids=["on", "off", "none", "no answer", "of another deployment"])
+@pytest.mark.parametrize("yes", [False, True], ids=["asks", "--yes"])
+def test_uninstall_says_first_that_the_access_point_stops_starting(tmp_path, hotspot, mine, says, yes):
+    """A box reached only over its access point: said before the question, and again with the command that keeps it."""
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"
+    _deployment(root, unit_home=home, unit_target=None if mine else home / "other")
+    r = _run(UNINSTALL, ["--target", str(root), *(["--yes"] if yes else [])], home, _fake_bin(tmp_path, hotspot=hotspot),
+             no_terminal=not yes)
+    plan, _, rest = r.stdout.partition("Managed systemd units")
+    assert ("only way to this box" in plan) is says, r.stdout + r.stderr
+    assert bool(rest) is yes and (r.returncode == 0) is yes          # without a yes nothing is touched
+    assert ("then: nmcli connection modify lhpc-hotspot connection.autoconnect yes\n" in rest) is (yes and says)
 
 
 def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):

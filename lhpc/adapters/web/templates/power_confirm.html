@@ -8,8 +8,11 @@
     <header><h2>{{ 'Reboot this box?' if kind == 'reboot' else 'Shut down this box?' }}</h2></header>
     <div class="body">
       <p>{{ question }}</p>
+      {% for d in details or [] if '[warn]' in d %}
+        <div class="depnote depnote-bad"><strong>Warning:</strong> {{ d.replace('[warn]', '').strip() }}</div>
+      {% endfor %}
       {% if details %}
-        <pre class="next">{% for d in details %}{{ d }}
+        <pre class="next">{% for d in details if '[warn]' not in d %}{{ d }}
 {% endfor %}</pre>
       {% endif %}
       {% if kind == 'poweroff' %}
@@ -19,6 +22,7 @@
       <form method="post" action="{{ url_for('power', kind=kind) }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <input type="hidden" name="confirmed" value="yes">
+        {% if warning %}<input type="hidden" name="shown_warning" value="{{ warning }}">{% endif %}
         <button type="submit" class="warnbtn">{{ 'Yes, reboot now' if kind == 'reboot' else 'Yes, shut down now' }}</button>
         <a class="btnlink" href="{{ url_for('dashboard') }}">Cancel</a>
       </form>

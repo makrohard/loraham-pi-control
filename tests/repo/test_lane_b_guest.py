@@ -21,7 +21,7 @@ def _boot(boot_id, start, cpu=14):
 def _wait_reboot(tmp_path, answers, bound):
     """guest.sh's wait_reboot against a stubbed guest: each ssh call takes the next (rc, value) answer (the last one
     repeats); sleep is a no-op, so the bound is reached by the clock only when it is 0."""
-    (tmp_path / "answers").write_text("".join(f"{rc} {v}\n".replace("\n1 (", "\\n1 (") for rc, v in answers))
+    (tmp_path / "answers").write_text("".join(f"{rc} {v}".replace("\n", "\\n") + "\n" for rc, v in answers))
     script = f"""set -euo pipefail
 WORK={tmp_path}; EV={tmp_path}; . {LANE / "guest.sh"}
 sleep() {{ :; }}
@@ -34,11 +34,15 @@ b=$(wait_reboot {bound} "{_B0} 9"); echo "after=$b"
 
 
 @pytest.mark.parametrize("answers, bound, after", [
-    ([(0, _boot(_B0, 9)), (0, _boot(_B0, 9, cpu=99))], 0, None),    # the same boot answers: no reboot happened
+    ([(0, _boot(_B0, 9, cpu=99))], 0, None),                    # the same boot answers: no reboot happened
     ([(255, ""), (255, "")], 0, None),                          # no answer at all: not a reboot either
     ([(255, ""), (0, _boot(_B0, 9)), (255, ""), (0, _boot(_B1, 9))], 600, f"{_B1} 9"),    # down, the old boot still, a new one
     ([(0, _boot(_B0, 9)), (0, _boot(_B0, 7001))], 600, f"{_B0} 7001"),    # WSL2: the shared kernel stays, PID 1 is new
     ([(0, "")], 0, None), ([(0, _B1)], 0, None),                # an empty or half read is no boot mark
+    ([(0, _boot(_B1, 7001).partition("01 23068672")[0])], 0, None),    # cut inside the start time: 70
+    ([(0, _boot(_B0, 9).partition("\n")[2])], 0, None),         # no boot id
+    ([(0, _boot("", 9))], 0, None), ([(0, _boot(_B1[:2], 9))], 0, None), ([(0, _boot(_B1 + "0", 9))], 0, None),    # no whole boot id
+    ([(0, _boot(_B1, 9).replace("\n1 (", "\n12 ("))], 0, None), ([(0, _boot(_B1, "9x"))], 0, None),    # not PID 1; no number
 ])
 def test_the_reboot_counts_only_with_a_new_boot_mark(tmp_path, answers, bound, after):
     p = _wait_reboot(tmp_path, answers, bound)

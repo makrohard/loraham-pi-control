@@ -7,9 +7,11 @@ import json
 import subprocess
 import sys
 
+import pytest
 import repo_paths
 
 SCRIPT = repo_paths.REPO / ".github" / "scripts" / "mirror-binaries.py"
+DOWNLOAD = "https://github.com/makrohard/lhpc-binaries/releases/download/"
 
 
 def _run(*args):
@@ -18,7 +20,8 @@ def _run(*args):
 
 def _e(stack, target, data):
     sha = hashlib.sha256(data).hexdigest()
-    return {"filename": f"{stack}-{sha}.tar.zst", "sha256": sha, "size": len(data), "target": target}
+    name = f"{stack}-{sha}.tar.zst"
+    return {"filename": name, "url": f"{DOWNLOAD}binaries/{name}", "sha256": sha, "size": len(data), "target": target}
 
 
 def _mirror(tmp_path):
@@ -34,8 +37,20 @@ def _mirror(tmp_path):
 def test_list_names_every_candidate_of_the_stacks_for_the_target_only(tmp_path):
     es = _mirror(tmp_path)
     r = _run("list", tmp_path / "index-v3.json", "aarch64-trixie", "meshcom", "meshtastic")
-    assert r.returncode == 0 and r.stdout.split() == [es["meshcom"][0]["filename"], es["meshcom"][1]["filename"],
-                                                      es["meshtastic"][0]["filename"]]
+    assert r.returncode == 0 and r.stdout.splitlines() == [
+        f"binaries {e['filename']}" for e in (*es["meshcom"][:2], es["meshtastic"][0])]
+
+
+@pytest.mark.parametrize("url", [DOWNLOAD + "binaries-3/{name}", DOWNLOAD + "binaries/other.tar.zst",
+                                 "https://github.com/someone/lhpc-binaries/releases/download/binaries/{name}"],
+                         ids=["a-third-release", "another-name", "another-repo"])
+def test_list_refuses_an_entry_outside_the_two_releases(tmp_path, url):
+    es = _mirror(tmp_path)
+    entry = es["meshcom"][1]
+    entry["url"] = url.format(name=entry["filename"])
+    (tmp_path / "index-v3.json").write_text(json.dumps({"schema": 3, "stacks": es}))
+    r = _run("list", tmp_path / "index-v3.json", "aarch64-trixie", "meshcom")
+    assert r.returncode == 1 and r.stdout == "" and entry["url"] in r.stderr
 
 
 def test_list_with_nothing_to_mirror_fails(tmp_path):

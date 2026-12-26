@@ -32,7 +32,8 @@
     {% include "_back.html" %}{% endblock %}
     {% from "_macros.html" import close_x %}
     {% for sev, msg in page_results() %}
-      <p class="depnote {{ depnote_classes(sev) }} flash">{{ close_x() }}{{ msg }}</p>
+      {% set tag = 'div' if 'whole' in sev.split() else 'p' %}{# `whole`: see panel_banner #}
+      <{{ tag }} class="depnote {{ depnote_classes(sev) }} flash">{{ close_x() }}{{ msg }}</{{ tag }}>
     {% endfor %}
     {# Shown while a filesystem is low or critical. #}
     {% if disk_notice %}

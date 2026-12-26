@@ -59,8 +59,8 @@ def waker(monkeypatch, fake_clock):
 
 
 class _Svc:
-    def __init__(self, owed=False, broken=False):
-        self.passes, self.owed, self.broken = [], owed, broken
+    def __init__(self, owed=False, broken=False, watched=False):
+        self.passes, self.owed, self.broken, self._net_watched = [], owed, broken, lambda: watched
 
     def firewall_auto_pass(self, background=False):
         self.passes.append(background)
@@ -104,6 +104,14 @@ def test_a_fresh_deferred_apply_ends_a_long_wait(waker, fake_clock, interval, wa
     waker()
     web_app.network_watch_wait(interval, lambda: _Svc(owed=True))
     assert fake_clock.now - began == pytest.approx(waited, abs=0.2)
+
+
+def test_the_first_access_point_ends_a_long_wait(waker, fake_clock):
+    """Off and On right after it was made: the next pass is the one that starts it again."""
+    began = fake_clock.now
+    waker(5.0)
+    web_app.network_watch_wait(300.0, lambda: _Svc(watched=True))
+    assert fake_clock.now - began == pytest.approx(5.0, abs=0.2)
 
 
 def test_a_pass_that_breaks_does_not_end_the_wait(waker, fake_clock):

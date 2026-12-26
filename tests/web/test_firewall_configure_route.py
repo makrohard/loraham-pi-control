@@ -156,24 +156,27 @@ def test_switching_off_ssh_needs_the_confirm_box(tmp_path, web, csrf):
     assert _candidate_ports(tmp_path) == [("tcp", 8792, 8792)]
 
 
-def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path, web, csrf):
+@pytest.mark.parametrize("source", ["anywhere", "0.0.0.0/0"])                    # the word, and the same as a CIDR
+def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path, web, csrf, source):
     client = web()
-    outpost = {"name": "Outpost", "port": "8010", "proto": "tcp", "from": "anywhere", "on": True}
-    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV, outpost))
+    outpost = {"name": "Outpost", "port": "8010", "proto": "tcp", "from": source, "on": True}
+    old = {"name": "Old", "port": "9000", "proto": "tcp", "from": source, "on": False}
+    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV, outpost, old))
     r = client.get("/stacks")
     assert r.status_code == 200
     doc = parse(r.get_data(as_text=True))
     table = doc.within(doc.by_id("fw-open-ports"))
     names = [el["value"] for el in table.find("input", type="text") if el["name"].startswith("op_name_")]
-    assert names == ["SSH", "Waev", "Outpost", ""]                                # the rows, then the add row
+    assert names == ["SSH", "Waev", "Outpost", "Old", ""]                         # the rows, then the add row
     flagged = []
     for tr in table.find("tr"):
         row = table.within(tr)
         if row.find("span", class_="fw-anywhere"):
             flagged.append(row.find("input", type="text")[0]["value"])
-    assert flagged == ["Outpost"]                                                # not SSH, open to anywhere too
-    red = [el.text for el in doc.find("span", class_="pill-bad") if el.text.startswith(("SSH", "Waev", "Outpost"))]
-    assert red == ["Outpost open to anywhere", "Outpost tcp/8010 (anywhere)"]     # status chip + Policy pill; SSH not
+    assert flagged == ["Outpost"]                              # not SSH, open to anywhere too; not the switched-off row
+    red = [el.text for el in doc.find("span", class_="pill-bad")
+           if el.text.startswith(("SSH", "Waev", "Outpost", "Old"))]
+    assert red == ["Outpost open to anywhere", f"Outpost tcp/8010 ({source})"]    # status chip + Policy pill; SSH not
     assert doc.find("input", type="checkbox", name="confirm_close_ssh")
 
 
@@ -276,3 +279,35 @@ def test_each_form_that_starts_to_limit_ssh_asks_and_takes_the_confirm(tmp_path,
         else:
             assert now == before
         assert ("this limits SSH" in page and "port 22: home" in page) is not bool(confirm)
+
+
+@pytest.mark.parametrize("shown", [{"ap_enabled": False, "ap_interface": "wlan0", "ap_cidr": "10.42.0.0/24"},
+                                   {"ap_enabled": True, "ap_interface": "wlan1", "ap_cidr": "10.42.0.0/24"},
+                                   {"ap_enabled": True, "ap_interface": "wlan0", "ap_cidr": "10.43.0.0/24"}],
+                         ids=["switched on", "moved to another card", "another address range"])
+def test_a_form_opened_before_the_access_point_changed_does_not_take_its_rules_back(tmp_path, web, shown):
+    client, paths, pressed = web(), Paths(runtime_root=tmp_path), {"_slot": "slot-fw-save"}
+    save_firewall_config(paths, enabled=True, mode="secure-default", **shown)
+    form, old = _confirming_form(client.get("/stacks").get_data(as_text=True), "Save firewall settings")
+    save_firewall_config(paths, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")       # what its switch saves
+    before = load_config(paths).firewall
+    page = client.post(form["action"], data={**old, **pressed}, follow_redirects=True).get_data(as_text=True)
+    assert load_config(paths).firewall == before
+    assert "changed after this page was opened. Nothing was saved" in _firewall(page).text
+    _form, new = _confirming_form(page, "Save firewall settings")
+    page = client.post(form["action"], data={**new, **pressed}, follow_redirects=True).get_data(as_text=True)
+    assert "firewall settings saved" in _firewall(page).text and load_config(paths).firewall.ap_enabled
+
+
+@pytest.mark.parametrize("other", [{"open_ports": [{"name": "Waev", "port": "8792", "proto": "tcp", "from": "home", "on": True}]},
+                                   {"allow_endpoints": ["meshtastic.tcp-4403"]}, {"mode": "compatibility"}],
+                         ids=["an open port", "direct access", "the mode"])
+def test_an_old_firewall_page_does_not_take_back_what_another_window_saved(tmp_path, web, other):
+    client, paths, pressed = web(), Paths(runtime_root=tmp_path), {"_slot": "slot-fw-save"}
+    save_firewall_config(paths, enabled=True, mode="secure-default")
+    form, old = _confirming_form(client.get("/stacks").get_data(as_text=True), "Save firewall settings")
+    save_firewall_config(paths, **other)
+    before = load_config(paths).firewall
+    page = client.post(form["action"], data={**old, **pressed}, follow_redirects=True).get_data(as_text=True)
+    assert load_config(paths).firewall == before
+    assert "changed after this page was opened. Nothing was saved" in _firewall(page).text

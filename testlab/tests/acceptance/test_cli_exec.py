@@ -44,7 +44,7 @@ SUCCESS = {
     "backup": (["backup", "--help"], (0,)),
     "restore": (["restore", "--help"], (0,)),
     "kill": (["kill", "--help"], (0,)),
-    "network": (["network", "--ap-cidr", "default"], (1,)),        # refused: no confirm phrase
+    "network": (["network"], (0,)),
     "pin": (["pin"], (0,)),
     "rflog": (["rflog", "daemon@r1"], (0, 1)),
     "meshtastic": (["meshtastic", "--help"], (0, 1)),     # 1: its CLI is not installed on this lab

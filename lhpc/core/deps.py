@@ -300,10 +300,12 @@ def power_rule_install_cmd(user: str) -> str:
 
 # --- network controls (console Wi-Fi client mode with AP fallback) ---------------------------
 # The Network panel joins the box to an existing WLAN via NetworkManager and, when a join is
-# undone ("Back to AP mode"), re-activates the box's OWN AP so there is always a way home.
-# Unprivileged nmcli can scan and list, but joining/saving profiles need `network-control` +
-# `settings.modify.system`, AND re-activating the AP — an `ipv4.method=shared` connection —
-# additionally needs `wifi.share.open`/`wifi.share.protected`. Without the share actions NM
+# undone ("Start it now"), re-activates the box's OWN AP so there is always a way home.
+# Unprivileged nmcli can only list: a scan needs `wifi.scan` (without it `--rescan yes` ends ok, with the old
+# list), joining/saving profiles need `network-control` + `settings.modify.system`, AND re-activating the AP —
+# an `ipv4.method=shared` connection —
+# additionally needs `wifi.share.protected` (NetworkManager asks for `wifi.share.open` only for an
+# access point without a password, and LHPC makes none). Without the share action NM
 # refuses the AP with "Not authorized to share connections via wifi" and the box strands with
 # no active connection. Granted by this rule, delivered exactly like the power rule (bootstrap
 # scaffold with opt-out, or the dependency-panel copybox on an existing box).
@@ -312,8 +314,8 @@ NETWORK_RULE_PATH = "/etc/polkit-1/rules.d/49-lhpc-network.rules"
 
 def network_rule_text(user: str) -> str:
     """The polkit rule granting `user` the NetworkManager actions the Network panel needs —
-    joining/saving a client profile (`network-control`, `settings.modify.system`) AND
-    re-activating the box's shared AP (`wifi.share.open`, `wifi.share.protected`), without
+    joining/saving a client profile (`network-control`, `settings.modify.system`), looking for
+    networks (`wifi.scan`) AND re-activating the box's shared AP (`wifi.share.protected`), without
     which the "way home" is denied. `user` may be a literal account name (copybox) or `$OP`
     (bootstrap scaffold — expanded at script runtime by an unquoted heredoc)."""
     return (
@@ -323,8 +325,8 @@ def network_rule_text(user: str) -> str:
         f'    if (subject.user == "{user}" &&\n'
         '        (action.id == "org.freedesktop.NetworkManager.network-control" ||\n'
         '         action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||\n'
-        '         action.id == "org.freedesktop.NetworkManager.wifi.share.open" ||\n'
-        '         action.id == "org.freedesktop.NetworkManager.wifi.share.protected")) {\n'
+        '         action.id == "org.freedesktop.NetworkManager.wifi.share.protected" ||\n'
+        '         action.id == "org.freedesktop.NetworkManager.wifi.scan")) {\n'
         "        return polkit.Result.YES;\n"
         "    }\n"
         "});\n"
@@ -1081,9 +1083,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#                        the rule file is " + POWER_RULE_PATH + ")",
         "#     --no-network-controls  do NOT install the polkit rule that lets the operator join",
         "#                        Wi-Fi networks from the console's Network panel (installed by",
-        "#                        default; the rule file is " + NETWORK_RULE_PATH + "; the panel",
-        "#                        itself appears only on AP-managed boxes — desktop images pass",
-        "#                        this flag).",
+        "#                        default; the rule file is " + NETWORK_RULE_PATH + ").",
         "#     --no-clock-controls  do NOT install the polkit rule and the unit that let the operator",
         "#                        switch NTP/GPS, set the clock and save it for fake-hwclock on the",
         "#                        console's Time page (installed by default; files " + CLOCK_RULE_PATH + ",",
@@ -2037,9 +2037,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "")
 
     # Network controls: the polkit rule that authorizes $OP for the console's Network panel
-    # (join Wi-Fi via NetworkManager). Same delivery as the power rule; the PANEL itself
-    # additionally gates on the lhpc-ap profile existing, so a box without the managed AP
-    # (desktop) never shows the feature even when the rule is present.
+    # (join Wi-Fi via NetworkManager, switch the access point on). Same delivery as the power rule;
+    # with the rule nothing changes by itself on a box without the `lhpc-ap` profile.
     out("# --- network controls: polkit rule for the console's Wi-Fi Network panel (opt-out) --------",
         'if [ -n "$NO_NETWORK" ]; then',
         '\techo "[bootstrap-deps] network controls: skipped (--no-network-controls)."',

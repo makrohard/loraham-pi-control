@@ -23,6 +23,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.service_system import clock_verified
 from lhpc.core.services import ControllerService
+from seams import LOCAL_RTC, fake_kernel_clock
 
 
 def _svc(tmp_path, *, synced=True, maxerror_us=1000, monkeypatch=None):
@@ -86,8 +87,17 @@ def test_a_good_clock_is_verified(tmp_path, monkeypatch):
     from lhpc.core import service_system
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 1000})
-    ok, reason = clock_verified()
+    ok, reason = clock_verified(now=_dt.datetime(2100, 1, 1, tzinfo=_dt.UTC).timestamp())
     assert ok and reason == ""
+
+
+def test_a_local_time_hardware_clock_is_verified_until_the_clock_is_set_by_hand(real_kernel_time_state, monkeypatch):
+    fake_kernel_clock(monkeypatch, 5, 0x2041, 250_000, adjtime=LOCAL_RTC, timesyncd_synced=True)
+    now = _dt.datetime(2100, 1, 1, tzinfo=_dt.UTC).timestamp()
+    assert clock_verified(now=now) == (True, "")
+    fake_kernel_clock(monkeypatch, 5, 0x2041, 16_000_000, adjtime=LOCAL_RTC, timesyncd_synced=True)
+    ok, reason = clock_verified(now=now)
+    assert not ok and "not synchronised" in reason
 
 
 # --- the gate on every mutating path --------------------------------------------------------

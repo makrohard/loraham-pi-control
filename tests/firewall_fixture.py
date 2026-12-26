@@ -329,9 +329,9 @@ def _boot(monkeypatch, svc):
     monkeypatch.setattr(fw, "BOOT_GATE_WAIT_S", 0)
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate",
                         lambda system, paths, cfg, proxies: (promoted.__setitem__("bind", cfg.bind) or (True, "", "s")))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: None)
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: promoted.__setitem__("text", conf) or {})
     r = svc.firewall_boot_gate()
-    assert r.ok, r.summary
+    assert r.ok and promoted.get("text") == ("s" if "bind" in promoted else None), r.summary    # the text that was checked
     return r.summary, promoted.get("bind")
 
 

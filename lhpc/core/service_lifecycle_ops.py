@@ -389,7 +389,7 @@ class LifecycleOpsMixin:
         if gps_block:
             return ActionResult(False, f"Cannot {op} '{target}': {gps_block}",
                                 next_commands=gps_next or ["lhpc gps"])
-        return None
+        return radio_start.power_refusal(self, target, op, inst)
 
     def _radio_refusal(self, target: str, op: str, inst):
         """The refusal of a target that the hardware list has no radio for, or None."""

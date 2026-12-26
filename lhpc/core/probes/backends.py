@@ -75,8 +75,8 @@ class Listener:
 
 
 class CommandRunner(Protocol):
-    def run(self, argv: list[str], timeout: float,
-            cwd: str | None = None, env: dict | None = None) -> CommandResult: ...
+    def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
+            stdin_text: str | None = None) -> CommandResult: ...
 
 
 class ProcFs(Protocol):
@@ -84,6 +84,7 @@ class ProcFs(Protocol):
     def tcp_listeners(self) -> list[Listener]: ...
     def owner_pid(self, inode: int, budget_s: float) -> tuple[int | None, bool]: ...
     def socket_owners(self, budget_s: float) -> dict[int, set[int]]: ...
+    def open_sockets(self, pid: int) -> set[int] | None: ...
 
 
 class FileSystem(Protocol):
@@ -322,14 +323,16 @@ def _ends_its_drain(proc, dt, stop):
 
 
 class RealCommandRunner:
-    def run(self, argv: list[str], timeout: float,
-            cwd: str | None = None, env: dict | None = None) -> CommandResult:
+    def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
+            stdin_text: str | None = None) -> CommandResult:
+        """`stdin_text`: a few lines the command reads, a secret among them; it is in no result and no message."""
         import os
         import threading
         try:
             proc = subprocess.Popen(
                 argv,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL if stdin_text is None else subprocess.PIPE,
                 cwd=cwd, env={**_FIXED_ENV, **(env or {})}, shell=False,
                 # Own session/group so a timeout can terminate the whole child TREE, not
                 # just the direct child (which would orphan a build's sub-processes).
@@ -352,6 +355,12 @@ class RealCommandRunner:
                    for s, buf in ((proc.stdout, out), (proc.stderr, err))]
         for t in threads:
             t.start()
+        if proc.stdin is not None:
+            try:
+                with proc.stdin as sink:        # fits a pipe, so a command that never reads does not block it
+                    sink.write((stdin_text or "").encode())
+            except OSError:                     # it ended without reading
+                pass
         timed_out = False
         termination = ""
         try:
@@ -626,6 +635,22 @@ class RealProcFs:
         except OSError:
             return {}
         return owners
+
+    def open_sockets(self, pid: int) -> set[int] | None:
+        """The inodes of the sockets that process `pid` has open. None: not read. The console's unit lists the files of a
+        process outside it but may not read what they are: its sandbox is a user namespace of its own."""
+        out: set[int] = set()
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/fd/{fd}")
+                except FileNotFoundError:
+                    continue                            # closed since the list was read
+                if target.startswith("socket:["):
+                    out.add(int(target[8:-1]))
+        except OSError:
+            return None
+        return out
 
 
 def _open_sockets(budget_s: float):
@@ -999,8 +1024,8 @@ class FakeSystem:
     absent_group_names: frozenset[str] = frozenset()              # groups the system does not have (a PC)
 
     # CommandRunner
-    def run(self, argv: list[str], timeout: float,
-            cwd: str | None = None, env: dict | None = None) -> CommandResult:
+    def run(self, argv: list[str], timeout: float, cwd: str | None = None, env: dict | None = None,
+            stdin_text: str | None = None) -> CommandResult:
         self.calls.append(list(argv))
         return self.commands.get(
             tuple(argv),
@@ -1026,6 +1051,12 @@ class FakeSystem:
 
     def socket_owners(self, budget_s: float) -> dict[int, set[int]]:
         return {} if self.owner_incomplete else {inode: {pid} for inode, pid in self.owners.items()}
+
+    def open_sockets(self, pid: int) -> set[int] | None:
+        # A listener that a test gives no owner is the asked process's own.
+        return None if self.owner_incomplete else {
+            li.inode for li in self.tcp_listeners()
+            if li.uid in (None, os.getuid()) and self.owners.get(li.inode, pid) == pid}
 
     # FileSystem
     def exists(self, path: str) -> bool:

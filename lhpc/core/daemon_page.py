@@ -117,6 +117,8 @@ def _claimed(svc, target: str, rid: str, values: dict, shown: dict, action: str)
             return changes(svc, target, rid, values, shown, action)
     except reslock.ResourceBusy as busy:
         return {}, {}, ActionResult(False, f"radio {rid} is busy ({busy}); try again")
+    except reslock.LockOpenError as exc:                    # a full or read-only disk
+        return {}, {}, ActionResult(False, f"radio {rid}: nothing was changed ({exc})")
 
 
 def _as_own(svc, sid: str, rid: str, page: dict, values: dict, picked: dict) -> tuple:
@@ -188,6 +190,8 @@ def apply_one(svc, rid: str, name: str, value: str, shown: dict) -> ActionResult
             res = svc.daemon_set(rid, name, value.strip(), apply=True)
     except reslock.ResourceBusy as busy:
         return ActionResult(False, f"radio {rid} is busy ({busy}); try again")
+    except reslock.LockOpenError as exc:
+        return ActionResult(False, f"radio {rid}: nothing was sent to it ({exc})")
     sure = res.ok and res.data.get("confirmed")
     lines = [] if sure else list(res.details)
     if res.ok and (back := daemon_params.put_back_line(shown["stack"], name)):

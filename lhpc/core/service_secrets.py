@@ -95,11 +95,10 @@ class SecretsOpsMixin:
         if isinstance(exc, (selfupdate.ControllerRuntimeLockError, reslock.LockOpenError)):
             return ActionResult(False, f"The controller's lock could not be opened ({exc}); "
                                 "nothing was backed up or restored.")
-        if isinstance(exc, _config.ConfigRecoveryRequired):
+        if isinstance(exc, _config.ConfigLockBusy):              # held, not to be opened, or a journal: the text says which
             return ActionResult(False, f"{exc}; nothing was backed up or restored.")
-        if isinstance(exc, (reslock.ResourceBusy, _config.ConfigLockBusy)):
-            return ActionResult(False, "Another operation holds the controller's locks; nothing was backed up or restored"
-                                + (f" ({exc})." if isinstance(exc, _config.ConfigLockBusy) else ". Try again shortly."))
+        if isinstance(exc, reslock.ResourceBusy):
+            return ActionResult(False, "Another operation holds the controller's locks; nothing was backed up or restored. Try again shortly.")
         return None
 
     # ---- backup ----------------------------------------------------------------------------

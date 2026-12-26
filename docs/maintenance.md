@@ -270,10 +270,10 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
       `ProtectKernelModules=` in one release.
     - 0.17.0, the maintainer's decision: changed the helper's unit and added `lhpc-unit-repair.service` in one
       release; the web unit and boot restore's own did not change.
-    - 0.17.5: added the lane Manual (`--source manual`) and `lhpc pin`; every older selector keeps its
-      meaning. An update no longer refuses an own address, an older lane confirmed in the console, or after a deletion
-      that was cut off. New refusals: a MeshCore CLI port out of range on its radio at the save, a save over an address
-      changed elsewhere meanwhile, a terminal update over a commit made while its question was open.
+    - 0.17.5, the maintainer's decision: added the lane Manual (`--source manual`) and `lhpc pin`; every older selector
+      keeps its meaning. An update no longer refuses an own address, an older lane confirmed in the console, or after a
+      deletion that was cut off. New refusals: a MeshCore CLI port out of range on its radio at the save, a save over
+      an address changed elsewhere meanwhile, a terminal update over a commit made while its question was open.
     - 0.17.6: while `config/local.toml` cannot be read, everything that could act on its defaults is refused: starting a
       stack or nginx, saving, installing, updating a stack, building, making certificates, applying the firewall,
       applying or verifying the webserver. Acting on them opened SSH to every address.
@@ -326,12 +326,11 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
   Bootstrap (before the first row A, no measured entry in `tests/data/slow-target-builds.toml`):
   `test_coverage`, `test_slow_build_calibrated` and `test_slow_build_budget` skip with "bootstrap: no
   row A yet", the `slow-build` gate accepts those skips only then (every row-C case must still pass),
-  and the first entry ends it. L4
-  (`selfupdate-pip`) is waived up to and including `lhpc.core.slow_target.PIP_SYNC_SINCE` (0.12.0).
+  and the first entry ends it.
 - **A release reaches `main` only with its binaries findable.** `testlab.yml` with
   `release_verify=true` is dispatched on the candidate sha and must be green before the
-  fast-forward to `main`; its release lane is red when a binary stack has no published entry
-  compatible with the candidate ([testlab.md](testlab.md#running-the-verification-lanes)).
+  fast-forward to `main`; its release lane is red when a binary stack has no entry, published or
+  given as `waiting`, compatible with the candidate ([testlab.md](testlab.md#running-the-verification-lanes)).
 - **Every release is followed by an image** of the same version ([Moving a pin](#moving-a-pin), step 5).
 - **The release bot** runs the pin patch (watch, repin, binaries, proof, release, image) and opens
   an issue instead of releasing when anything is red. When the release lane blames one stack, the
@@ -364,7 +363,9 @@ predating pin).
 3. **Commit + push**; note the SHA.
 4. **Binary-covered stack** (`daemon`, `meshtastic`, `meshcom`): `lhpc-binaries` → Actions →
    **build-binary** → `stack`, `lhpc_ref = <that SHA>`, `source_commit` blank, `smoke_test = true`,
-   once per `target` (`aarch64-trixie`, `amd64-trixie`, `amd64-resolute`). The release bot builds every
+   once per `target` (`aarch64-trixie`, `amd64-trixie`, `amd64-resolute`). The builds wait: run the test
+   lab with their run ids, then **publish-waiting** ([testlab.md](testlab.md#builds-that-wait-for-the-lab)).
+   The release bot builds every
    target the stack already has; a failed PC target does not stop its release (the bot reports it in a
    "degraded binary:" issue). No image is built on a missing binary: its gate withholds that image, or
    the index check of step 5 stops the images run. After the bot's run the release train checks all
@@ -377,7 +378,7 @@ predating pin).
    full pass, the [release test matrix](test-matrix.md).
 
 A pin move whose binary is unpublished does not land on `dev` alone: it arrives with the release
-commit's push, once the binary is published and testlab is green on the release commit. A
+commit's push, once testlab is green on the release commit and the binary is published. A
 CHANGELOG line about a moved source pin names both commands an installed box needs:
 
 ```

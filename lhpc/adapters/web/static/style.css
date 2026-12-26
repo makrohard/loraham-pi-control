@@ -240,6 +240,8 @@ pre.next { background: var(--code-bg); color: var(--code-ink); border: 1px solid
 .depnote-ok { background: var(--flash-ok-bg); border: 1px solid var(--flash-ok-border); color: var(--flash-ok-ink); }
 .depnote-warn { background: var(--flash-warn-bg); border: 1px solid var(--flash-warn-border); color: var(--flash-warn-ink); }
 .depnote-bad { background: var(--flash-bad-bg); border: 1px solid var(--flash-bad-border); color: var(--flash-bad-ink); }
+input:checked ~ .unless-ticked { display: none; }   /* the red line of a tick that is not set */
+#open-tick + label { display: inline; }             /* a long text wraps beside its tick, not below it */
 .depnote-info { background: var(--flash-info-bg); border: 1px solid var(--flash-info-border); color: var(--flash-info-ink); }
 meter { width: 12rem; height: 1rem; vertical-align: middle; margin-right: .5rem; }
 form label { display: inline-block; margin: .2rem .8rem .2rem 0; }
@@ -333,7 +335,7 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
                    border-radius: 6px; }
 .cmdbox .copybtn:hover { background: var(--line); color: var(--ink); }   /* neutral, not the blue of button:hover */
 .cmdbox pre { padding-right: 5rem; }
-/* A stored password shows as discs until `Show` removes the class. A browser without text-security shows the text. */
+/* A stored password shows as discs until the eye removes the class. A browser without text-security shows the text. */
 .secretbox pre.masked { -webkit-text-security: disc; text-security: disc; }
 /* One flex row, so the gap stays when the copy button changes its text to "copied". */
 .secretbox .secretbtns { position: absolute; top: .3rem; right: .3rem; display: flex; gap: .75rem; }
@@ -343,10 +345,34 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
                         border-radius: 6px; }
 .secretbox .copybtn:hover, .secretbox .revealbtn:hover { background: var(--line); color: var(--ink); }
 .secretbox pre { padding-right: 12rem; }
+/* The eye of a show button (_macros.html `eye`), open or crossed. */
+.revealbtn svg { display: block; width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.6;
+                 stroke-linecap: round; stroke-linejoin: round; }
+.revealbtn circle { fill: currentColor; }
+.revealbtn .crossed, .revealbtn.on .open { display: none; }
+.revealbtn.on .crossed { display: block; }
+.revealbtn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.secretbox .revealbtn svg { width: 1.2rem; height: 1.2rem; }
+/* A password field with the eye inside its right end; the typed text ends before it. Edge's own eye is off. */
+.pwfield { display: inline-flex; position: relative; max-width: 100%; vertical-align: middle; }
+.pwfield input[type] { flex: 1 1 auto; min-width: 0; padding-right: 2.6rem; }
+.pwfield input::-ms-reveal { display: none; }
+.pwfield .revealbtn { position: absolute; top: 0; right: 0; bottom: 0; width: 2.4rem; padding: 0 .45rem; border: 0;
+                      background: none; color: var(--muted); }
+.pwfield .revealbtn:hover { background: none; color: var(--ink); }
+.pwfield .revealbtn:focus-visible { outline-offset: -3px; }
+.net .fields .pwfield { width: 100%; }
+form.act > .pwfield { margin-right: .7rem; }
 /* Phone: the buttons stand below the value instead of over it, and are larger. */
 @media (max-width: 480px) {
   .secretbox .secretbtns { position: static; margin-top: .5rem; gap: 1rem; flex-wrap: wrap; }
   .secretbox pre { padding-right: .6rem; }
+  .secretbox .revealbtn svg { width: 1.5rem; height: 1.5rem; }
+  .pwfield { min-height: 2.75rem; }
+  .pwfield input[type] { padding-right: 3rem; }
+  .pwfield .revealbtn { width: 2.75rem; padding: 0 .6rem; }
+  .dptab .pwfield { width: 100%; max-width: 24rem; }
+  form.act > .pwfield { margin-bottom: .5rem; }
   .secretbox .copybtn, .secretbox .revealbtn { font-size: .85rem; padding: .55rem .9rem;
                                                min-height: 2.75rem; }
 }
@@ -440,7 +466,7 @@ input.wide { width: 100%; min-width: 16rem; }
 /* Band switch: the chosen band is filled. */
 .bandswitch { display: inline-flex; gap: 0; border: 1px solid var(--brand);
               border-radius: 8px; overflow: hidden; vertical-align: middle; }
-.bandswitch a { padding: .25rem .85rem; text-decoration: none; color: var(--brand);
+.bandswitch a, .net .bandswitch button { padding: .25rem .85rem; text-decoration: none; color: var(--brand);
                 background: var(--surface); font-weight: 600;
                 border-left: 1px solid var(--brand); }
 /* A band this stack cannot use. */
@@ -448,7 +474,7 @@ input.wide { width: 100%; min-width: 16rem; }
                         background: var(--bg); cursor: not-allowed; border-left: 1px solid var(--brand); }
 .bandswitch > :first-child { border-left: 0; }   /* no divider before the first one */
 .bandswitch a:hover { background: var(--bg); }
-.bandswitch a.sel { background: var(--brand); color: var(--brand-ink); }
+.bandswitch a.sel, .net .bandswitch button.sel { background: var(--brand); color: var(--brand-ink); }
 .cfgsec { margin: .5rem 0 1rem; padding-top: .5rem; border-top: 1px solid var(--line); }
 .cfgsec h3 { margin: .3rem 0 .5rem; font-size: 1rem; }
 .advcfg { margin: .4rem 0; }
@@ -462,6 +488,40 @@ input.wide { width: 100%; min-width: 16rem; }
            animation: lhpc-spin .8s linear infinite; }
 @keyframes lhpc-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: var(--line); } }
+/* Network panel: the device table, then per section its text, its fields (name left, input right) and its buttons in
+   one row. */
+.net .paramgrid { margin: .2rem 0 0; }
+.net .cfgsec { margin: 1rem 0 0; padding-top: .9rem; }
+.net .cfgsec h3 { margin: 0 0 .5rem; }
+.net .depnote { margin: .7rem 0; }
+.net .fold { margin: .9rem 0 0; }
+.net .btnrow { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .8rem 0 0; }
+.net .btnrow button { margin: 0; min-height: 2.4rem; padding: .4rem .95rem; }
+.net .act.main button { background: var(--btn-bg); color: var(--btn-ink); }
+.net .fields { display: grid; grid-template-columns: 9rem minmax(0, 20rem); gap: .6rem .8rem; align-items: center; margin: .5rem 0; }
+.net .fields > label { font-weight: 600; }
+.net .fields input[type=text], .net .fields input[type=password], .net .fields select { width: 100%; min-height: 2.2rem; margin: 0; }
+.net .fields .wide { grid-column: 2; font-weight: 400; }
+.net .nets { list-style: none; margin: 0; padding: 0; }
+.net .nets li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between;
+  padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.net .nets li:last-child { border-bottom: 0; }
+.net .nets .n { flex: 1 1 12rem; min-width: 9rem; overflow-wrap: anywhere; }
+.net .nets .n small { display: block; color: var(--muted); }
+.net .nets form, .net .nets select { max-width: 100%; }
+.net .nets .btnrow { margin: 0; }
+.net .bandswitch button { border-width: 0 0 0 1px; border-radius: 0; opacity: 1; }
+.net .sw { display: inline-flex; align-items: center; gap: .45rem; }
+.net .sw .l { color: var(--muted); font-size: .9rem; }
+.net .more { flex: 0 0 100%; }
+.net .more > summary { color: var(--brand); cursor: pointer; font-size: .9rem; text-transform: none; letter-spacing: 0; padding: .2rem 0; }
+.net .more .btnrow { margin: .3rem 0 .2rem; }
+@media (max-width: 480px) {
+  .net .fields { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .net .fields .wide { grid-column: 1; }
+  .net .mainrow .act, .net .mainrow button { flex: 1 1 100%; width: 100%; }
+  .net .nets .btnrow button { padding: .4rem .7rem; }
+}
 /* Confirmation page: Cancel at the left, the action at the right. */
 .confirm-btns { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
 .confirm-btns .btnlink.cancel { margin-left: 0; }
@@ -559,9 +619,9 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .header-wrap { padding-top: 0; padding-bottom: 0; }
 .fs-sm { font-size: .8rem; }
 .loglabel { margin: .6rem 0 .2rem; }
-/* Yellow buttons: the operator has to act (Restart required, ...) */
-.warnbtn { background: var(--warnbtn-bg); color: var(--warnbtn-ink); border: 1px solid var(--warnbtn-border); font-weight: 600; }
-.warnbtn:hover { background: var(--warn); color: #fff; }
+/* Yellow buttons: the operator has to act (Restart required, ...). `.act .warnbtn` outweighs `.act button`. */
+.warnbtn, .act .warnbtn { background: var(--warnbtn-bg); color: var(--warnbtn-ink); border: 1px solid var(--warnbtn-border); font-weight: 600; }
+.warnbtn:hover, .act .warnbtn:hover { background: var(--warn); color: #fff; }
 
 /* Auto-install, and the list of the proxies a change affects */
 /* One entry per proxy, in as many 16rem columns as fit; a long entry wraps in its column. */

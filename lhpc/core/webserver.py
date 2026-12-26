@@ -7,12 +7,13 @@ something is active: that comes from the evidence file and from /proc. `service_
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import ipaddress
 import json
+import os
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from . import commands, exposure_hints, pki
 from .config import WebserverConfig
@@ -76,7 +77,8 @@ def _is_loopback_bind(bind: str) -> bool:
 def plan_exposure(cfg: WebserverConfig) -> dict:
     """Judge a wanted console config, without side effects: `problems` refuse it, `danger` ("none", "normal",
     "elevated") is the confirmation it needs. The caller asks for that confirmation."""
-    problems: list = []
+    from .config import console_port_problem
+    problems: list = [why] if (why := console_port_problem(cfg.port)) else []
     bind_is_remote = not _is_loopback_bind(cfg.bind)
 
     if not cfg.remote_exposed:
@@ -394,8 +396,15 @@ def read_applied(paths: Paths) -> dict:
     return snap
 
 
+def live_lock(paths: Paths):
+    """nginx's config file and the applied record are changed, and compared with each other, under this one lock. It
+    covers file work only, no reload, restart or wait. It is not reentrant."""
+    from . import reslock
+    return reslock.operation_lock(paths, "webserver-live", "webserver-live", blocking=True)
+
+
 def drop_applied(paths: Paths) -> None:
-    """Forget the applied record: nginx runs something else and it is not known what."""
+    """Forget the applied record: nginx runs something else and it is not known what. Under `live_lock`."""
     write_evidence(paths, {k: v for k, v in read_evidence(paths).items() if k not in ("schema", "applied_snapshot")})
 
 
@@ -417,7 +426,7 @@ def saved_pages(policy: dict) -> list:
 
 def record_applied(paths: Paths, policy: dict) -> dict:
     """Store `policy` (`_ws_policy`) as the one nginx runs. Call it only once the activation is proven: a config that is
-    merely saved or verified must not be recorded."""
+    merely saved or verified must not be recorded. Under `live_lock`."""
     from . import proxy_rerender, runtime_fs
     proxy_rerender.clear(paths)                # nginx loaded this release's config: no re-render is owed
     runtime_fs.unlink(paths, paths.under(*proxy_rerender.REPLACED))
@@ -433,14 +442,15 @@ def record_applied(paths: Paths, policy: dict) -> dict:
 def forget_pages(paths: Paths, rid: str, moved: dict) -> None:
     """Radio `rid` is removed: its pages go from the record's saved settings, and one whose settings move ({old id: new
     id}) gets its new id there, so that a later page under a free id is not taken for one of an earlier Apply."""
-    snap = read_applied(paths)
-    if not snap:
-        return
-    pages = {p["stack_id"]: p for p in saved_pages(snap)}
-    left = {key: p for key, p in pages.items() if key.partition("@")[2] != rid}
-    left |= {new: {**pages[old], "stack_id": new} for old, new in moved.items() if old in pages}
-    ev = {k: v for k, v in read_evidence(paths).items() if k != "schema"}
-    write_evidence(paths, {**ev, "applied_snapshot": {**snap, "saved": list(left.values())}})
+    with live_lock(paths):
+        snap = read_applied(paths)
+        if not snap:
+            return
+        pages = {p["stack_id"]: p for p in saved_pages(snap)}
+        left = {key: p for key, p in pages.items() if key.partition("@")[2] != rid}
+        left |= {new: {**pages[old], "stack_id": new} for old, new in moved.items() if old in pages}
+        ev = {k: v for k, v in read_evidence(paths).items() if k != "schema"}
+        write_evidence(paths, {**ev, "applied_snapshot": {**snap, "saved": list(left.values())}})
 
 
 def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: str, port: int,
@@ -619,12 +629,125 @@ def _ssl_suffix(scheme: str) -> str:
     return " ssl" if scheme == "https" else ""
 
 
+def _console_bind(cfg: WebserverConfig) -> str:
+    # Bind is a validated host literal. FAIL-SAFE: unless remote exposure is explicitly enabled
+    # we ALWAYS listen on loopback, regardless of a stale `bind` value — so a leftover 0.0.0.0
+    # can never open a remote listener by itself.
+    return cfg.bind if cfg.remote_exposed else "127.0.0.1"
+
+
 def _listen(cfg: WebserverConfig) -> str:
-    # Bind is a validated host literal; port a validated int. FAIL-SAFE: unless remote
-    # exposure is explicitly enabled we ALWAYS listen on loopback, regardless of a stale
-    # `bind` value — so a leftover 0.0.0.0 can never open a remote listener by itself.
-    bind = cfg.bind if cfg.remote_exposed else "127.0.0.1"
-    return f"listen {bind}:{cfg.port}{_ssl_suffix(cfg.scheme)};"
+    return f"listen {_console_bind(cfg)}:{cfg.port}{_ssl_suffix(cfg.scheme)};"   # the port is a validated int
+
+
+def wanted_listeners(cfg: WebserverConfig, stack_webs) -> list:
+    """(address, port, page id, danger) of each listener the rendered config asks nginx for: the console's (page "") and
+    one per enabled stack page. danger: the confirmation its save needs (`plan_exposure`)."""
+    return [(_console_bind(cfg), int(cfg.port), "", plan_exposure(cfg)["danger"])] + [
+        (page_policy(s.swc)["bind"], int(s.swc.port), s.page_id or s.swc.stack_id,
+         plan_stack_exposure(s.swc, int(cfg.port))["danger"]) for s in stack_webs if s.swc.enabled]
+
+
+def _nginx_sockets(system, paths: Paths, listeners) -> set[int]:
+    """The inodes of the `listeners` that this box's nginx holds, read from its master process; none without a master.
+    Where they cannot be read (from the console's unit), nginx can hold only a port that its config or the record of the
+    last Apply names: each socket of this user on such a port counts as nginx's."""
+    if not nginx_master_active(paths):
+        return set()
+    if (own := system.procfs.open_sockets(_read_pid(paths))) is not None:
+        return own
+    try:
+        told = {int(p) for p in re.findall(r"^\s*listen \S+:(\d+)", live_config(paths), re.MULTILINE)}
+    except OSError:
+        told = set()
+    applied = read_applied(paths)
+    told |= {p.get("port") for p in [applied.get("console") or {}, *applied.get("proxies", [])]}
+    return {ln.inode for ln in listeners if ln.port in told and ln.uid in (None, os.getuid())}
+
+
+def held_ports(system, paths: Paths) -> set[int]:
+    """The ports this box's nginx listens on now (`_nginx_sockets`); none when the listeners cannot be read."""
+    try:
+        live = system.procfs.tcp_listeners()
+    except Exception:
+        return set()
+    nginx = _nginx_sockets(system, paths, live)
+    return {ln.port for ln in live if ln.inode in nginx}
+
+
+# ::ffff:a.b.c.d as /proc/net/tcp6 writes it: an IPv6 socket bound to that IPv4 address, which it takes.
+_MAPPED_V4 = "0000000000000000ffff0000"
+
+
+def port_taken(bind: str, port: int, listeners, nginx: set) -> str:
+    """Whether a program other than nginx listens where nginx would have to bind `bind`:`port`: on that address, or with
+    a wildcard address on either side. "is"; "may be" for an IPv6 `::` socket, which can take IPv4 too (/proc does not
+    tell); "" for a free port. `nginx`: the inodes that nginx holds (`_nginx_sockets`)."""
+    from .probes.backends import _decode_hex_ip
+    found = ""
+    for ln in listeners:
+        if ln.port != int(port) or ln.inode in nginx:
+            continue
+        mapped = ln.family == "ipv6" and ln.ip.startswith(_MAPPED_V4)
+        ip = _decode_hex_ip(ln.ip[len(_MAPPED_V4):]) if mapped else ln.ip
+        if (ln.family != "ipv6" or mapped) and (ip == bind or "0.0.0.0" in (ip, bind)):
+            return "is"
+        if ip == "::":
+            found = "may be"
+    return found
+
+
+def first_free(system, paths: Paths, ports: list, owner_map) -> int:
+    """The first of `ports` that no other program holds for the console on this box, the first one when all are taken; 0 for
+    no ports."""
+    return next((p for p in ports if port_in_use(system, paths, WebserverConfig(port=p), (), owner_map) is None),
+                ports[0] if ports else 0)
+
+
+def reset_port(system, paths: Paths, console_ports: list, owner_map) -> tuple[int, str]:
+    """(the console's port after a reset, what to say when it is not the default one). While another program has the
+    default port, nginx could not move there and would keep its old config, remote pages too: the console stays on the
+    last of `console_ports` that no other program has."""
+    from .config import console_port_problem
+    default = WebserverConfig()
+    if (hit := port_in_use(system, paths, default, (), owner_map)) is None:
+        return default.port, ""
+    others = [p for p in reversed(console_ports) if p != default.port and not console_port_problem(p)]
+    port = first_free(system, paths, others, owner_map) or default.port
+    return port, f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
+
+
+def port_in_use(system, paths: Paths, cfg: WebserverConfig, stack_webs, owner_map) -> dict | None:
+    """The first listener the config asks for (`wanted_listeners`) that another program holds on the live box
+    (`port_taken`), else None; None too when the listeners cannot be read. nginx cannot bind such a port, and a reload
+    then keeps its whole old config and still reports success.
+
+    port; held: "is" or "may be" (in use); page: its page id, "" for the console; phrase: what the forms want typed to
+    save another port for it, "" for a listener on this box only; free: the port to offer (`listeners.free_port_near`),
+    else None; whose, search: the sentences that say whose port it is and which one is free; command: the command that
+    saves the free port, or ""."""
+    from . import listeners as _listeners
+    from .config import ConfigError
+    try:
+        live = system.procfs.tcp_listeners()
+    except Exception:
+        return None
+    nginx = _nginx_sockets(system, paths, live)
+    hit = next(((held, *w) for w in wanted_listeners(cfg, stack_webs)
+                if (held := port_taken(*w[:2], live, nginx))), None)
+    if hit is None:
+        return None
+    held, _bind, port, page, danger = hit
+    phrase = {"none": "", "normal": "enable-remote", "elevated": "enable-remote-danger"}[danger]
+    try:
+        first, last, free = _listeners.free_port_near(owner_map(), port, live)
+        search = f"{free} is free." if free else f"No port from {first} to {last} is free."
+    except ConfigError as exc:
+        free, search = None, f"Which port is free is not known: {exc}."
+    command = (f"lhpc webserver proxy {page} --port {free}" + (f" --confirm-phrase {phrase}" if phrase else "")
+               if page else f"lhpc webserver configure --port {free}") if free else ""
+    return {"port": port, "held": held, "page": page, "phrase": phrase, "free": free, "search": search,
+            "command": command, "whose": f"{port} is set for {f'the {page} web page' if page else 'the console'}."}
 
 
 def _need_auth_map(cfg: WebserverConfig) -> str:
@@ -734,17 +857,16 @@ def _stack_deny_locations(s) -> str:
     return "\n".join(out)
 
 
-# The HSTS line every TLS listener sends: the console and each stack UI proxy.
-_HSTS = '        add_header Strict-Transport-Security "max-age=31536000" always;\n'
+# Plain http to a TLS listener (nginx's code 497) is sent on to https, to the address and port that the browser typed: an
+# SSH tunnel can have another port than the listener. A 302: a browser keeps a 301, also when the listener is later set to
+# plain http.
+_HTTP_TO_HTTPS = "        error_page 497 https://$http_host$request_uri;\n"
+
+
+# LHPC sets no HSTS policy: a browser applies one to the whole host name, every port, and would then refuse the
+# plain-http pages of other programs on the box. Each TLS listener (the console, a stack UI proxy) sends `max-age=0`,
+# which a browser obeys on its next https visit by dropping a policy it kept from an older LHPC (RFC 6797 6.1.1).
 _HSTS_CLEAR = '        add_header Strict-Transport-Security "max-age=0" always;\n'
-
-
-def _hsts(cfg: WebserverConfig, stack_webs) -> str:
-    """HSTS binds the whole host, every port. With the console and every enabled stack UI on TLS,
-    the policy; with any plain-http listener on the host, `max-age=0`, which a browser obeys on its
-    next https visit by dropping a cached policy (RFC 6797 6.1.1), so none stays refused."""
-    mixed = cfg.scheme == "http" or any(s.swc.enabled and s.swc.scheme == "http" for s in stack_webs)
-    return _HSTS_CLEAR if mixed else _HSTS
 
 
 def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
@@ -780,12 +902,12 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
         if swc.scheme == "https":
             tls = (f"        ssl_certificate {server_crt};\n"
                    f"        ssl_certificate_key {server_key};\n"
-                   f"        ssl_protocols TLSv1.2 TLSv1.3;\n")
+                   f"        ssl_protocols TLSv1.2 TLSv1.3;\n" + _HTTP_TO_HTTPS)
             if swc.access_mode != "no-auth":
                 # The SAME client CA as the console: one client certificate authenticates everywhere.
                 tls += (f"        ssl_client_certificate {client_ca};\n"
                         f"        ssl_crl {crl};\n")
-            tls += f"        {_verify_client(swc)}\n" + _hsts(cfg, stack_webs)
+            tls += f"        {_verify_client(swc)}\n" + _HSTS_CLEAR
         # A self-signed loopback upstream (meshtasticd) cannot be verified and needs no verification.
         proxy_ssl = "            proxy_ssl_verify off;\n" if s.upstream_scheme == "https" else ""
         blocks.append(f"""
@@ -808,7 +930,15 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
         }}
 
         location / {{
+            # An error line quotes the whole address, a login token in it too (the access log's format cuts it).
+            # So only `crit` and higher are written here, and such a line can still quote it; the access log has the
+            # failed request itself.
+            error_log {_abs(paths, _ERR_LOG)} crit;
             if ($lhpc_need_auth_{tok}) {{ return 403; }}
+            # The app decides how large an upload may be: nginx's own limit of 1 MiB refuses a MeshChat message with a
+            # photo. The body goes to the app as it arrives, nginx writes no copy of it to the box's disk.
+            client_max_body_size 0;
+            proxy_request_buffering off;
 
             proxy_pass {s.upstream_scheme}://lhpc_ui_{tok};
 {proxy_ssl}            proxy_http_version 1.1;
@@ -836,14 +966,12 @@ def render_nginx_config(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> st
     `stack_webs` is a sequence of `StackWebProxy` (per-stack web-UI reverse proxies). It defaults to
     empty, and an empty set renders BYTE-IDENTICALLY to the console-only config — the websocket `map`,
     the upstreams and the extra server blocks all appear only when a stack is actually proxied."""
-    stack_webs = tuple(stack_webs)                  # read twice: the HSTS rule and the blocks
     sock = _abs(paths, WAITRESS_SOCK)
     server_crt = _abs(paths, ("config", "tls", "server", "server.crt"))
     server_key = _abs(paths, ("config", "tls", "server", "server.key"))
     client_ca = _abs(paths, ("config", "tls", "client-ca", "ca.crt"))
     crl = _abs(paths, ("config", "tls", "client-ca", "crl.pem"))
-    # No TLS => no client-cert material and no HSTS (which is meaningless over http and would
-    # poison the host for a future https listener).
+    # No TLS => no client-cert material and no HSTS header (a browser ignores it over http).
     if cfg.scheme == "http":
         tls_lines = ""
         mtls = ""
@@ -854,12 +982,12 @@ def render_nginx_config(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> st
                      f"        ssl_certificate_key {server_key};\n"
                      f"        ssl_protocols TLSv1.2 TLSv1.3;\n"
                      f"        ssl_prefer_server_ciphers on;\n"
-                     f"        ssl_session_timeout 10m;\n")
+                     f"        ssl_session_timeout 10m;\n" + _HTTP_TO_HTTPS)
         mtls = "" if cfg.access_mode == "no-auth" else (
             f"    ssl_client_certificate {client_ca};\n"
             f"    ssl_crl {crl};\n")
         verify = f"        {_verify_client(cfg)}\n"
-        hsts = _hsts(cfg, stack_webs)
+        hsts = _HSTS_CLEAR
     ui_prelude, ui_blocks = _stack_blocks(paths, cfg, stack_webs)
     return f"""# Generated by LoRaHAM Pi Control — DO NOT EDIT (regenerated on Apply).
 # Rootless nginx: TLS boundary on {cfg.bind}:{cfg.port}; backend = Waitress unix socket.
@@ -872,9 +1000,19 @@ http {{
     # handshake with a verified cert). A console page polls continuously, so routine success is the
     # bulk of the traffic and none of the evidence (6,836 of 6,919 lines on 2026-09-15). The
     # console's controller-logs pass caps the file (updater_units.CONTROLLER_LOGS). The format is
-    # `combined` with the certificate's subject as the user.
-    log_format lhpc '$remote_addr - $ssl_client_s_dn [$time_local] "$request" $status '
-                    '$body_bytes_sent "$http_referer" "$http_user_agent"';
+    # `combined` with the certificate's subject as the user, and "?..." for the query of an address:
+    # openHop's dashboard sends its login token there.
+    map $request $lhpc_request {{
+        "~^(?P<lhpc_path>[^?]*)[?].*?(?P<lhpc_http> HTTP/[0-9.]+)?$"  "$lhpc_path?...$lhpc_http";
+        default $request;
+    }}
+    map $http_referer $lhpc_referer {{
+        "~^(?P<lhpc_page>[^?]*)[?]"  "$lhpc_page?...";
+        ""  "-";
+        default $http_referer;
+    }}
+    log_format lhpc '$remote_addr - $ssl_client_s_dn [$time_local] "$lhpc_request" $status '
+                    '$body_bytes_sent "$lhpc_referer" "$http_user_agent"';
     map "$status:$ssl_client_verify:$ssl_session_reused:$connection_requests" $lhpc_loggable {{
         "~^[23][0-9][0-9]:SUCCESS:\\.:1$"  1;
         "~^[23]"  0;
@@ -964,19 +1102,26 @@ def validate_config(system, conf_path: str) -> tuple:
 
 
 def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()) -> tuple:
-    """Render the config to the staged path and check it with `nginx -t`: (ok, message, staged path). The live config is
-    not touched: the caller puts the staged one in its place with `promote_config`."""
-    from . import runtime_fs
-    # nginx makes each `*_temp_path` with a single-level mkdir and writes its pid and logs under the runtime root.
-    # Without the parents `nginx -t` fails: `[emerg] mkdir() ".../state/run/nginx/body" failed`.
-    runtime_fs.mkdir(paths, "state", "run", "nginx")
-    runtime_fs.mkdir(paths, "logs")
-    # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
-    runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
+    """Render the config to the staged path and check it with `nginx -t`: (ok, message, the config's text). A config that
+    cannot be written is not ok. The live config is not touched: the caller puts that text in its place with
+    `promote_config`, never the staged file, which every Apply and every verify writes. A lock of its own keeps them from
+    writing theirs before nginx has read this one."""
+    from . import reslock, runtime_fs
     staged = paths.under(*NGINX_CONF_STAGED)
-    runtime_fs.atomic_write(paths, staged, render_nginx_config(paths, cfg, stack_webs), mode=0o644)
-    ok, msg = validate_config(system, str(staged))
-    return ok, msg, staged
+    try:
+        # nginx makes each `*_temp_path` with a single-level mkdir and writes its pid and logs under the runtime root.
+        # Without the parents `nginx -t` fails: `[emerg] mkdir() ".../state/run/nginx/body" failed`.
+        runtime_fs.mkdir(paths, "state", "run", "nginx")
+        runtime_fs.mkdir(paths, "logs")
+        # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
+        runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
+        conf = render_nginx_config(paths, cfg, stack_webs)
+        with reslock.operation_lock(paths, "webserver-draft", "webserver-draft", blocking=True):
+            runtime_fs.atomic_write(paths, staged, conf, mode=0o644)
+            ok, msg = validate_config(system, str(staged))
+    except (OSError, PathContainmentError) as exc:                  # e.g. a full disk
+        return False, f"the nginx config could not be written: {exc}", ""
+    return ok, msg, conf
 
 
 # No external assets: the upstream may be down. The page does not refresh itself.
@@ -1016,14 +1161,29 @@ _UPDATING_PAGE_HTML = """<!doctype html>
 """
 
 
-def promote_config(paths: Paths) -> Path:
-    """Atomically promote the validated staged config to the live path (same-dir rename over
-    the previous file). Only ever called AFTER a successful `nginx -t` on the staged file."""
+def live_config(paths: Paths) -> str:
+    """The text of the config file that nginx loads."""
+    from . import runtime_fs
+    return runtime_fs.read_text_regular(paths, paths.under(*NGINX_CONF))
+
+
+def promote_config(paths: Paths, conf: str) -> dict:
+    """Atomically replace the live config with `conf`, the text that `stage_and_validate` returned with ok. Returns the
+    applied record from before, read under the same lock: a record that a later Apply writes is never taken for it."""
     from . import proxy_rerender, runtime_fs
-    proxy_rerender.note_replaced(paths)
-    runtime_fs.rename_leaf(paths, paths.under(*NGINX_CONF_STAGED), paths.under(*NGINX_CONF),
-                           replace=True)
-    return paths.under(*NGINX_CONF)
+    with live_lock(paths):
+        before = read_applied(paths)
+        proxy_rerender.note_replaced(paths)
+        runtime_fs.atomic_write(paths, paths.under(*NGINX_CONF), conf, mode=0o644)
+    return before
+
+
+def write_config(paths: Paths, conf: str) -> tuple[dict, str]:
+    """`promote_config` for an answer to the operator: what it returns, and "" or why the config could not be written."""
+    try:
+        return promote_config(paths, conf), ""
+    except (OSError, PathContainmentError) as exc:                      # e.g. a full disk
+        return {}, f"the nginx config could not be written: {exc}; the previous one stays active"
 
 
 # --------------------------------------------------------------------------- reload
@@ -1130,6 +1290,18 @@ def write_evidence(paths: Paths, evidence: dict) -> None:
     payload = {"schema": EVIDENCE_SCHEMA, **evidence}
     runtime_fs.write_marker(paths, paths.under(*EVIDENCE),
                             json.dumps(payload, indent=2, sort_keys=True), mode=0o600)
+
+
+def store_checks(paths: Paths, evidence: dict) -> dict:
+    """Store what a verify found. The applied record in the file stays, also one that is newer than `evidence`. On a
+    full or read-only disk nothing is stored and the caller still gets its answer."""
+    kept = {k: v for k, v in evidence.items() if k != "applied_snapshot"}
+    with contextlib.suppress(OSError), live_lock(paths):
+        applied = read_evidence(paths).get("applied_snapshot")
+        if applied is not None:
+            kept["applied_snapshot"] = applied
+        write_evidence(paths, kept)
+    return kept
 
 
 def local_ip() -> str:
@@ -1316,7 +1488,7 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
 
     # Render + validate a STAGED config (verify NEVER mutates the live config) — the SAME config
     # `apply` would promote, stack proxies included.
-    ok, msg, _staged = stage_and_validate(system, paths, cfg, stack_webs)
+    ok, msg, _conf = stage_and_validate(system, paths, cfg, stack_webs)
     checks["nginx_config_valid"] = "ok" if ok else "failed"
     checks["nginx_config_message"] = msg
 
@@ -1385,14 +1557,9 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         "listener_scope": console_scope,
         "note": "listener scope proven from /proc; HTTPS cert / mTLS / revocation require integration proof",
     }
-    evidence = {
+    return store_checks(paths, {
         "checked_at": _now_iso(),
         "checks": checks,
         "effective": effective,
         "stack_proxies": proxies,
-    }
-    # read here, not before the checks: they take seconds, and a Remove can change the record meanwhile
-    if (applied := read_evidence(paths).get("applied_snapshot")) is not None:
-        evidence["applied_snapshot"] = applied
-    write_evidence(paths, evidence)
-    return evidence
+    })

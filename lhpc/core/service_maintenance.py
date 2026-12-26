@@ -552,10 +552,13 @@ class MaintenanceOpsMixin:
                            "to unplug once shutdown completes; running stacks come back via "
                            "boot-restore on the next power-on")
             if kind == "reboot":
-                # A rebooting AP box looks shut down: its Wi-Fi is gone for a while and a phone may join another
-                # network.
+                # A rebooting AP box looks shut down: its Wi-Fi is gone for a while and a phone may join another network.
+                from . import ap_switch
+                gone = ap_switch.after_restart(self)
                 details.append("  [note] if you are on this box's Wi-Fi AP, it disappears for a "
-                               "minute or two during the reboot — re-join it afterwards")
+                               "minute or two during the reboot" + ("" if gone else " — re-join it afterwards"))
+                if gone:
+                    details.append(f"  [warn] {gone}")
             return ActionResult(True, f"{verb} this box?", details=details)
         from . import reslock
         try:

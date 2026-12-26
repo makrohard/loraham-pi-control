@@ -168,7 +168,10 @@ def _config_flock(paths: Paths, timeout: float = CONFIG_LOCK_TIMEOUT_S):
         raise ConfigLockHeld(_caller_id())
     # Single safe API: contained path + O_NOFOLLOW open (a symlinked .lock leaf or an
     # escaping parent raises here, blocking mutation rather than being bypassed).
-    fh = runtime_fs.open_lock(paths, lock_path)
+    try:
+        fh = runtime_fs.open_lock(paths, lock_path)
+    except OSError as exc:                  # e.g. a read-only disk: refused as a busy lock is, with the reason
+        raise ConfigLockBusy(f"the settings cannot be written ({exc.strerror or exc})") from exc
     deadline = _time.monotonic() + max(0.0, timeout)
     try:
         while True:
@@ -487,6 +490,7 @@ STACKWEB_MODES = (
     "public",    # like lan; only a public CIDR (0.0.0.0/0) admits everyone (elevated)
 )
 STACKWEB_MIN_PORT = 1024        # rootless nginx cannot bind below this
+LOWEST_PORT_FILE = Path("/proc/sys/net/ipv4/ip_unprivileged_port_start")     # this box's own limit
 
 
 @dataclass(frozen=True)
@@ -1620,10 +1624,20 @@ def _cert_days(value, field: str) -> int:
     return n
 
 
+def console_port_problem(port) -> str:
+    """Why nginx, which runs without root rights, cannot open `port` for the console on this box; "" when it can."""
+    try:
+        lowest = int(LOWEST_PORT_FILE.read_text())
+    except (OSError, ValueError):
+        lowest = STACKWEB_MIN_PORT
+    return "" if int(port) >= lowest else (f"port {port} needs root rights, which nginx does not have: take one from "
+                                           f"{lowest} on")
+
+
 def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=None,
                           remote_exposed=None, allowed_cidrs=None, dns_sans=None,
                           ip_sans=None, server_cert_days=None, client_cert_days=None,
-                          scheme=None, hold_lock=True) -> Path:
+                          scheme=None, hold_lock=True, pages=None) -> Path:
     """Persist DESIRED webserver settings into the runtime-local layer (git-ignored).
     Every supplied value is validated BEFORE any write (fail closed); a ``None`` argument
     means 'leave that key unchanged'. List fields are stored as comma-separated scalar
@@ -1631,13 +1645,15 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
     is never the source of truth for effective/exposed state. `hold_lock=False` skips the
     internal config_lock — the CALLER already holds it (same contract as
     `save_firewall_config`), which is what lets a read-union-save stay atomic without
-    self-contending."""
+    self-contending. `pages`: as `save_stackweb_configs`' `updates`, saved in the same write."""
     from . import validators
     patch: dict = {}
     if bind is not None:
         patch["bind"] = validators.host(bind, field="webserver.bind")
     if port is not None:
         patch["port"] = int(validators.port(port, field="webserver.port"))
+        if why := console_port_problem(port):
+            raise ConfigError(why)
     if access_mode is not None:
         if access_mode not in WEBSERVER_ACCESS_MODES:
             raise ConfigError(f"invalid access_mode {access_mode!r}")
@@ -1674,7 +1690,10 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
         # lock: saving scheme=http alone must still be refused when the stored access_mode — even
         # one another writer committed a moment ago — requires a client cert.
         _reject_http_with_cert_auth(paths, patch, "webserver")
-        return _write_local_tables(paths, path, {"webserver": patch})
+        tables = {"webserver": patch}
+        if pages:
+            tables["stackweb"] = _stackweb_tables_patch(paths, pages)
+        return _write_local_tables(paths, path, tables)
     if not hold_lock:
         return _write()
     with config_lock(paths):
@@ -1778,6 +1797,15 @@ def _stackweb_table_patch(paths: Paths, stack_id: str, *, mode=None, port=None, 
     return {f"{sid}_{k}": v for k, v in patch.items()}
 
 
+def _stackweb_tables_patch(paths: Paths, updates: dict) -> dict:
+    """`_stackweb_table_patch` of several stacks: `updates` maps stack_id -> its fields."""
+    cfg = load_config(paths)
+    table: dict = {}
+    for sid, fields in updates.items():
+        table.update(_stackweb_table_patch(paths, sid, cfg=cfg, **fields))
+    return table
+
+
 def _stackweb_cleared(page_ids) -> dict:
     """The patch that deletes the `[stackweb]` entries of `page_ids`."""
     return {sid + field: None for sid in page_ids for field in _STACKWEB_FIELDS}
@@ -1815,11 +1843,8 @@ def save_stackweb_configs(paths: Paths, updates: dict, hold_lock=True, drop=()) 
     path = paths.runtime_root / "config" / "local.toml"
 
     def _write():
-        cfg = load_config(paths)
-        table: dict = {}
-        for sid, fields in updates.items():
-            table.update(_stackweb_table_patch(paths, sid, cfg=cfg, **fields))
-        return _write_local_tables(paths, path, {"stackweb": {**_stackweb_cleared(drop), **table}})
+        return _write_local_tables(paths, path, {"stackweb": {**_stackweb_cleared(drop),
+                                                              **_stackweb_tables_patch(paths, updates)}})
     if not hold_lock:
         return _write()
     with config_lock(paths):

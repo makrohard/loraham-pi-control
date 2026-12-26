@@ -196,25 +196,44 @@ def confirmed(policy: dict, old: dict | None) -> bool:
 
 PRESS_APPLY = ("Press Apply on the Webserver page: other web server settings are saved and not applied, so nginx was not "
                "changed.")
+PRESS_APPLY_LATER = ("Wait a minute, then press Apply on the Webserver page: nginx was restarted three times in the last "
+                     "minute.")
+
+
+def _without_login(svc) -> dict:
+    """{page id: its networks} of the stack pages that nginx was last proven to serve to a network without a login."""
+    from .webserver import read_applied
+    return {p.get("stack_id"): p.get("allowed_cidrs") or [] for p in read_applied(svc._paths).get("proxies", [])
+            if isinstance(p, dict) and p.get("remote") and p.get("access_mode") == "no-auth"}
 
 
 def follow(svc) -> str:
     """After a radio was switched or removed: nginx follows, by an automatic Apply. A note for the operator, "" when
-    there is nothing to say. It never raises: the radio change itself is done."""
+    there is nothing to say. It never raises: the radio change itself is done. It runs in a web request, so it does not
+    sit out a pause between restarts: nothing is changed when one is due already, and the Apply refuses a restart for
+    which another process made one due meanwhile."""
     from . import webserver as _ws
+    from . import webserver_restart
     try:
         if not _ws.nginx_master_active(svc._paths):
             return ""
         fresh = _ws.render_nginx_config(svc._paths, svc.config().webserver, svc._stack_web_proxies())
         if fresh == _deployed(svc._paths):
             return ""
-        res = svc.webserver_apply(automatic=True)
+        if webserver_restart.pause_s(svc._paths):
+            return PRESS_APPLY_LATER
+        before = _without_login(svc)
+        res = svc.webserver_apply(automatic=True, wait=False)
     except Exception as exc:
         return f"Its web pages were not changed: {type(exc).__name__}: {exc}"
     if res.ok:                                         # an allowed gate can carry a warning and its command
-        return " ".join([*res.details, *(f"Run: {c}" for c in res.next_commands)])
+        opened = [f"{getattr(svc.web_page(k), 'label', k)} is open again without a login to {', '.join(nets)}."
+                  for k, nets in _without_login(svc).items() if k not in before]
+        return " ".join([*opened, *res.details, *(f"Run: {c}" for c in res.next_commands)])
     if res.data.get("reason") == "waits":
         return PRESS_APPLY
+    if res.data.get("reason") == "restart-pause":
+        return PRESS_APPLY_LATER
     if res.data.get("firewall_gate"):
         return "Its web pages follow once the firewall covers them."
     return f"Its web pages were not changed: {res.summary}"

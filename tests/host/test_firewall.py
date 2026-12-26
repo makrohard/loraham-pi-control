@@ -970,10 +970,10 @@ def test_reset_script_names_only_lhpc_artifacts():
     assert 'rm -f "/etc/systemd/system/$u"' in reset
 
 
-def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_path, monkeypatch):
-    """Both scripts run by bash over a copy of /etc and /run, with a helper and a systemctl that write down
-    their calls: a request must never come in between the end of the socket and the helper's reset, and a
-    template unit must never be given to `systemctl disable`, which fails on it."""
+def _script_box(tmp_path, monkeypatch):
+    """`run(script, umask=-1)` (-1: the test's own umask): a firewall script run by bash over a copy of /etc and /run
+    under `tmp_path`, with a helper and a systemctl that write down their calls (the helper also the umask it runs
+    under); the lines written."""
     import subprocess
     from lhpc.core import firewall as fwm
     calls, tools, units = tmp_path / "calls", tmp_path / "bin", tmp_path / "etc/systemd/system"
@@ -982,16 +982,24 @@ def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_
     for name, body in (("id", "echo 0"), ("nft", "exit 0"), ("systemctl", f'echo "systemctl $*" >> {calls}')):
         (tools / name).write_text(f"#!/bin/bash\n{body}\n")
         (tools / name).chmod(0o755)
-    monkeypatch.setattr(fwm, "helper_source", lambda: '#!/bin/bash\necho "helper $1" >> "$CALLS"\n')
+    monkeypatch.setattr(fwm, "helper_source",
+                        lambda: '#!/bin/bash\necho "helper $1" >> "$CALLS"\necho "umask $(umask)" >> "$CALLS"\n')
 
-    def run(script):
+    def run(script, umask=-1):
         calls.write_text("")
         text = re.sub(r"/(etc|run)/", rf"{tmp_path}/\1/", script)
         r = subprocess.run(["bash", "-c", text], env={"PATH": f"{tools}:/usr/bin:/bin", "CALLS": str(calls)},
-                           capture_output=True, text=True, timeout=60, check=False)
+                           capture_output=True, text=True, timeout=60, check=False, umask=umask)
         assert r.returncode == 0, r.stderr
         return calls.read_text().splitlines()
+    return run
 
+
+def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_path, monkeypatch):
+    """Both scripts run by bash over a copy of /etc and /run: a request must never come in between the end of the
+    socket and the helper's reset, and a template unit must never be given to `systemctl disable`, which fails on it."""
+    from lhpc.core import firewall as fwm
+    run, units = _script_box(tmp_path, monkeypatch), tmp_path / "etc/systemd/system"
     every = {fwm.LOADER_UNIT, fwm.CHECKER_UNIT, fwm.CHECKER_TIMER, fwm.REQUEST_SOCKET_UNIT, fwm.REQUEST_UNIT}
     done = run(fwm.render_apply_script("{}", 1234))
     assert {p.name for p in units.iterdir()} == every
@@ -1001,6 +1009,21 @@ def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_
     assert list(units.iterdir()) == [] and not (tmp_path / "etc/lhpc").exists()
     assert done.index(f"systemctl disable --now {fwm.REQUEST_SOCKET_UNIT}") < done.index("helper reset")
     assert not [c for c in done if fwm.REQUEST_UNIT in c]
+
+
+@pytest.mark.parametrize("folder", ["missing", "closed by an earlier run"])
+def test_the_apply_script_keeps_its_folder_open_to_lhpc_under_a_strict_umask(tmp_path, monkeypatch, folder):
+    """LHPC is not root and reads the helper's files in /etc/lhpc and /run: run under the caller's umask 077, the
+    script leaves the folder at 0755, also one that such a run made 0700 before, and its helper runs under 022."""
+    import stat
+    from lhpc.core import firewall as fwm
+    run, etc = _script_box(tmp_path, monkeypatch), tmp_path / "etc/lhpc"
+    if folder != "missing":
+        etc.mkdir()
+        etc.chmod(0o700)
+    done = run(fwm.render_apply_script("{}", 1234), umask=0o077)
+    assert stat.S_IMODE(etc.stat().st_mode) == 0o755
+    assert done[done.index("helper apply") + 1] == "umask 0022"
 
 
 def test_the_socket_is_for_the_user_the_apply_script_is_rendered_by():
@@ -1533,6 +1556,20 @@ def test_gate_pending_marker_cleared_once_the_gate_lets_an_apply_run(tmp_path, m
     assert svc.webserver_apply_complete_pending() is None             # no background retry
 
 
+def test_a_deferred_apply_refused_for_a_port_in_use_is_not_retried_in_the_background(tmp_path, monkeypatch):
+    # Another program took the port while the Apply waited for the firewall: one refusal, then the operator's own Apply.
+    from lhpc.core.probes.backends import Listener
+    fw = {"config_ok": True, "live_ok": False}
+    svc = _svc_gate_pending(tmp_path, monkeypatch, fw)
+    assert not svc.webserver_apply().ok and svc.webserver_apply_pending()
+    fw["live_ok"] = True
+    svc._system.procfs.listeners.append(Listener("ipv4", "0.0.0.0", 8443, 5, uid=os.getuid() + 1))
+    r = svc.webserver_apply_complete_pending()
+    assert not r.ok and r.data["reason"] == "port-in-use"
+    assert not svc.webserver_apply_pending()
+    assert svc.webserver_apply_complete_pending() is None
+
+
 @pytest.mark.contract
 @pytest.mark.safety("firewall-fail-closed")
 def test_gate_pending_completion_never_applies_a_changed_policy(tmp_path, monkeypatch):
@@ -1765,6 +1802,7 @@ def test_fw_scope_modeled_matches_full_scope(tmp_path):
     assert svc._fw_scope_modeled(sc(), cand)                          # covered by the allow
     assert not svc._fw_scope_modeled(sc(allow_cidrs=["10.0.0.0/8"]), cand)   # CIDR widening
     assert not svc._fw_scope_modeled(sc(allow_cidrs=[]), cand)        # any-source widening
+    assert not svc._fw_scope_modeled(sc(allow_cidrs=["0.0.0.0/0", "192.168.0.5/32"]), cand)   # everyone, though listed
     assert not svc._fw_scope_modeled(sc(port=9002), cand)             # port move
     assert not svc._fw_scope_modeled(sc(_unmapped=True), cand)        # unmapped never matches
     # band-specific modeled row only matches its own band.
@@ -2103,7 +2141,7 @@ def test_boot_gate_falls_back_to_loopback_when_unverified(tmp_path, monkeypatch)
                         lambda system, paths, cfg, proxies: (
                             promoted.__setitem__("bind", cfg.bind) or (True, "", "staged")))
     monkeypatch.setattr("lhpc.core.webserver.promote_config",
-                        lambda paths: promoted.__setitem__("promoted", True))
+                        lambda paths, conf: promoted.__setitem__("promoted", True) or {})
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary
     assert promoted["bind"] == "127.0.0.1" and promoted["promoted"] is True
@@ -2189,7 +2227,7 @@ def test_boot_gate_refusal_names_the_failing_dimension(tmp_path, monkeypatch):
     svc._invalidate_config()
     monkeypatch.setattr(fwm, "BOOT_GATE_WAIT_S", 0)
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate", lambda *a, **k: (True, "", "s"))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: None)
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: {})
 
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(svc, "firewall_status",
@@ -2278,7 +2316,7 @@ def test_boot_gate_fallback_names_the_helper_update(tmp_path, monkeypatch):
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate",
                         lambda system, paths, cfg, proxies: (
                             promoted.__setitem__("bind", cfg.bind) or (True, "", "staged")))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: None)
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: {})
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary and promoted["bind"] == "127.0.0.1"
     assert "firewall helper changed" in r.summary
@@ -2296,7 +2334,7 @@ def test_boot_gate_fallback_survives_a_failing_notice(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(fwm, "BOOT_GATE_WAIT_S", 0)
     monkeypatch.setattr("lhpc.core.webserver.stage_and_validate", lambda *a, **k: (True, "", "s"))
-    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: None)
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths, conf: {})
 
     def boom(st=None):
         raise RuntimeError("x")
@@ -2643,7 +2681,7 @@ def test_boot_gate_partial_install_goes_loopback_only(tmp_path, monkeypatch):
                         lambda system, paths, cfg, proxies: (
                             promoted.__setitem__("bind", cfg.bind) or (True, "", "staged")))
     monkeypatch.setattr("lhpc.core.webserver.promote_config",
-                        lambda paths: promoted.__setitem__("promoted", True))
+                        lambda paths, conf: promoted.__setitem__("promoted", True) or {})
     r = svc.firewall_boot_gate()
     assert r.ok and "LOOPBACK-ONLY" in r.summary
     assert promoted["bind"] == "127.0.0.1" and promoted["promoted"] is True
@@ -2874,6 +2912,21 @@ def test_meshcore_allow_everyone_is_one_unrestricted_row(tmp_path, allow, row):
     assert ([e["allow_cidrs"] for e in mc] or [None]) == [row]
     # The host binds IPv4 0.0.0.0: an unrestricted row must not open IPv6 (kiss's 0.0.0.0 alike).
     assert all((e["family"], e["addr"]) == ("ipv4", "*") for e in mc)
+
+
+@pytest.mark.parametrize("cidrs, row", [
+    (["0.0.0.0/0", "192.168.5.0/24"], []),                 # as nginx reads the list: everyone
+    (["192.168.5.0/24", "10.0.0.0/8"], ["10.0.0.0/8", "192.168.5.0/24"]),
+])
+def test_a_list_with_everyone_and_a_network_is_not_narrowed(tmp_path, cidrs, row):
+    # the console's list and a page's (a Wi-Fi join adds the joined network to a page that is open to everyone)
+    from lhpc.core import config as cfgmod
+    svc = _svc(tmp_path)
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=8443, remote_exposed=True, allowed_cidrs=cidrs)
+    cfgmod.save_stackweb_config(svc._paths, "meshtastic", mode="lan", port=8445, allowed_cidrs=cidrs)
+    svc._invalidate_config()
+    rows = {e["port"]: e["allow_cidrs"] for e in svc.firewall_candidate()["proxy_ingress"]}
+    assert (rows[8443], rows[8445]) == (row, row)
 
 
 def test_endpoints_carry_auth_metadata(tmp_path):
@@ -3951,6 +4004,8 @@ def test_the_status_line_names_the_open_ports(tmp_path, monkeypatch):
     level, line = _active_line(tmp_path / "b", monkeypatch, [dict(_SSH_ROW, on=False), _WAEV_ROW, outpost])
     assert level == "warn"
     assert " · open: Waev 8792 (home network), Outpost 8010 (anywhere) · SSH off · " in line
+    level, line = _active_line(tmp_path / "c", monkeypatch, [_SSH_ROW, dict(outpost, **{"from": "0.0.0.0/0"})])
+    assert level == "warn" and "Outpost 8010 (0.0.0.0/0)" in line                 # the same, typed as a CIDR
 
 
 @pytest.mark.parametrize("values,rows", [

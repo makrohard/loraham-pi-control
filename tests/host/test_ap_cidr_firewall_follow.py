@@ -3,24 +3,33 @@ through firewall_configure, so the rendered firewall apply script carries the ne
 kept and the script keeps it. No privileged command runs: the scripts are rendered, never executed."""
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
+from unittest.mock import create_autospec
 
 import pytest
 
 import settings_fixture
 from lhpc.core import config as cfgmod
+from lhpc.core import runtime_fs
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
 
 
 def _svc(tmp_path, authorized=True):
     (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
     (tmp_path / "state").mkdir(exist_ok=True)
-    svc = ControllerService(system=FakeSystem(files={"/proc/uptime": "100.0 200.0\n"}).system,
+    no_wifi_on = {("nmcli", *ControllerService._NM_ACTIVE): CommandResult(0, "", ""),
+                  ("nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"):
+                      CommandResult(0, "U1:lhpc-ap:802-11-wireless:yes:0\n", ""),
+                  ("nmcli", "-g", "connection.interface-name,ipv4.method,ipv4.addresses", "connection", "show", ControllerService.AP_PROFILE):
+                      CommandResult(0, "wlan0\nshared\n10.42.0.1/24\n", "")}
+    svc = ControllerService(system=FakeSystem(files={"/proc/uptime": "100.0 200.0\n"}, commands=no_wifi_on).system,
                             paths=Paths(runtime_root=tmp_path))
-    svc.network_supported = lambda: authorized               # the network gate (G1-C10): an AP box, the operator
+    svc._ap_profile = lambda: svc.AP_PROFILE if authorized else ""      # the network gate: an AP box, the operator
     svc._network_authorized = lambda: authorized             # authorized for NetworkManager, unless the case says not
     return svc
 
@@ -154,7 +163,8 @@ def test_a_read_that_fails_once_never_parts_the_two_subnets(tmp_path, monkeypatc
     assert cfg.network.ap_cidr == cfg.firewall.ap_cidr == ("10.43.0.0/24" if res.ok else "10.42.0.0/24"), res.summary
 
 
-def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fault", [cfgmod.ConfigError, OSError], ids=["busy", "disk"])
+def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypatch, fault):
     svc = _svc(tmp_path)
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
     svc._invalidate_config()
@@ -166,7 +176,7 @@ def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypa
     def set_network(paths, *, ap_cidr):
         calls.append(ap_cidr)
         if len(calls) > 1:                                  # the rollback write fails
-            raise cfgmod.ConfigError("local.toml is busy")
+            raise fault("local.toml is busy")
         return real(paths, ap_cidr=ap_cidr)
     monkeypatch.setattr(cfgmod, "set_network", set_network)
     res = svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM)
@@ -175,3 +185,15 @@ def test_a_rollback_that_fails_says_so_and_names_the_way_back(tmp_path, monkeypa
                            "back (local.toml is busy): network.ap_cidr is 10.43.0.0/24, the firewall's AP subnet may "
                            "differ")
     assert res.next_commands == ["lhpc network --ap-cidr 10.42.0.0/24 --confirm-phrase change-ap-subnet"]
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EROFS], ids=["full", "read-only"])
+@pytest.mark.parametrize("stored, wanted", [("10.42.0.0/24", "10.43.0.0/24"), ("not a subnet", "default")], ids=["a new range", "a bad stored one"])
+def test_a_range_that_the_disk_refuses_says_why_and_changes_nothing(tmp_path, monkeypatch, stored, wanted, code):
+    svc = _svc(tmp_path)
+    local = tmp_path / "config" / "local.toml"
+    local.write_text(f'[network]\nap_cidr = "{stored}"\n')
+    before = local.read_bytes()
+    monkeypatch.setattr(runtime_fs, "atomic_write_bytes", create_autospec(runtime_fs.atomic_write_bytes, side_effect=OSError(code, os.strerror(code))))
+    res = svc.network_set_ap_cidr(wanted, svc.AP_CIDR_CONFIRM)
+    assert not res.ok and os.strerror(code) in res.summary and local.read_bytes() == before
