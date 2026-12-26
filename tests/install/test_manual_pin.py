@@ -53,12 +53,12 @@ def box(tmp_path, git, make_repo):
     (tmp_path / "rt" / "config").mkdir(parents=True)
 
     class Runner(RealCommandRunner):
-        def run(self, argv, timeout, cwd=None, env=None, stdin_text=None):
+        def run(self, argv, timeout, cwd=None, env=None):
             if "fetch" in argv:
                 b.asked.append(argv[-2:])
                 with config.config_lock(b.paths, timeout=0):      # raises when the save holds it: a lookup never does
                     b.meanwhile()
-            return super().run(argv, timeout, cwd=cwd, stdin_text=stdin_text, env={
+            return super().run(argv, timeout, cwd=cwd, env={
                 **(env or {}), "GIT_CONFIG_GLOBAL": str(cfg), "GIT_CONFIG_SYSTEM": "/dev/null"})
 
     class Box:
