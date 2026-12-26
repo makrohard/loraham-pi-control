@@ -129,7 +129,9 @@ def test_unit_is_user_service_not_system():
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "10.0.0.5", "::", "192.168.1.10"])
-def test_run_server_refuses_non_loopback(host, capsys):
+def test_run_server_refuses_non_loopback(host, capsys, monkeypatch):
+    from lhpc.adapters.web import app
+    monkeypatch.setattr(app, "create_app", lambda *a, **kw: pytest.fail("a console would have been started"))
     rc = run_server(host=host, port=8770)       # must NOT bind; returns 1
     assert rc == 1
     out = capsys.readouterr().out
