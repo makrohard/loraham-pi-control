@@ -148,38 +148,6 @@ def test_a_lost_terminal_ends_a_command_as_ctrl_c_does(monkeypatch, before, rc):
         signal.signal(signal.SIGHUP, was)
 
 
-@pytest.mark.wallclock("a real child waits for the signal of its closed terminal")
-def test_a_lost_terminal_asks_an_apply_run_to_cancel_and_lets_it_report(tmp_path):
-    # An apply run handles Ctrl-C itself: it stops at the next safe point and then writes how it ended.
-    child = """if True:
-        import fcntl, signal, sys, termios, time
-        from lhpc.adapters.cli import main
-        from lhpc.core.abortflag import AbortFlag
-        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
-        main._hang_up_as_ctrl_c()
-        abort = AbortFlag()
-        signal.signal(signal.SIGINT, abort.request)
-        print("ready", flush=True)
-        while not abort.requested():
-            time.sleep(0.01)
-        print("stopping", flush=True)
-        print("stopping", file=sys.stderr, flush=True)
-        open(sys.argv[1], "w").write("cancelled")
-    """
-    end = tmp_path / "end"
-    terminal, tty = os.openpty()
-    run = subprocess.Popen([sys.executable, "-c", child, str(end)], stdin=tty, stdout=tty, stderr=tty,
-                           start_new_session=True)
-    os.close(tty)
-    try:
-        assert b"ready" in os.read(terminal, 100)
-        os.close(terminal)                                  # the SSH server closes the session's terminal
-        assert run.wait(timeout=30) == 0 and end.read_text() == "cancelled"
-    finally:
-        run.kill()
-        run.wait()
-
-
 def _in_a_terminal_that_is_lost(child, *args):
     """The exit code of `child`, run as the leader of a real terminal's session with the command line's hang-up handler
     set; the terminal is closed at its word "ready"."""
@@ -204,6 +172,25 @@ def _in_a_terminal_that_is_lost(child, *args):
     finally:
         run.kill()
         run.wait()
+
+
+@pytest.mark.wallclock("a real child waits for the signal of its closed terminal")
+def test_a_lost_terminal_asks_an_apply_run_to_cancel_and_lets_it_report(tmp_path):
+    # An apply run handles Ctrl-C itself: it stops at the next safe point and then writes how it ended.
+    child = """
+        import time
+        from lhpc.core.abortflag import AbortFlag
+        abort = AbortFlag()
+        signal.signal(signal.SIGINT, abort.request)
+        print("ready", flush=True)
+        while not abort.requested():
+            time.sleep(0.01)
+        print("stopping", flush=True)
+        print("stopping", file=sys.stderr, flush=True)
+        open(sys.argv[1], "w").write("cancelled")
+    """
+    end = tmp_path / "end"
+    assert _in_a_terminal_that_is_lost(child, str(end)) == 0 and end.read_text() == "cancelled"
 
 
 @pytest.mark.parametrize("ctrl_c, step, ends", [(False, 3, 3), (True, 0, 130)], ids=["failed step", "after Ctrl-C"])

@@ -496,7 +496,8 @@ def test_install_says_the_console_runs_only_when_it_answered(tmp_path, short_tmp
         # The restart is advised for its one case; the two commands come after it, for a console that is still not there.
         restart, _, still = end.partition("did NOT start")[2].partition("still does not start")
         assert "If system packages were installed" in restart and "restart this machine once" in restart, end
-        assert "systemctl --user status lhpc-web" in still and "logs/lhpc-web.log" in still, end
+        assert [line.strip() for line in still.splitlines() if line.startswith("    ")][:2] == [
+            "systemctl --user status lhpc-web", f"tail {home}/loraham-pi-control/logs/lhpc-web.log"], end
         assert nginx or HOST_NGINX or "sudo apt install -y nginx" in end.partition("TO FINISH SETUP")[2], end
     elif console == "no-service":
         assert "NOT running (no service enabled)" in end and "did NOT start" not in end, end
