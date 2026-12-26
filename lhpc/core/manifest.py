@@ -897,8 +897,8 @@ def _check_backend_keys(cid: str, c: Component) -> None:
     if any(name != "backend" for name in spi_default):
         raise ManifestError(f"component {cid!r}: spi_radio_default is a key of the `backend` param only")
     for p in c.run_params:
-        if p.spi_chips and (p.name != "backend" or "spi" not in p.choices or set(p.spi_chips) - set(CHIPS)):
-            raise ManifestError(f"component {cid!r}: spi_chips is a key of a `backend` param with the choice `spi`, "
+        if p.spi_chips and (p.name != "backend" or p.kind != "enum" or "spi" not in p.choices or set(p.spi_chips) - set(CHIPS)):
+            raise ManifestError(f"component {cid!r}: spi_chips is a key of a `backend` enum param with the choice `spi`, "
                                 f"each one of {', '.join(CHIPS)}")
     if any(q.needs_if and (q.needs_if not in TRANSPORTS or not q.backend) for q in c.requires):
         raise ManifestError(f"component {cid!r}: needs_if is one of {TRANSPORTS}, on a requirement with a `backend` key")

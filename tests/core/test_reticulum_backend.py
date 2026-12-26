@@ -298,8 +298,9 @@ def _cf(**param):
      "a key of the `backend` param only"),
     ({"param": [{**_BE, "choices": ["spi"], "spi_chips": ["sx1262", "sx9999"]}]}, "spi_chips is a key of"),
     ({"param": [{**_BE, "spi_chips": ["sx1262"]}]}, "with the choice `spi`"),
+    ({"param": [{**_BE, "kind": "str", "choices": ["spi"], "spi_chips": ["sx1262"]}]}, "`backend` enum param"),
     ({"param": [_BE, {"name": "other", "kind": "enum", "choices": ["spi"], "spi_chips": ["sx1262"]}]},
-     "spi_chips is a key of a `backend` param"),
+     "spi_chips is a key of a `backend` enum param"),
 ])
 def test_a_backend_key_is_checked_at_load(extra, match):
     with pytest.raises(manifest.ManifestError, match=match):
