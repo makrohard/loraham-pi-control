@@ -1544,31 +1544,30 @@ class WebserverOpsMixin:
         every stack proxy disabled) and prove that nothing is exposed any more: validate that config, save and promote
         it, reload a running nginx. It succeeds only when the live listeners then show no remote one; else it says that
         this is not proven. It deletes no key, certificate, CRL or export."""
-        # What nginx may serve now: the saved ports, those of the last Apply and, when its record is lost, those held.
-        config, applied = self.config(), _ws.read_applied(self._paths)
-        console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
-        disabled = [sid for sid, swc in config.stackweb.items() if swc.enabled]
-        old_ports = {config.stackweb[sid].port: sid for sid in disabled}
-        old_ports |= {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}      # nginx may still serve these
-        console_ports = sorted(_ws.held_ports(self._system, self._paths) - {*console_ports, *old_ports}) + console_ports
-        port, kept = _ws.reset_port(self._system, self._paths, console_ports, self._owner_map)
-        # Before the save: nginx refuses https on a box without a certificate, and the settings in use would be lost.
-        # Without nginx nothing is served, and the defaults are saved all the same.
-        defaults = {"bind": "127.0.0.1", "port": port, "scheme": "https", "access_mode": "local-open-remote-auth",
-                    "remote_exposed": False, "allowed_cidrs": ()}
-        ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, _dc.replace(config.webserver, **defaults), ())
-        if not ok and _ws.nginx_installed(self._system):
-            st = _pki.pki_status(self._paths)
-            way_out = "" if st["server_cert"].get("present") else "tls-renew" if st["server_ca"].get("present") else "init"
-            return ActionResult(False, "nothing was reset: loopback config invalid — remote access not proven off "
-                                f"({msg}){kept}" + (f"; run `lhpc webserver {way_out}`" if way_out else ""))
-        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
-        # removes the block; mode and CIDRs stay for a later enable.
         try:
-            # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused.
-            with _config.config_lock(self._paths):              # a page switched on since the look above goes off too
+            with _config.config_lock(self._paths):              # another save waits: what is looked at here is what goes off
                 self._invalidate_config()
-                disabled = [sid for sid, swc in self.config().stackweb.items() if swc.enabled]
+                # What nginx may serve now: the saved ports, those of the last Apply and, when its record is lost, those held.
+                config, applied = self.config(), _ws.read_applied(self._paths)
+                console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
+                disabled = [sid for sid, swc in config.stackweb.items() if swc.enabled]
+                old_ports = {config.stackweb[sid].port: sid for sid in disabled}
+                old_ports |= {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}      # nginx may still serve these
+                console_ports = sorted(_ws.held_ports(self._system, self._paths) - {*console_ports, *old_ports}) + console_ports
+                port, kept = _ws.reset_port(self._system, self._paths, console_ports, self._owner_map)
+                # Before the save: nginx refuses https on a box without a certificate, and the settings in use would be lost.
+                # Without nginx nothing is served, and the defaults are saved all the same.
+                defaults = {"bind": "127.0.0.1", "port": port, "scheme": "https", "access_mode": "local-open-remote-auth",
+                            "remote_exposed": False, "allowed_cidrs": ()}
+                ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, _dc.replace(config.webserver, **defaults), ())
+                if not ok and _ws.nginx_installed(self._system):
+                    st = _pki.pki_status(self._paths)
+                    way_out = "" if st["server_cert"].get("present") else "tls-renew" if st["server_ca"].get("present") else "init"
+                    return ActionResult(False, "nothing was reset: loopback config invalid — remote access not proven off "
+                                        f"({msg}){kept}" + (f"; run `lhpc webserver {way_out}`" if way_out else ""))
+                # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
+                # removes the block; mode and CIDRs stay for a later enable. The scheme goes into the same save as the
+                # access mode: a saved http with a certificate mode is refused.
                 _config.save_webserver_config(self._paths, **defaults, pages={sid: {"port": 0} for sid in disabled}, hold_lock=False)
         except (PathContainmentError, OSError) as exc:      # nginx has none of it
             self._invalidate_config()

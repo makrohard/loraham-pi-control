@@ -9,6 +9,7 @@ Three properties carry the whole feature:
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 
@@ -1638,17 +1639,27 @@ def test_reset_proves_cessation_when_the_restart_removes_the_console_and_a_stack
 
 
 @pytest.mark.parametrize("mode", ["lan", "local"])
-def test_reset_also_switches_off_a_page_that_was_switched_on_while_nginx_checked(tmp_path, monkeypatch, mode):
-    svc = _reset_svc(tmp_path)
-    others, real = [ControllerService(system=svc._system, paths=svc._paths)], webserver.stage_and_validate
+def test_reset_switches_off_a_page_that_was_switched_on_right_before_it_and_looks_at_its_port(tmp_path, monkeypatch, mode):
+    # Another request saves the page after the click and before the reset has the settings' lock. The reload does not take
+    # the page's listener away: one on the network is named, and the end of remote access is not claimed.
+    lan = mode == "lan"
+    svc = _reset_svc(tmp_path, [{"family": "ipv4", "ip": "0.0.0.0" if lan else "127.0.0.1", "port": 8444, "inode": 7}])
+    cfgmod.save_webserver_config(svc._paths, port=8443)
+    assert not svc.config().stackweb                                    # what is cached must not decide: the file keeps its time stamp
+    toml = tmp_path / "config" / "local.toml"
+    others, real = [ControllerService(system=svc._system, paths=svc._paths)], cfgmod.config_lock
 
-    def check(*a):
-        if others:                                                      # before the save, not at the look after it
+    def lock(*a, **k):
+        if others:
+            then = toml.stat()
             assert others.pop().stack_web_configure("meshcom@r1", mode=mode, port=8444, cidrs=["192.168.0.0/24"], confirm=True).ok
-        return real(*a)
-    monkeypatch.setattr(webserver, "stage_and_validate", check)
+            os.utime(toml, ns=(then.st_atime_ns, then.st_mtime_ns))
+        return real(*a, **k)
+    monkeypatch.setattr(cfgmod, "config_lock", lock)
     res = svc.webserver_reset_defaults()
-    assert res.ok and "  disabled stack web-UI proxy: meshcom@r1" in res.details, (res.summary, res.details)
+    assert "  disabled stack web-UI proxy: meshcom@r1" in res.details, (res.summary, res.details)
+    assert (res.ok, res.data["effective"]["remote_cessation_proven"]) == (not lan, not lan), (res.summary, res.details)
+    assert any("meshcom@r1 (port 8444)" in d for d in res.details) == lan
     page = load_config(svc._paths).stackweb["meshcom@r1"]
     assert (page.enabled, page.port, page.mode) == (False, 0, mode)
 
