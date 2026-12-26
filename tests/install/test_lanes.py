@@ -3641,6 +3641,24 @@ def test_the_lane_of_the_part_beside_the_binary_is_recorded_also_at_the_same_com
         assert box.cli(command, *target, "--yes") == 0 and box.now()[2] == (box.c[then[0]], then[1])
 
 
+@pytest.mark.parametrize("command, retry", [
+    ("install s --source manual", "lhpc install s --source manual --yes"), ("update s --source manual", "lhpc install s --source manual --yes"),
+    ("update s", "lhpc update s --yes"), ("install s --source binary", "lhpc install s --source binary --yes")])
+def test_a_binary_install_that_is_blocked_names_a_retry_on_the_same_lane(bin_box, capsys, monkeypatch, command, retry):
+    from lhpc.core import reslock
+    box = bin_box
+    box.on_binary()
+    box.pins(br=1)
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0
+    box.pins(br=2)
+
+    def busy(self, *a, **k):
+        raise reslock.ResourceBusy("config", {"operation": "save", "target": "s", "pid": 1})
+    monkeypatch.setattr(ControllerService, "_config_stable", busy)
+    rc, out = _run(box, capsys, *command.split(), "--yes")
+    assert rc != 0 and out.split("Next:")[-1].split() == retry.split(), out
+
+
 @pytest.mark.parametrize("target, pins, want", [
     ("app", {"br": 1}, (True, None, (1, "manual"))), ("app", {"app": 1}, (False, (1, "manual"), (0, "manual"))),
     ("br", {"app": 1, "br": 2}, (True, None, (2, "manual"))), ("br", {"br": 1}, (True, None, (1, "manual")))],

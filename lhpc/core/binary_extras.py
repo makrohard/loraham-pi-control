@@ -108,8 +108,9 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, besi
     Then, outside auto-install (not `locked`: its rows build them), each extra this run adopted or moved, or not
     built, is built here, as `lhpc build <id> --yes` builds it; a dry run names it, and each counts as a change. A
     failed build keeps the binary and the checkout installed and names that build as the retry."""
-    if not res.ok:
-        return res
+    if not res.ok:                      # the retry stays on the lane asked for, else the parts beside the binary leave their pins
+        return res if beside.lane == "binary" else dataclasses.replace(res, next_commands=[
+            command(stack_id, beside.lane) if c == f"lhpc install {stack_id} --source binary --yes" else c for c in res.next_commands])
     lines = []
     if beside.lane != "binary":                                      # else exactly the binary install's own result
         lines += [f"  no part in the binary has a pin: on Manual '{stack_id}' uses its ready-made binary"] * (beside.lane == "manual")
