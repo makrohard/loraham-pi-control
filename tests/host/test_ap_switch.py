@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import threading
+import time
 import types
 
 import htmlq
@@ -258,7 +259,7 @@ def pc(tmp_path, monkeypatch):
                              "/sys/class/net/enp3s0/device": "", "/sys/class/net/enp3s0/carrier": "1", "/sys/class/net/wg0/type": "65534\n"})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     svc._system.fs.dirs["/sys/class/net"] = [CARD, "enp3s0", "wg0"]
-    nm, spawned, now = _Pc(), [], [1000.0]
+    nm, spawned, now = _Pc(), [], [time.monotonic()]  # wallclock: read once, no wait; the helper's deadline comes from the real clock
     svc._system.runner.run = nm.run
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "absent")
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
