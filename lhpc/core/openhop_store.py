@@ -388,14 +388,14 @@ def login_ticket(paths, rid: str) -> str:
     return f"{signed}.{mac}"
 
 
-def login_address(svc, page_id: str, host: str) -> str:
-    """The address at `host` that opens an openHop dashboard logged in (`login_ticket`), or "" when the page is no
-    openHop dashboard or is not proxied now (the link: _stackweb.html). The ticket stands behind the `#`: no server gets
-    that part."""
+def login_address(svc, page_id: str, host: str) -> tuple[str, str]:
+    """(the address at `host` that opens an openHop dashboard logged in, its `login_ticket`), the address "" when the page
+    is no openHop dashboard or is not proxied now (the link: _stackweb.html). The ticket goes behind the `#`: no server
+    gets that part."""
     view = svc.stack_web_view(page_id)
     if not view or view["component_id"] != NODE_ID or view["posture"]["run"] != "proxied":
-        return ""
-    return f"{view['posture']['scheme']}://{host}:{view['live_port']}/lhpc/login#{login_ticket(svc._paths, view['rid'])}"
+        return "", ""
+    return f"{view['posture']['scheme']}://{host}:{view['live_port']}/lhpc/login", login_ticket(svc._paths, view["rid"])
 
 
 def start_warnings(svc, target: str, inst) -> list:

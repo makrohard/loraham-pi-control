@@ -111,7 +111,8 @@ opens openHop as its `admin`, without the password: whoever can open the LHPC co
 
 The link carries a ticket that works once and for 30 seconds. openHop's process checks it and issues its normal login. The
 ticket stands behind the `#` of the address, which a browser does not send to a server. With a ticket that is used or too
-old the login page appears, unless this browser is logged in already.
+old the login page appears, unless this browser is logged in already. When the login-signing secret is missing or
+unreadable, the console says so instead of opening openHop.
 
 ## Position (GPS)
 

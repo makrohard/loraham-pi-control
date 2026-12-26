@@ -235,3 +235,8 @@ def test_the_console_opens_the_proxied_dashboard_logged_in(tmp_path, web):
     assert client.get("/stacks/openhop-login/meshcore@r2").status_code == 404
     assert client.get("/stacks/openhop-login/nope").status_code == 404
     assert sorted(links()) == [*plain, ("Open it logged in", url)]
+    secret = mi.secret_path(svc._paths, mi.REPEATER_JWT_FILENAME, "r2")
+    for broken in (lambda: secret.write_text("short"), secret.unlink):     # unusable, then missing: said, not sent to a login that fails
+        broken()
+        r = client.get(url)
+        assert (r.status_code, r.headers.get("Location")) == (503, None) and "signing secret" in r.get_data(as_text=True)

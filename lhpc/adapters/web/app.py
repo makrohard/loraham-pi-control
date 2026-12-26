@@ -2510,10 +2510,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.get("/stacks/openhop-login/<page_id>")
     def openhop_login(page_id: str):
         """Opens an openHop dashboard logged in; 404 for any other page and while it is not proxied."""
-        address = _openhop_store.login_address(service, page_id, _url_host(request.host or ""))
+        address, ticket = _openhop_store.login_address(service, page_id, _url_host(request.host or ""))
         if not address:
             abort(404)
-        return redirect(address, 303)
+        if not ticket:
+            return render_template("error.html", code=503, message="No automatic login: the login-signing secret of this "
+                                   "openHop is missing or unreadable. Restart MeshCore, or log in with the password."), 503
+        return redirect(f"{address}#{ticket}", 303)
 
     @app.get("/stacks/<stack_id>")
     def stack_detail(stack_id: str):
