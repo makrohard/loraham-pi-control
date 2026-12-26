@@ -339,7 +339,8 @@ done
 # The watchers + helper are now PROVEN stopped -> safe to clear any pending/in-flight requests
 # (self-update AND the nginx-restart escape hatch — explicit, never assumed covered by a dir wipe).
 rm -f "${TARGET_DIR}/state/selfupdate.request" "${TARGET_DIR}/state/selfupdate.inflight" \
-      "${TARGET_DIR}/state/nginx-restart.request" "${TARGET_DIR}/state/nginx-restart.inflight" 2>/dev/null || true
+      "${TARGET_DIR}/state/nginx-restart.request" "${TARGET_DIR}/state/nginx-restart.inflight" \
+      "${TARGET_DIR}/state/nginx-restart.times" 2>/dev/null || true
 # PASS 2 — TRANSACTIONAL unit removal. STAGE each canonical unit ASIDE (a rename, NOT a delete), then
 # daemon-reload. If reload FAILS (or systemctl is gone), RESTORE the staged units so systemd still sees
 # the still-installed units, and abort — retaining ALL controller code, state and the guard. A retry
@@ -388,6 +389,25 @@ if [ "$UNITS_REMOVED" -eq 1 ]; then
 		die "systemctl --user daemon-reload FAILED AND one or more units could NOT be restored — retaining ALL controller code, state and the guard. Re-run to recover from the staged unit files."
 	fi
 	for _f in ${STAGED[@]+"${STAGED[@]}"}; do rm -f "${_f}.uninstall-staged" 2>/dev/null || true; done   # reload OK -> finalize
+fi
+
+# --------------------------------------------------------------------------- the panel's access point
+# NetworkManager starts it by itself. Without LHPC nothing would keep its firewall rules or switch it off, so it stays
+# stored but no longer starts. Only for the deployment whose units ran here; the headless image's own lhpc-ap is kept.
+_ap_starts=no; _rc=0
+if [ "$UNITS_REMOVED" -eq 1 ] && command -v nmcli >/dev/null 2>&1; then
+	_ap_starts="$(nmcli -g connection.autoconnect connection show lhpc-hotspot 2>/dev/null)" || _rc=$?
+fi
+if [ "$_rc" -ne 0 ] && [ "$_rc" -ne 10 ]; then          # 10: there is none
+	step "Access point"
+	note "NetworkManager does not answer. An access point lhpc-hotspot, if there is one, may still start by itself. Switch that off: nmcli connection modify lhpc-hotspot connection.autoconnect no"
+elif [ "$_ap_starts" = yes ]; then
+	step "Access point"
+	if nmcli connection modify lhpc-hotspot connection.autoconnect no >/dev/null 2>&1; then
+		note "the access point lhpc-hotspot no longer starts by itself; one that runs stays on until the next restart"
+	else
+		note "the access point lhpc-hotspot still starts by itself. Switch that off: nmcli connection modify lhpc-hotspot connection.autoconnect no"
+	fi
 fi
 
 # --------------------------------------------------------------------------- PATH symlink

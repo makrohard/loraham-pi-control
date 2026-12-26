@@ -14,11 +14,12 @@ import json
 import os
 import stat
 
+from . import ap_network, firewall_auto
 from . import exposure_hints as _hints
 from . import firewall as _fw
-from . import firewall_auto
 from . import listeners as _listener_inv
 from . import open_ports as _op
+from .commands import CommandError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
@@ -1202,13 +1203,13 @@ class FirewallOpsMixin:
     def firewall_configure(self, *, mode=None, enabled=None, allow_endpoints=None, open_ports=None,
                            ap_enabled=None, ap_interface=None, ap_cidr=None,
                            recommended=False, confirm_close_ssh=False) -> ActionResult:
-        """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended`
-        applies the safe preset: switched on, secure-default, no direct-access exceptions, AP off — the
-        one-click 'Use recommended settings' (it keeps only the switched-on SSH rows). `open_ports` REPLACES
-        the rows; limiting or closing SSH needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
+        """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended` = the preset: switched on,
+        secure-default, no direct access, only the switched-on SSH rows, AP rules only with an access point. `open_ports`
+        REPLACES the rows; limiting or closing SSH needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
         from . import config as _cfg
         if recommended:
-            mode, enabled, allow_endpoints, ap_enabled = "secure-default", True, [], False
+            mode, enabled, allow_endpoints = "secure-default", True, []
+            ap_enabled, ap_interface, ap_cidr = ap_network.recommended_rules(self)
         # FAIL CLOSED BEFORE saving: a checked AP without an explicit interface AND CIDR is
         # REJECTED (never silently downgraded to disabled). Validate inputs before any write.
         if ap_enabled and (not (ap_interface or "").strip() or not (ap_cidr or "").strip()):
@@ -1229,12 +1230,8 @@ class FirewallOpsMixin:
                     before = _op.rows_of(cur, self._system.etc_root)
                     rows = (_op.recommended_rows(before) if recommended else
                             _op.check(open_ports) if open_ports is not None else before)
-                    if ap_cidr is None:
-                        p_cidr = cur.ap_cidr
-                    elif str(ap_cidr).strip():
-                        p_cidr = validators.cidr(ap_cidr, field="firewall.ap_cidr")
-                    else:
-                        p_cidr = ""
+                    p_cidr = (cur.ap_cidr if ap_cidr is None else
+                              validators.cidr(ap_cidr, field="firewall.ap_cidr") if str(ap_cidr).strip() else "")
                 except (validators.ValidationError, _op.OpenPortError) as exc:
                     return ActionResult(False, f"firewall settings invalid (not saved): {exc}")
                 prospective = FirewallConfig(
@@ -1248,11 +1245,12 @@ class FirewallOpsMixin:
                     ap_interface=(str(ap_interface).strip() if ap_interface is not None
                                   else cur.ap_interface),
                     ap_cidr=p_cidr)
-                cand = self.firewall_candidate(fwcfg=prospective)
-                errs = _fw.validate_candidate(cand)
+                try:
+                    errs = _fw.validate_candidate(cand := self.firewall_candidate(fwcfg=prospective))
+                except CommandError as exc:             # a stack port no save takes, from a file changed by hand
+                    errs = [str(exc)]
                 if errs:
-                    return ActionResult(False, "firewall settings invalid (not saved): "
-                                        + "; ".join(errs[:5]))
+                    return ActionResult(False, "firewall settings invalid (not saved): " + "; ".join(errs[:5]))
                 if warn := _op.guard(confirm_close_ssh, cur, prospective, self._system.etc_root):
                     return ActionResult(False, warn)               # warn + confirm, BEFORE any write
                 try:
@@ -1582,10 +1580,10 @@ def _cidr_is_loopback(cidr):
 
 def _norm_cidrs(cidrs, family=None):
     """Normalize to CANONICAL CIDR strings (ALWAYS with a prefix — a bare address like
-    `127.0.0.1` becomes `127.0.0.1/32`, which the renderer requires). Whole-internet prefixes are dropped (no narrowing). When `family`
-    is ipv4/ipv6, CIDRs of the other family are dropped so a scope can never open the wrong
-    family via its allow-list."""
-    out = []
+    `127.0.0.1` becomes `127.0.0.1/32`, which the renderer requires). A whole-internet prefix means no narrowing for
+    its family: it and every other CIDR of that family are dropped. When `family` is ipv4/ipv6, CIDRs of the other
+    family are dropped so a scope can never open the wrong family via its allow-list."""
+    out, everyone = [], set()
     for c in cidrs or ():
         raw = str(c).strip()
         if not raw:
@@ -1594,13 +1592,12 @@ def _norm_cidrs(cidrs, family=None):
             net = ipaddress.ip_network(raw, strict=False)   # accepts a bare host as /32 or /128
         except ValueError:
             continue
-        if int(net.prefixlen) == 0:                       # 0.0.0.0/0 or ::/0 -> no narrowing
-            continue
         fam = "ipv4" if net.version == 4 else "ipv6"
-        if family in ("ipv4", "ipv6") and fam != family:
-            continue
-        out.append(net.with_prefixlen)
-    return sorted(set(out))
+        if int(net.prefixlen) == 0:                       # 0.0.0.0/0 or ::/0 -> no narrowing for its family
+            everyone.add(fam)
+        elif family not in ("ipv4", "ipv6") or fam == family:
+            out.append((fam, net.with_prefixlen))
+    return sorted({c for fam, c in out if fam not in everyone})
 
 
 def _safe_id(text):

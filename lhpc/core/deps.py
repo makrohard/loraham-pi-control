@@ -300,7 +300,7 @@ def power_rule_install_cmd(user: str) -> str:
 
 # --- network controls (console Wi-Fi client mode with AP fallback) ---------------------------
 # The Network panel joins the box to an existing WLAN via NetworkManager and, when a join is
-# undone ("Back to AP mode"), re-activates the box's OWN AP so there is always a way home.
+# undone ("Start it now"), re-activates the box's OWN AP so there is always a way home.
 # Unprivileged nmcli can scan and list, but joining/saving profiles need `network-control` +
 # `settings.modify.system`, AND re-activating the AP — an `ipv4.method=shared` connection —
 # additionally needs `wifi.share.open`/`wifi.share.protected`. Without the share actions NM
@@ -1081,9 +1081,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#                        the rule file is " + POWER_RULE_PATH + ")",
         "#     --no-network-controls  do NOT install the polkit rule that lets the operator join",
         "#                        Wi-Fi networks from the console's Network panel (installed by",
-        "#                        default; the rule file is " + NETWORK_RULE_PATH + "; the panel",
-        "#                        itself appears only on AP-managed boxes — desktop images pass",
-        "#                        this flag).",
+        "#                        default; the rule file is " + NETWORK_RULE_PATH + ").",
         "#     --no-clock-controls  do NOT install the polkit rule and the unit that let the operator",
         "#                        switch NTP/GPS, set the clock and save it for fake-hwclock on the",
         "#                        console's Time page (installed by default; files " + CLOCK_RULE_PATH + ",",
@@ -1945,7 +1943,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t\t\t_revert="sudo rm -f $WIFI_PSAVE_CONF"',
         "\t\telse",
         '\t\t\t[ -n "${_wtmp:-}" ] && rm -f -- "$_wtmp"',
-        '\t\t\techo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF - power-save NOT persisted." >&2',
+        '\t\t\techo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF." >&2',
         "\t\tfi",
         "\tfi",
         '\t# Live apply (best-effort), reported SEPARATELY. "live" is claimed ONLY when a live operation',
@@ -1964,8 +1962,10 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\tif command -v iw >/dev/null 2>&1; then',
         '\t\tiw dev "$WIFI_DEV" set power_save off >/dev/null 2>&1 && _live_ok=1',
         "\tfi",
-        '\tif [ "$_live_ok" = 1 ]; then',
+        '\tif [ "$_live_ok" = 1 ] && [ "$_persisted" = 1 ]; then',
         '\t\techo "[bootstrap-deps]   Wi-Fi power-save disabled now (live)."',
+        '\telif [ "$_live_ok" = 1 ]; then',
+        '\t\techo "[bootstrap-deps]   Wi-Fi power-save disabled now (live) but NOT persisted - it may be on again after the next reboot (fix $WIFI_PSAVE_CONF, then re-run)." >&2',
         '\telif [ "$_persisted" = 1 ]; then',
         '\t\techo "[bootstrap-deps]   Wi-Fi power-save NOT applied live - takes effect after the next reboot."',
         "\telse",
@@ -2035,9 +2035,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "")
 
     # Network controls: the polkit rule that authorizes $OP for the console's Network panel
-    # (join Wi-Fi via NetworkManager). Same delivery as the power rule; the PANEL itself
-    # additionally gates on the lhpc-ap profile existing, so a box without the managed AP
-    # (desktop) never shows the feature even when the rule is present.
+    # (join Wi-Fi via NetworkManager, switch the access point on). Same delivery as the power rule;
+    # with the rule nothing changes by itself on a box without the `lhpc-ap` profile.
     out("# --- network controls: polkit rule for the console's Wi-Fi Network panel (opt-out) --------",
         'if [ -n "$NO_NETWORK" ]; then',
         '\techo "[bootstrap-deps] network controls: skipped (--no-network-controls)."',

@@ -43,7 +43,7 @@ from .config import (
 )
 from .model import UP_STATES, web_pages
 from .paths import PathContainmentError
-from .reslock import ResourceBusy
+from .reslock import LockOpenError, ResourceBusy
 from .service_base import ActionResult
 from .service_system import clock_refusal, clock_verified
 from .snapshot_memo import invalidates_snapshot
@@ -63,6 +63,16 @@ PAGE_KINDS = ("graywolf", "meshcom", "meshcore", "meshtastic", "reticulum", "mes
 
 CERT_UNREADABLE = "installed certificate unreadable; not replaced"
 KEY_UNREADABLE = "server key unreadable; not replaced (the way out: lhpc webserver tls-renew)"
+
+_SAVE_ERRORS = (ValidationError, _config.ConfigError, PathContainmentError, OSError)
+
+
+def _not_saved(what: str, exc: Exception) -> ActionResult:
+    """The answer to a save that raised one of `_SAVE_ERRORS`: wrong settings, or settings that cannot be written now
+    (a busy lock, a full or read-only disk)."""
+    if isinstance(exc, (_config.ConfigLockBusy, PathContainmentError, OSError)):
+        return ActionResult(False, f"{what} not saved — {exc}")
+    return ActionResult(False, f"invalid {what}: {exc}")
 
 
 def _san_names(dns, ips) -> tuple:
@@ -191,29 +201,22 @@ class WebserverOpsMixin:
         return _ws.verify(self._system, self._paths, cfg, proxies, probe_console=probe_console,
                           bypassable=self._upstream_bypassable, console_serving=console_serving)
 
-    def _record_applied(self, policy) -> None:
+    def _record_applied(self, before, conf: str, policy) -> None:
         """Store the policy as the one nginx runs. Call it only once the config is promoted, nginx reloaded or
-        (re)started, and the listeners match. A record that cannot be written does not fail the apply."""
-        try:
-            _ws.record_applied(self._paths, policy)
-        except Exception:
-            pass
+        (re)started, and the listeners match. A record that cannot be written does not fail the apply.
 
-    def _record_if_still_saved(self, before, policy) -> None:
-        """`_record_applied` for a restart that ran after the answer. A record that is not `before` any more is a newer
-        Apply's and stays, whatever is saved. When other settings were saved meanwhile, nginx may run either: `before`
-        goes."""
-        if _ws.read_applied(self._paths) != before:
-            return
+        nginx's config file must still be `conf`, the one this Apply made. When another Apply replaced it meanwhile, or
+        it cannot be read, `before`, the record from before this Apply, goes, and one that is newer stays."""
         try:
-            self._invalidate_config()
-            config = self.config()
-            if self._ws_policy(self._stack_web_proxies(config), config) == policy:
-                return self._record_applied(policy)
-        except Exception:
-            pass
-        try:
-            _ws.drop_applied(self._paths)
+            with _ws.live_lock(self._paths):
+                try:
+                    ours = _ws.live_config(self._paths) == conf
+                except (OSError, ValueError, PathContainmentError):
+                    ours = False
+                if ours:
+                    _ws.record_applied(self._paths, policy)
+                elif _ws.read_applied(self._paths) == before:
+                    _ws.drop_applied(self._paths)
         except Exception:
             pass
 
@@ -221,6 +224,7 @@ class WebserverOpsMixin:
     # The gate defers an Apply that the operator already confirmed, and a loopback-only start of nginx leaves one too
     # (`_ws_reopens`). The marker records it, so that the watchdog can run it once the firewall covers what nginx binds.
     # It goes as soon as the gate lets an apply run, whatever comes of it: a failed one is not retried in the background.
+    # An apply refused for a port in use drops it too, before the gate is asked.
     # It names the policy whose Apply was deferred: a save made meanwhile needs its own Apply.
 
     def _ws_apply_pending_path(self):
@@ -376,7 +380,7 @@ class WebserverOpsMixin:
                     _pki.clear_provisional(self._paths)   # a verified re-init supersedes a marker
         except ResourceBusy as exc:
             return self._pki_busy(exc)
-        except _pki.PKIError as exc:
+        except (_pki.PKIError, PathContainmentError, OSError) as exc:
             return ActionResult(False, f"webserver init failed: {exc}")
         if not clock_ok:
             return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL) "
@@ -487,8 +491,8 @@ class WebserverOpsMixin:
                     return ActionResult(False, "cannot open the console without client authentication — unmet "
                                         "requirement(s):", details=[f"  - {m}" for m in missing])
                 _config.save_webserver_config(self._paths, hold_lock=False, **fields)
-        except (ValidationError, _config.ConfigError) as exc:
-            return ActionResult(False, f"invalid webserver config: {exc}")
+        except _SAVE_ERRORS as exc:
+            return _not_saved("webserver config", exc)
         self._invalidate_config()
         return ActionResult(True, "webserver configuration saved (desired; run apply, then verify)",
                             next_commands=["lhpc webserver apply", "lhpc webserver verify"])
@@ -558,8 +562,8 @@ class WebserverOpsMixin:
         else:
             try:
                 _config.save_webserver_config(self._paths, **fields)
-            except (ValidationError, _config.ConfigError) as exc:
-                return ActionResult(False, f"invalid webserver config: {exc}")
+            except _SAVE_ERRORS as exc:
+                return _not_saved("webserver config", exc)
             self._invalidate_config()
             san_notes = (self._expose_add_san_and_reissue(lan_ip, accept_unverified,
                                                           submitted=(e_dns, e_ip))[1]
@@ -1176,7 +1180,7 @@ class WebserverOpsMixin:
 
     def _stack_web_saved_details(self, page_id: str, saved) -> list:
         """The lines shown after a page's proxy was saved: the warning when its upstream is reachable around the proxy,
-        and the proxy's URLs. The single and the bulk save share them."""
+        the proxy's URLs and whom it lets in. The single and the bulk save share them."""
         details: list = []
         view = self.stack_web_view(page_id)
         if view.get("bypassable"):
@@ -1187,6 +1191,8 @@ class WebserverOpsMixin:
                            "-> Firewall), or accept the exposure.")
         if saved.enabled:
             details += [f"  {u}" for u in _ws.stack_ui_urls(saved)]
+            if saved.remote:
+                details.append(f"  lets in: {', '.join(saved.allowed_cidrs)}{', without a login' * (saved.access_mode == 'no-auth')}")
         return details
 
     @invalidates_snapshot
@@ -1231,8 +1237,8 @@ class WebserverOpsMixin:
                                         "requirement(s):", details=[f"  - {m}" for m in missing])
                 _config.save_stackweb_config(self._paths, key, mode=mode, port=port, scheme=scheme, hold_lock=False,
                                              access_mode=access_mode, allowed_cidrs=cidrs, drop=others)
-        except (ValidationError, _config.ConfigError) as exc:
-            return ActionResult(False, f"invalid web-UI config: {exc}")
+        except _SAVE_ERRORS as exc:
+            return _not_saved("web-UI config", exc)
         self._invalidate_config()
         details = self._stack_web_saved_details(page_id, probe)
         details.append("lhpc webserver apply           # render + validate + reload nginx")
@@ -1246,7 +1252,9 @@ class WebserverOpsMixin:
         r = self.stack_web_configure(page_id, **kwargs)
         if not r.ok:
             return r
-        return self._apply_saved(lambda ar: ActionResult(ar.ok, ar.summary, details=[*r.details, *ar.details],
+        # A refused port: its lines alone, the page's address on that port would mislead.
+        return self._apply_saved(lambda ar: ActionResult(ar.ok, ar.summary, details=[
+            *(() if ar.data.get("reason") == "port-in-use" else r.details), *ar.details],
                                                          next_commands=ar.next_commands, data=ar.data), restart_later)
 
     def _stack_webs_candidates(self, pages=None) -> list:
@@ -1270,16 +1278,17 @@ class WebserverOpsMixin:
     def _stack_webs_common(self) -> dict:
         """The policy the saved pages share, field by field; "" where they differ or nothing is saved. The bulk form
         preselects it. Without it the mode select would open on its first option, `local`, and an operator who only
-        fills in CIDRs and the confirmation would take every exposed page back to loopback."""
+        fills in CIDRs and the confirmation would take every exposed page back to loopback. `each`: every page's
+        CIDRs, by which the form sees that one of them changed."""
         saved = [swc for p in self.web_pages() if (swc := self._page_settings(p))]
         if not saved:
-            return {"mode": "", "scheme": "", "access_mode": "", "cidrs": ""}
+            return {"mode": "", "scheme": "", "access_mode": "", "cidrs": "", "each": ""}
         def one(get):
             vals = {get(c) for c in saved}
             return vals.pop() if len(vals) == 1 else ""
         return {"mode": one(lambda c: c.mode), "scheme": one(lambda c: c.scheme),
                 "access_mode": one(lambda c: c.access_mode),
-                "cidrs": one(lambda c: ",".join(c.allowed_cidrs))}
+                "cidrs": one(lambda c: ",".join(c.allowed_cidrs)), "each": " ".join(",".join(c.allowed_cidrs) for c in saved)}
 
     def stack_webs_overview(self) -> dict:
         """READ-ONLY context for the 'Stacks Web Proxies' bulk form (the shared candidate walk)."""
@@ -1351,28 +1360,21 @@ class WebserverOpsMixin:
                                         "requirement(s):",
                                         details=[f"  - {m}"
                                                  for m in dict.fromkeys(missing_all)])
-                try:
-                    _config.save_stackweb_configs(self._paths, {
-                        keys[sid][0]: {"mode": mode, "port": c.port, "scheme": scheme,
-                                       "access_mode": access_mode, "allowed_cidrs": cidrs}
-                        for sid, c in candidates.items()}, hold_lock=False,
-                        drop=[k for ks in keys.values() for k in ks[1:]])
-                except (ValidationError, _config.ConfigError) as exc:
-                    return ActionResult(False, f"invalid web-UI config: {exc}")
-        except _config.ConfigRecoveryRequired as exc:
-            return ActionResult(False, f"web-UI config not saved — {exc}")
-        except _config.ConfigLockBusy as exc:
-            return ActionResult(False, f"web-UI config not saved — {exc}")
+                _config.save_stackweb_configs(self._paths, {
+                    keys[sid][0]: {"mode": mode, "port": c.port, "scheme": scheme,
+                                   "access_mode": access_mode, "allowed_cidrs": cidrs}
+                    for sid, c in candidates.items()}, hold_lock=False,
+                    drop=[k for ks in keys.values() for k in ks[1:]])
+        except _SAVE_ERRORS as exc:
+            return _not_saved("web-UI config", exc)
         self._invalidate_config()
-        details = [f"  {sid}: port {c.port}" + ("" if keeps_port[sid]
-                                                else " (assigned default)")
-                   for sid, c in candidates.items()]
-        # Same post-save presentation as the single-stack path (shared helper).
+        details = [f"  {sid}: port {c.port}{'' if keeps_port[sid] else ' (assigned default)'}" for sid, c in candidates.items()]
         for sid, c in candidates.items():
             details += self._stack_web_saved_details(sid, c)
         return self._apply_saved(lambda ar: ActionResult(
             ar.ok, f"common policy saved for {len(candidates)} stack web UI(s). {ar.summary}",
-            details=[*details, *ar.details], next_commands=ar.next_commands, data=ar.data), restart_later)
+            details=[*(() if ar.data.get("reason") == "port-in-use" else details), *ar.details],      # as for one page
+            next_commands=ar.next_commands, data=ar.data), restart_later)
 
     @invalidates_snapshot
     def webserver_expose(self, cidrs, *, access_mode=None, confirm=False,
@@ -1419,8 +1421,8 @@ class WebserverOpsMixin:
         else:
             try:
                 _config.save_webserver_config(self._paths, **fields)
-            except (ValidationError, _config.ConfigError) as exc:
-                return ActionResult(False, f"invalid exposure config: {exc}")
+            except _SAVE_ERRORS as exc:
+                return _not_saved("exposure config", exc)
             self._invalidate_config()
             # The LAN address must be in the trusted hosts and in the certificate, or a remote browser gets a 400 and a
             # certificate name mismatch. The call below reads the config afresh: a `cfg` from before the save could drop
@@ -1513,6 +1515,8 @@ class WebserverOpsMixin:
                 return False, ["  PKI operation busy — retry shortly; nothing was saved"]
             return False, [f"  SAN: {ip} could not be added — another PKI operation is in progress; "
                            "run: lhpc webserver tls-renew"]
+        except LockOpenError as exc:                    # e.g. a full disk
+            return False, [f"  the certificate was not changed ({exc})" + ("; nothing was saved" if save else "")]
         lines = [f"  SAN: {ip} added to ip_sans and the server certificate was reissued for it"
                  + (" (fixed provisional window)"
                     if validity is not None else "")]
@@ -1524,10 +1528,14 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_disable_remote(self) -> ActionResult:
-        _config.save_webserver_config(self._paths, bind="127.0.0.1", remote_exposed=False)
+        try:
+            _config.save_webserver_config(self._paths, bind="127.0.0.1", remote_exposed=False)
+        except _SAVE_ERRORS as exc:
+            return _not_saved("webserver config", exc)
         self._invalidate_config()
-        return ActionResult(True, "saved: remote access off (bind 127.0.0.1); the console stays reachable "
-                            "as before until you apply",
+        stay = ", ".join(p.page_id for p in self._stack_web_proxies() if p.swc.remote)
+        return ActionResult(True, "saved: remote access to the console off (bind 127.0.0.1); it stays reachable as before until you apply",
+                            details=[f"  the apply leaves open to their networks: {stay}. Close one before it: lhpc webserver proxy <page> --mode local"] * bool(stay),
                             next_commands=["lhpc webserver apply", "lhpc webserver verify"])
 
     @invalidates_snapshot
@@ -1540,19 +1548,27 @@ class WebserverOpsMixin:
         config, applied = self.config(), _ws.read_applied(self._paths)
         console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
         old_ports = {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}
-        # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
-        # console on http could not be reset.
-        _config.save_webserver_config(self._paths, bind="127.0.0.1", port=8443, scheme="https",
-                                      access_mode="local-open-remote-auth",
-                                      remote_exposed=False, allowed_cidrs=[])
-        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
-        # block; mode and CIDRs stay for a later enable.
-        disabled = []
-        for sid, swc in config.stackweb.items():
-            if swc.enabled:
-                old_ports.setdefault(swc.port, sid)      # nginx may still serve the applied proxy there
-                _config.save_stackweb_config(self._paths, sid, port=0)
-                disabled.append(sid)
+        # Another program on the default port: nginx could not move there and would keep its old config, remote pages too.
+        # So the console stays where nginx has it, or on the saved port when another program has that one too.
+        port, kept = _config.WEBSERVER_DEFAULT_PORT, ""
+        if (hit := _ws.port_in_use(self._system, self._paths, _config.WebserverConfig(), (), self._owner_map)) is not None:
+            port = _ws.first_free(self._system, self._paths, [p for p in reversed(console_ports) if p != port], self._owner_map) or port
+            kept = f"; the console stays on port {port}: {hit['port']} {hit['held']} in use by another program"
+        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
+        # removes the block; mode and CIDRs stay for a later enable.
+        disabled = [sid for sid, swc in config.stackweb.items() if swc.enabled]
+        for sid in disabled:
+            old_ports.setdefault(config.stackweb[sid].port, sid)      # nginx may still serve the applied proxy there
+        try:
+            # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
+            # console on http could not be reset.
+            _config.save_webserver_config(self._paths, bind="127.0.0.1", port=port, scheme="https",
+                                          access_mode="local-open-remote-auth",
+                                          remote_exposed=False, allowed_cidrs=[],
+                                          pages={sid: {"port": 0} for sid in disabled})
+        except (PathContainmentError, OSError) as exc:      # nginx has none of it
+            self._invalidate_config()
+            return ActionResult(False, f"reset not finished — {exc}; remote access is not proven off")
         self._invalidate_config()
         config = self.config()
         cfg = config.webserver
@@ -1563,12 +1579,12 @@ class WebserverOpsMixin:
         ev = self._ws_verify(cfg, proxies)
         if not ok:
             return ActionResult(False, "reset requested; loopback config invalid — remote "
-                                f"access not proven off ({msg})", data=ev)
+                                f"access not proven off ({msg}){kept}", data=ev)
         # Claim nothing while a saved proxy is still remote.
         remaining = [sid for sid, c in self.config().stackweb.items() if c.enabled and c.remote]
         detail = ([f"  disabled stack web-UI proxy: {sid}" for sid in disabled]
                   + [f"  STILL REMOTE (reset failed): {sid}" for sid in remaining])
-        _ws.promote_config(self._paths)
+        before = _ws.promote_config(self._paths)
         if _ws.nginx_master_active(self._paths):
             state, rmsg = _ws.reload(self._system, self._paths)
             if state == "reloaded":
@@ -1604,33 +1620,34 @@ class WebserverOpsMixin:
                                    "listener_scope": console_scope,
                                    "remote_listener": "unknown" if unread else console_exposed,
                                    "remote_cessation_proven": proven}
-                _ws.write_evidence(self._paths, ev)
+                _ws.store_checks(self._paths, ev)
                 if console_exposed:
                     detail.append(f"  console listener still exposed on port {console_port}")
                 if proven:
-                    # An activation like an apply: record the policy, after write_evidence, which would overwrite it.
-                    self._record_applied(self._ws_policy(proxies, config))
+                    # An activation like an apply: record the policy.
+                    self._record_applied(before, _ws.render_nginx_config(self._paths, cfg, proxies),
+                                         self._ws_policy(proxies, config))
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
-                                        "(loopback-only config reloaded and proven)",
+                                        f"(loopback-only config reloaded and proven){kept}",
                                         details=detail, data=ev)
                 if unread and not (remaining or console_exposed):
                     return ActionResult(False, "config reset and nginx reloaded, but the listeners can't be read — remote "
-                                        "access not proven off", details=detail, next_commands=["lhpc webserver verify"], data=ev)
+                                        f"access not proven off{kept}", details=detail, next_commands=["lhpc webserver verify"], data=ev)
                 what = ("the console listener" if console_exposed and not remaining
                         else "a stack web-UI proxy" if remaining and not console_exposed
                         else "the console listener and a stack web-UI proxy")
                 way_out = ("; Apply (`lhpc webserver apply`) restarts nginx to move it"
                            if console_exposed else "")
                 return ActionResult(False, f"config reset and nginx reloaded, but {what} is STILL "
-                                    f"bound remotely — remote access not proven off{way_out}", details=detail,
+                                    f"bound remotely — remote access not proven off{way_out}{kept}", details=detail,
                                     next_commands=["lhpc webserver apply"] if console_exposed else [],
                                     data=ev)
             return ActionResult(False, f"reset requested; nginx reload failed — remote access "
-                                f"not proven off ({rmsg})", details=detail, data=ev)
+                                f"not proven off ({rmsg}){kept}", details=detail, data=ev)
         ev["effective"] = {**ev.get("effective", {}), "remote_cessation_proven": False}
-        _ws.write_evidence(self._paths, ev)
+        _ws.store_checks(self._paths, ev)
         return ActionResult(False, "reset requested; nginx is not running — remote access "
-                            "not proven off (start/repair the service to prove it)",
+                            f"not proven off (start/repair the service to prove it){kept}",
                             details=detail, next_commands=["lhpc webserver verify"], data=ev)
 
     # --- the clock gate ---------------------------------------------------------------------
@@ -1667,7 +1684,7 @@ class WebserverOpsMixin:
                                               ip_sans=list(cfg.ip_sans), days=cfg.server_cert_days)
         except ResourceBusy as exc:
             return self._pki_busy(exc)
-        except _pki.PKIError as exc:
+        except (_pki.PKIError, PathContainmentError, OSError) as exc:
             return ActionResult(False, f"server certificate renewal failed: {exc}")
         done = f"server certificate renewed (serial {summ['serial']})"
         if serve:
@@ -1782,6 +1799,8 @@ class WebserverOpsMixin:
                 removed = _pki.discard_export(self._paths, label)
         except ResourceBusy as exc:
             return self._pki_busy(exc)
+        except (_pki.PKIError, PathContainmentError, OSError) as exc:
+            return ActionResult(False, f"export not discarded for '{label}': {exc}")
         return ActionResult(True, f"export {'discarded' if removed else 'already absent'} for '{label}'")
 
     def webserver_server_ca_bytes(self) -> bytes | None:
@@ -1930,7 +1949,7 @@ class WebserverOpsMixin:
         return webserver_restart.wrap(ar, result)
 
     @invalidates_snapshot
-    def webserver_apply(self, automatic: bool = False, restart_later: bool = False) -> ActionResult:
+    def webserver_apply(self, automatic: bool = False, restart_later: bool = False, wait: bool = True) -> ActionResult:
         """Activate the saved config: render and validate it, promote it, reload the running nginx, verify. An invalid
         config is not promoted. Without a running nginx it starts none and says that the service needs a repair.
 
@@ -1940,7 +1959,10 @@ class WebserverOpsMixin:
 
         `restart_later`: the caller's own connection goes through nginx, so a restart would cut its answer off. When one
         is needed, the result is ok and `data["restart"]` holds the call that restarts, checks and returns the final
-        result; the caller runs it once it has answered."""
+        result; the caller runs it once it has answered.
+
+        `wait` False, for a web request that needs the result: a restart that would have to wait for the restarts of the
+        last minute is refused (`webserver_restart.pause_refusal`)."""
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
@@ -1952,6 +1974,9 @@ class WebserverOpsMixin:
         policy = self._ws_policy(proxies, config)
         if automatic and not self._ws_confirmed(policy):
             return ActionResult(False, "other web server settings are saved and not applied", data={"reason": "waits"})
+        if (refused := self._ws_port_refusal(config.webserver, proxies)) is not None:
+            self._ws_apply_pending_clear()            # a deferred Apply that is refused is not retried in the background
+            return refused
         # With the managed firewall installed, a new or wider listener beyond loopback waits until it is protected. The
         # config is saved already: only the activation is gated.
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
@@ -1962,10 +1987,22 @@ class WebserverOpsMixin:
                                 data={"firewall_gate": "pending"})
         self._ws_apply_pending_clear()                # gate passed: the deferral is discharged
         # An allowed gate can still carry a warning: added here once, it is on every outcome.
-        return webserver_restart.wrap(self._webserver_apply_after_gate(config.webserver, proxies, policy, restart_later),
+        return webserver_restart.wrap(self._webserver_apply_after_gate(config.webserver, proxies, policy, restart_later,
+                                                                       wait),
                                       lambda res: self._with_gate_note(res, gate_msg, gate_cmds))
 
-    def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False) -> ActionResult:
+    def _ws_port_refusal(self, cfg, proxies) -> ActionResult | None:
+        """The refusal of an Apply or a start when another program listens where nginx is to listen
+        (`webserver.port_in_use`), else None. It comes before the config is promoted."""
+        if (hit := _ws.port_in_use(self._system, self._paths, cfg, proxies, self._owner_map)) is None:
+            return None
+        return ActionResult(False, f"Port {hit['port']} {hit['held']} in use by another program — nothing was applied",
+                            details=[hit["whose"], hit["search"],
+                                     "Stop that program or save another port, then try again."],
+                            next_commands=[c for c in [hit["command"]] if c], data={"reason": "port-in-use", **hit})
+
+    def _webserver_apply_after_gate(self, cfg, proxies, policy, restart_later: bool = False,
+                                    wait: bool = True) -> ActionResult:
         """What `webserver_apply` does once the firewall gate allowed it. `policy`: what the record says of the two."""
         # Stage + validate BEFORE touching the live config; promote atomically only on success
         # (a failed nginx -t leaves the previous proven live config byte-for-byte intact).
@@ -1974,11 +2011,11 @@ class WebserverOpsMixin:
         if not ok:
             return ActionResult(False, "nginx config validation failed; previous proven "
                                 f"configuration remains active ({msg})")
-        _ws.promote_config(self._paths)
+        applied = _ws.promote_config(self._paths)
         # When nginx holds a listener on the other side (loopback or 0.0.0.0), a reload cannot bind the new address: it
         # keeps the old one and logs false errors. So when the last applied snapshot shows that the listener is ours
         # (the same port on the other side), skip the reload: the restart below moves it. In any doubt, reload.
-        applied = _ws.read_applied(self._paths)
+        record = functools.partial(self._record_applied, applied, _ws.render_nginx_config(self._paths, cfg, proxies), policy)
 
         def _flipped(prev: dict, port, remote: bool) -> bool:
             return (prev.get("port") == int(port)
@@ -2014,31 +2051,28 @@ class WebserverOpsMixin:
 
         if _listeners_ok(ev):
             # Promoted, reloaded and the listeners match: record the policy. After a failure the old record stays.
-            self._record_applied(policy)
+            record()
             return ActionResult(True, "webserver configuration applied and nginx reloaded", data=ev)
         # The console's unit cannot reach the user bus (`InaccessiblePaths`): a compromised console must not command
         # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
         # whose Conflicts= and OnSuccess= stop and start nginx.
-        record = functools.partial(self._record_if_still_saved, applied, policy) if restart_later else \
-            functools.partial(self._record_applied, policy)
         if os.environ.get("INVOCATION_ID"):
             if (refused := webserver_restart.watcher_refusal(self)) is not None:
                 return refused
-            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, record, _listeners_ok)
+            restart = functools.partial(self._apply_via_restart_watcher, cfg, proxies, record, _listeners_ok, wait)
         else:
             restart = functools.partial(webserver_restart.by_unit, self, cfg, proxies, record, _listeners_ok)
         return webserver_restart.later(self, restart, ev) if restart_later else restart()
 
-    def _apply_via_restart_watcher(self, cfg, proxies, record, listeners_ok) -> ActionResult:
+    def _apply_via_restart_watcher(self, cfg, proxies, record, listeners_ok, wait: bool = True) -> ActionResult:
         """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
         service claimed it and a verify shows that the listeners match. A timeout with the request still there means that
-        the watcher does not run; with the request claimed, the problem is in nginx."""
+        the watcher does not run; with the request claimed, the problem is in nginx. After three restarts within a minute
+        the request waits first, or is refused without `wait`."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         try:
-            m = runtime_fs.open_marker_excl(self._paths, req, "restart\n")
-            m.close()
-        except FileExistsError:
-            pass                                    # a restart is already queued/in flight — ride it
+            if not webserver_restart.leave_request(self._paths, wait):
+                return webserver_restart.pause_refusal()
         except Exception as exc:
             return ActionResult(False, f"could not queue the front-end restart request: {exc}")
         deadline = time.monotonic() + _RESTART_WATCH_WAIT_S
@@ -2083,6 +2117,7 @@ class WebserverOpsMixin:
         the claim tried again."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         inflight = self._paths.under(*updater_units.NGINX_RESTART_INFLIGHT_REL)
+        webserver_restart.note_start(self._paths)          # before the claim: who sees the request gone, sees the start
         for attempt in (1, 2):
             try:
                 runtime_fs.rename_leaf(self._paths, req, inflight, replace=False)
@@ -2128,6 +2163,8 @@ class WebserverOpsMixin:
                 self._paths)["server_cert"].get("present"):
             return ActionResult(False, "no HTTPS server certificate — run `lhpc webserver init` "
                                 "first", next_commands=["lhpc webserver init"])
+        if (refused := self._ws_port_refusal(cfg, proxies)) is not None:
+            return refused
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
             self._prospective_nginx_ports(config))
         if not allowed:
@@ -2142,7 +2179,7 @@ class WebserverOpsMixin:
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config invalid — not starting ({msg})")
-        _ws.promote_config(self._paths)
+        applied = _ws.promote_config(self._paths)
         was_running = _ws.nginx_master_active(self._paths)
         bound = _ws.NGINX_START_TIMEOUT_S
         r = self._system.runner.run(["systemctl", "--user", "enable", "--now", "lhpc-nginx.service"], bound)
@@ -2167,7 +2204,8 @@ class WebserverOpsMixin:
             return ActionResult(False, f"nginx started but its listeners do not match the "
                                 f"configuration (console listener '{scope}')",
                                 next_commands=["lhpc webserver logs"], data=ev)
-        self._record_applied(self._ws_policy(proxies, config))
+        self._record_applied(applied, _ws.render_nginx_config(self._paths, cfg, proxies),
+                             self._ws_policy(proxies, config))
         # From the console's own scheme and exposure: no fixed https, and not the bind address 0.0.0.0.
         urls = _ws.console_urls(cfg)
         return ActionResult(True, f"nginx enabled + started — console at {urls[0]}",

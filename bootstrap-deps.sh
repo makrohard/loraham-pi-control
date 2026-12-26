@@ -23,9 +23,7 @@
 #                        the rule file is /etc/polkit-1/rules.d/49-lhpc-power.rules)
 #     --no-network-controls  do NOT install the polkit rule that lets the operator join
 #                        Wi-Fi networks from the console's Network panel (installed by
-#                        default; the rule file is /etc/polkit-1/rules.d/49-lhpc-network.rules; the panel
-#                        itself appears only on AP-managed boxes — desktop images pass
-#                        this flag).
+#                        default; the rule file is /etc/polkit-1/rules.d/49-lhpc-network.rules).
 #     --no-clock-controls  do NOT install the polkit rule and the unit that let the operator
 #                        switch NTP/GPS, set the clock and save it for fake-hwclock on the
 #                        console's Time page (installed by default; files /etc/polkit-1/rules.d/49-lhpc-clock.rules,
@@ -1265,7 +1263,7 @@ else
 			_revert="sudo rm -f $WIFI_PSAVE_CONF"
 		else
 			[ -n "${_wtmp:-}" ] && rm -f -- "$_wtmp"
-			echo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF - power-save NOT persisted." >&2
+			echo "[bootstrap-deps]   WARNING: could not write $WIFI_PSAVE_CONF." >&2
 		fi
 	fi
 	# Live apply (best-effort), reported SEPARATELY. "live" is claimed ONLY when a live operation
@@ -1284,8 +1282,10 @@ else
 	if command -v iw >/dev/null 2>&1; then
 		iw dev "$WIFI_DEV" set power_save off >/dev/null 2>&1 && _live_ok=1
 	fi
-	if [ "$_live_ok" = 1 ]; then
+	if [ "$_live_ok" = 1 ] && [ "$_persisted" = 1 ]; then
 		echo "[bootstrap-deps]   Wi-Fi power-save disabled now (live)."
+	elif [ "$_live_ok" = 1 ]; then
+		echo "[bootstrap-deps]   Wi-Fi power-save disabled now (live) but NOT persisted - it may be on again after the next reboot (fix $WIFI_PSAVE_CONF, then re-run)." >&2
 	elif [ "$_persisted" = 1 ]; then
 		echo "[bootstrap-deps]   Wi-Fi power-save NOT applied live - takes effect after the next reboot."
 	else

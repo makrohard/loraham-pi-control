@@ -12,11 +12,11 @@ import os
 import re
 import time
 
-from lhpc.core import commands, known_bands, utcstamp
+from lhpc.core import commands, known_bands, radio_start, utcstamp
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
-from .network_sim import NetworkSim
+from .network_sim import SYSFS, NetworkSim
 
 
 class _DaemonSocket:
@@ -54,6 +54,9 @@ class _DaemonSocket:
         return self._inner.send(path, payload, timeout)
 
 
+OTHER_PROGRAMS_PORT = 9090          # a program on the box that LHPC does not know holds it
+
+
 class _DemoProcfs:
     """The processes a box would show for the demo's model (DemoService._projection), computed at each read, so they
     follow every start, stop, reset, restore and hardware-list save without a hook: their argv and the TCP listeners
@@ -78,7 +81,9 @@ class _DemoProcfs:
     def tcp_listeners(self):
         from lhpc.core.probes.backends import Listener
         nginx = [Listener("ipv4", ip, port, 1 + i) for i, (ip, port) in enumerate(self._svc._nginx_listens)]
-        return [*nginx, *self._inner.tcp_listeners(), *self._owned()]
+        # Another user's program: an Apply of the console or a stack page on its port shows the refusal and a free port.
+        other = Listener("ipv4", "127.0.0.1", OTHER_PROGRAMS_PORT, 15, uid=os.getuid() + 1)
+        return [*nginx, other, *self._inner.tcp_listeners(), *self._owned()]
 
     def owner_pid(self, inode, budget_s):
         return next(((pid, False) for li, pid in self._owned().items() if li.inode == inode), None) \
@@ -86,6 +91,9 @@ class _DemoProcfs:
 
     def socket_owners(self, budget_s):
         return {**self._inner.socket_owners(budget_s), **{li.inode: {pid} for li, pid in self._owned().items()}}
+
+    def open_sockets(self, pid):                     # asked for nginx's master only: the sockets nginx has above
+        return set(range(1, 1 + len(self._svc._nginx_listens)))
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -100,7 +108,7 @@ class _BoxCommands:
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner
 
-    def run(self, argv, timeout, cwd=None, env=None):
+    def run(self, argv, timeout, cwd=None, env=None, stdin_text=None):
         from lhpc.core.probes.backends import CommandResult
         argv = list(argv)
         loads = argv[:3] == ["nginx", "-s", "reload"] or (argv[:2] == ["systemctl", "--user"] and argv[-1] == self._UNIT
@@ -115,7 +123,7 @@ class _BoxCommands:
             return CommandResult(returncode=0, stdout="commit", stderr="")
         if (body := self._release(argv)) is not None:
             return CommandResult(returncode=0, stdout=body, stderr="")
-        return self._inner.run(argv, timeout, cwd=cwd, env=env)
+        return self._inner.run(argv, timeout, cwd=cwd, env=env, stdin_text=stdin_text)
 
     @staticmethod
     def _release(argv) -> str | None:
@@ -139,10 +147,12 @@ class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
     daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), an installed stack
     has its source folders, and the Time page's two stored times read as on a Pi 5: its hardware clock, and
-    fake-hwclock's hourly save. The host figures behind the System box's folded lines are system_sim's. nmcli is installed (network_sim.py answers it). Everything else: the stock fake."""
+    fake-hwclock's hourly save. nmcli and dnsmasq are installed, and /sys/class/net holds the box's network devices (both:
+    network_sim.py). The host figures behind the System box's folded lines are system_sim's. Everything else: the stock
+    fake."""
 
     _SAVED = "/etc/fake-hwclock.data"
-    _FILES = (_SAVED, "/usr/bin/nmcli")
+    _FILES = (_SAVED, "/usr/bin/nmcli", "/usr/sbin/dnsmasq")
 
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner
@@ -157,6 +167,7 @@ class _DemoFs:
 
     def exists(self, path):
         return path in self._FILES or path in self._svc._fw_files() or self._sock(path) or self._source(path) \
+            or (path.startswith(SYSFS) and self._svc._nm.sys_file(path) is not None) \
             or self._inner.exists(path)
 
     def statvfs(self, path):
@@ -177,7 +188,12 @@ class _DemoFs:
             return time.strftime("%Y-%m-%d %H:17:01\n", time.gmtime(time.time() - 3600))
         if path.startswith("/sys/class/rtc/rtc0/"):
             return {"name": "rpi-rtc\n", "since_epoch": f"{int(time.time())}\n"}.get(path.rsplit("/", 1)[1], "")
+        if path.startswith(SYSFS):
+            return self._svc._nm.sys_file(path) or ""
         return self._inner.read_text(path, max_bytes)
+
+    def listdir(self, path, max_entries):
+        return self._svc._nm.sys_devices() if path + "/" == SYSFS else self._inner.listdir(path, max_entries)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -195,7 +211,7 @@ class DemoService(ControllerService):
         self._nm = NetworkSim(self._system.runner, self.box_name(), self._NET_ACTIONS)
         self._system.runner = self._nm                                # ... and nmcli
         self._system.runner = _BoxCommands(self, self._system.runner)
-        self._nginx_listens = [("127.0.0.1", 8443)]                   # the console page the visitor looks at
+        self._nginx_listens = []                                      # the seed starts nginx (webserver_start_service)
         self._net_helper: list[str] = []                               # the argv of the helper a join or a switch asked for
         self._fw_built: dict | None = None
         self._demo: dict[str, dict] = {}
@@ -462,7 +478,7 @@ class DemoService(ControllerService):
         (radio_start.start_log_name; the rflog registry's `<rid>/<file>`), written once and kept after a stop, as a
         box's launches leave them. The log pages tail them through runtime_fs like a box's. Called after every applied
         start/restart and after a state restore."""
-        from lhpc.core import radio_start, rflog
+        from lhpc.core import rflog
         ts = utcstamp.stamp()
         for sid, rid, band, cid, _pid, _argv, _eps in self._projection():
             logs = {radio_start.start_log_name(cid, band, rid): [
@@ -524,7 +540,7 @@ class DemoService(ControllerService):
     def _sim_status(self, band: str, rid: str = "") -> dict:
         """The simulated STATUS every reader shows (the CONF socket, daemon_view, the socket line): with a radio, its id
         and its saved chip family in the daemon's own CHIPFAMILY spelling (daemon_control._STATUS_FAMILY)."""
-        from lhpc.core import daemon_control, radio_start
+        from lhpc.core import daemon_control
 
         from . import daemon_sim
         fam = (radio_start.chip_family(self, rid) or "") if rid else ""
@@ -639,13 +655,26 @@ class DemoService(ControllerService):
             return ActionResult(False, f"The switch failed: {self.network_view()['outcome'].get('error') or 'no result'}")
         return ActionResult(True, f"{res.summary} (simulated: the demo page stays reachable)", details=res.details)
 
-    def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = True,
-                        without_login=(), apply: bool = False):
+    def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "", allow_console: bool = False,
+                        without_login=(), apply: bool = False, card: str = "", hidden: bool = False, pages=None):
         return self._net_finish(super().network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
-                                                        without_login=without_login, apply=apply))
+                                                        without_login=without_login, apply=apply, card=card, hidden=hidden, pages=pages))
 
-    def network_ap_now(self, apply: bool = False):
-        return self._net_finish(super().network_ap_now(apply))
+    def network_look_now(self, ask: bool = False):
+        return self._net_finish(super().network_look_now(ask))
+
+    def network_ap_off(self, *, remove: bool = False, apply: bool = False, warned: str | None = None):
+        return self._net_finish(super().network_ap_off(remove=remove, apply=apply, warned=warned))
+
+    def network_ap_now(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = True,
+                       without_login=(), card: str = "", pages=None):
+        return self._net_finish(super().network_ap_now(apply, ssid=ssid, psk=psk, allow_console=allow_console,
+                                                       without_login=without_login, card=card, pages=pages))
+
+    def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
+                      without_login=(), card: str = "", pages=None):
+        return self._net_finish(super().network_ap_on(apply, ssid=ssid, psk=psk, allow_console=allow_console,
+                                                      without_login=without_login, card=card, pages=pages))
 
     def _source_folders(self) -> dict:
         """{path: the components whose source is there}, fixed by the manifest."""
@@ -867,8 +896,9 @@ class DemoService(ControllerService):
 
     def power_action(self, kind: str, apply: bool = False, client: str = ""):
         word = {"reboot": "reboot", "poweroff": "shut down"}.get(kind, kind)
-        return ActionResult(True, (f"{word.capitalize()} requested (simulated) — the demo box keeps running."
-                                   if apply else f"{word.capitalize()} the box? (simulated in the demo)"))
+        if not apply:                                                  # the product's own notes and warnings
+            return ActionResult(True, f"{word.capitalize()} the box? (simulated in the demo)", details=super().power_action(kind).details)
+        return ActionResult(True, f"{word.capitalize()} requested (simulated) — the demo box keeps running.")
 
     # --- the Time page: offered as on a box with the polkit rule; the questions are the product's, a click on yes and the
     #     switch are answered as simulated. --------------------------------------------------------------------------------
@@ -1067,6 +1097,8 @@ class DemoService(ControllerService):
         if (refused := self._identity_refusal(sid, self._launch_band_hint(sid, req_band),
                                               "start")) is not None:
             return refused
+        if (refused := radio_start.power_refusal(self, sid, "start", k.get("inst"))) is not None:
+            return refused
         band = req_band if req_band in self._bandswitchable(sid) else self._band(sid)
         refused, plan_data = self._band_takeover(sid, band, apply, k)   # before ANY mutation
         if refused is not None:
@@ -1188,6 +1220,8 @@ class DemoService(ControllerService):
         req_band = self._req_band(k)
         if (refused := self._identity_refusal(sid, self._launch_band_hint(sid, req_band),
                                               "restart")) is not None:
+            return refused
+        if (refused := radio_start.power_refusal(self, sid, "restart", k.get("inst"))) is not None:
             return refused
         band = req_band if req_band in self._bandswitchable(sid) else self._band(sid)
         refused, plan_data = self._band_takeover(sid, band, apply, k)   # before ANY mutation

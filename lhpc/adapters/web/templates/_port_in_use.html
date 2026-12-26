@@ -1,0 +1,19 @@
+{# The banner's text for an Apply refused for a port that another program holds (`hit`: webserver.port_in_use): the next
+   free port with one button. On this box only, the button posts that port alone to the form's own route, so every other
+   value stays as saved. A listener open to the network needs the typed confirmation: there the button puts the port into
+   the form on this page and goes to its Confirm field (banners.js), and nothing is saved before Apply. `own`: the
+   refused form is the one of that port; from elsewhere the banner says whose port it is, and an exposed one has no form
+   here to fill. `stack_id`: the stack of the page. -#}
+{% set action = url_for('stack_web_configure', stack_id=stack_id) if hit.page else url_for('webserver_configure') -%}
+<strong class="bnr-title">{{ summary }}</strong>
+{%- if not own %}{{ hit.whose }} {% endif %}{{ hit.search }}
+{%- if not hit.free %} Type another port, or stop that program, then press Apply again.
+{%- elif hit.phrase %} Set it as the port{{ ' in its form' if not own }}, type <code>{{ hit.phrase }}</code> into Confirm, then press Apply.
+{%- if own %}<div class="bnr-links"><button type="button" data-use-port="{{ hit.free }}" data-form="{{ action }}" data-page="{{ hit.page }}" hidden>Use {{ hit.free }}</button></div>{% endif %}
+{%- else %}<div class="bnr-links"><form method="post" action="{{ action }}" class="act" data-busy-form>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+  {% if hit.page %}<input type="hidden" name="page" value="{{ hit.page }}">
+  <input type="hidden" name="offered" value="1">{% endif %}
+  <input type="hidden" name="port" value="{{ hit.free }}">
+  <button type="submit"{% if not hit.page %} name="_slot" value="slot-ws-apply"{% endif %} data-busy-label="Applying…">Use {{ hit.free }}</button></form></div>
+{%- endif %}

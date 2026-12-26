@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import datetime as _dt
 
+import nginx_fixture
 import pytest
-
 from cryptography import x509
 
 from lhpc.core import pki
@@ -111,11 +111,8 @@ def _path_normalisation(svc, tmp_path, monkeypatch):
 
 
 def _path_wlan_join(svc, tmp_path, monkeypatch):
-    from lhpc.core import config as _config
     from lhpc.core.services import ActionResult
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["198.51.100.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "198.51.100.0/24")
     monkeypatch.setattr(ControllerService, "webserver_apply",
                         lambda self: ActionResult(True, "applied"))
     state, _cmd, _msg = svc._network_extend_console("203.0.113.0/24", ip="203.0.113.42")

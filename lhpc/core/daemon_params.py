@@ -44,6 +44,9 @@ SAVE_ONLY = frozenset({"reticulum"})
 # preset), so LHPC applies only TXMODE and the LBT rows at start, never the radio rows, and there is no Apply
 # live. Its POWER is the bridge's TX ceiling (`{daemon:power}`, --max-power), read at the bridge's start, never SET.
 APP_APPLIED = frozenset({"meshtastic"})
+# The TX power ceiling Meshtastic's bridge takes (loraham-meshtastic-bridge radio.py check_max_power): with another one it
+# does not start. Its panel offers these, or less where the radio allows less (`power_limits`).
+BRIDGE_POWER = {"meshtastic": (1, 17)}
 
 
 def start_sets(stack_id: str, applies: dict) -> dict:
@@ -118,6 +121,17 @@ def numeric_range(name: str, family: str = "",
                 hi = max([hi, *extra])
         return (str(lo), str(hi))
     return NUMERIC_RANGE.get(name)
+
+
+def power_limits(stack_id: str, family: str = "") -> tuple[int, int] | None:
+    """(lowest, highest) POWER of a BRIDGE_POWER stack on a radio of chip `family`: what its bridge and the chip both
+    take. None for any other stack."""
+    if stack_id not in BRIDGE_POWER:
+        return None
+    from . import daemon_control
+    (lo, hi), (chip_lo, chip_hi) = BRIDGE_POWER[stack_id], daemon_control.int_range("POWER", family)
+    return max(lo, chip_lo), min(hi, chip_hi)
+
 
 # Short per-field help shown next to each input.
 PARAM_DESC = {
@@ -282,11 +296,15 @@ def stack_view(stack_id: str, band: str, overrides: dict[str, str] | None = None
             num = numeric_range(name, family, high_power, power_top)
             if name == "PREAMBLE" and stack_id in SAVE_ONLY:
                 num = RETICULUM_PREAMBLE
+            desc, limits = PARAM_DESC.get(name, ""), power_limits(stack_id, family) if name == "POWER" else None
+            if limits:
+                num = (str(limits[0]), str(limits[1]))
+                desc = f"The highest TX power {setter(stack_id)} can use, dBm: {num[0]}–{num[1]} on this radio."
             rows.append({"name": name, "group": group,
                          "value": overrides.get(name) or dv, "default": dv,
                          "app_owned": name in APP_SETS.get(stack_id, ()),
                          "at_start": name in AT_START.get(stack_id, ()) or stack_id in SAVE_ONLY,
-                         "desc": PARAM_DESC.get(name, ""),
+                         "desc": desc,
                          "choices": ["LORA"] if name == "MODE" and stack_id in SAVE_ONLY
                          else list(DROPDOWN_CHOICES.get(name, ())),
                          "num": {"min": num[0], "max": num[1]} if num else None})

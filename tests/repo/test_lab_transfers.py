@@ -200,10 +200,11 @@ def test_only_a_topic_branchs_runs_share_a_group(name, group):
 
 def test_both_binary_mirror_steps_take_the_jobs_stacks():
     arm = _jobs()["testlab"]
-    for name in (_MIRROR_STEP, _VERIFY_STEP):
-        run = "\n".join(line.split("#", 1)[0] for line in _named(arm, name)["run"].splitlines())
-        assert "$BIN_STACKS" in run, name
-        assert "meshcom" not in run and "meshtastic" not in run, name
+    assert _named(arm, _MIRROR_STEP)["run"] == "bash .github/scripts/acquire-binaries.sh"
+    for text in ((REPO / ".github" / "scripts" / "acquire-binaries.sh").read_text(), _named(arm, _VERIFY_STEP)["run"]):
+        run = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+        assert "$BIN_STACKS" in run
+        assert "meshcom" not in run and "meshtastic" not in run
     verify = [line.strip() for line in _named(arm, _VERIFY_STEP)["run"].splitlines()]
     assert 'python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS' in verify
 

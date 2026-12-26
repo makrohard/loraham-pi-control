@@ -852,7 +852,7 @@ def test_dashboard_gnss_row_follows_the_network_row(tmp_path, web, monkeypatch):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     # the Network row directly above the GNSS row
     monkeypatch.setattr(svc, "network_view", lambda: {
-        "supported": True, "mode": "client",
+        "mode": "client",
         "active": {"name": "Suche", "address": "192.0.2.7/24"}})
     doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
     assert doc.by_id("sys-link-val").text == "Suche (192.0.2.7/24)"
@@ -860,20 +860,36 @@ def test_dashboard_gnss_row_follows_the_network_row(tmp_path, web, monkeypatch):
 
 
 _CLIENT = {"name": "Suche...", "address": "192.168.178.106/24", "device": "wlan0"}
+_UNMANAGED_CABLE = {"kind": "cable", "device": "eth0", "network": "", "address": "192.0.2.9/24"}
 
 
 @pytest.mark.parametrize("view, pill, pill_class, text", [
     # wired uplink wins over Wi-Fi (and over the own AP)
-    ({"supported": True, "mode": "client", "active": _CLIENT,
-      "ethernet": {"name": "Wired", "device": "eth0", "address": "192.168.1.9/24"}},
-     "Eth", "pill pill-ok", "Wired (192.168.1.9/24)"),
-    ({"supported": True, "mode": "client", "active": _CLIENT, "ethernet": {}},
+    ({"mode": "client", "active": _CLIENT, "uplink": {**_UNMANAGED_CABLE, "network": "Wired"}},
+     "Eth", "pill pill-ok", "Wired (192.0.2.9/24)"),
+    ({"mode": "client", "active": _CLIENT},
      "Wi-Fi", "pill", "Suche... (192.168.178.106/24)"),
-    ({"supported": True, "mode": "ap", "ap_ssid": "zero2w-ref", "ethernet": {},
+    ({"mode": "ap", "ap_ssid": "zero2w-ref",
       "active": {"name": "lhpc-ap", "address": "10.42.0.1/24", "device": "wlan0"}},
      "AP", "pill pill-ok", "zero2w-ref (10.42.0.1/24)"),
-    ({"supported": True, "mode": "off", "active": {}, "ethernet": {}},
+    ({"mode": "off", "active": {}},
      "none", "pill", "no active network"),
+    # neither a cable nor Wi-Fi that NetworkManager knows: the devices themselves (net_devices.py)
+    ({"mode": "off", "active": {}, "uplink": {"kind": "cable", "device": "eth0", "network": "", "address": "192.0.2.9/24"}},
+     "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "off", "active": {}, "uplink": {"kind": "modem", "device": "wwan0", "network": "", "address": "10.64.3.7/30"}},
+     "Modem", "pill pill-ok", "wwan0 (10.64.3.7/30)"),
+    ({"mode": "off", "active": {}, "uplink": None,
+      "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
+     "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
+    # the order holds for the ones NetworkManager does not manage too
+    ({"mode": "client", "active": _CLIENT, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "ap", "active": _CLIENT, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
+    ({"mode": "off", "active": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "modem", "device": "wwan0"},
+      "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
+     "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
+    ({"mode": "off", "active": {}, "uplink": {**_UNMANAGED_CABLE, "kind": "bluetooth", "device": "bnep0"}},
+     "Bluetooth", "pill pill-ok", "bnep0 (192.0.2.9/24)"),
 ])
 def test_dashboard_network_row_pill_and_text(tmp_path, web, monkeypatch, view, pill, pill_class, text):
     # The Network row sits in the metrics table in the Time row's layout (label | pill | text),
@@ -898,14 +914,6 @@ def test_dashboard_network_row_pill_and_text(tmp_path, web, monkeypatch, view, p
     assert doc.by_id("sys-link-val").text == text
     assert doc.by_id("sys-time-row").index < row.index <= _metrics_table(doc).end
     assert "network: " not in body                          # the old line is gone
-
-
-def test_dashboard_network_row_absent_without_the_managed_network(tmp_path, web, monkeypatch):
-    from lhpc.core.services import ControllerService
-    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    monkeypatch.setattr(svc, "network_view", lambda: {"supported": False})
-    doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
-    assert doc.by_id("sys-link-row") is None
 
 
 @pytest.mark.needs_session  # spawns a real process; identity_complete needs sid>0 (skips under sid==0)

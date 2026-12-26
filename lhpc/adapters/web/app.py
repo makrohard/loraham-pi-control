@@ -18,6 +18,7 @@ Security posture:
 from __future__ import annotations
 
 import base64 as _base64
+import dataclasses as _dataclasses
 import hashlib as _hashlib
 import ipaddress as _ipaddress
 import json as _json
@@ -53,11 +54,13 @@ from flask import (
 )
 from flask import g as _g
 from flask.globals import request_ctx
+from flask.sessions import SecureCookieSessionInterface
 from markupsafe import Markup
 from werkzeug.security import safe_join as _safe_join
 
 from lhpc.adapters.web import submenus as _submenus
 from lhpc.adapters.web.oneshot import OneShot
+from lhpc.core import ap_switch as _ap_switch
 from lhpc.core import attention as _attention
 from lhpc.core import (
     auto_install_form,
@@ -80,6 +83,7 @@ from lhpc.core import instances as _instances
 from lhpc.core import kill as _kill
 from lhpc.core import meshcore_mode as _meshcore_mode
 from lhpc.core import netbudget as _netbudget
+from lhpc.core import open_network as _open_network
 from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
@@ -479,6 +483,21 @@ def _doctor_report(findings: list) -> dict:
 # A row's result address, as a button's `_slot` names it (a panel id's characters; bounded)
 _SLOT_ID = _re.compile(r"[a-z0-9][a-z0-9@._-]{0,159}")
 
+class _SessionCookie(SecureCookieSessionInterface):
+    """The session cookie. Behind nginx it follows the scheme of the request (`secure()`), its name too: a browser lets no
+    plain-http page replace a Secure cookie of the same name, and drops a Secure one that came over http."""
+
+    def __init__(self, secure: Callable[[], bool]) -> None:
+        self._secure = secure
+
+    def get_cookie_secure(self, app: Flask) -> bool:
+        return self._secure()
+
+    def get_cookie_name(self, app: Flask) -> str:
+        name = super().get_cookie_name(app)
+        return name + "_http" if app.config["LHPC_BEHIND_NGINX"] and not self._secure() else name
+
+
 def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     """Build the Flask app. `service_factory` is injectable for tests."""
     app = Flask(__name__)
@@ -498,10 +517,18 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     except Exception:
         app.secret_key = _secrets.token_bytes(32)
     # Cookie hardening. Secure is OFF here so the bare interactive http mode and the test clients
-    # round-trip the session; run_server() turns it on for productive socket serving when the
-    # configured listener scheme is https.
+    # round-trip the session; behind nginx (run_server) `_cookies_secure` decides.
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-                      SESSION_COOKIE_SECURE=False)
+                      SESSION_COOKIE_SECURE=False, LHPC_BEHIND_NGINX=False)
+
+    def _cookies_secure() -> bool:
+        """Whether this request's cookies are Secure: behind nginx, when the browser came over https. An Apply changes that
+        under this process. nginx sets this header itself: "NONE", "SUCCESS" or "FAILED:…" over https, none over http."""
+        if not app.config["LHPC_BEHIND_NGINX"]:
+            return app.config["SESSION_COOKIE_SECURE"]
+        return bool(request.headers.get("X-LHPC-Client-Verify"))
+
+    app.session_interface = _SessionCookie(_cookies_secure)
     # The p12 passphrase, shown once: never in the session cookie (oneshot.py).
     _passphrases = OneShot()
     _applies = OneShot()                 # an Apply whose result is shown after nginx's restart (`_apply_answer`)
@@ -526,6 +553,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     app.jinja_env.globals["csrf_token"] = _csrf_token
     app.jinja_env.tests["ssh_row"] = _open_ports.is_ssh       # one rule: the row is an SSH row
+    app.jinja_env.tests["anywhere_row"] = _open_ports.open_to_anywhere    # one rule: the row gets the red mark
 
     # An action result may name the panel it belongs to, `flash(text, "<severity> @<panel id>")`. The
     # flashes are read once per request into (severity, destination, text); a panel takes its own with
@@ -920,6 +948,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                       "poweroff": service.power_supported("poweroff")},
             console_restart_ok=service.console_restart_supported(),
             network_row=_network_row_safe(service),
+            new_networks=_new_networks_safe(service),
+            open_now=_open_now_safe(service),
             autostart=_autostart_dash_safe(service),
             dash_sig=dash_sig)
 
@@ -1550,26 +1580,42 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                            f"{c.get('failed', 0)} failed, {st.get('skipped', 0)} skipped")
         return out
 
+    def _new_networks_safe(svc):
+        """Home's questions, one for each new network; none when the network cannot be read."""
+        try:
+            return _open_network.questions(svc)
+        except Exception:
+            return []
+
+    def _open_now_safe(svc):
+        """Home's red line, one entry for each network the box is in; none when the network cannot be read."""
+        try:
+            return _open_network.open_now(svc)
+        except Exception:
+            return []
+
     def _network_row_safe(svc):
-        """The System card's Network row, or None on a box without the managed network.
-        One connection is shown: wired > Wi-Fi client > own AP > none. `kind` picks
-        the pill: `wifi` is filled with the signal by system.js (/api/system `wifi`); `eth`
-        and `ap` are fixed green pills; `none` is a plain one. Fail-safe: never break the
+        """The System card's Network row.
+        One connection is shown: cable > Wi-Fi > own AP > modem, USB or Bluetooth network > none; one that
+        NetworkManager does not manage counts too. `kind` picks the pill: `wifi` is filled with the
+        signal by system.js (/api/system `wifi`); `eth` and `ap` are fixed green pills; `none` is a plain one. Fail-safe: never break the
         dashboard over the network."""
         try:
             nv = svc.network_view()
-            if not nv.get("supported"):
-                return None
-            eth, act = nv.get("ethernet") or {}, nv.get("active") or {}
-            if eth:
-                return {"kind": "eth", "pill": "Eth",
-                        "text": f"{eth.get('name', '?')} ({eth.get('address', '?')})"}
-            if nv.get("mode") == "client":
+            act, up = nv.get("active") or {}, nv.get("uplink") or {}
+            cable = up.get("kind") == "cable"
+            if nv.get("mode") == "client" and not cable:
                 return {"kind": "wifi", "pill": "Wi-Fi", "dev": act.get("device", ""),
                         "text": f"{act.get('name', '?')} ({act.get('address', '?')})"}
-            if nv.get("mode") == "ap":
+            if nv.get("mode") == "ap" and not cable:
                 return {"kind": "ap", "pill": "AP",
                         "text": f"{nv.get('ap_ssid') or act.get('name', '?')} ({act.get('address', '?')})"}
+            wifi = next((d for d in nv.get("devices", ()) if d["kind"] == "wifi" and d["address"]), None)
+            if d := up if cable else wifi or up:
+                return {"kind": "wifi" if d["kind"] == "wifi" else "eth", "dev": d["device"],
+                        "pill": {"cable": "Eth", "wifi": "Wi-Fi", "modem": "Modem", "usb": "USB",
+                                 "bluetooth": "Bluetooth"}.get(d["kind"], "Other"),
+                        "text": f"{d['network'] or d['device']} ({d['address']})"}
             return {"kind": "none", "pill": "none", "text": "no active network"}
         except Exception:
             return None
@@ -1668,10 +1714,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             ctx.setdefault("gps_global", service.gps_view())
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("gps_global", None)          # never break the page over a view
-        # Network panel (controller-row only): cached view, absent on non-AP boxes.
+        # Network panel (controller-row only): cached view, on every box.
         try:
-            _nv = service.network_view()
-            ctx.setdefault("network_view", _nv if _nv.get("supported") else None)
+            ctx.setdefault("network_view", service.network_view())
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("network_view", None)        # never break the page over a view
         try:
@@ -2156,29 +2201,47 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/network/<op>")
     def network_action(op: str):
-        # Wi-Fi Network panel (AP-managed boxes only): scan / connect / prefer / forget /
-        # retry. POST + CSRF; 404 while the capability gate is unsatisfied (desktop boxes
-        # and any box without the lhpc-ap profile never expose these). The connect flow is
+        # Wi-Fi Network panel: its networks and its access point. POST + CSRF; 404 for an action this box does not
+        # have (`ap_switch.actions`). The connect flow is
         # two-stage (dedicated confirm page — the AP drops with the session) and
         # respond-first: the detached finalize helper does the activation.
         if not _csrf_ok():
             abort(400)
-        if op not in ("scan", "connect", "prefer", "forget", "retry", "ap", "ap-cidr") \
-                or not service.network_supported():
+        if op not in _ap_switch.actions(service):
             abort(404)
+        confirmed = request.form.get("confirmed") == "yes"
         back = redirect(url_for("stacks_overview", open="network")
                         + "#controller-network")
+        ticked = op in ("connect", "ap", "ap-on") and request.form.get("allow_console") == "1"
+        tick = _open_network.tick(service, op != "connect") if ticked else {}
+        if ticked and _changed_since("shown_opens", tick["opens"], "What the tick opens", "the button"):
+            return back
         if op == "scan":
             res = service.network_scan()
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "prefer":
-            res = service.network_prefer(request.form.get("uuid", ""),
-                                         request.form.get("on") == "1")
+        if op in ("autojoin", "forget"):
+            uuid = request.form.get("uuid", "")
+            res = (service.network_autojoin(uuid, request.form.get("on") == "1", ask=not confirmed) if op == "autojoin" else
+                   service.network_forget(uuid, ask=not confirmed, warned=request.form.get("shown_warning", "") if confirmed else None))
+            if res.data.get("ask"):
+                return render_template("network_confirm.html", op_target=op, uuid=uuid, question=res.summary, details=res.details,
+                                       warning=_ap_switch.warnings(res.details))
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "forget":
-            res = service.network_forget(request.form.get("uuid", ""))
+        if op == "password":
+            uuid = request.form.get("uuid", "")
+            view = service.network_view()
+            name = next((c["name"] for c in view["stored"] if c["uuid"] == uuid), "")
+            res = service.network_password(uuid, request.form.get("psk", "")) if confirmed or not name else None
+            if not view["read"] and not (res and res.ok):               # the question would leave its warning out
+                res = res or _ap_switch.ap_network.unread_refusal(f"change the password of '{name}'")
+            elif res is None or (name and not res.ok):
+                gone = _ap_switch.no_way_in(view, name)
+                return render_template("network_confirm.html", op_target=op, uuid=uuid, refused=res, question=f"Change the password of '{name}'?",
+                                       details=[*([f"[warn] A wrong password shows only when the box joins '{name}' again. {gone}."] if gone else []),
+                                                "It replaces the stored one in the system's own settings. The stored password is never shown.",
+                                                "What is connected stays connected. The box uses the new password at the next join."])
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         if op == "ap-cidr":
@@ -2187,37 +2250,66 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                               request.form.get("confirm_phrase", "").strip())
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "retry":
-            res = service.network_retry_now()
+        if op == "look":
+            res = service.network_look_now(ask=not confirmed)
+            if res.data.get("ask"):
+                return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        if op == "ap":
-            # back-to-AP: same two-stage confirm shape as connect (the session dies with
-            # the switch, so everything the operator needs is said before the click).
-            if request.form.get("confirmed") != "yes":
-                plan = service.network_ap_now(apply=False)
-                return render_template("network_confirm.html", op_target="ap",
-                                       ssid="", uuid="", psk="", allow_console=False,
-                                       question=plan.summary, details=plan.details)
-            res = service.network_ap_now(apply=True)
+        if op in ("ap", "ap-on"):
+            # A start asks first, like connect: the session dies with it. On cuts nothing, so it asks only for the name and
+            # password of a first access point, and leaves the console's settings as they are.
+            # `without_login`, here and below: the ids of what the question named beside the tick.
+            switch = service.network_ap_now if op == "ap" else service.network_ap_on
+            plan = None if confirmed else switch(apply=False)
+            confirmed = confirmed or (op == "ap-on" and not plan.data.get("make"))
+            form = {"ssid": request.form.get("ssid", "").strip(), "allow_console": request.form.get("allow_console") == "1",
+                    "without_login": request.form.get("without_login", "").split(), "card": request.form.get("card", ""),
+                    "pages": tick.get("ids")}
+            res = switch(apply=True, psk=request.form.get("psk", ""), **form) if confirmed else None
+            if op == "ap" and not (res and res.ok) and not service.network_view()["read"]:   # the question would leave its warnings out
+                flash((res or _ap_switch.ap_network.unread_refusal()).summary, "warn")
+                return back
+            if res is None or (not res.ok and not service.network_supported()):
+                # Asked first; a refused start of the panel's own access point asks again, with what stood in the way
+                # and the password empty.
+                plan = plan or switch(apply=False)
+                # The tick is on at first also beside the names of what has no login: this access point is a way to the box.
+                shown = {**plan.data, "allow_console": (form["allow_console"] or not res) and not plan.data.get("why_not"), "picked": form["card"]}
+                if res and shown.get("make"):
+                    shown["ssid"] = form["ssid"]
+                return render_template("network_confirm.html", op_target=op, uuid="", refused=res, plan=shown,
+                                       restart=plan.data.get("restart"), question=plan.summary, details=plan.details)
             flash(res.summary, "ok" if res.ok else "warn")
             return back
-        # connect: the PASSWORD is collected on the confirm page (stage 1 never sees it,
-        # stage 2 reads it once and it is never echoed into any response).
+        if op in ("ap-off", "ap-remove"):
+            # The yes counts for the warning that the page showed: with a new one the question comes again.
+            res = service.network_ap_off(remove=op == "ap-remove", apply=confirmed, warned=request.form.get("shown_warning", ""))
+            if res.ok and not confirmed and op == "ap-off" and res.data.get("runs") is False and not res.data.get("warns"):
+                res, confirmed = service.network_ap_off(apply=True, warned=""), True
+            if res.ok and not res.data.get("done") and (not confirmed or res.data.get("warns")):
+                return render_template("network_confirm.html", op_target=op, uuid="", question=res.summary, details=res.details,
+                                       warning=res.data.get("warns"))
+            flash(res.summary, "ok" if res.ok else "warn")
+            return back
+        # connect: the PASSWORD and the tick that opens LHPC to the network are on the confirm page (stage 1 never sees the
+        # password, stage 2 reads it once and it is never echoed into any response).
         ssid = request.form.get("ssid", "")
         uuid = request.form.get("uuid", "")
         psk = request.form.get("psk", "")
-        allow_console = request.form.get("allow_console") == "1"
-        if request.form.get("confirmed") != "yes":
-            plan = service.network_connect(ssid=ssid, uuid=uuid,
-                                           allow_console=allow_console, apply=False)
+        card = request.form.get("card", "")
+        hidden = request.form.get("hidden") == "1"
+        if not confirmed:
+            plan = service.network_connect(ssid=ssid, uuid=uuid, card=card, apply=False)
+            if not plan.ok:
+                flash(plan.summary, "warn")
+                return back
             return render_template("network_confirm.html", op_target="connect",
-                                   ssid=ssid, uuid=uuid,
-                                   allow_console=allow_console, without_login=plan.data.get("without_login"),
+                                   ssid=ssid, uuid=uuid, hidden=hidden, **plan.data,
                                    question=plan.summary, details=plan.details)
-        # `without_login`: the ids of what the question named beside the tick.
-        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, allow_console=allow_console,
-                                      without_login=request.form.get("without_login", "").split(), apply=True)
+        res = service.network_connect(ssid=ssid, uuid=uuid, psk=psk, card=card, hidden=hidden,
+                                      allow_console=request.form.get("allow_console") == "1",
+                                      without_login=request.form.get("without_login", "").split(), pages=tick.get("ids"), apply=True)
         flash(res.summary, "ok" if res.ok else "warn")
         return back
 
@@ -2232,9 +2324,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         if kind not in ("reboot", "poweroff") or not service.power_supported(kind):
             abort(404)
-        if request.form.get("confirmed") != "yes":
-            plan = service.power_action(kind, apply=False)
-            return render_template("power_confirm.html", kind=kind,
+        # The yes counts for the red warnings that the page showed: with a new one the question comes again.
+        plan, shown = service.power_action(kind, apply=False), request.form.get("shown_warning", "")
+        if request.form.get("confirmed") != "yes" or _ap_switch.warns_anew(plan.details, shown):
+            return render_template("power_confirm.html", kind=kind, warning=_ap_switch.warnings(plan.details),
                                    question=plan.summary, details=plan.details)
         # The record names the client only by a certificate nginx verified (it sets both headers)
         _dn = request.headers.get("X-LHPC-Client-DN", "") if request.headers.get("X-LHPC-Client-Verify") == "SUCCESS" else ""
@@ -3600,12 +3693,24 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return ""
         return f"{now.scheme}://{_url_host(request.host or '')}:{now.port}"
 
-    def _apply_answer(r, back: str, dest: str = "", refused: str = "warn"):
+    def _port_in_use_banner(r, own) -> Markup:
+        """The text and the button of an Apply's refusal for a port that another program holds. `own`: the page id of the
+        refused form ("" for the console's), None for a form without a port."""
+        page = service.web_page(r.data["page"]) if r.data["page"] else None
+        return Markup(render_template("_port_in_use.html", summary=r.summary, hit=r.data, own=r.data["page"] == own,  # noqa: S704
+                                      stack_id=page.stack_id if page else ""))
+
+    def _apply_answer(r, back: str, dest: str = "", refused: str = "warn", own=None):
         """The answer to a Webserver Apply: its result on the page `back`. When nginx still has to restart, or the console
         moved away from this browser's address, a redirect would meet no listener: the "Restarting" page is answered, the
         restart runs after the response was closed (as in `console_restart`), and the page's button leads to
-        `webserver_applied`, which shows the final result."""
+        `webserver_applied`, which shows the final result. `own`: see `_port_in_use_banner`."""
         def show(res) -> None:
+            if res.data.get("reason") == "port-in-use":
+                *notes, _whose, _search, _advice = res.details            # the banner has its own three lines
+                for i, text in enumerate([_port_in_use_banner(res, own), *notes]):
+                    flash(text, ("warn" if i else "err whole") + dest)
+                return
             flash(res.summary, ("ok" if res.ok else "err") + dest)
             for d in res.details:
                 flash(d, ("warn" if res.ok else refused) + dest)
@@ -3642,6 +3747,23 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return render_template("updating.html", version=__version__, moved=entry["moved"],
                                pending=pending, here=here, nginx_back=entry["moved"] + here)
 
+    @app.post("/new-network")
+    def new_network():
+        """The answer to one of Home's questions."""
+        if not _csrf_ok():
+            abort(400)
+        cidr, back = request.form.get("cidr", ""), url_for("dashboard")
+        if (net := _open_network.here(service, cidr)) and _changed_since("shown_name", net["name"], "The box's network", "the button"):
+            return redirect(back)
+        if request.form.get("answer") == "open":
+            tick = _open_network.tick(service)
+            if _changed_since("shown_opens", tick["opens"], "What opens there", "Open"):
+                return redirect(back)
+            return _apply_answer(_open_network.open_to(service, cidr, request.form.get("without_login", "").split(), only=tick["ids"], **_apply_opts()), back)
+        res = _open_network.not_now(service, cidr)
+        flash(res.summary, "ok" if res.ok else "warn")
+        return redirect(back)
+
     @app.get("/webserver/applied/<token>")
     def webserver_applied(token: str):
         """The button of an Apply's "Restarting" page: the result on the page of the form, or the page once more while the
@@ -3664,11 +3786,24 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(res.summary, "ok" if res.ok else "warn")
         return redirect(url_for("dashboard"))          # the switch lives on the dashboard's System box
 
+    def _changed_since(field: str, now: str, what: str = "The Allowed CIDRs", button: str = "Apply") -> bool:
+        """The form was opened before a join, the access point or another window changed `what`: its old values (`field`:
+        what it showed) would take that back, so nothing is saved."""
+        if request.form.get(field, now) == now:
+            return False
+        flash(f"{what} changed after this page was opened. Nothing was saved: check the settings, then press {button} again.", "err")
+        return True
+
     @app.route("/webserver/configure", methods=["POST"])
     def webserver_configure():
         if not _csrf_ok():
             abort(400)
         f = request.form
+        saved = service.config().webserver
+        if (_changed_since("shown_cidrs", ",".join(saved.allowed_cidrs))
+                or _changed_since("shown_bind", saved.bind, "The bind address")
+                or _changed_since("shown_names", ",".join((*saved.dns_sans, *saved.ip_sans)), "The certificate's names")):
+            return _ws_back()
         fields = {}
         if f.get("bind"):
             fields["bind"] = f["bind"]
@@ -3695,13 +3830,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if r.data.get("reason") == "certificate-replacement":
             # The confirm page sends the Apply again with this replacement's digest (the digest covers the
             # installed certificate and its old and new names).
-            echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "dns_sans",
-                                        "ip_sans", "confirm_phrase", "accept_unverified_clock")
+            echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "shown_bind", "shown_cidrs", "shown_names",
+                                        "dns_sans", "ip_sans", "confirm_phrase", "accept_unverified_clock")
                     if k in f]
             return render_template("webserver_replace_confirm.html", version=__version__,
                                    summary=r.summary, details=r.details, echo=echo,
                                    digest=r.data["replacement"]["digest"])
-        return _apply_answer(r, url_for("stacks_overview") + "#webserver-row")
+        return _apply_answer(r, url_for("stacks_overview") + "#webserver-row", own="")
 
     @app.post("/webserver/apply")
     def webserver_apply():
@@ -3732,6 +3867,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         page = service.web_page(page_id)
         if service.stack(stack_id) is None or page is None or page.stack_id != stack_id:
             abort(404)                                   # unknown stack, or not one of its pages
+        back = url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2]) + "#stack-webserver-" + page_id
+        if _changed_since("shown_cidrs", ",".join(getattr(service._page_settings(page), "allowed_cidrs", ()))):
+            return redirect(back)
         cidrs = [x.strip() for x in f.get("cidrs", "").split(",") if x.strip()]
         phrase = f.get("confirm_phrase", "").strip()
         # Single "Apply": save-and-apply in one action (autosave, then validate + reload).
@@ -3744,12 +3882,19 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             cidrs=cidrs if "cidrs" in f else None,
             confirm=phrase in ("enable-remote", "enable-remote-danger"),
             confirm_public=(phrase == "enable-remote-danger"), **_apply_opts())
+        if r.ok and f.get("offered") and not r.data.get("restart"):        # the button of `_port_in_use_banner`
+            name, _, rid = page.label.partition(" @")
+            link = Markup('<a href="{0}">{0}</a>') if peer_is_loopback() else "{0}"     # the box's own address
+            r = _dataclasses.replace(
+                r, summary=f"The {name} web page{f' of {rid}' if rid else ''} is on port {f['port']} now",
+                details=["Web server settings applied.",
+                         *(link.format(d.strip()) if d.strip().startswith(("http://", "https://")) else d
+                           for d in r.details if not d.startswith("lhpc webserver apply"))])
         # The result belongs to the block that holds this form, the page's proxy Settings
         # (`stack-webserver-<page>--settings`); it shows there, on the Stacks page of that stack and radio (the panel is
         # server-rendered there, so the anchor resolves without JS); NOT ?cfg, which opens the stack's Settings.
         block = "stack-webserver-" + page_id + "--settings"
-        return _apply_answer(r, url_for("stacks_overview", open=stack_id, radio=page_id.partition("@")[2])
-                             + "#stack-webserver-" + page_id, " @" + block, refused="err")
+        return _apply_answer(r, back, " @" + block, refused="err", own=page_id)
 
     @app.post("/webserver/stacks")
     def stack_webs_configure():
@@ -3760,6 +3905,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         f = request.form
         phrase = f.get("confirm_phrase", "").strip()
+        if _changed_since("shown_cidrs", service._stack_webs_common()["each"]):
+            return redirect(url_for("stacks_overview", wsg=1) + "#ws-stackwebs")
         # No field defaults here: the service refuses an unset one. A default would rewrite
         # EVERY page's policy from a select the operator never touched.
         r = service.stack_webs_configure_apply(
@@ -3806,7 +3953,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         token = request.form.get("progress", "")
         if _re.fullmatch(r"[0-9a-f]{16}", token):
             resp.set_cookie("lhpc_backup_" + token, "done", max_age=60, path="/", samesite="Strict",
-                            secure=app.config["SESSION_COOKIE_SECURE"])
+                            secure=_cookies_secure())
         return resp
 
     def _backup_back():
@@ -3946,6 +4093,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 abort(400)
             r = service.firewall_configure(enabled=f["switch"] == "on", confirm_close_ssh=close_ssh)
         else:
+            fw = service.config().firewall
+            if _changed_since("shown_ap", f"{fw.ap_enabled} {fw.ap_interface} {fw.ap_cidr}", "The access point's rules",
+                              "Save firewall settings"):
+                return _fw_back()
             allow = [k[len("allow_"):] for k in f if k.startswith("allow_")
                      and f.get(k) in ("on", "yes", "1")]
             r = service.firewall_configure(
@@ -4164,7 +4315,7 @@ def network_watch_pass(svc) -> float:
                 _logging.getLogger(__name__).warning("maintenance %s failed: %s", task, message)
     except Exception:
         pass
-    ap_box = svc.network_supported()
+    ap_box = svc._net_watched()
     # non-AP box: probe rarely, exit never — unless an Apply or a normalisation is still owed
     interval_s = (60.0 if (ap_box or svc.webserver_apply_pending()
                            or svc.pki_normalise_pending()) else 300.0)
@@ -4252,25 +4403,20 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         except Exception:
             pass
         # After the reconcile (it can write the nginx unit itself): an update that left units-stale asks for one
-        # nginx restart, whose pre-start starts the unit repair. Best-effort: a failed write leaves the record.
-        try:
-            if (_repair_note := ControllerService().self_update_request_repair()):
-                print(f"INFO self-update: {_repair_note}")
-        except Exception as exc:
-            print(f"WARN self-update: could not ask for the unit repair ({type(exc).__name__}: "
-                  f"{' '.join(str(exc).split())}); units-stale stays recorded")
-        if socket:
-            # PRODUCTIVE mode (behind nginx). Two separate facts, deliberately not one flag:
-            #   * the trusted-host policy must be enforced whenever we serve through nginx;
-            #   * Secure cookies only make sense when the LISTENER is https — a browser DROPS a
-            #     Secure cookie over plain http, which would silently break the CSRF session.
-            #
+        # nginx restart, whose pre-start starts the unit repair. Best-effort: a failed write leaves the record. In its own
+        # thread: after three restarts within a minute it waits, and the console does not.
+
+        def _request_repair():
             try:
-                from lhpc.core.config import load_config as _load_config
-                _scheme = _load_config(_resolve_paths()).webserver.scheme
-            except Exception:
-                _scheme = "https"
-            app.config.update(SESSION_COOKIE_SECURE=(_scheme == "https"))
+                if (note := ControllerService().self_update_request_repair()):
+                    print(f"INFO self-update: {note}")
+            except Exception as exc:
+                print(f"WARN self-update: could not ask for the unit repair ({type(exc).__name__}: "
+                      f"{' '.join(str(exc).split())}); units-stale stays recorded")
+
+        threading.Thread(target=_request_repair, name="lhpc-repair-request", daemon=True).start()
+        if socket:
+            app.config["LHPC_BEHIND_NGINX"] = True
         # Best-effort, NON-BLOCKING upstream freshness checks (process startup + a slow
         # periodic loop — NOT GET routes) so the footer's "Update →" indicator appears
         # without the operator pressing "Check for updates". One check right away, then
@@ -4278,8 +4424,6 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         # clamped 1..168, 0 = disabled → startup check only). self_update_check serializes
         # via the update lock and defers when busy; failures are swallowed — the footer
         # simply keeps the last cached state.
-        import threading
-
         interval_s = update_check_interval_s()
 
         def _selfcheck_loop():
@@ -4305,8 +4449,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
 
         # Network watchdog — the ONE worker for the Wi-Fi feature (started HERE only, never
         # from service construction: CLI runs and tests must not spawn threads). Each tick
-        # reads the current preference/state fresh, so enabling Prefer later just takes
-        # effect; the first pass primes the cached views for cold-process GETs. Same shape
+        # reads the current state fresh; the first pass primes the cached views for cold-process GETs. Same shape
         # as the self-check loop: ≤30 s sleep slices, every unit in its own try/except. The
         # pass itself is `network_watch_pass` (module level, so it is unit-tested) — it also
         # carries the CRL heal for every box, AP feature or not.

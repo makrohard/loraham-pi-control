@@ -498,20 +498,26 @@ try:
     def _answers(url, want, **form):
         r = c.post(url, data={"_csrf": _csrf(), "confirmed": "yes", **form}, follow_redirects=True)
         v = svc.network_view()
-        got = (r.status_code, v["mode"], v["active"].get("name"), (v["preferred"] or {}).get("ssid", ""))
+        got = (r.status_code, v["mode"], v["active"].get("name"), [n["name"] for n in v["stored"] if n["autoconnect"]])
         assert got == (200, *want), (url, got)
         return r.get_data(as_text=True)
-    _net = c.get("/stacks/controller/menu/controller-row").get_data(as_text=True)
-    assert all(f'action="/network/{op}"' in _net for op in ("ap-cidr", "ap", "connect", "forget")), "network: a form is hidden"
-    assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", "")) + c.get(
+    _net = htmlq.parse(c.get("/stacks/controller/menu/controller-row").get_data(as_text=True))
+    _net = {f["action"] for f in _net.find("form")} | {b["formaction"] for b in _net.find("button")}      # a button can name its own
+    assert all(f"/network/{op}" in _net for op in ("ap-cidr", "ap", "connect", "autojoin", "password", "ap-off", "forget")), "network: a form is hidden"
+    assert "demo-guest" in _answers("/network/scan", ("client", "demo-wifi", [])) + c.get(
         "/stacks/controller/menu/controller-row").get_data(as_text=True), "network: the scan shows no network"
-    _answers("/network/connect", ("client", "demo-workshop", ""), uuid=_wifi["demo-workshop"])
-    _answers("/network/ap-cidr", ("client", "demo-workshop", ""), ap_cidr="10.55.0.0/24", confirm_phrase=svc.AP_CIDR_CONFIRM)
-    _answers("/network/ap", ("ap", "lhpc-ap", ""))
+    _answers("/network/connect", ("client", "demo-workshop", ["demo-workshop"]), uuid=_wifi["demo-workshop"])
+    _answers("/network/ap-cidr", ("client", "demo-workshop", ["demo-workshop"]), ap_cidr="10.55.0.0/24", confirm_phrase=svc.AP_CIDR_CONFIRM)
+    _answers("/network/ap", ("ap", "lhpc-ap", ["demo-workshop"]))
     assert svc.network_view()["active"]["address"] == "10.55.0.1/24", "network: the AP is not on the set subnet"
-    _answers("/network/prefer", ("ap", "lhpc-ap", "demo-wifi"), uuid=_wifi["demo-wifi"], on="1")
-    _answers("/network/retry", ("client", "demo-wifi", "demo-wifi"))
-    _answers("/network/forget", ("client", "demo-wifi", "demo-wifi"), uuid=_wifi["demo-workshop"])
+    _answers("/network/autojoin", ("ap", "lhpc-ap", []), uuid=_wifi["demo-workshop"], on="0")
+    _answers("/network/autojoin", ("ap", "lhpc-ap", ["demo-wifi"]), uuid=_wifi["demo-wifi"], on="1")
+    _answers("/network/look", ("client", "demo-wifi", ["demo-wifi"]))
+    assert "demo-wifi" in _answers("/network/password", ("client", "demo-wifi", ["demo-wifi"]), uuid=_wifi["demo-wifi"], psk="a-demo-key")
+    for _op, _on in (("ap-off", False), ("ap-on", True)):
+        _answers(f"/network/{_op}", ("client", "demo-wifi", ["demo-wifi"]))
+        assert svc.network_view()["ap_auto"] is _on, f"network: {_op} did not switch"
+    _answers("/network/forget", ("client", "demo-wifi", ["demo-wifi"]), uuid=_wifi["demo-workshop"])
     assert [n["name"] for n in svc.network_view()["stored"]] == ["demo-wifi"], "network: the forgotten network is still stored"
     assert "Restarting" in c.post("/console/restart", data={"_csrf": _csrf()}, follow_redirects=True).get_data(as_text=True)
     assert svc.start("graywolf", apply=True, band="433", stop_owners=True).ok
@@ -519,11 +525,13 @@ try:
         assert c.get(f"/kill/{_sid}?radio=r1").status_code == 200
         _r = c.post(f"/kill/{_sid}", data={"_csrf": _csrf(), "radio": "r1", "component": ""}, follow_redirects=True)
         assert _r.status_code == 200 and not svc.stack_running(_sid), (f"kill: {_sid}", _r.status_code)
-    R["answers"] = "7 network buttons, Kill and Restart console"
+    R["answers"] = "10 network buttons, Kill and Restart console"
     # A restored state (a returning visitor's localStorage) shows its running instances' logs as their starts left them.
     import shutil as _sh
 
     from lhpc_demo import bridge as _br
+
+    from lhpc.core import webserver as _ws_core
     _sh.rmtree(svc.paths.runtime_root)
     _br.boot("")
     assert _br._svc.start("kiss", apply=True, band="433").ok
@@ -583,14 +591,36 @@ try:
         return json.loads(_br.handle("POST", path, json.dumps({"_csrf": _tok, **form})))
 
     _own = _set_up()
-    assert _own == ["https://localhost"], "set up: Home links the console, no stack web UI yet"
+    assert _own == ["https://localhost"], "set up: Home links the console, and no page of a stopped stack"
     assert _br._svc.webserver_cert_issue("phone", "a-demo-passphrase").ok, "set up: a certificate is made"
     assert "hands out no files" in json.loads(_br.handle("GET", "/webserver/cert/phone/download"))["body"]
     assert _form("/stacks/graywolf/webserver", mode="local", port="8500")["status"] == 200
-    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500], "set up: a stack web UI is applied"
+    assert [w["port"] for w in _br._svc.webserver_monitor().data["stack_proxies"]] == [8500, 8452, 8451], "set up: a stack web UI is applied"
     assert _set_up() == _own and "page 8500 · login" in _stopped(), "set up: Home names the stopped stack's web UI, no link"
+    # The tick of a join opens the console and both pages to that network, in the config that nginx loads.
+    _shop = next(n["uuid"] for n in _br._svc.network_view()["stored"] if n["name"] == "demo-workshop")
+    _nginx = lambda: _ws_core.live_config(_br._svc.paths).count("allow 192.168.7.0/24;")  # noqa: E731
+    assert not _nginx() and _form("/network/connect", uuid=_shop, confirmed="yes", allow_console="1")["status"] == 200
+    assert _nginx() == 3 and _br._svc.network_view()["active"]["name"] == "demo-workshop", ("network: the tick of a join", _nginx())
+
+    def _at_home(name):                              # is it on Home now?
+        _r = json.loads(_br.handle("GET", "/"))
+        _doc = htmlq.parse(_r["body"])
+        assert _r["status"] == 200 and _doc.find("div", **{"data-card": "card-ws"}), "network: Home answers"
+        return _doc.by_id(name) is not None
+
+    _asks = lambda: _at_home("new-network-1")  # noqa: E731
+    assert not _asks(), "network: Home asks about a network that the tick opened"
+    for _answer, _open in (("later", 0), ("open", 3)):                       # Home's question, on the box in a new network
+        assert _br.set_box("pi-new") == "ok" and _asks(), "network: Home does not ask in a new network"
+        assert _form("/new-network", cidr="192.168.7.0/24", answer=_answer)["status"] == 200 and not _asks()
+        assert _nginx() == _open, ("network: the answer", _answer, _nginx())
+    _red = lambda: _at_home("open-now")  # noqa: E731
+    assert not _red(), "network: Home's red line, and everything open there has a login"
+    assert _form("/stacks/graywolf/webserver", mode="lan", port="8500", access_mode="no-auth", cidrs="192.168.7.0/24",
+                 confirm_phrase="enable-remote-danger")["status"] == 200 and _red(), "network: a page without a login, and no red line"
     assert _br.reset_state() == "ok" and _set_up() == _own and "page 8500" not in _stopped(), "set up: Reset"
-    R["set_up"] = "firewall active, a certificate, a stack web UI, Reset"
+    R["set_up"] = "firewall active, a certificate, a stack web UI, a new network opened by tick and by answer, Reset"
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok
     _br.boot(_br.dump_state())
     _home = json.loads(_br.handle("GET", "/"))["body"]

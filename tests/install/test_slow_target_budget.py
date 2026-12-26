@@ -90,15 +90,10 @@ def test_coverage_names_every_kind_of_operation():
     assert ops == set(stt.OPS), f"ops never required: {set(stt.OPS) - ops}"
 
 
-def _check_coverage(measured, required, version=__version__) -> list[str]:
-    """Green when every required pair is measured or waived (stt.waiver); returns the waivers,
-    printed by name. Excluded components are not required at all."""
+def _check_coverage(measured, required) -> None:
+    """Green when every required pair is measured. Excluded components are not required at all."""
     have = {(e["component"], e["op"]) for e in measured}
-    open_ = [(c, o) for c, o in required if (c, o) not in have]
-    waived = [w for w in (stt.waiver(c, o, version) for c, o in open_) if w]
-    missing = [f"{c} {o}" for c, o in open_ if not stt.waiver(c, o, version)]
-    for w in waived:
-        print(f"waived: {w}")
+    missing = [f"{c} {o}" for c, o in required if (c, o) not in have]
     boot = stt.bootstrap_reason(measured, missing)
     if boot:
         pytest.skip(boot)
@@ -106,7 +101,6 @@ def _check_coverage(measured, required, version=__version__) -> list[str]:
         f"no entry in {BASELINE_FILE.name} for {len(missing)} operation(s): run row A "
         "(docs/test-matrix.md) and record them, or exclude the component with a reason:\n"
         + "\n".join(missing))
-    return waived
 
 
 def test_coverage():
@@ -129,47 +123,20 @@ def test_coverage_enforces_once_one_entry_is_measured():
     _check_coverage([_entry(component="a", op="build")], [("a", "build")])
 
 
-PIP = (stt.SELFUPDATE_COMPONENT, "selfupdate-pip")
-
-
-def test_coverage_waives_l4_up_to_the_introducing_release_and_names_it():
-    """Row A on the introducing release ran the previous release's helper: no pip sync line, on
-    the Zero or anywhere. That gap is GREEN there and before, by name; never past it."""
-    measured = [_entry(component="a", op="build")]
-    for version in (stt.PIP_SYNC_SINCE, "0.11.11"):
-        waived = _check_coverage(measured, [("a", "build"), PIP], version=version)
-        assert waived and waived[0].startswith("lhpc-selfupdate selfupdate-pip (L4)")    # rule-10: a sentence's opening; the result carries no typed field
-    nxt = stt.PIP_SYNC_SINCE.rsplit(".", 1)
-    for version in (f"{nxt[0]}.{int(nxt[1]) + 1}", "1.0.0"):
-        with pytest.raises(AssertionError, match="lhpc-selfupdate selfupdate-pip"):
-            _check_coverage(measured, [("a", "build"), PIP], version=version)
-
-
 def test_coverage_lists_only_the_genuinely_unmeasured():
-    """An excluded component is never required; a waived pair is not listed; a measured
-    entry of an excluded component (a shared tree adopted on the Zero) is harmless."""
+    """An excluded component is never required; a measured entry of an excluded
+    component (a shared tree adopted on the Zero) is harmless."""
     excluded = set(EXCLUDED)
     assert not [c for c, _ in REQUIRED if c in excluded]
     measured = [_entry(component="a", op="build"), _entry(component=next(iter(excluded)),
                                                             op="clone")]
     with pytest.raises(AssertionError) as red:
-        _check_coverage(measured, [("a", "build"), ("b", "clone"), PIP],
-                        version=stt.PIP_SYNC_SINCE)
+        _check_coverage(measured, [("a", "build"), ("b", "clone")])
     # One unmeasured pair per line after the header, as `_check_coverage` writes them — read
     # without relying on pytest's rendering (it indents a message's lines and appends `assert`).
     listed = str(red.value).split("with a reason:\n", 1)[1].splitlines()
     assert ([ln.strip() for ln in listed if ln.strip() and not ln.startswith("assert ")]    # rule-10: filters pytest's own `assert` lines out of a message
         == ["b clone"])
-
-
-def test_the_introducing_release_is_a_changelog_release():
-    """PIP_SYNC_SINCE names a CHANGELOG release section once this tree has reached it: a
-    renumbered release cannot leave it pointing at nothing (and so waiving L4 for ever, or
-    never). A tree still below it (the series before its release section) cannot tell yet."""
-    changelog = (repo_paths.REPO / "CHANGELOG.md").read_text()
-    reached = stt._release(__version__) >= stt._release(stt.PIP_SYNC_SINCE)
-    assert f"\n## {stt.PIP_SYNC_SINCE}\n" in changelog or not reached
-    assert reached or stt.waiver(*PIP, __version__)
 
 
 # ---- (b) budget ----------------------------------------------------------------------------

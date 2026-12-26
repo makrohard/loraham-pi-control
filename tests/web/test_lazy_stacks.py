@@ -169,7 +169,7 @@ def test_a_controller_deep_link_opens_the_controller_row_server_side(tmp_path, w
     """G2-RELP3a B1: a link to a panel inside the LHPC controller row (the dashboard's GNSS / Net / Firewall links)
     renders that row open too, so the panel is visible without JS; a link to a stack row leaves it closed."""
     c, _svc = _client(web, tmp_path)
-    with patch.object(ControllerService, "network_supported", lambda self: True):     # the Network panel renders
+    with patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):     # the Network panel renders
         doc = parse(c.get("/stacks?" + query).get_data(as_text=True))
         assert doc.by_id(target).has_attr("open") and doc.by_id("controller-row").has_attr("open")
         assert not parse(c.get("/stacks?open=kiss").get_data(as_text=True)).by_id("controller-row").has_attr("open")

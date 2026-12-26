@@ -34,11 +34,7 @@ def _page_rules(app) -> set[str]:
             and r.rule != "/healthz"}
 
 
-def test_every_page_route_has_a_line_and_every_line_is_a_page(web, monkeypatch):
-    from lhpc.core.services import ControllerService
-    # The record runs on a box with a network view (the Network level); the fake system has none.
-    monkeypatch.setattr(ControllerService, "network_view",
-                        lambda self: {"supported": True, "mode": "off", "active": {}, "ethernet": {}})
+def test_every_page_route_has_a_line_and_every_line_is_a_page(web):
     client = web()
     app = client.application
     lines = [line.strip() for line in PAGES.read_text().splitlines() if line.strip()]

@@ -9,10 +9,18 @@ import calendar
 import datetime
 import time
 
+from .probes.backends import RealFileSystem
+
 _MAX_SMALL = 4 * 1024
 _UNIT_DIR = "/usr/lib/systemd/system/"
 # The sync services the system's own NTP switch handles on a Pi and a PC, each with the link that enables it.
 _SYNC_UNITS = {"chrony.service": "multi-user.target.wants", "systemd-timesyncd.service": "sysinit.target.wants"}
+_TIME_ERROR = 5               # ntp_adjtime() return code when unsynchronised
+_STA_UNSYNC = 0x0040          # kernel: clock is not synchronised
+_STA_CLOCKERR = 0x1000        # kernel: clock hardware fault
+_MAXERROR_LIMIT_US = 16_000_000                          # the kernel's cap: a clock that was just set, or lost its source
+_TIMESYNCD_SYNCED = "/run/systemd/timesync/synchronized"  # made at timesyncd's first good answer, gone after a boot
+_HOST_FS = RealFileSystem()   # this machine's own files, beside its own kernel state
 _EPOCH_MAX = 2 ** 32          # past this a reading is garbage, not a time
 
 
@@ -32,6 +40,17 @@ def sync_state(fs, daemons: list) -> str:
 def rtc_keeps_local_time(fs) -> bool:
     """The hardware clock holds local time, not UTC (a PC that also runs Windows): third line of /etc/adjtime."""
     return fs.read_text("/etc/adjtime", _MAX_SMALL).splitlines()[2:3] == ["LOCAL"]
+
+
+def kernel_synced(rc: int, status: int, maxerror_us: int) -> bool:
+    """Is this machine's clock synchronised, from ntp_adjtime's return code, status and maxerror?
+
+    systemd-timesyncd keeps STA_UNSYNC set while the hardware clock holds local time, also after a good sync, so
+    that the kernel never writes that clock. There its own sync marker counts instead, with maxerror below the cap."""
+    if rc != _TIME_ERROR and not status & _STA_UNSYNC:
+        return True
+    return (status & (_STA_UNSYNC | _STA_CLOCKERR) == _STA_UNSYNC and maxerror_us < _MAXERROR_LIMIT_US
+            and rtc_keeps_local_time(_HOST_FS) and _HOST_FS.exists(_TIMESYNCD_SYNCED))
 
 
 def rtc_epoch(fs) -> float | None:

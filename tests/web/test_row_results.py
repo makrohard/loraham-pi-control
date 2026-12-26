@@ -13,7 +13,7 @@ from lhpc.adapters.web import app as _app
 
 TEMPLATES = Path(_app.__file__).resolve().parent / "templates"
 # Apps-tree partials and macros (pages outside the tree: confirm pages, Home, hardware, logs, the level page shell)
-TREE = sorted(p for p in TEMPLATES.glob("_*.html") if p.name not in ("_hw_add_form.html",))
+TREE = sorted(p for p in TEMPLATES.glob("_*.html") if p.name not in ("_hw_add_form.html", "_new_network.html"))
 EXEMPT = {                                           # route -> why its controls carry no row slot
     "action": "lifecycle start/stop/install/...: a job or confirm page, not a tree result",
     "dep_note_dismiss": "the persistent notice's own server close (it is a banner's ✕, not an action row)",
@@ -31,6 +31,8 @@ ADDRESSED = {                                        # route -> the row address 
 # model: the result lands in the Doctor level's fix block (own_results), and doctor.js moves it under its finding.
 FRAGMENT_ADDRESSED = {("_doctor_result.html", r): ("doctor-fix", "_ctl_doctor.html")
                       for r in ("webserver_cert", "doctor_repair_integration")}
+# a banner's text with a button of its own: the level template whose form it stands for renders its slot
+SLOT_IN = {"_port_in_use.html": "_ws_console.html"}
 _FORM = re.compile(r'<form\b[^>]*method="post"[^>]*>.*?</form>', re.S | re.I)
 _ROUTE = re.compile(r"url_for\('([a-z_]+)'")
 _SLOT_VALUE = re.compile(r'name="_slot" value="([^"]+)"')
@@ -45,6 +47,7 @@ def _forms(text):
 @pytest.mark.parametrize("tpl", TREE, ids=lambda p: p.name)
 def test_every_tree_submit_button_names_its_row_and_its_row_has_the_slot(tpl):
     text = tpl.read_text()
+    slots = (TEMPLATES / SLOT_IN.get(tpl.name, tpl.name)).read_text()
     for route, form in _forms(text):
         if route in EXEMPT or route.endswith("_dismiss") or 'action="{{ x }}"' in form:   # a persistent notice's ✕
             continue
@@ -65,7 +68,7 @@ def test_every_tree_submit_button_names_its_row_and_its_row_has_the_slot(tpl):
                 var = value.strip("{} ")
                 assert f"result_slot({var})" in text, (tpl.name, value)
             elif "{{" not in value:
-                assert f"result_slot('{value}')" in text, (tpl.name, value)          # a fixed id: the exact slot
+                assert f"result_slot('{value}')" in slots, (tpl.name, value)         # a fixed id: the exact slot
             else:
                 prefix = value.split("{{")[0]
                 assert f"result_slot('{prefix}' ~" in text or f"result_slot('{prefix}" in text, (tpl.name, value)

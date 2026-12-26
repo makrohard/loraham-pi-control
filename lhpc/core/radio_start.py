@@ -402,7 +402,8 @@ def remove_radio(svc, rid: str, confirm: str, revision: str | None = None, *, se
     if res.data.get("reason", "data-left") != "data-left":          # nothing was removed
         return res
     notes, commands_ = [proxy_rerender.follow(svc)] if serve else [], []
-    ask = "" if proxy_rerender.PRESS_APPLY in notes else "Press Apply on the Webserver page, then nginx drops it. "
+    ask = ("" if {proxy_rerender.PRESS_APPLY, proxy_rerender.PRESS_APPLY_LATER} & set(notes)
+           else "Press Apply on the Webserver page, then nginx drops it. ")
     try:
         in_nginx = rid in proxy_rerender.radios_in_nginx(svc._paths)
     except ValueError:                                 # its config cannot be read: an Apply repairs that
@@ -823,6 +824,25 @@ def post_power(svc, stack_id: str, rid: str) -> str:
     return svc._daemon_param_applies(stack_id, rid).get("POWER", "")
 
 
+def power_refusal(svc, target: str, op: str, inst):
+    """The refusal of a start or restart (`op`) whose bridge would end at once with the POWER its instance applies, its own
+    or the radio's (daemon_params.BRIDGE_POWER), else None. The value is not changed: another power is the operator's choice."""
+    sid = svc._owner_stack_id(target)
+    if sid not in daemon_params.BRIDGE_POWER:
+        return None
+    inst = inst if commands.own_rid(inst) else instances.copy_of(svc, sid)[0]
+    if not any("{daemon:power}" in c.run_argv for _s, c in svc._run_order(target, inst) or ()):
+        return None                                        # no bridge in this start: backend spi, or another component alone
+    rid = commands.own_rid(inst)
+    power, (lo, hi) = post_power(svc, sid, rid), daemon_params.power_limits(sid, chip_family(svc, rid) or "")
+    if not power or lo <= int(power) <= hi:
+        return None
+    name = daemon_params.LABELS[sid]
+    return ActionResult(False, f"Cannot {op} '{target}': {rid}'s POWER {power} dBm is outside {name}'s {lo}–{hi} dBm — set "
+                               f"POWER {lo} to {hi} on {name}'s panel",
+                        next_commands=[f"lhpc config {sid}@{rid} --daemon-param POWER=VALUE"])
+
+
 def power_window(svc, rid: str, sid: str = "") -> tuple:
     """(the default POWER, the raised maximum) of radio `rid`'s model. The maximum is None for the chip's own range, and
     for a stack `sid` whose own config holds POWER. (None, None) without a row or a model."""
@@ -842,7 +862,13 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, inherit
         if name not in values:
             continue
         raw = str(values[name]).strip()
-        if raw and (err := daemon_control.validate_set(name, raw, chip, high_power, pwin[1])):
+        err = daemon_control.validate_set(name, raw, chip, high_power, pwin[1]) if raw else None
+        limits = daemon_params.power_limits(sid, chip) if name == "POWER" else None
+        power = raw or (inherited or {}).get(name, "")                       # an emptied field takes the radio's own
+        if limits and power and (err or not limits[0] <= int(power) <= limits[1]):
+            err = f"must be {limits[0]} to {limits[1]} dBm for {daemon_params.LABELS[sid]} on this radio" + (
+                "" if raw else f"; without one the radio's own {power} dBm would apply")
+        if err:
             return {}, f"{name}: {err}"
         canon = daemon_control.canonical_value(name, raw) if raw else ""
         same = inherited is not None and daemon_control.comparable(canon) == daemon_control.comparable(

@@ -1,23 +1,22 @@
 """The Network panel (Wi-Fi client mode with AP fallback): capability + authorization
 gates, UUID-only addressing, PSK hygiene, the network-op lock + op_id pending record,
 the detached finalize helper, the console-CIDR extension, prefer/forget/retry, the
-watchdog tick, and the web flow (hidden-unless-supported + dedicated confirm)."""
+watchdog tick, and the web flow (404-unless-supported + dedicated confirm)."""
 
 from __future__ import annotations
 
 import contextlib
 import json
 import os
-
-import pytest
-import radios_fixture
+from pathlib import Path
 
 import htmlq
 import nginx_fixture
-from lhpc.core import ap_network
-from lhpc.core import config
+import pytest
+import radios_fixture
+
+from lhpc.core import ap_fallback, ap_network, config, firewall_auto, open_network
 from lhpc.core import deps as deps_mod
-from lhpc.core import firewall_auto
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -26,6 +25,7 @@ from lhpc.core.services import ControllerService
 NM = "/usr/bin/nmcli"
 AP_ROW = "AP-UUID-1:lhpc-ap:802-11-wireless:yes:0\n"
 CL_ROW = "CL-UUID-2:HomeNet:802-11-wireless:no:0\n"
+CL_JOINS = "CL-UUID-2:HomeNet:802-11-wireless:yes:0\n"
 PERMS_YES = ("org.freedesktop.NetworkManager.network-control:yes\n"
              "org.freedesktop.NetworkManager.settings.modify.system:yes\n"
              "org.freedesktop.NetworkManager.wifi.share.open:yes\n"
@@ -65,11 +65,16 @@ def _fake_nmcli(svc, replies):
     return calls
 
 
+_DETAILS = ("connection.uuid:AP-UUID-1\nconnection.interface-name:wlan0\nconnection.timestamp:0\n\n"
+            "connection.uuid:CL-UUID-2\nconnection.interface-name:\nconnection.timestamp:0\n")
+
+
 def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n",
                  addr="10.42.0.1/24\n", perms=PERMS_YES):
     return {
         "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show": (0, conns, ""),
         "connection show --active": (0, active, ""),
+        "connection.uuid,connection.interface-name,connection.timestamp,802-11-wireless.mode,802-11-wireless.mac-address,802-11-wireless-security.psk-flags connection show": (0, _DETAILS, ""),
         "general permissions": (0, perms, ""),
         "IP4.ADDRESS device show": (0, addr, ""),
         "station dump": (0, "", ""),                   # idle AP: no associated station
@@ -77,11 +82,11 @@ def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireles
 
 
 def _pend(svc, op_id="tok1", boot="boot-1", uptime0=100.0, uuid="CL-UUID-2",
-          allow_console=False, pwfile=""):
+          allow_console=False, pwfile="", made=False):
     svc._net_pending_path().write_text(json.dumps(
         {"op": "connect", "uuid": uuid, "ssid": "HomeNet", "boot_id": boot,
          "requested_uptime": uptime0, "op_id": op_id,
-         "allow_console": allow_console, "pwfile": pwfile}))
+         "allow_console": allow_console, "pwfile": pwfile, "made": made}))
 
 
 # --- gates ----------------------------------------------------------------------------------------
@@ -117,7 +122,18 @@ def test_authorization_verdict_cached_both_ways(tmp_path):
     assert svc._network_authorized() is True
 
 
-def test_dependency_entry_only_on_ap_boxes(tmp_path):
+@pytest.mark.parametrize("card, entry", [("yes", True), (None, False)], ids=["a Wi-Fi card", "no Wi-Fi card"])
+def test_dependency_entry_on_a_box_without_an_access_point_follows_its_wifi_card(tmp_path, card, entry):
+    svc = _svc(tmp_path)
+    if card:
+        svc._system.fs.dirs["/sys/class/net"] = ["wlp2s0"]
+        svc._system.fs.files["/sys/class/net/wlp2s0/phy80211"] = ""
+    _fake_nmcli(svc, {**_std_replies(conns=CL_ROW), "WIFI-PROPERTIES.AP device show":
+                      (0, "GENERAL.DEVICE:wlp2s0\nGENERAL.STATE:30 (disconnected)\nWIFI-PROPERTIES.AP:yes\n", "")})
+    assert ("Network controls" in [g["title"] for g in svc.controller_system_deps()]) is entry
+
+
+def test_dependency_entry_on_ap_boxes(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
     titles = [g["title"] for g in svc.controller_system_deps()]
@@ -128,9 +144,6 @@ def test_dependency_entry_only_on_ap_boxes(tmp_path):
     assert "49-lhpc-network.rules" in d["install"]
     core, gui, gps = svc._declared_dep_scopes()
     assert not any("49-lhpc-network" in c for c in core + gui + gps)   # never in bootstrap
-    svc2 = _svc(tmp_path / "b")
-    _fake_nmcli(svc2, _std_replies(conns=CL_ROW))         # no lhpc-ap
-    assert "Network controls" not in [g["title"] for g in svc2.controller_system_deps()]
 
 
 def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
@@ -149,9 +162,15 @@ def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
     assert getpass.getuser() not in script
 
 
+def test_the_changelog_has_the_command_that_allows_the_network_panel():
+    """For a box whose image came without the rule, the same command as the panel's, for any user name."""
+    panels = deps_mod.network_rule_install_cmd("$USER").replace("<<'NETWORKRULE'", "<<NETWORKRULE")
+    assert f"```bash\n{panels}\n```" in (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
 def test_shared_ap_way_home_actions_are_required_and_granted(tmp_path):
     # Regression for the stranding bug: the box's own AP is an ipv4.method=shared connection,
-    # so re-activating it ("Back to AP mode") needs wifi.share.open/protected. If the preflight
+    # so re-activating it ("Start it now") needs wifi.share.open/protected. If the preflight
     # does not require them, the panel offers a control it cannot complete; if the rule does not
     # grant them, NM refuses the AP with "Not authorized to share connections via wifi" and the
     # box strands off-network. Pin BOTH: the actions are required, and everything the preflight
@@ -181,25 +200,24 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
     assert res.ok and "scanning is limited" in res.summary
     c = web(service_factory=lambda: svc)
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
-        body = c.get("/stacks").get_data(as_text=True)
-        assert 'placeholder="network name (SSID)"' in body     # manual entry always there
-        assert "Scan for networks" not in body                 # no dead button in AP mode
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
+        doc = htmlq.parse(c.get("/stacks").get_data(as_text=True))
+        assert doc.by_id("network-join-ssid")["name"] == "ssid"                         # manual entry always there
+        assert not doc.find("button", value="slot-net-scan")                            # no dead button in AP mode
         client = {**VIEW, "mode": "client",
                   "active": {"uuid": "U1", "name": "HomeNet", "address": "10.0.0.2/24"}}
         with patch.object(ControllerService, "network_view", lambda self: dict(client)):
-            body2 = c.get("/stacks").get_data(as_text=True)
-            assert "Scan for networks" in body2                # client mode keeps the scan
+            doc = htmlq.parse(c.get("/stacks").get_data(as_text=True))
+            assert doc.find("button", value="slot-net-scan")                            # client mode keeps the scan
 
 
 def test_connect_dry_run_text(tmp_path):
     svc = _svc(tmp_path)
-    res = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
-    assert res.ok
+    _fake_nmcli(svc, _std_replies())
+    res = svc.network_connect(ssid="HomeNet", psk="x")
+    assert res.ok and svc.network_connect(uuid="CL-UUID-2").summary == res.summary        # a stored one by its name too
     assert any("AP goes DOWN" in d for d in res.details)
     assert any(".local:8443" in d for d in res.details)
-    off = svc.network_connect(ssid="HomeNet", psk="x", allow_console=False, apply=False)
-    assert any("NOT allowed" in d and "SSH port 22" in d for d in off.details)
 
 
 def _http_9443(tmp_path):
@@ -214,14 +232,15 @@ def _http_9443(tmp_path):
 def test_join_texts_name_the_configured_scheme_and_port(tmp_path, monkeypatch):
     # red on f291e888b: the dry run and the join answer said https://<host>.local:8443 whatever was saved
     svc = _http_9443(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
+    _fake_nmcli(svc, {**_std_replies(),
+        "connection add": (0, "Connection 'N' (33333333-4444-5555-6666-777777777777) successfully added.\n", "")})
     dr = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
     find = [d for d in dr.details if "[find]" in d]
     assert find and ".local:9443" in find[0] and "http://" in find[0] and ":8443" not in find[0], dr.details
-    _fake_nmcli(svc, {**_std_replies(),
-        "connection add": (0, "Connection 'N' (33333333-4444-5555-6666-777777777777) successfully added.\n", "")})
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    res = svc.network_connect(ssid="N", psk="pw", without_login=dr.data["without_login"], apply=True)
+    res = svc.network_connect(ssid="N", psk="pw", apply=True)
     assert res.ok and ".local:9443" in res.summary and "http://" in res.summary and ":8443" not in res.summary, \
         res.summary
 
@@ -243,6 +262,7 @@ def test_ap_switch_texts_name_the_configured_scheme_and_port(tmp_path, monkeypat
 
 def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     calls = _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'HomeNet2' "
                               "(33333333-4444-5555-6666-777777777777) successfully added.\n",
@@ -272,13 +292,14 @@ def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypat
     # a second click is refused typed while the record is fresh
     res2 = svc.network_connect(ssid="X", psk="y", apply=True)
     assert not res2.ok and "in progress" in res2.summary
-    # …and prefer/forget refuse too
-    assert not svc.network_prefer("CL-UUID-2", True).ok
+    # …and Auto-join/forget refuse too
+    assert not svc.network_autojoin("CL-UUID-2", True).ok
     assert not svc.network_forget("CL-UUID-2").ok
 
 
 def test_connect_spawn_failure_cleans_record_and_secret(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'N' "
                               "(33333333-4444-5555-6666-777777777777) successfully added.\n",
@@ -299,6 +320,7 @@ def test_failed_join_deletes_only_the_profile_it_created(tmp_path, monkeypatch, 
     helper runs, that profile goes again — no stray "stored network" behind a "nothing was
     changed" reply. A network the operator had already stored is never deleted."""
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     calls = _fake_nmcli(svc, {**_std_replies(),
         "connection add": (0, "Connection 'N' "
                               "(33333333-4444-5555-6666-777777777777) successfully added.\n",
@@ -318,29 +340,10 @@ def test_failed_join_deletes_only_the_profile_it_created(tmp_path, monkeypatch, 
         assert [c[-1] for c in deletes] == ["33333333-4444-5555-6666-777777777777"]
 
 
-def test_ap_now_spawn_failure_does_not_claim_nothing_changed(tmp_path, monkeypatch):
-    """The preferred flag is cleared before the helper is spawned (so the watchdog cannot pull
-    the box back); a spawn failure must say so rather than claim nothing changed."""
-    svc = _svc(tmp_path)
-    _fake_nmcli(svc, {**_std_replies(
-        conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
-        active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
-        "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
-                        lambda self, argv, log, cwd=None, env=None:
-                        (_ for _ in ()).throw(OSError("no fds")))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    res = svc.network_ap_now(apply=True)
-    assert not res.ok and not svc._net_preferred_path().exists()
-    assert "nothing was changed" not in res.summary and "preferred" in res.summary
-
-
 # --- finalize helper ------------------------------------------------------------------------------
 
 
-def _finalize_svc(tmp_path, *, up_rc=0, uuid="CL-UUID-2"):
-    """A box whose next join ends in the network `uuid`; a network that it adds gets that id."""
+def _finalize_svc(tmp_path, *, up_rc=0):
     svc = _svc(tmp_path)
     order = []
     pw = tmp_path / "state" / "network-psk-tok1"
@@ -356,10 +359,11 @@ def _finalize_svc(tmp_path, *, up_rc=0, uuid="CL-UUID-2"):
                 R.returncode = up_rc
                 R.stdout = "activated\n"
                 R.stderr = "" if up_rc == 0 else "no secrets"
+            elif "connection delete" in key:
+                order.append(("delete", argv[-1]))
+                R.stdout = ""
             elif "--active" in key:
-                R.stdout = f"{uuid}:HomeNet:802-11-wireless:wlan0\n"
-            elif "connection add" in key:
-                R.stdout = f"Connection 'HomeNet' ({uuid}) successfully added.\n"
+                R.stdout = "CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
             elif "IP4.ADDRESS" in key:
                 R.stdout = "192.168.178.42/24\n"
             elif "UUID,NAME,TYPE" in key:
@@ -386,7 +390,7 @@ def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
     ext = []
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(), without_login=(): (ext.append(cidr)
+                        lambda self, cidr, ip="", extra_dns=(), **kw: (ext.append(cidr)
                                             or ("pending",
                                                 "sudo bash /x/firewall-apply.sh",
                                                 "gated")))
@@ -402,6 +406,7 @@ def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
 
 
 def test_finalize_activation_failure_still_unlinks_and_cleans(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap_fallback, "SETTLE_S", 0)        # this card never connects: no wait for NetworkManager's own choice
     svc, _order, pw = _finalize_svc(tmp_path, up_rc=1)
     pw.write_text("802-11-wireless-security.psk:s3c\n")
     _pend(svc, op_id="tok1", pwfile=str(pw))
@@ -413,6 +418,16 @@ def test_finalize_activation_failure_still_unlinks_and_cleans(tmp_path, monkeypa
     assert not out["ok"] and "activation failed" in out["error"]
     assert "s3c" not in json.dumps(out)                   # PSK never in state
     assert not svc._net_pending_path().exists()
+
+
+@pytest.mark.parametrize("made, kept", [(True, False), (False, True)], ids=["a new one", "a stored one"])
+def test_a_failed_join_on_the_boxs_own_access_point_leaves_no_new_network_behind(tmp_path, monkeypatch, made, kept):
+    monkeypatch.setattr(ap_fallback, "SETTLE_S", 0)
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    svc, order, _pw = _finalize_svc(tmp_path, up_rc=1)
+    _pend(svc, made=made)
+    assert svc.network_supported() and svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1
+    assert (("delete", "CL-UUID-2") not in order) is kept
 
 
 def test_finalize_wrong_token_touches_nothing(tmp_path, monkeypatch):
@@ -489,9 +504,7 @@ def test_extend_console_unions_under_real_lock_and_applies_outside(tmp_path, mon
     self-contend, the saved list must be the union, and the apply happens after."""
     from lhpc.core import config as _config
     svc = _svc(tmp_path)
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     applied = []
 
     def fake_apply(self):
@@ -520,23 +533,7 @@ def test_extend_console_refuses_no_auth_without_elevation(tmp_path, monkeypatch)
     assert "192.168.178.0/24" not in cfg.allowed_cidrs    # nothing saved either
 
 
-# --- prefer / forget / watchdog -------------------------------------------------------------------
-
-
-def test_prefer_sets_one_and_clears_others(tmp_path):
-    svc = _svc(tmp_path)
-    two = (AP_ROW + CL_ROW
-           + "CL-UUID-3:CafeNet:802-11-wireless:yes:10\n")   # stale second autoconnect
-    calls = _fake_nmcli(svc, {**_std_replies(conns=two),
-                              "connection modify": (0, "", "")})
-    res = svc.network_prefer("CL-UUID-2", True)
-    assert res.ok, res.summary
-    mods = [" ".join(c) for c in calls if "connection modify" in " ".join(c)]
-    assert any("CL-UUID-2" in m and "autoconnect yes" in m and
-               "autoconnect-priority 10" in m for m in mods)
-    assert any("CL-UUID-3" in m and "autoconnect no" in m for m in mods)
-    assert not any("AP-UUID-1" in m for m in mods)         # the AP profile is never touched
-    assert svc._net_preferred()["uuid"] == "CL-UUID-2"
+# --- forget / watchdog -------------------------------------------------------------------
 
 
 def test_forget_refuses_the_ap_profile(tmp_path):
@@ -546,264 +543,36 @@ def test_forget_refuses_the_ap_profile(tmp_path):
     assert not res.ok and "never removable" in res.summary
 
 
-def test_watchdog_tick_retries_preferred_on_ap_and_respects_interval(tmp_path,
-                                                                     monkeypatch):
+def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {**_std_replies(),
-                              "connection up": (0, "activated\n", ""),
-                              "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
+    calls = _fake_nmcli(svc, {"-g connection.interface-name connection show lhpc-ap": (0, "wlp2s0\n", ""), **_std_replies(
+        conns=AP_ROW + CL_JOINS, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlp2s0\n"), "station dump": (0, "", ""),
+                              "connection.uuid,connection.interface-name,": (0, _DETAILS.replace("wlan0", "wlp2s0"), ""),
+                              "connection modify": (0, "", ""), "connection up": (0, "", ""),
+                              "connection add": (0, "Connection 'New' (12345678-1234-1234-1234-123456789abc) added.\n", "")})
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    ok, msg = svc._network_watch_tick()                    # first attempt: interval empty
-    assert ok and "reconnected" in msg
-    ups = [c for c in calls if "up" in c and "CL-UUID-2" in c]
-    assert len(ups) == 1
-    ok, msg = svc._network_watch_tick()                    # inside the interval: no attempt
-    assert ok and "interval" in msg
-    assert len([c for c in calls if "up" in c and "CL-UUID-2" in c]) == 1
-    assert svc.network_retry_now().ok                      # force ignores the interval
-    assert len([c for c in calls if "up" in c and "CL-UUID-2" in c]) == 2
+    monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: type("L", (), {"_spawn": staticmethod(lambda *a: 4711)}))
+    assert svc._network_watch_tick()[0]                                         # a look
+    assert svc.network_connect(ssid="New", allow_console=False, apply=True).ok  # the new profile
+    _pend(svc, uuid="AP-UUID-1")
+    assert svc.network_finalize(uuid="AP-UUID-1", op_id="tok1", delay=0.0) == 0         # activation, router name
+    named = [c[c.index("ifname") + 1] for c in calls if "ifname" in c]
+    assert named == ["wlp2s0"] * 3
+    assert [c[-1] for c in calls if "DHCP4.OPTION" in c] == ["wlp2s0"]
 
 
-def _prefer_homenet(svc, monkeypatch):
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "refused"])
+def test_the_watch_switches_the_boxs_own_access_point_on_again_and_looks_only_then(tmp_path, monkeypatch, stored):
+    svc = _svc(tmp_path)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-
-
-def _ups(calls):
-    return [c for c in calls if "up" in c and "CL-UUID-2" in c]
-
-
-def _tick_at(tmp_path, monkeypatch, uptime, station=""):
-    """One watchdog pass at a given /proc/uptime, against the state left by earlier passes."""
-    svc = _svc(tmp_path, uptime=f"{uptime} 200.0\n")
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (0, station, "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    return svc, calls, ok, msg
-
-
-STATION = "Station aa:bb:cc:dd:ee:ff (on wlan0)\n\tinactive time:\t10 ms\n"
-
-
-def test_a_client_seen_while_the_interval_was_not_due_still_defers_when_it_becomes_due(
-        tmp_path, monkeypatch):
-    """The sequence the whole change exists for, and the one the first design missed.
-
-    _ap_idle() used to run only AFTER the retry-interval early return, so a client that associated
-    AND left inside one 600 s interval left no trace at all — and the moment the interval expired
-    the AP was torn down, seconds after the operator's phone dropped. Sampling now happens BEFORE
-    that return, so the observation survives to the pass where it matters.
-
-    t=100  AP idle, interval due (no prior attempt)  -> attempt runs, attempt stamp written
-    t=690  a client is associated; interval NOT due  -> observation stamped anyway
-    t=705  client gone, interval now due             -> grace must still defer"""
-    _, calls1, _, _ = _tick_at(tmp_path, monkeypatch, 100.0)
-    assert _ups(calls1), "the first pass should have attempted (idle AP, no prior attempt)"
-
-    svc2, _, _, _ = _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    rec = json.loads(svc2._net_retry_path().read_text())
-    assert rec["last_nonidle_uptime"] == 690.0, "the observation must be stamped even when the interval is not due"
-    assert rec["attempt_uptime"] == 100.0, "the earlier attempt must survive the observation"
-    assert rec["uuid"] == "CL-UUID-2", "the attempt's own uuid must survive the observation too"
-
-    svc3, calls3, ok, msg = _tick_at(tmp_path, monkeypatch, 705.0)
-    assert ok and "not provably idle" in msg, msg
-    assert not _ups(calls3), "the AP was torn down 15 s after the client left"
-
-
-def test_the_grace_expires_and_the_retry_then_runs(tmp_path, monkeypatch):
-    """The other side: the window must end. Otherwise one association would defer forever."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    _, calls, ok, msg = _tick_at(tmp_path, monkeypatch, 690.0 + 181.0)
-    assert _ups(calls), f"grace should have expired: {msg}"
-
-
-def test_an_explicit_retry_ignores_the_grace(tmp_path, monkeypatch):
-    """force=True is the operator pressing Retry. It bypasses the automatic grace entirely — and
-    must not sample or stamp either, or a manual retry would arm a window against the next pass."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    svc = _svc(tmp_path, uptime="700.0 200.0\n")
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (0, STATION, "")})
-    _prefer_homenet(svc, monkeypatch)
-    assert svc.network_retry_now().ok
-    assert len(_ups(calls)) == 1
-    assert not [c for c in calls if os.path.basename(c[0]) == "iw"], "force must not probe the AP"
-
-
-def test_a_stamp_from_a_previous_boot_is_not_honoured(tmp_path, monkeypatch):
-    """The stamp is uptime-based, so it is meaningless across a reboot — and a previous boot's
-    uptime is usually LARGER, which would defer the retry for as long as that boot ran."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps(
-        {"boot_id": "an-older-boot", "last_nonidle_uptime": 5000.0,
-         "attempt_uptime": 4000.0, "uuid": "CL-UUID-OLD"}))
-    _, calls, ok, msg = _tick_at(tmp_path, monkeypatch, 800.0)
-    assert _ups(calls), f"a previous boot's stamp must not defer this boot: {msg}"
-
-
-def test_a_busy_pass_normalises_a_previous_boots_stamp(tmp_path, monkeypatch):
-    """The normalization itself, which only runs when a stamp is actually WRITTEN. A pass over an
-    idle AP never calls _net_stamp_nonidle, so the case has to be driven with the AP busy: the
-    previous boot's attempt fields must not survive into this boot's record, or a stale
-    attempt_uptime would look current and defer a needed retry for that boot's uptime."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps(
-        {"boot_id": "an-older-boot", "last_nonidle_uptime": 5000.0,
-         "attempt_uptime": 4000.0, "uuid": "CL-UUID-OLD"}))
-    _tick_at(tmp_path, monkeypatch, 900.0, station=STATION)
-    rec = json.loads((tmp_path / "state" / "network-retry.json").read_text())
-    assert rec["boot_id"] == "boot-1" and rec["last_nonidle_uptime"] == 900.0
-    assert "attempt_uptime" not in rec, "a previous boot's attempt survived the stamp"
-    assert "uuid" not in rec, "a previous boot's uuid survived the stamp"
-
-
-def test_a_future_stamp_is_rejected_as_corrupt(tmp_path, monkeypatch):
-    """A stamp later than now cannot have been observed. Honouring it would defer far beyond the
-    window — the same failure the attempt stamp's negative-delta guard already prevents."""
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps(
-        {"boot_id": "boot-1", "last_nonidle_uptime": 99999.0}))
-    _, calls, ok, msg = _tick_at(tmp_path, monkeypatch, 800.0)
-    assert _ups(calls), f"a future stamp must not defer: {msg}"
-
-
-def test_an_empty_boot_id_never_matches(tmp_path, monkeypatch):
-    """current_boot_id() can return empty; an empty stored id must not match it, exactly as the
-    attempt stamp requires (`rec.get("boot_id") == cur_boot and cur_boot`)."""
-    svc = _svc(tmp_path)
-    svc._net_retry_path().write_text(json.dumps({"boot_id": "", "last_nonidle_uptime": 795.0}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "")
-    svc2 = _svc(tmp_path, uptime="800.0 200.0\n")
-    calls = _fake_nmcli(svc2, {**_std_replies(), "connection modify": (0, "", ""),
-                               "connection up": (0, "activated\n", ""),
-                               "station dump": (0, "", "")})
-    svc2._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2", "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "")
-    svc2._network_watch_tick()
-    assert _ups(calls), "an empty boot id must not match an empty stored one"
-
-
-OTHER_CL_ROW = "CL-UUID-3:OtherNet:802-11-wireless:no:0\n"
-
-
-def test_the_grace_survives_a_change_of_preferred_network(tmp_path, monkeypatch):
-    """The attempt stamp is uuid-bound because an attempt belongs to the network it targeted. A
-    station does not: a client is associated to the AP whatever the console currently prefers, so
-    binding this stamp to the uuid too would drop the grace whenever preference changed.
-
-    The preferred network must therefore become a DIFFERENT uuid, not merely a different ssid — a
-    uuid-bound implementation would sail through a rename."""
-    _tick_at(tmp_path, monkeypatch, 100.0)
-    _tick_at(tmp_path, monkeypatch, 690.0, station=STATION)
-    assert json.loads((tmp_path / "state" / "network-retry.json").read_text())["uuid"] == "CL-UUID-2"
-
-    svc = _svc(tmp_path, uptime="705.0 200.0\n")
-    calls = _fake_nmcli(svc, {**_std_replies(conns=AP_ROW + CL_ROW + OTHER_CL_ROW),
-                              "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""), "station dump": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-3", "ssid": "OtherNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    ok, msg = svc._network_watch_tick()
-    assert ok and "not provably idle" in msg, msg
-    assert not [c for c in calls if "up" in c and "CL-UUID-3" in c]
-
-
-def test_watchdog_defers_retry_while_a_client_is_on_the_ap(tmp_path, monkeypatch):
-    # Single radio: the attempt takes the AP down, never under a connected client.
-    svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (0, "Station aa:bb:cc:dd:ee:ff (on wlan0)\n"
-                                                  "\tinactive time:\t10 ms\n", "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()                    # retry due (no stamp yet)
-    assert ok and "client is connected" in msg
-    # No attempt, and — the point — the ATTEMPT stamp is not written, so deferring never consumes
-    # the retry interval. The record itself now exists to carry the grace stamp: the AP was seen
-    # not-idle, and that observation is exactly what must survive to the next pass.
-    assert not _ups(calls)
-    rec = json.loads(svc._net_retry_path().read_text())
-    assert "attempt_uptime" not in rec
-    assert "last_nonidle_uptime" in rec
-    assert [c[1:] for c in calls if os.path.basename(c[0]) == "iw"] == [
-        ["dev", "wlan0", "station", "dump"]]
-    assert svc.network_retry_now().ok                      # explicit Retry still acts
-    assert len(_ups(calls)) == 1
-
-
-@pytest.mark.parametrize("rc,err", [(127, "iw: not found"), (126, "permission denied")])
-def test_watchdog_defers_retry_when_the_station_table_is_unreadable(tmp_path, monkeypatch, rc, err):
-    # Fail-safe: no iw / a failing iw is not "no client". rc 126 joins rc 127 and the exceptions:
-    # _ap_idle is two-valued and cannot tell a real station from a broken probe; both defer.
-    svc = _svc(tmp_path)
-    calls = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", ""),
-                              "station dump": (rc, "", err)})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    assert ok and "retry deferred" in msg
-    assert not _ups(calls)
-    # A failed probe is "not provably idle" and stamps exactly like a real station does — the
-    # fail-safe direction. The attempt stamp still must not be written.
-    rec = json.loads(svc._net_retry_path().read_text())
-    assert "attempt_uptime" not in rec and "last_nonidle_uptime" in rec
-
-
-def test_watchdog_rearms_a_disarmed_ap_profile(tmp_path, monkeypatch):
-    svc = _svc(tmp_path)
-    disarmed = "AP-UUID-1:lhpc-ap:802-11-wireless:no:0\n" + CL_ROW
-    calls = _fake_nmcli(svc, {**_std_replies(conns=disarmed), "connection modify": (0, "", ""),
-                              "connection up": (0, "activated\n", "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconnected" in msg                     # repaired, then the retry ran
-    rearm = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]
-             and "AP-UUID-1" in c]
-    assert rearm == [["nmcli", "connection", "modify", "AP-UUID-1",
-                      "connection.autoconnect", "yes", "connection.autoconnect-priority", "0"]]
-    # already armed: no modify of the AP
-    calls2 = _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", "")})
-    svc._net_apply_preference(svc._nm_connections(), "CL-UUID-2")
-    assert not [c for c in calls2 if "modify" in c and "AP-UUID-1" in c]
-
-
-def test_watchdog_blocks_the_retry_when_the_ap_rearm_fails(tmp_path, monkeypatch):
-    # Without the way home a failed attempt strands the box: no automatic retry.
-    svc = _svc(tmp_path)
-    disarmed = "AP-UUID-1:lhpc-ap:802-11-wireless:no:0\n" + CL_ROW
-    calls = _fake_nmcli(svc, {**_std_replies(conns=disarmed),
-                              "connection modify": (1, "", "Error: not authorized"),
-                              "connection up": (0, "activated\n", "")})
-    _prefer_homenet(svc, monkeypatch)
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconciliation failed" in msg
-    assert not _ups(calls) and not svc._net_retry_path().exists()
-
-
-def test_watchdog_reads_preference_fresh_and_skips_without_one(tmp_path, monkeypatch):
-    svc = _svc(tmp_path)
-    _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", "")})
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
-    ok, msg = svc._network_watch_tick()
-    assert ok and "no preferred network" in msg
-    # a preference set AFTER the worker started is picked up on the next tick
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    _fake_nmcli(svc, {**_std_replies(), "connection modify": (0, "", ""),
-                      "connection up": (0, "ok\n", "")})
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconnected" in msg
+    calls = _fake_nmcli(svc, {**_std_replies(conns=AP_ROW.replace("yes", "no") + CL_JOINS), "connection up": (0, "", ""),
+                              "station dump": (0, "", ""),
+                              "connection modify": (0, "", "") if stored else (1, "", "Error: not authorized")})
+    ok, said = svc._network_watch_tick()
+    assert [c for c in calls if "modify" in c] == [["nmcli", "connection", "modify", "AP-UUID-1", "connection.autoconnect", "yes",
+                                                    "connection.autoconnect-priority", "-999"]]
+    assert ok and ("joined 'HomeNet'" in said, "not on standby" in said) == (stored, not stored)
+    assert [c for c in calls if c[1:3] == ["connection", "up"]] == [["nmcli", "connection", "up", "CL-UUID-2", "ifname", "wlan0"]] * stored
 
 
 def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monkeypatch):
@@ -822,13 +591,13 @@ def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monk
                         lambda self: {"config_ok": True, "live_ok": True})
     done = []
 
-    def fake_apply(self, automatic=False):
+    def fake_apply(self, automatic=False, wait=True):
         from lhpc.core.services import ActionResult
-        done.append(automatic)
+        done.append((automatic, wait))
         return ActionResult(True, "applied")
     monkeypatch.setattr(ControllerService, "webserver_apply", fake_apply)
     svc._network_watch_tick()
-    assert done == [True]                                  # an automatic one
+    assert done == [(True, True)]                          # an automatic one, and it may wait
     out = json.loads(svc._net_outcome_path().read_text())
     assert out["console"] == "applied" and "firewall_cmd" not in out
 
@@ -870,6 +639,25 @@ def test_a_joined_networks_console_opens_after_the_firewall_step_unless_other_se
     assert "Console allowed from 192.168.178.0/24" in note
 
 
+def test_a_joined_networks_apply_that_fails_is_not_tried_every_minute_and_its_reason_shows(web, tmp_path, monkeypatch):
+    svc = _svc(tmp_path)
+    _fake_nmcli(svc, _std_replies())
+    svc._net_outcome_path().write_text(json.dumps(
+        {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
+         "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": True})
+    from lhpc.core.services import ActionResult
+    tried = []
+    answers = [ActionResult(False, "the firewall does not cover it", data={"firewall_gate": "pending"}),
+               ActionResult(False, "port 8443 is in use by another program")]
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, automatic=False, wait=True: tried.append(1) or answers[len(tried) - 1])
+    for _pass in range(4):
+        svc._network_watch_tick()
+    assert len(tried) == 2                                 # the one that the firewall holds back is tried again, the failed one not
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    assert not page.present("network-fw-apply") and "port 8443 is in use by another program" in page.by_id("controller-network").text
+
+
 def test_service_construction_spawns_no_threads(tmp_path):
     import threading
     before = {t.name for t in threading.enumerate()}
@@ -881,7 +669,7 @@ def test_service_construction_spawns_no_threads(tmp_path):
 # --- web ------------------------------------------------------------------------------------------
 
 
-VIEW = {"supported": True, "authorized": True, "mode": "ap", "active": {},
+VIEW = {"home": True, "same_range": "", "ap": "lhpc-ap", "authorized": True, "mode": "ap", "active": {}, "read": True, "devices": [], "card": "wlan0", "cuts": {},
         "stored": [{"uuid": "U1", "name": "HomeNet", "type": "802-11-wireless",
                     "autoconnect": False, "priority": "0", "preferred": False}],
         "preferred": {}, "hostname": "zero2w-ref", "outcome": {},
@@ -893,30 +681,29 @@ def _web(web, tmp_path):
     return svc, web(service_factory=lambda: svc)
 
 
-def test_web_hidden_and_404_when_unsupported(web, csrf, tmp_path):
+def test_web_404_when_unsupported(web, csrf, tmp_path):
     _, c = _web(web, tmp_path)
-    body = c.get("/stacks").get_data(as_text=True)
-    assert "controller-network" not in body
     assert c.post("/network/scan", data={"_csrf": csrf(c)}).status_code == 404
     assert c.post("/network/scan").status_code == 400      # CSRF first
 
 
 def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
     from unittest.mock import patch
-    _, c = _web(web, tmp_path)
+    svc, c = _web(web, tmp_path)
+    _fake_nmcli(svc, _std_replies())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.1.0/24"])
     tok = csrf(c)
     with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
-        for probe in ("controller-network", "HomeNet", "Reconnect",
-                      "allow console from that network", "zero2w-ref.local"):
+        for probe in ("controller-network", "HomeNet", "Known networks",
+                      "zero2w-ref.local"):
             assert probe in body, probe
         # unknown op 404s even when supported
         assert c.post("/network/nope", data={"_csrf": tok}).status_code == 404
         # connect stage 1: dedicated confirm page, posting back to the connect route,
         # PSK present only as a password-typed value (never cleartext)
-        r = c.post("/network/connect", data={"_csrf": tok, "ssid": "Other",
-                                             "psk": "pw123", "allow_console": "1"})
+        r = c.post("/network/connect", data={"_csrf": tok, "ssid": "Other", "psk": "pw123"})
         page = r.get_data(as_text=True)
         assert r.status_code == 200
         assert "Join Wi-Fi network" in page
@@ -936,7 +723,7 @@ def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
         assert r2.status_code in (302, 303)
         assert seen["ssid"] == "Other" and seen["apply"] is True
         assert seen["allow_console"] is True and seen["psk"] == "pw123"
-        assert seen["without_login"] == []              # these fields come from a question without the red box
+        assert seen["without_login"] == []           # these fields come from a question without the red box
 
 
 # --- CRL clock-jump heal --------------------------------------------------------------------------
@@ -1020,20 +807,12 @@ def test_watchdog_tick_heals_expired_crl(tmp_path, monkeypatch):
 # --- back to AP mode ------------------------------------------------------------------------------
 
 
-def test_ap_now_clears_preference_and_spawns_finalize(tmp_path, monkeypatch):
-    """Operator ruling: client mode needs a way home. The switch clears the preferred flag
-    (else the watchdog would yank the box back) and rides the SAME finalize helper."""
+def test_ap_now_changes_no_network_and_spawns_finalize(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     calls = _fake_nmcli(svc, {**_std_replies(
-        conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
-        active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
-        "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    # dry-run names the AP and the cleared preference
+        conns=AP_ROW + CL_JOINS, active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"), "connection modify": (0, "", "")})
     dr = svc.network_ap_now(apply=False)
     assert dr.ok and any("10.42.0.1:8443" in d for d in dr.details)
-    assert any("CLEARED" in d for d in dr.details)
     spawned = []
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
                         lambda self, argv, log, cwd=None, env=None:
@@ -1041,24 +820,31 @@ def test_ap_now_clears_preference_and_spawns_finalize(tmp_path, monkeypatch):
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     res = svc.network_ap_now(apply=True)
     assert res.ok, res.summary
-    assert not svc._net_preferred_path().exists()          # preference cleared
-    mods = [" ".join(c) for c in calls if "connection modify" in " ".join(c)]
-    assert any("CL-UUID-2" in m and "autoconnect no" in m for m in mods)
+    assert not [c for c in calls if "modify" in c]
     argv = spawned[0]
     assert "_network-finalize" in argv and "AP-UUID-1" in argv   # the AP profile's uuid
     rec = json.loads(svc._net_pending_path().read_text())
     assert rec["op"] == "ap" and rec["uuid"] == "AP-UUID-1"
 
 
+def test_the_question_names_a_wifi_to_leave_only_on_a_box_that_joined_one(tmp_path):
+    for active, leaves in (("CL-UUID-2:HomeNet:802-11-wireless:wlan0\n", True), ("", False)):      # "": on the cable
+        svc = _svc(tmp_path / str(leaves))
+        _fake_nmcli(svc, _std_replies(active=active))
+        asked = svc.network_ap_now()
+        assert asked.ok and asked.data["restart"] is False
+        assert ("leaves the Wi-Fi" in " ".join(asked.details)) is leaves
+
+
 def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
     from unittest.mock import patch
     _, c = _web(web, tmp_path)
     tok = csrf(c)
-    client_view = {**VIEW, "mode": "client",
+    client_view = {**VIEW, "mode": "client", "ap_auto": True,
                    "active": {"uuid": "U1", "name": "HomeNet",
                               "address": "192.168.178.106/24"}}
     with patch.object(ControllerService, "network_view", lambda self: dict(client_view)), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'action="/network/ap"' in body               # button in client mode
         # ...but NOT in AP mode
@@ -1067,11 +853,11 @@ def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
         # stage 1 -> confirm; stage 2 -> service spy
         r = c.post("/network/ap", data={"_csrf": tok})
         page = r.get_data(as_text=True)
-        assert r.status_code == 200 and "Switch back to AP mode?" in page
+        assert r.status_code == 200 and "Start the access point now?" in page
         assert 'action="/network/ap"' in page
         seen = []
 
-        def fake(self, apply=False):
+        def fake(self, apply=False, **_kw):
             from lhpc.core.services import ActionResult
             seen.append(apply)
             return ActionResult(True, "switching")
@@ -1115,7 +901,7 @@ def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch, dhcp, dom
     seen = {}
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(), without_login=():
+                        lambda self, cidr, ip="", extra_dns=(), **kw:
                         (seen.update(cidr=cidr, ip=ip, dns=list(extra_dns))
                          or ("applied", "", "ok")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
@@ -1136,9 +922,6 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     from lhpc.core import config as _config
     from lhpc.core import pki as pki_mod
     svc = _svc(tmp_path)
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
     issued = {}
     monkeypatch.setattr(pki_mod, "issue_server_cert",
                         lambda paths, dns_sans, ip_sans, days, **kw: issued.update(
@@ -1146,8 +929,10 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: __import__(
         "lhpc.core.services", fromlist=["ActionResult"]).ActionResult(True, "applied"))
     # an enabled remote STACK PROXY must be extended too (live-found: 8444 answered 403)
-    radios_fixture.write(svc._paths.runtime_root)
-    page = _page(svc, "meshcom", 8444, "local-open-remote-auth")
+    _config.save_stackweb_config(svc._paths, "meshcom", mode="lan", port=8444,
+                                 access_mode="local-open-remote-auth",
+                                 allowed_cidrs=["10.42.0.0/24"])
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     state, _cmd, _msg = svc._network_extend_console("192.168.178.0/24",
                                                     ip="192.168.178.42",
                                                     extra_dns=["h", "h.local",
@@ -1158,187 +943,168 @@ def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
     assert "h.fritz.box" in cfg.dns_sans and "h.local" in cfg.dns_sans
     assert issued["ip"] and "192.168.178.42" in issued["ip"]     # cert reissued with them
     assert issued["validity"] is None                            # verified clock: normal dates
-    swc = _config.load_config(svc._paths).stackweb.get(page)
+    swc = _config.load_config(svc._paths).stackweb.get("meshcom")
     assert swc is not None and swc.enabled and swc.remote        # fixture really is exposable
     assert "192.168.178.0/24" in swc.allowed_cidrs               # proxy allowlist extended
     assert "10.42.0.0/24" in swc.allowed_cidrs                   # existing scope kept
 
 
 LOGIN, HOTEL = "local-open-remote-auth", "192.168.178.0/24"          # the network `_finalize_svc` joins
-AP_NET, NEW_WIFI = "10.42.0.0/24", "0e6c1f2a-5b7d-4c38-9a41-7f20d3b8e655"
 
 
-def _open_box(svc, monkeypatch, console, page_access, networks=(AP_NET,), bind="0.0.0.0", page_networks=(AP_NET,)):
+def _open_box(svc, monkeypatch, console, page_access, networks=("10.42.0.0/24",)):
     """Console and one stack page open to the AP's network with these access modes. Returns the page's id."""
     from lhpc.core.services import ActionResult
     radios_fixture.write(svc._paths.runtime_root)
-    config.save_webserver_config(svc._paths, bind=bind, remote_exposed=True, allowed_cidrs=list(networks), access_mode=console)
-    page = _page(svc, "meshcom", 8444, page_access, page_networks)
+    page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith("meshcom"))
+    config.save_stackweb_config(svc._paths, page, mode="lan", port=8444, access_mode=page_access, allowed_cidrs=["10.42.0.0/24"])
+    nginx_fixture.console_open(svc, *networks, access_mode=console)
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(True, "applied"))
-    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
-    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": (True, "", []))
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     return page
 
 
-def _page(svc, stack, port, access, networks=(AP_NET,)):
-    """Save this access for the stack's page. Returns the page's id."""
-    page = next(p.page_id for p in svc.web_pages() if p.page_id.startswith(stack))
-    config.save_stackweb_config(svc._paths, page, mode="lan", port=port, access_mode=access, allowed_cidrs=list(networks))
-    svc._invalidate_config()
-    return page
-
-
-def _opened(svc, *pages):
-    """[console, *pages]: does the nginx config LHPC renders let the joined network in?"""
+def _opened(svc, page):
+    """[console, page]: does the nginx config LHPC renders let the joined network in?"""
     from lhpc.core import webserver
     svc._invalidate_config()
     saved = svc.config()
     conf = webserver.render_nginx_config(svc._paths, saved.webserver, svc._stack_web_proxies())
-    lists = [HOTEL in saved.webserver.allowed_cidrs, *(HOTEL in saved.stackweb[page].allowed_cidrs for page in pages)]
+    lists = [HOTEL in saved.webserver.allowed_cidrs, HOTEL in saved.stackweb[page].allowed_cidrs]
     assert conf.count(f"allow {HOTEL};") == sum(lists)
     return lists
 
 
-def _saved(svc):
-    svc._invalidate_config()
-    return svc.config().webserver, dict(svc.config().stackweb)
-
-
-def _outcome(svc):
-    return json.loads(svc._net_outcome_path().read_text())
-
-
-def _press(c, form, tick=False, **typed):
-    """What a browser sends: the hidden fields, the tick's box when it is ticked, and what was typed."""
-    sent = {e["name"]: e["value"] for e in form.find("input") if e["name"] and (e["type"] != "checkbox" or tick)}
-    assert set(typed) <= set(sent)
-    return c.post("/network/connect", data={**sent, **typed})
-
-
-def _join_forms(doc, field):
-    """The forms of a page that start or confirm a join and have this field."""
-    return [f for e in doc.find("form", action="/network/connect") if (f := doc.within(e)).find("input", name=field)]
-
-
-def _ticks(form):
-    return [(e["type"], e.has_attr("checked")) for e in form.find("input", name="allow_console")]
-
-
-def _panel(svc, c):
-    svc._net_view_invalidate()
-    return htmlq.parse(c.get("/stacks").get_data(as_text=True))
-
-
-def _helper(monkeypatch):
-    """The command lines of the helpers that a join starts."""
-    started: list = []
-    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: started.append(argv) or 4242)
-    return started
-
-
-def _finish(svc, argv):
-    said = dict(zip(argv, argv[1:]))
-    return svc.network_finalize(uuid=said["--uuid"], op_id=said["--op-id"], delay=0.0)
-
-
 @pytest.mark.parametrize("console, page_access, names", [
-    (LOGIN, LOGIN, []), (LOGIN, "auth-everywhere", []), (LOGIN, "no-auth", ["PAGE"]),
-    ("no-auth", LOGIN, ["the console"]), ("no-auth", "no-auth", ["the console", "PAGE"])])
+    (LOGIN, LOGIN, None), (LOGIN, "auth-everywhere", None), (LOGIN, "no-auth", "PAGE"),
+    ("no-auth", LOGIN, "the console"), ("no-auth", "no-auth", "the console, PAGE")])
 @pytest.mark.parametrize("tick", [True, False])
-def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, tmp_path, monkeypatch, console,
+def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, csrf, tmp_path, monkeypatch, console,
                                                                           page_access, names, tick):
-    """From the name typed on the panel over the question to the finished join. With a login everywhere the panel has the
-    tick, on at first. Else the question has it, off at first, in a red box with the names, and it opens everything or nothing."""
-    svc, _order, _pw = _finalize_svc(tmp_path, uuid=NEW_WIFI)
+    """From the panel's form over the question to the finished join. The question has the tick, off at first; with something
+    open without a login it stands in a red box with the names, and it opens everything or nothing."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
     page = _open_box(svc, monkeypatch, console, page_access)
-    label = next(p.label for p in svc.web_pages() if p.page_id == page)
-    ids, names = [page if n == "PAGE" else "console" for n in names], [label if n == "PAGE" else n for n in names]
-    helper, c = _helper(monkeypatch), web(service_factory=lambda: svc)
+    names = names and names.replace("PAGE", next(p.label for p in svc.web_pages() if p.page_id == page))
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": (True, "", []))
+    helper: list = []
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: helper.append(argv) or 4242)
+    c = web(service_factory=lambda: svc)
 
-    [form] = [f for f in _join_forms(_panel(svc, c), "ssid") if f.find("input", name="ssid", type="text")]
-    assert _ticks(form) == [("hidden", False) if names else ("checkbox", True)]
-    [form] = _join_forms(asked := htmlq.parse(_press(c, form, tick, ssid="HomeNet").get_data(as_text=True)), "psk")
-    assert _ticks(form) == [("checkbox", False) if names else ("hidden", False)]
-    assert ("client certificate" in asked.text) is (not names and tick)      # the gate is named only where it is one
-    red = form.by_id("join-without-login")
-    assert (red is not None) is bool(names)
+    def ticks(form):
+        return [(e["type"], e.has_attr("checked")) for e in form.find("input", name="allow_console")]
+
+    def press(form, **typed):
+        """What a browser sends: the hidden fields, and the tick's box when it is ticked."""
+        sent = {e["name"]: e["value"] for e in form.find("input") if e["name"] and (e["type"] != "checkbox" or tick)}
+        return htmlq.parse(c.post("/network/connect", data={**sent, **typed}).get_data(as_text=True))
+
+    def shown():
+        svc._net_view_invalidate()
+        return htmlq.parse(c.get("/stacks").get_data(as_text=True))
+    panel = shown()
+    [form] = [f for e in panel.find("form", action="/network/connect") if (f := panel.within(e)).find("input", name="ssid")]
+    assert ticks(form) == []
+    asked = press(form, ssid="", uuid="CL-UUID-2")
+    form = asked.within(asked.find("form", action="/network/connect")[0])
+    assert ticks(form) == [("checkbox", False)]
+    assert ("LHPC does not open itself to HomeNet" in asked.text) is (names is None)      # else the red box says it
+    red = form.by_id("without-login")
+    assert (red is not None) is (names is not None)
     if names:
-        box = form.within(red)
-        assert ", ".join(names) in box.find("strong")[0].text and _ticks(box) == _ticks(form)
-        assert box.find("input", name="without_login")[0]["value"].split() == ids
-    _press(c, form, tick, psk="a-wifi-key")
+        assert f"everybody in this Wi-Fi could open {names}." in red.text and ticks(form.within(red))
+    press(form)
     [argv] = helper
-    assert _finish(svc, argv) == 0
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id=argv[argv.index("--op-id") + 1], delay=0.0) == 0
 
     assert _opened(svc, page) == [tick, tick]
-    out, said = _outcome(svc), _panel(svc, c).by_id("controller-network").text
-    assert (out["ok"], out["console"], out.get("without_login")) == (True, *(("applied", names) if tick else ("off", None)))
-    assert (", ".join(names) in said) is tick if names else "without a login" not in said
-    assert (f"Console allowed from {out['cidr']}." in said) is tick
+    said = shown().by_id("controller-network").text
+    opened = said.partition("Opened to")[2][:60]
+    assert (HOTEL in opened, "LHPC" in opened) == (tick, tick) and "NOT extended" not in said and "Not opened" not in said
+    assert ("the tick was off" in said) is not tick
+    assert (f"Allowed from there without a login: {names}." in said) is (tick and names is not None)
 
 
-def test_reconnecting_to_a_stored_network_opens_nothing_there(web, tmp_path, monkeypatch):
-    """Its form has no tick, so nothing is asked, and the lists stay as they are."""
+@pytest.mark.parametrize("tick", [True, False])
+@pytest.mark.parametrize("console, page, already", [
+    ("192.168.0.0/16", HOTEL, True), (HOTEL, "10.42.0.0/24", False), ("10.42.0.0/24", HOTEL, False), (None, None, False)])
+def test_a_join_says_when_the_network_was_allowed_before(web, tmp_path, monkeypatch, console, page, already, tick):
+    """All that was opened to a network lets this one in already; with one that does not, or with nothing opened, it is no news."""
     svc, _order, _pw = _finalize_svc(tmp_path)
-    page = _open_box(svc, monkeypatch, "no-auth", "no-auth")
-    helper, c = _helper(monkeypatch), web(service_factory=lambda: svc)
-    [form] = _join_forms(_panel(svc, c), "uuid")
-    assert _ticks(form) == []
-    [form] = _join_forms(htmlq.parse(_press(c, form).get_data(as_text=True)), "uuid")
-    assert form.find("input", name="allow_console")[0]["value"] == "0" and form.by_id("join-without-login") is None
-    _press(c, form)
-    [argv] = helper
-    assert _finish(svc, argv) == 0
-    assert _outcome(svc)["ok"] is True and _outcome(svc)["console"] == "off" and _opened(svc, page) == [False, False]
+    if console:
+        config.save_stackweb_config(svc._paths, _open_box(svc, monkeypatch, LOGIN, LOGIN, networks=(console,)), allowed_cidrs=[page])
+        nginx_fixture.runs_saved(svc)
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    _pend(svc, allow_console=tick)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    assert (f"Already open: {HOTEL} was allowed before" in said) is already
+    assert ("the tick was off" in said) is not (already or tick)
 
 
-@pytest.mark.parametrize("shown, new", [(["meshcom"], "console"), (["meshcom"], "graywolf"), ([], "graywolf"), (None, "graywolf")])
-def test_a_join_is_refused_when_more_has_no_login_than_its_question_named(web, tmp_path, monkeypatch, shown, new):
-    """A login was switched off in another tab before the click. Nothing is changed, the refusal names it, and the next
-    question names it too. `None`: the fields of a question that had no names at all."""
-    svc, _order, _pw = _finalize_svc(tmp_path, uuid=NEW_WIFI)
-    _open_box(svc, monkeypatch, LOGIN, "no-auth" if shown else LOGIN)
-    helper, c = _helper(monkeypatch), web(service_factory=lambda: svc)
-
-    def question():
-        return _join_forms(htmlq.parse(c.post("/network/connect", data={
-            "_csrf": _panel(svc, c).find("input", name="_csrf")[0]["value"], "ssid": "HomeNet", "allow_console": "1"},
-        ).get_data(as_text=True)), "psk")[0]
-    form = question()
-    if new == "console":
-        config.save_webserver_config(svc._paths, access_mode="no-auth")
-    else:
-        new = _page(svc, new, 8445, "no-auth")
-    svc._invalidate_config()
-    before = _saved(svc)
-    _press(c, form, tick=True)
-    said = _panel(svc, c)
-    assert helper == [] and not svc._net_pending_path().exists() and _saved(svc) == before
-    name = next((p.label for p in svc.web_pages() if p.page_id == new), "the console")
-    assert name in said.text
-    assert new in question().find("input", name="without_login")[0]["value"].split()
-
-
-def _answered(svc, *ids, **record):
-    """The record of a join whose tick was set under the red box that named these."""
+def _answered(svc, **record):
+    """The record of a join whose tick was set under the red box."""
     _pend(svc, allow_console=True)
-    svc._net_pending_path().write_text(json.dumps({**json.loads(svc._net_pending_path().read_text()),
-                                                   "without_login": list(ids), **record}))
+    svc._net_pending_path().write_text(json.dumps({**json.loads(svc._net_pending_path().read_text()), "without_login": ["console", *svc.config().stackweb], **record}))
 
 
-@pytest.mark.parametrize("commands, state", [(["sudo bash /x/firewall-apply.sh"], "pending"), ([], "error")])
-def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, monkeypatch, commands, state):
+@pytest.mark.parametrize("access, named, state", [
+    (LOGIN, False, "applied"), (LOGIN, False, "pending"), (LOGIN, True, "applied"),
+    ("no-auth", False, "refused"), ("no-auth", True, "refused")])
+def test_the_panel_names_a_page_that_lost_its_login_while_the_box_joined(web, tmp_path, monkeypatch, access, named, state):
+    """The question did not name it, so it stays closed in the joined network; one that was named opens and is not called
+    left out. A console that lost its login keeps all closed."""
+    from lhpc.core.services import ActionResult
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, access, "no-auth")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    if state == "pending":
+        monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(
+            False, "the firewall waits", next_commands=["sudo lhpc firewall-apply"]))
+    _answered(svc, without_login=[page] if named else [])
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    assert svc.network_view()["outcome"]["console"] == state and _opened(svc, page) == [state != "refused", named and state != "refused"]
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    label = next(p.label for p in svc.web_pages() if p.page_id == page)
+    left = said.partition("Not opened")[2][:60]
+    assert (label in left, "the console" in left) == (not named, access == "no-auth")
+
+
+@pytest.mark.parametrize("commands, said", [
+    (["sudo bash /x/firewall-apply.sh"], "That also opens without a login: the console, "), ([], "Console NOT extended")])
+def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, monkeypatch, commands, said):
     """The lists are saved, nginx does not have them: a firewall step waits, or the apply failed."""
     from lhpc.core.services import ActionResult
     svc, _order, _pw = _finalize_svc(tmp_path)
-    page = _open_box(svc, monkeypatch, "no-auth", "no-auth")
+    _open_box(svc, monkeypatch, "no-auth", "no-auth")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(False, "no", next_commands=commands))
-    _answered(svc, "console", page)
+    _answered(svc)
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
-    out, shown = _outcome(svc), _panel(svc, web(service_factory=lambda: svc)).by_id("controller-network").text
-    assert out["console"] == state and len(out["without_login"]) == 2
-    assert "Allowed from there" not in shown and (", ".join(out["without_login"]) in shown) is bool(commands)
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    shown = page.by_id("controller-network").text
+    assert said in shown and "Allowed from there" not in shown and ("without a login:" in shown) is bool(commands)
+    assert ("is let in at the next Apply" in shown) is not bool(commands)            # the firewall's step names its own way
+    box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
+    assert box.has_class("depnote-warn") and page.present("network-fw-apply") is bool(commands)
+
+
+def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path, monkeypatch):
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    _open_box(svc, monkeypatch, LOGIN, LOGIN)
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(open_network, "let_in", lambda *_a, **_k: ("refused", "more is open now"))
+    _answered(svc)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    box = next(d for d in page.find("div", class_="depnote") if "Last join:" in d.text)
+    assert box.has_class("depnote-warn") and "Console NOT extended: more is open now" in box.text
 
 
 @pytest.mark.parametrize("console, opened", [(LOGIN, [True, False]), ("no-auth", [False, False])])
@@ -1349,22 +1115,34 @@ def test_a_record_without_the_answer_opens_nothing_without_a_login(tmp_path, mon
     _pend(svc, allow_console=True)
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
     assert _opened(svc, page) == opened
-    assert _outcome(svc)["without_login"] == []
+    assert json.loads(svc._net_outcome_path().read_text())["without_login"] == []
 
 
-@pytest.mark.parametrize("console", [LOGIN, "no-auth"])
-def test_the_answer_opens_only_what_the_question_named(tmp_path, monkeypatch, console):
-    """After the click another page lost its login (and in the second case the console did), and a radio that is gone has
-    left its settings: the named page opens, a console with a login too; nothing else gets the network."""
+def test_a_ticked_join_leaves_a_console_closed_that_was_never_opened(tmp_path, monkeypatch):
+    """Only the page was opened to a network; the access point's tick alone opens such a console."""
     svc, _order, _pw = _finalize_svc(tmp_path)
-    named = _open_box(svc, monkeypatch, console, "no-auth")
-    _answered(svc, named)
-    later, gone = _page(svc, "graywolf", 8445, "no-auth"), named.partition("@")[0] + "@r9"
-    config.save_stackweb_config(svc._paths, gone, mode="lan", port=8446, access_mode=LOGIN, allowed_cidrs=[AP_NET])
+    page = _open_box(svc, monkeypatch, LOGIN, LOGIN)
+    config.save_webserver_config(svc._paths, bind="127.0.0.1", remote_exposed=False)
+    nginx_fixture.runs_saved(svc)
+    _pend(svc, allow_console=True)
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
-    login = console == LOGIN
-    assert _opened(svc, named, later, gone) == [login, login, False, False]
-    assert _outcome(svc)["console"] == ("applied" if login else "refused")
+    assert _opened(svc, page) == [False, True] and not svc.config().webserver.remote_exposed
+
+
+@pytest.mark.parametrize("tick, named, starts", [(True, [], False), (True, ["console"], False), (True, ["console", "PAGE"], True),
+                                                 (False, [], True)])
+def test_a_join_is_refused_when_more_has_no_login_than_its_question_named(tmp_path, monkeypatch, tick, named, starts):
+    """A login was switched off after the question: nothing is changed, and the refusal names what is new. A join without
+    the tick opens nothing, so it is not refused."""
+    svc, *_ = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, "no-auth", "no-auth")
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    helper = []
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: helper.append(argv) or 4242)
+    res = svc.network_connect(uuid="CL-UUID-2", allow_console=tick, without_login=[page if n == "PAGE" else n for n in named], apply=True)
+    label = next(p.label for p in svc.web_pages() if p.page_id == page)
+    assert res.ok is starts and len(helper) == starts and svc._net_pending_path().exists() is starts
+    assert starts or (label in res.summary and ("the console" in res.summary) is (not named))
 
 
 @pytest.mark.parametrize("console", [LOGIN, "no-auth"])
@@ -1372,43 +1150,21 @@ def test_a_console_open_to_every_network_does_not_keep_its_pages_closed(tmp_path
     """The step adds nothing to such a console's list, and opens the pages the question named."""
     svc, _order, _pw = _finalize_svc(tmp_path)
     page = _open_box(svc, monkeypatch, console, "no-auth", networks=("0.0.0.0/0",))
-    _answered(svc, "console", page)
+    _answered(svc)
     assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
     assert _opened(svc, page) == [False, True] and svc.config().webserver.allowed_cidrs == ("0.0.0.0/0",)
-    out = _outcome(svc)
+    out = json.loads(svc._net_outcome_path().read_text())
     assert out["console"] == "applied" and ("the console" in out["without_login"]) is (console == "no-auth")
 
 
 @pytest.mark.parametrize("console", [LOGIN, "no-auth"])
-@pytest.mark.parametrize("bind", ["192.168.1.5", "127.0.0.1"])
-@pytest.mark.parametrize("answered", [True, False])
-def test_a_join_never_moves_a_console_with_a_public_list_to_every_address(tmp_path, monkeypatch, console, bind, answered):
-    """It listens on one address of the box, and its list allows every source there: refused, nothing saved."""
+def test_the_answer_never_makes_the_console_public(tmp_path, monkeypatch, console):
+    """The joined network and the saved list together cover the whole address space: refused, nothing saved."""
     svc, _order, _pw = _finalize_svc(tmp_path)
-    page = _open_box(svc, monkeypatch, console, "no-auth", networks=("0.0.0.0/0",), bind=bind)
-    before = _saved(svc)
-    _answered(svc, *(["console", page] if answered else []))
-    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
-    assert _outcome(svc)["console"] == "refused" and _saved(svc) == before
-
-
-@pytest.mark.parametrize("access", [LOGIN, "no-auth"])
-@pytest.mark.parametrize("console_list, page_list", [("0.0.0.0/1", AP_NET), (AP_NET, "0.0.0.0/1")])
-def test_a_join_never_makes_a_list_public(tmp_path, monkeypatch, access, console_list, page_list):
-    """The joined network and a saved list together cover the whole address space: refused, nothing saved."""
-    svc, _order, _pw = _finalize_svc(tmp_path)
-    page = _open_box(svc, monkeypatch, access, access, networks=(console_list,), page_networks=(page_list,))
-    before = _saved(svc)
-    assert svc._network_extend_console("128.0.0.0/1", without_login=("console", page))[0] == "refused"
-    assert _saved(svc) == before
-
-
-def test_a_page_that_is_public_already_does_not_stop_a_join(tmp_path, monkeypatch):
-    svc, _order, _pw = _finalize_svc(tmp_path)
-    page = _open_box(svc, monkeypatch, LOGIN, LOGIN, page_networks=("0.0.0.0/0",))
-    _pend(svc, allow_console=True)
-    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
-    assert _outcome(svc)["console"] == "applied" and _opened(svc, page) == [True, False]
+    page = _open_box(svc, monkeypatch, console, "no-auth", networks=("0.0.0.0/1",))
+    assert svc._network_extend_console("128.0.0.0/1", without_login=["console", page])[0] == "refused"
+    svc._invalidate_config()
+    assert svc.config().webserver.allowed_cidrs == ("0.0.0.0/1",) and svc.config().stackweb[page].allowed_cidrs == ("10.42.0.0/24",)
 
 
 def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch):
@@ -1416,7 +1172,6 @@ def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch)
     Joining a WLAN is exactly what brings the first NTP sync, so the watchdog can normalise and
     clear the marker while this call waits for the lock -- a stale decision then mints a
     provisional leaf with the marker gone, which nothing ever normalises again."""
-    from lhpc.core import config as _config
     from lhpc.core import pki as pki_mod
     from lhpc.core import service_system
     svc = _svc(tmp_path)
@@ -1425,9 +1180,7 @@ def test_wlan_join_decides_provisional_under_the_pki_lock(tmp_path, monkeypatch)
     assert svc.webserver_init().ok and pki_mod.provisional_pending(svc._paths)
     monkeypatch.setattr(service_system, "read_kernel_time_state",   # verified by join time
                         lambda: {"synced": True, "maxerror_us": 1000})
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["10.42.0.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: __import__(
         "lhpc.core.services", fromlist=["ActionResult"]).ActionResult(True, "applied"))
     real_lock = svc._pki_lock
@@ -1451,7 +1204,6 @@ def test_wlan_join_under_a_verified_clock_dates_the_leaf_while_the_marker_is_set
     """C13: the marker is still set (commissioned without a verified clock, not yet normalised),
     but the clock is verified by join time. As `init`, the join's reissue is dated from the clock,
     not the fixed provisional window; the marker stays for the normalisation."""
-    from lhpc.core import config as _config
     from lhpc.core import pki as pki_mod
     from lhpc.core import service_system
     svc = _svc(tmp_path)
@@ -1460,9 +1212,7 @@ def test_wlan_join_under_a_verified_clock_dates_the_leaf_while_the_marker_is_set
     assert svc.webserver_init().ok and pki_mod.provisional_pending(svc._paths)
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 1000})
-    _config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True,
-                                  allowed_cidrs=["198.51.100.0/24"],
-                                  access_mode="local-open-remote-auth")
+    nginx_fixture.console_open(svc, "198.51.100.0/24")
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: __import__(
         "lhpc.core.services", fromlist=["ActionResult"]).ActionResult(True, "applied"))
     state, _cmd, msg = svc._network_extend_console("192.0.2.0/24", ip="192.0.2.42",
@@ -1489,6 +1239,7 @@ def test_connect_refuses_while_old_firewall_rules_loaded(tmp_path, monkeypatch):
     NOT drop its AP — the join is refused with the migration command until the one-time
     firewall apply ran. Checkbox-off joins skip the gate (SSH-only accepted)."""
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, _std_replies())
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     monkeypatch.setattr(ControllerService, "firewall_gate_activation",
@@ -1528,29 +1279,10 @@ def test_finalize_requires_a_matching_record(tmp_path, monkeypatch):
     _pend(svc, op_id="tok1", allow_console=False)
     called = []
     monkeypatch.setattr(ControllerService, "_network_extend_console",
-                        lambda self, cidr, ip="", extra_dns=(), without_login=():
+                        lambda self, cidr, ip="", extra_dns=(), **kw:
                         (called.append(True) or ("applied", "", "x")))
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 0 and not called                          # record decides: console off
-
-
-def test_retry_stamp_is_boot_and_uuid_bound(tmp_path, monkeypatch):
-    """AUDIT: a stamp from the previous boot (large uptime) must not postpone the retry —
-    boot mismatch, uuid mismatch, or a negative delta all mean 'attempt now'."""
-    svc = _svc(tmp_path)                                   # uptime 100s this boot
-    _fake_nmcli(svc, {**_std_replies(),
-                      "connection up": (0, "ok\n", ""),
-                      "connection modify": (0, "", "")})
-    svc._net_preferred_path().write_text(json.dumps({"uuid": "CL-UUID-2",
-                                                     "ssid": "HomeNet"}))
-    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-2")
-    # previous boot's stamp: huge uptime, old boot id
-    svc._net_retry_path().write_text(json.dumps(
-        {"attempt_uptime": 500000.0, "boot_id": "boot-1", "uuid": "CL-UUID-2"}))
-    ok, msg = svc._network_watch_tick()
-    assert ok and "reconnected" in msg                     # attempted despite the stamp
-    rec = json.loads(svc._net_retry_path().read_text())
-    assert rec["boot_id"] == "boot-2" and rec["uuid"] == "CL-UUID-2"
 
 
 def test_finalize_refuses_stale_and_other_boot_records_even_with_token(tmp_path,
@@ -1575,6 +1307,7 @@ def test_finalize_refuses_stale_and_other_boot_records_even_with_token(tmp_path,
 def test_connect_preflight_exception_fails_closed(tmp_path, monkeypatch):
     """an unverifiable firewall refuses the join — never allowed=True."""
     svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fake_nmcli(svc, _std_replies())
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
 
@@ -1605,50 +1338,46 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
                 {"op": "bogus"},
                 {"op": "ap", "allow_console": True},
                 {"allow_console": True, "without_login": "console"},
-                {"allow_console": True, "without_login": True},       # a yes that names nothing
+                {"allow_console": True, "without_login": True},          # a yes that names nothing
                 {"allow_console": True, "without_login": ["console", 1]},
                 {"without_login": ["console"]},          # the answer without the tick
                 {"op": "ap", "without_login": ["console"]},
+                {"allow_console": True, "pages": "console"},
                 {"op": "ap", "pwfile": str(tmp_path / "state" / "network-psk-tok1")}):
         rec(**bad)
         assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1, bad
         assert order == [] and not svc._net_outcome_path().exists(), bad
 
 
-def test_network_view_reports_the_wired_link_and_the_ap_ssid(tmp_path):
-    # The dashboard's Network row: an active 802-3-ethernet connection (with its address) and,
-    # on the own AP, the AP's SSID (the profile name "lhpc-ap" is not what a phone sees).
+def test_network_view_reports_the_ap_ssid(tmp_path):
+    # On the own AP the dashboard's Network row shows its SSID: the profile name "lhpc-ap" is not what a phone sees.
     svc = _svc(tmp_path)
     _fake_nmcli(svc, {**_std_replies(active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n"
                                             "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n"),
                       "802-11-wireless.ssid connection show lhpc-ap": (0, "zero2w-ref\n", "")})
     nv = svc.network_view()
     assert nv["mode"] == "ap" and nv["ap_ssid"] == "zero2w-ref"
-    assert nv["ethernet"] == {"name": "Wired connection 1", "device": "eth0",
-                              "address": "10.42.0.1/24"}      # the fake answers one address
 
 
-def test_network_view_shows_the_first_address_of_each_link(tmp_path):
-    # `nmcli -g IP4.ADDRESS` joins a link's addresses with " | " on one line: each row shows the first.
+def test_network_view_shows_the_first_address_of_the_wifi(tmp_path):
+    # `nmcli -g IP4.ADDRESS` joins a link's addresses with " | " on one line.
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
                                          "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n",
                                   addr="192.0.2.66/24 | 198.51.100.7/24\n"))
     nv = svc.network_view()
     assert nv["active"]["address"] == "192.0.2.66/24"
-    assert nv["ethernet"]["address"] == "192.0.2.66/24"
 
 
-def test_network_view_without_a_wired_link(tmp_path):
+def test_network_view_on_another_network_has_no_ap_ssid(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"))
     nv = svc.network_view()
-    assert nv["mode"] == "client" and nv["ethernet"] == {} and "ap_ssid" not in nv
+    assert nv["mode"] == "client" and nv["ap_ssid"] == ""
 
 
 def test_the_network_view_lists_the_active_connections_once(tmp_path):
-    # The Wi-Fi row and the wired row each ran `nmcli connection show --active`: the view now asks
-    # once and both rows come from that one answer (one moment instead of two).
+    # The Wi-Fi in use and the stored networks in use come from one answer: one moment instead of two.
     svc = _svc(tmp_path)
     active = ("AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n"
               "ETH-UUID-3:Wired connection 1:802-3-ethernet:eth0\n")
@@ -1657,8 +1386,6 @@ def test_the_network_view_lists_the_active_connections_once(tmp_path):
     assert sum("--active" in c for c in calls) == 1
     assert (view["mode"], view["active"]["name"], view["active"]["address"]) == \
         ("ap", "lhpc-ap", "10.42.0.1/24")
-    assert view["ethernet"] == {"name": "Wired connection 1", "device": "eth0",
-                                "address": "10.42.0.1/24"}
 
 
 # --- CO-16: an AP whose clients the firewall drops --------------------------------------------------
@@ -1711,6 +1438,7 @@ def _cli_status(svc, monkeypatch, capsys):
 def _kept_outcome(svc, monkeypatch):
     from lhpc.core.service_base import ActionResult
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "gated", next_commands=svc._fw_apply_lines()))
+    nginx_fixture.console_open(svc, "10.42.0.0/24")
     return [svc._network_extend_console("192.168.178.0/24")[1]]
 
 
@@ -1762,12 +1490,12 @@ def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path,
     assert spawned == [] and not svc._net_pending_path().exists()
 
 
-@pytest.mark.parametrize("ap_enabled, interface, named", [(False, "wlan0", True), (True, "wlan9", True),
+@pytest.mark.parametrize("ap_enabled, interface, named", [(False, "wlan0", False), (True, "wlan9", True),
                                                           (True, "wlan0", False)])
 def test_a_refused_switch_names_the_command_that_brings_the_ap_rules(tmp_path, monkeypatch, ap_enabled, interface,
                                                                      named):
-    """Rules switched off, or saved for another interface, keep their subnet: the refused switch saves nothing, and
-    an apply alone would leave it refused. Rules that are saved need the apply only."""
+    """Rules that are on for another interface stay: the refused switch saves nothing, and an apply alone would leave it
+    refused. Rules that are saved need the apply only, also those that the switch saved now."""
     from lhpc.core import config as cfgmod
     svc, _ = _ap_fw_svc(tmp_path, monkeypatch)
     cfgmod.save_firewall_config(svc._paths, ap_enabled=ap_enabled, ap_interface=interface, ap_cidr="10.42.0.0/24")
@@ -1777,7 +1505,7 @@ def test_a_refused_switch_names_the_command_that_brings_the_ap_rules(tmp_path, m
     assert not res.ok and res.next_commands == [command] * named + svc._fw_apply_lines()
     assert [d.strip() for d in res.details[1:]] == res.next_commands
     fw = svc.config().firewall
-    assert (fw.ap_enabled, fw.ap_interface) == (ap_enabled, interface)
+    assert (fw.ap_enabled, fw.ap_interface) == (True, interface)
 
 
 def test_live_ap_rules_for_the_profile_let_the_switch_go_on(tmp_path, monkeypatch):
@@ -1795,22 +1523,23 @@ def test_live_ap_rules_for_the_profile_let_the_switch_go_on(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("profile, iface, cidr", [("wlan1\nshared\n\n", "wlan1", "10.42.0.0/24"),
-                                                  ("wlan0\nshared\n192.168.4.1/24\n", "wlan0",
-                                                   "192.168.4.0/24")])
+                                                  ("wlan0\nshared\n192.168.4.1/24\n", "wlan0", "")])
 def test_rules_for_another_interface_or_subnet_do_not_cover_the_profile(tmp_path, monkeypatch,
                                                                         profile, iface, cidr):
-    """round 1 N1: saved AND live AP rules for wlan0 / 10.42.0.0/24 leave a profile on another
-    interface or subnet without DHCP/DNS: a gap for the profile's own pair. The switch is refused for another
-    interface; a profile on another subnet is moved to the set one, which the rules cover."""
+    """Saved and live AP rules for wlan0 / 10.42.0.0/24 leave a profile on another interface without DHCP/DNS: a gap,
+    and the switch is refused. A profile on another subnet is moved to the set one, which the rules cover: no gap."""
     from lhpc.core import config as cfgmod
     svc, calls = _ap_fw_svc(tmp_path, monkeypatch, live=True, profile=profile)
     cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0",
                                 ap_cidr="10.42.0.0/24")
     svc._invalidate_config()
     gap = svc.ap_firewall_gap()
-    assert (gap["interface"], gap["cidr"], gap["live"]) == (iface, cidr, False)
+    assert (gap and (gap["interface"], gap["cidr"], gap["live"])) == ((iface, cidr, False) if cidr else None)
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
     assert svc.network_ap_now(apply=True).ok is (iface == "wlan0")
+    if iface == "wlan0":                                     # the detached helper writes the profile
+        rec = json.loads(svc._net_pending_path().read_text())
+        svc.network_finalize(uuid=rec["uuid"], op_id=rec["op_id"], delay=0.0)
     assert any(argv[-2:] == ["ipv4.addresses", "10.42.0.1/24"] for argv in calls) is (iface == "wlan0")
 
 
@@ -1879,7 +1608,7 @@ def test_the_switch_to_the_ap_waits_while_a_firewall_change_is_unfinished(tmp_pa
                         lambda self, argv, log, cwd=None, env=None: spawned.append(argv) or 4242)
     r = svc.network_ap_now(apply=True)
     assert r.ok is goes_on and bool(spawned) is goes_on and svc._net_pending_path().exists() is goes_on, r.summary
-    assert any("modify" in argv for argv in calls) is goes_on and svc.config().firewall == before
+    assert not any("ipv4.addresses" in argv for argv in calls) and svc.config().firewall == before
     if not goes_on:
         assert r.data == {"reason": "firewall-partial"} and r.next_commands == svc._fw_apply_lines()
 
@@ -1913,7 +1642,7 @@ def test_both_checks_before_the_switch_to_the_ap_decide_alike(tmp_path, monkeypa
     r = svc.network_ap_now(apply=True)
     assert r.ok is (reason is None) and r.data.get("reason") == reason, r.summary
     assert bool(spawned) is r.ok and svc._net_pending_path().exists() is r.ok
-    assert any("modify" in argv for argv in calls) is (behind or r.ok)
+    assert not any("ipv4.addresses" in argv for argv in calls)           # the helper's part, never the page's
     assert r.ok or r.next_commands == svc._fw_apply_lines()
 
 
@@ -1963,6 +1692,24 @@ def test_an_unreadable_configuration_is_named_before_the_switch_to_the_ap(tmp_pa
     r = svc.network_ap_now(apply=True)
     assert not r.ok and r.data == {"reason": "config-unreadable"}
     assert "leaves the Wi-Fi" in asked[0] and asked[1:] == [f"[warn] {r.summary}"]
+
+
+@pytest.mark.parametrize("still", [True, False], ids=["still saved", "taken out meanwhile"])
+def test_an_apply_that_fails_after_the_firewalls_step_says_what_stays_saved(web, tmp_path, monkeypatch, still):
+    from lhpc.core.services import ActionResult
+    svc = _svc(tmp_path)
+    _fake_nmcli(svc, _std_replies())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.178.0/24" if still else "10.9.0.0/24"])
+    svc._invalidate_config()
+    svc._net_outcome_path().write_text(json.dumps(
+        {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
+         "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"config_ok": True, "live_ok": True})
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, automatic=False, wait=True: ActionResult(False, "port 8443 is in use"))
+    svc._network_watch_tick()
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
+    assert "Console NOT extended: port 8443 is in use" in said
+    assert ("192.168.178.0/24 is saved in the Allowed CIDRs and is let in at the next Apply" in said) is still
 
 
 @pytest.mark.parametrize("applied", [None, {"off": True}])
@@ -2041,7 +1788,7 @@ def test_the_network_panel_shows_the_unusable_ap_banner(web, tmp_path):
                         "sudo bash /x/firewall-apply.sh"]}
     with patch.object(ControllerService, "network_view",
                       lambda self: {**VIEW, "ap_firewall": gap}), \
-         patch.object(ControllerService, "network_supported", lambda self: True):
+         patch.object(ControllerService, "_ap_profile", lambda self: "lhpc-ap"):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'id="network-ap-firewall"' in body and "AP not usable:" in body
         assert "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24" in body

@@ -11,7 +11,7 @@ import pytest
 
 import nginx_fixture
 import radios_fixture
-from lhpc.core import proxy_rerender, radio_start, radios, webserver
+from lhpc.core import config, proxy_rerender, radio_start, radios, webserver
 from lhpc.core.probes.backends import CommandResult
 from lhpc.core.services import ControllerService
 from nginx_fixture import PUBLIC
@@ -91,6 +91,33 @@ def test_a_disabled_radios_page_goes_and_comes_back_with_the_radio(two):
     assert two.nginx.nginx_calls().count("nginx -s reload") == 1
     assert two.switch("r3", True) == "r3 enabled"
     assert two.served() == {8445: False, 8446: False}
+
+
+def test_a_radio_that_is_enabled_again_names_its_page_without_a_login(two):
+    """The page opens to its networks at once; the other radio's page, also without a login, was open all the time."""
+    for page in (R1, R3):
+        config.save_stackweb_config(two.paths, page, access_mode="no-auth")
+    two.apply()
+    assert two.switch("r3", False) == "r3 disabled"
+    said = two.switch("r3", True)
+    assert two.served() == {8445: False, 8446: False}
+    assert "r3 enabled" in said and "without a login to 192.168.1.0/24" in said and "@r3" in said and "@r1" not in said
+
+
+@pytest.mark.parametrize("change", ["switch", "remove"])
+def test_a_radio_change_right_after_three_nginx_restarts_leaves_nginx_to_the_apply(two, monkeypatch, fake_clock, change):
+    """The web request would have to sit out the pause of up to a minute, longer than nginx waits for an answer."""
+    from lhpc.core import webserver_restart
+    monkeypatch.setattr(webserver_restart, "time", fake_clock, raising=False)
+    (two.paths.runtime_root / "state" / "nginx-restart.times").write_text("[990, 995, 1000]")
+    message = two.switch("r3", False) if change == "switch" else two.remove("r3")
+    assert "r3" not in {row.id for row in radios.load(two.paths).radios if row.enabled}      # the change itself is done
+    assert proxy_rerender.PRESS_APPLY_LATER in message and message.lower().count("press apply") == 1
+    assert two.served() == {8445: False, 8446: False}
+    if change == "switch":
+        fake_clock.advance(61)                                            # the pause is over
+        assert two.switch("r3", True) == "r3 enabled" and two.switch("r3", False) == "r3 disabled"
+        assert two.served() == {8445: False}
 
 
 def test_a_removed_radios_page_goes_and_the_answer_asks_for_nothing(two):

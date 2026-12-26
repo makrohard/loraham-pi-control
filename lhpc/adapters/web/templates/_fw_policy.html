@@ -21,7 +21,7 @@
           <tr><th>Console</th><td>{% if groups.console %}<span class="pill {{ 'pill-ok' if groups.console_login else 'pill-bad' }}">page {{ groups.console.port }} · {{ 'login' if groups.console_login else 'no password' }}{% if groups.console.allow_cidrs %} · your networks{% endif %}</span>
             {% else %}<span class="muted">this box only</span>{% endif %}</td></tr>
           <tr><th>SSH</th><td>{% for r in firewall_view.open_ports if r.on and r is ssh_row %}<span class="pill">{{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">closed</span>{% endfor %}</td></tr>
-          <tr><th>Ports you opened</th><td>{% for r in firewall_view.open_ports if r.on and r is not ssh_row %}<span class="pill{{ ' pill-bad' if r['from'] == 'anywhere' }}">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+          <tr><th>Ports you opened</th><td>{% for r in firewall_view.open_ports if r.on and r is not ssh_row %}<span class="pill{{ ' pill-bad' if r is anywhere_row }}">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
           <tr><th>Access point</th><td>{% if firewall_view.ap.enabled %}rules on — {{ firewall_view.ap.interface or 'wlan0' }} / {{ firewall_view.ap.cidr }}
             {% else %}<span class="muted">rules off</span>{% endif %}</td></tr>
           {% if groups.other %}<tr><th>Other page ports</th><td>{% for p in groups.other %}<span class="pill">{{ p.proto }}/{{ p.port }} @ {{ p.addr }}</span> {% endfor %}</td></tr>{% endif %}

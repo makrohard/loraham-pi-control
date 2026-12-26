@@ -1,6 +1,6 @@
 """The slow-build lane's verdict on its own steps (docs/maintenance.md), without the throttled
 box: every path the lane runs a step on fails on a rejection marker, on stdout or stderr, and on
-a non-zero exit status; and the budget case's waivers hold only in the bootstrap state.
+a non-zero exit status; and the budget case waives a missing Zero baseline only in the bootstrap state.
 
 The lane module itself is opt-in (`LHPC_SLOW_BUILD=1`); it is loaded here by path so its step
 helpers run in the ordinary unit lane."""
@@ -243,89 +243,50 @@ def test_a_build_log_this_invocation_did_not_write_is_not_evidence(step, tmp_pat
     assert seen == []
 
 
-# ---- the budget case's waivers (bootstrap; L4 on the introducing release) -------------------
+# ---- the budget case's bootstrap waiver ------------------------------------------------------
 
-L4 = "no row C evidence for lhpc-selfupdate selfupdate-pip: the slow-build run did not measure it"
+NO_EVIDENCE = "no row C evidence for lhpc-selfupdate selfupdate-pip: the slow-build run did not measure it"
 NO_Z = "no Zero baseline for lhpc-selfupdate selfupdate-pip: run row A"
-OTHER = "no row C evidence for kiss build: the slow-build run did not measure it"
 
 
-def test_bootstrap_on_the_introducing_release_names_l4_and_waives_only_it():
-    fails, boot = lane._waived([L4, NO_Z, OTHER], [], intro=True)
-    assert fails == [OTHER]                          # the decision: only the L4 pair is waived
-    assert lane.stt.BOOTSTRAP in boot and lane.L4_INTRODUCING in boot   # named, not its prose
+def test_bootstrap_waives_a_missing_zero_baseline_and_nothing_else():
+    fails, boot = lane._waived([NO_EVIDENCE, NO_Z], [])
+    assert fails == [NO_EVIDENCE]
+    assert lane.stt.BOOTSTRAP in boot and "lhpc-selfupdate selfupdate-pip" in boot
 
 
-def test_missing_l4_evidence_fails_when_not_the_introducing_release():
-    fails, boot = lane._waived([L4, NO_Z], [], intro=False)
-    assert fails == [L4] and lane.L4_INTRODUCING not in boot
+def test_past_bootstrap_nothing_is_waived():
+    assert lane._waived([NO_EVIDENCE, NO_Z], [{"op": "build"}]) == ([NO_EVIDENCE, NO_Z], "")
 
 
-NO_Z_L4 = NO_Z     # the L4 pair's missing Zero baseline
-
-
-def test_past_bootstrap_the_introducing_release_waives_l4_only():
-    """Row A on the introducing release ran the previous tag's helper too: no L4 on the Zero
-    either. Past bootstrap the L4 pair is waived (named in the summary as NO EVIDENCE), every
-    other failure stands."""
-    other_z = "no Zero baseline for kiss build: run row A"
-    fails, boot = lane._waived([L4, NO_Z_L4, OTHER, other_z], [{"op": "build"}], intro=True)
-    assert boot == "" and fails == [OTHER, other_z]
-
-
-def test_the_l4_waiver_needs_the_version_rule_too(monkeypatch, tmp_path):
-    """A previous tag without the line is not enough: past PIP_SYNC_SINCE the L4 failures stand
-    (a lost line is a defect, not the introducing release)."""
+@pytest.fixture
+def pip_sync_only(monkeypatch, tmp_path):
+    """The budget case over the self-update's pip sync alone; returns the summary's path."""
     monkeypatch.setattr(lane, "OUT", tmp_path)
-    # Stubs the collaborator, git: the previous release tag, and that it introduced the rule.
-    monkeypatch.setattr(lane, "_prev_tag", lambda: "v9.9.9")
-    monkeypatch.setattr(lane, "_introducing", lambda prev: prev == "v9.9.9")
-    monkeypatch.setattr(lane, "EVIDENCE", {})
+    # Stubs the collaborator, the product's limit: the margin rule never judges here.
+    monkeypatch.setattr(lane.stt, "limit", lambda op: 600.0)
     monkeypatch.setattr(lane, "LANE_OPS", [(lane.stt.SELFUPDATE_COMPONENT, "selfupdate-pip")])
-    monkeypatch.setattr(lane, "BASELINE", {"measured": [{"op": "build"}]})
-    monkeypatch.setattr(lane, "__version__", "99.0.0")
-    with pytest.raises(AssertionError, match="no row C evidence for lhpc-selfupdate"):
-        lane.test_slow_build_budget()
-    monkeypatch.setattr(lane, "__version__", lane.stt.PIP_SYNC_SINCE)
-    lane.test_slow_build_budget()
-    assert "**NO EVIDENCE**" in (tmp_path / "slow-build-summary.md").read_text()
+    return tmp_path / "slow-build-summary.md"
 
 
-
-def test_a_waived_failure_is_never_shown_as_fail(monkeypatch, tmp_path):
-    """The summary's verdict word follows the waiver: on the introducing release the L4 pair
-    passes the case, so the summary names it waived, not **FAIL**."""
-    monkeypatch.setattr(lane, "OUT", tmp_path)
-    # Stubs the collaborator, git: the previous release tag, and that it introduced the rule.
-    monkeypatch.setattr(lane, "_prev_tag", lambda: "v9.9.9")
-    monkeypatch.setattr(lane, "_introducing", lambda prev: prev == "v9.9.9")
+def test_a_self_update_without_a_pip_sync_time_fails_the_budget_case(monkeypatch, pip_sync_only):
     monkeypatch.setattr(lane, "EVIDENCE", {})
-    monkeypatch.setattr(lane, "LANE_OPS", [(lane.stt.SELFUPDATE_COMPONENT, "selfupdate-pip")])
     monkeypatch.setattr(lane, "BASELINE", {"measured": [{"op": "build"}]})
-    monkeypatch.setattr(lane, "__version__", lane.stt.PIP_SYNC_SINCE)
-    lane.test_slow_build_budget()
-    summary = (tmp_path / "slow-build-summary.md").read_text()
-    assert "**FAIL**" not in summary, summary
-    assert f"**WAIVED** {L4}" in summary and "**NO EVIDENCE**" in summary, summary
-
-
-def test_the_l4_waiver_does_not_need_a_helper_run(monkeypatch, tmp_path):
-    """Correction 12: the waiver reads the previous tag, not the self-update case's outcome. With
-    no helper run at all (the case failed before it), the introducing release still waives the L4
-    pair; the helper's own missing evidence (L3) stands, named alone."""
-    monkeypatch.setattr(lane, "OUT", tmp_path)
-    # Stubs the collaborator, git: the previous release tag, and that it introduced the rule.
-    monkeypatch.setattr(lane, "_prev_tag", lambda: "v9.9.9")
-    monkeypatch.setattr(lane, "_introducing", lambda prev: prev == "v9.9.9")
-    monkeypatch.setattr(lane, "EVIDENCE", {})
-    monkeypatch.setattr(lane, "LANE_OPS", [(lane.stt.SELFUPDATE_COMPONENT, "selfupdate-helper"),
-                                           (lane.stt.SELFUPDATE_COMPONENT, "selfupdate-pip")])
-    monkeypatch.setattr(lane, "BASELINE", {"measured": [{"op": "build"}]})
-    monkeypatch.setattr(lane, "__version__", lane.stt.PIP_SYNC_SINCE)
-    with pytest.raises(AssertionError) as exc:
+    with pytest.raises(AssertionError, match="no row C evidence for lhpc-selfupdate selfupdate-pip"):
         lane.test_slow_build_budget()
-    lines = str(exc.value).split("\n")
-    assert "selfupdate-helper" in str(exc.value) and "selfupdate-pip" not in str(exc.value), lines
+    assert f"**FAIL** {NO_EVIDENCE}" in pip_sync_only.read_text()
+
+
+def test_a_waived_failure_is_never_shown_as_fail(monkeypatch, pip_sync_only):
+    """The summary's verdict word follows the waiver: in the bootstrap state the case skips, so the
+    missing Zero baseline reads waived, not **FAIL**."""
+    pair = (lane.stt.SELFUPDATE_COMPONENT, "selfupdate-pip")
+    monkeypatch.setattr(lane, "EVIDENCE", {pair: {"component": pair[0], "op": pair[1], "seconds": 5.0, "key": "k"}})
+    monkeypatch.setattr(lane, "BASELINE", {})
+    with pytest.raises(pytest.skip.Exception):
+        lane.test_slow_build_budget()
+    summary = pip_sync_only.read_text()
+    assert "**FAIL**" not in summary and f"**WAIVED** {NO_Z}" in summary, summary
 
 
 def test_the_box_is_hardened_like_a_bootstrapped_one(tmp_path):
@@ -646,10 +607,7 @@ def _budget(monkeypatch, tmp_path, clone_s: float, transfer_s: float) -> tuple[s
         '[[transfer]]\nwhat = "clone https://github.com/markqvist/Reticulum.git"\n'
         f"seconds = {transfer_s}\n")
     monkeypatch.setattr(lane, "OUT", out)
-    # Stubs the collaborators: git (the previous tag, not an introducing release) and the
-    # product's clone limit, so the margin rule is the only judge.
-    monkeypatch.setattr(lane, "_prev_tag", lambda: "v9.9.9")
-    monkeypatch.setattr(lane, "_introducing", lambda prev: False)
+    # Stubs the collaborator, the product's clone limit, so the margin rule is the only judge.
     monkeypatch.setattr(lane.stt, "limit", lambda op: 600.0)
     monkeypatch.setattr(lane, "LANE_OPS", [("rns", "clone")])
     monkeypatch.setattr(lane, "BASELINE", {"measured": [

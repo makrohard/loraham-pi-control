@@ -15,6 +15,13 @@ PUBLIC = ("0.0.0.0/0",)
 MODES = {LAN: "lan", PUBLIC: "public"}
 
 
+class NotStarted(FakeSystem):
+    """nginx does not run yet: `listeners` are its own, there from the first start of its unit on."""
+
+    def tcp_listeners(self):
+        return super().tcp_listeners() if any(c[-1:] == ["lhpc-nginx.service"] for c in self.calls) else []
+
+
 class Nginx(FakeSystem):
     """`on_reload`: called once, while nginx loads its config. `nginx_t`: the answer of `nginx -t`."""
 
@@ -38,7 +45,7 @@ class Nginx(FakeSystem):
         return super().run(argv, timeout, cwd, env)
 
     def tcp_listeners(self):
-        found = sorted(set(re.findall(r"listen (127\.0\.0\.1|0\.0\.0\.0):(\d+)", self.loaded)))
+        found = sorted(set(re.findall(r"listen ([\d.]+):(\d+)", self.loaded)))
         return [Listener("ipv4", ip, int(port), n) for n, (ip, port) in enumerate(found, 1)]
 
     def nginx_calls(self):
@@ -80,3 +87,16 @@ class Box:
 
     def record(self):
         return webserver.read_applied(self.paths)
+
+
+def runs_saved(svc):
+    """nginx was last proven to run the web server settings that are saved now."""
+    svc._invalidate_config()
+    cfg = svc.config()
+    webserver.write_evidence(svc._paths, {"applied_snapshot": svc._ws_policy(svc._stack_web_proxies(cfg), cfg)})
+
+
+def console_open(svc, *cidrs, **settings):
+    """The console is open to these networks, saved and running."""
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(cidrs), **settings)
+    runs_saved(svc)

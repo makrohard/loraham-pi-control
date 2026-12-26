@@ -625,10 +625,10 @@ def _no_host_processes(monkeypatch):
     monkeypatch.setattr(backends.RealProcFs, "socket_owners", lambda self, budget_s: {})
     real_run = backends.RealCommandRunner.run
 
-    def run(self, argv, timeout, cwd=None, env=None):
+    def run(self, argv, timeout, cwd=None, env=None, stdin_text=None):
         if argv[0] == "systemctl" and argv[-1] == systemd._PROPS:                         # the unit probe's argv
             return backends.CommandResult(0, "LoadState=not-found\nActiveState=inactive\nSubState=dead\n", "")
-        return real_run(self, argv, timeout, cwd=cwd, env=env)
+        return real_run(self, argv, timeout, cwd=cwd, env=env, stdin_text=stdin_text)
     monkeypatch.setattr(backends.RealCommandRunner, "run", run)
 
 

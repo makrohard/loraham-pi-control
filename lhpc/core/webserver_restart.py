@@ -1,14 +1,80 @@
 """The restart of nginx at the end of a webserver Apply (`ControllerService.webserver_apply`): by its unit from an
-operator's shell, the console's check that the restart watcher can do it, and the restart that waits until the console has
-answered the browser, whose connection the restart cuts.
+operator's shell, the console's check that the restart watcher can do it, the restart that waits until the console has
+answered the browser, whose connection the restart cuts, and the pause that keeps the restart helper within its unit's
+start limit.
 """
 from __future__ import annotations
 
 import dataclasses
+import json
+import time
 
-from . import updater_units
+from . import proxy_rerender, reslock, runtime_fs, updater_units
 from . import webserver as _ws
+from .paths import Paths
 from .service_base import ActionResult
+
+# lhpc-nginx-restart.service may start 3 times in 60 s (its StartLimit lines). One start more fails its watcher too, and
+# then no request is served until a repair. The second on top keeps a rounded clock on the safe side.
+STARTS, WINDOW_S = 3, 61.0
+_TIMES_REL = ("state", "nginx-restart.times")
+
+
+def _recent_starts(paths: Paths) -> list:
+    """The noted starts of the last `WINDOW_S`, oldest first: `time.monotonic()`, one clock for every process
+    of a boot. A time from an earlier boot can lie in the future and is left out. No note or a damaged one: []. One that
+    cannot be read raises OSError: the starts in it still count."""
+    try:
+        noted = json.loads(runtime_fs.read_text_regular(paths, paths.under(*_TIMES_REL)))
+        now = time.monotonic()
+        return sorted(float(t) for t in noted if 0 <= now - float(t) < WINDOW_S)
+    except (FileNotFoundError, ValueError, TypeError):
+        return []
+
+
+def _note(paths: Paths, starts: list) -> None:
+    runtime_fs.atomic_write(paths, paths.under(*_TIMES_REL), json.dumps(starts[-STARTS:]), 0o600)
+
+
+def note_start(paths: Paths) -> None:
+    """The restart helper started: its own time replaces the one `leave_request` noted for it. When that cannot be
+    written, the noted one stays and still counts."""
+    try:
+        _note(paths, [*_recent_starts(paths)[:-1], time.monotonic()])
+    except (OSError, ValueError):
+        pass
+
+
+def pause_s(paths: Paths, starts: list | None = None) -> float:
+    """How long the next restart request has to wait so that the helper stays within its start limit. `starts`: what the
+    caller read already."""
+    starts = _recent_starts(paths) if starts is None else starts
+    return max(0.0, starts[-STARTS] + WINDOW_S - time.monotonic()) if len(starts) >= STARTS else 0.0
+
+
+def leave_request(paths: Paths, wait: bool = True) -> bool:
+    """Ask the restart watcher for a restart, after the pause that the restarts of the last minute demand. False: that
+    pause is due and the caller does not `wait`. The lock makes the look at the noted starts and the new request one step
+    for every process. The start is noted before the request: without the note there is no request."""
+    request = paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
+    while True:
+        with reslock.operation_lock(paths, "nginx-restart", "nginx-restart-request", blocking=True):
+            if request.exists():                           # a restart is already queued: ride it
+                return True
+            starts = _recent_starts(paths)
+            pause = pause_s(paths, starts)
+            if not pause:
+                _note(paths, [*starts, time.monotonic()])
+                runtime_fs.open_marker_excl(paths, request, "restart\n").close()
+                return True
+        if not wait:
+            return False
+        time.sleep(pause)                                  # then look again: another process can restart nginx too
+
+
+def pause_refusal() -> ActionResult:
+    """The result of an Apply in a web request when a restart would have to wait."""
+    return ActionResult(False, proxy_rerender.PRESS_APPLY_LATER, data={"reason": "restart-pause"})
 
 
 def later(svc, restart, evidence: dict) -> ActionResult:
