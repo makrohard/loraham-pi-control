@@ -2736,7 +2736,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             pins = request.form.get("pins", "") if on_pins else None
             if on_pins and pins != (service.run_action(
                     op, target, source=source).data or {}).get("pins", ""):
-                flash("Nothing was changed yet: this is the plan for your pins as they are now.", "warn")
+                flash("Nothing was changed yet: this is the plan as it is now.", "warn")
                 return _render_confirm(op, target, source, frm)
             job, admission, reason = service.spawn_web_job(op, target, source=source, **({"pins": pins} if pins is not None else {}))
             if admission == "blocked":

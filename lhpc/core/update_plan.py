@@ -104,7 +104,7 @@ def heads_refusal(target: str, retry: str, affected: set, warned: dict, expected
 
 def pins_refusal(op: str, target: str, retry: str, lines: list) -> ActionResult:
     """The refusal when a pin or an address is another one than the confirmed plan had; `lines`: the plan of now."""
-    return ActionResult(False, f"Refusing to {op} '{target or 'all'}': a pin or its address changed after the plan you "
+    return ActionResult(False, f"Refusing to {op} '{target or 'all'}': a pin, its address or the lane of a part changed after the plan you "
                         "confirmed; nothing was changed.", details=lines, next_commands=[retry], data={"pins_changed": True})
 
 
