@@ -625,12 +625,12 @@ class NetworkOpsMixin:
         was = None                                  # what a join has ended
         try:
             if op == "ap":
-                return ap_network.start(
-                    self, uuid, rec.get("cidr"), outcome, pwfile, made=own and rec.get("made") is True, was=rec.get("was"), own=own,
-                    opened=lambda: not allow_console or self._net_open_console(outcome, without_login, first=True, pages=pages))
+                return ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile, made=own and rec.get("made") is True, was=rec.get("was"),
+                                        own=own, opened=lambda: not allow_console or open_network.tried(
+                                            self._net_open_console, outcome, without_login, first=True, pages=pages))
             if op == "console":                    # to an access point that was switched on without a start
                 outcome.update(ok=True, address=ap_network.set_address(self), cidr=ap_network.effective(self))
-                self._net_open_console(outcome, without_login, first=True, pages=pages)
+                open_network.tried(self._net_open_console, outcome, without_login, first=True, pages=pages)
                 return 0
             if op == "look":
                 return ap_fallback.finish_look(self, outcome)
@@ -676,7 +676,7 @@ class NetworkOpsMixin:
             except Exception:
                 pass
             outcome.update(open_network.open_there(self, cidr))
-            opened = not allow_console or self._net_open_console(outcome, without_login, pages=pages)
+            opened = not allow_console or open_network.tried(self._net_open_console, outcome, without_login, pages=pages)
             return ap_switch.end_join(self, uuid, made, card, was, opened, outcome)
         except Exception as exc:  # a detached helper must never die silently
             outcome.update(ok=False, error=f"finalize failed: {exc}")

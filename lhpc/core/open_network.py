@@ -220,6 +220,16 @@ def let_in(svc, cidr: str, ip: str, names, approved, first: bool, only=None) -> 
     return "", svc._net_certificate_note(ip)
 
 
+def tried(opening, outcome: dict, *args, **kw) -> bool:
+    """`opening`, `_net_open_console`, for this `outcome`. An error in it counts as any opening that failed: "not open there",
+    and the caller decides where the box stays."""
+    try:
+        return opening(outcome, *args, **kw)
+    except Exception as exc:
+        outcome.update(console="error", console_detail=f"the opening broke off: {exc}")
+        return False
+
+
 def came_of(svc, shut: list, cidr: str, approved, first: bool) -> dict:
     """What a tick did, by the settings saved now: {opened: which of `shut`, closed before it, let `cidr` in ("": it was open
     before), left_out: the names that stay closed because their login went after the question, without_login: what

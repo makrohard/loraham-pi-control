@@ -2652,7 +2652,8 @@ def _breaks_off(*_a, **_kw):
     ("HomeWiFi", "waits", "10.42.0.0/24", False), ("HomeWiFi", "an install runs", "10.42.0.0/24", False), ("nothing", "fails", "10.42.0.0/24", True),
     ("nothing, the access point waits", "fails", "10.42.0.0/24", False), ("HomeWiFi, the access point waits", "yes", "10.42.0.0/24", True), ("HomeWiFi, the access point waits", "fails", "10.42.0.0/24", False),
     ("HomeWiFi", "breaks off", "10.42.0.0/24", False), ("HomeWiFi, the access point waits", "breaks off", "10.42.0.0/24", False),
-    ("the access point", "breaks off", "10.42.0.0/24", False)])
+    ("the access point", "breaks off", "10.42.0.0/24", False), ("nothing", "breaks off", "10.42.0.0/24", True),
+    ("nothing", "the Apply breaks off", "10.42.0.0/24", True), ("HomeWiFi", "the Apply breaks off", "10.42.0.0/24", False)])
 def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, came_from, opens, before, stays, stored):
     """Else a box without a screen would be on a network where nobody can open LHPC, and join it again after each restart."""
     svc, nm, _ = pc
@@ -2671,6 +2672,8 @@ def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, came
     if opens in ("refused", "an install runs"):             # the install began after the join's own look at the lock
         monkeypatch.setattr(open_network, "let_in", lambda *_a: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or (
             "refused" if opens == "refused" else "error", no))
+    if opens == "the Apply breaks off":
+        monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or _breaks_off())
     if opens == "breaks off":                               # after the Apply worked
         monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or ActionResult(True, "applied"))
         monkeypatch.setattr(open_network, "firewall_lets_in", _breaks_off)
@@ -2711,7 +2714,8 @@ def test_a_network_that_does_not_end_does_not_keep_the_box_when_lhpc_is_not_open
 
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
 @pytest.mark.parametrize("again", [True, False], ids=["it comes back", "it is gone too"])
-def test_a_box_whose_old_wifi_is_gone_goes_back_into_the_network_it_joined(pc, monkeypatch, stored, again):
+@pytest.mark.parametrize("breaks", [False, True], ids=["the Apply fails", "the Apply breaks off"])
+def test_a_box_whose_old_wifi_is_gone_goes_back_into_the_network_it_joined(pc, monkeypatch, stored, again, breaks):
     """LHPC is not open there, but without an access point the box would be on nothing: the try for HomeWiFi has ended it."""
     svc, nm, _ = pc
     nm.profiles[HOME][AUTO], nm.ups = "no", ["ok", "fails", "ok" if again else "fails"]
@@ -2720,7 +2724,7 @@ def test_a_box_whose_old_wifi_is_gone_goes_back_into_the_network_it_joined(pc, m
     nginx_fixture.console_open(svc, "10.42.0.0/24")
     _fresh(svc)
     assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), allow_console=True, apply=True).ok
-    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    monkeypatch.setattr(svc, "webserver_apply", _breaks_off if breaks else lambda: ActionResult(False, "nginx said no"))
     out = _helper(svc)
     says = "the box stays on that network" if again else ap_switch.KNOWN
     assert not out["ok"] and out["error"].endswith(f"; HomeWiFi could not be joined again — {says}")
@@ -2883,7 +2887,8 @@ def test_nothing_is_joined_while_networkmanager_does_not_say_what_the_join_would
 @pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
 @pytest.mark.parametrize("came_from, opens, before, stays", [
     ("HomeWiFi", "yes", "192.168.1.0/24", True), ("HomeWiFi", "fails", "192.168.1.0/24", False), ("HomeWiFi", "waits", "192.168.1.0/24", False),
-    ("HomeWiFi", "breaks off", "192.168.1.0/24", False),
+    ("HomeWiFi", "breaks off", "192.168.1.0/24", False), ("nothing", "breaks off", "192.168.1.0/24", True),
+    ("HomeWiFi", "the Apply breaks off", "192.168.1.0/24", False), ("nothing", "the Apply breaks off", "192.168.1.0/24", True),
     ("HomeWiFi", "fails", "10.42.0.0/24", True), ("nothing", "fails", "192.168.1.0/24", True)])
 def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(pc, monkeypatch, made, came_from, opens, before, stays):
     svc, nm, _ = pc
@@ -2897,6 +2902,8 @@ def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(
     seen = []
     monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append(nm.profiles[HOTSPOT][AUTO]) or ActionResult(
         opens in ("yes", "breaks off"), "nginx said no", next_commands=["sudo bash firewall-apply.sh"] if opens == "waits" else []))
+    if opens == "the Apply breaks off":
+        monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append(nm.profiles[HOTSPOT][AUTO]) or _breaks_off())
     if opens == "breaks off":
         monkeypatch.setattr(open_network, "firewall_lets_in", _breaks_off)
     out = _helper(svc)
@@ -4387,6 +4394,15 @@ def test_on_opens_the_console_through_the_helper(pc, monkeypatch, without_login)
     out = _helper(svc)
     assert (out["ok"], out["op"], out["console"]) == (True, "console", "applied") and opened == [("10.42.0.0/24", "10.42.0.1", without_login)]
     assert nm.on == HOME and nm.did("up") == []
+
+
+def test_on_stays_on_when_the_opening_breaks_off_and_the_result_says_why(pc, monkeypatch):
+    svc, nm, _ = pc
+    monkeypatch.setattr(svc, "_network_extend_console", _breaks_off)
+    assert _switch(svc, ssid="shack-pc", psk=PSK, allow_console=True).ok
+    out = _helper(svc)
+    assert (out["ok"], out["op"], out["console"]) == (True, "console", "error") and "nginx said no" in out["console_detail"]
+    assert nm.on == HOME and nm.profiles[HOTSPOT][AUTO] == "yes"
 
 
 def test_a_console_that_no_helper_opens_is_said_and_the_switch_stays_on(pc, monkeypatch):
