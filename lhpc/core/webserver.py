@@ -942,7 +942,8 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
 
             proxy_pass {s.upstream_scheme}://lhpc_ui_{tok};
 {proxy_ssl}            proxy_http_version 1.1;
-            proxy_set_header Host $host;
+            # With the port, as the browser typed it: an app may compare it with the page's own address (meshtasticd 2.8.4).
+            proxy_set_header Host $http_host;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $lhpc_conn_upgrade;
 

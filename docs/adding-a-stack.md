@@ -175,7 +175,8 @@ A `ready = true` endpoint gates start/stop verification (TCP ones must be loopba
 A `client = true` endpoint with `scheme = "http"` or `"https"` makes the component a proxied web
 **page** behind the console's nginx TLS/mTLS gate ([webserver](webserver.md#stack-web-ui-proxies)).
 Optional `proxy_deny_paths` lists request paths the proxy refuses, spelling-tolerant (`/api/set_mode`
-also refuses `/api/set_mode/…`, `/api/set-mode`, `/api/set.mode`). A stack's first page is addressed by `<stack>@<rid>`,
+also refuses `/api/set_mode/…`, `/api/set-mode`, `/api/set.mode`). The app gets the `Host` that the browser typed,
+with the port. A stack's first page is addressed by `<stack>@<rid>`,
 any further one by `<stack>-<component>@<rid>`; "first" is manifest order with `main` sorted last. Page
 ids must not collide (checked at load). A loopback `address` keeps the raw port off the network;
 every TCP listener also needs `firewall` metadata and a `tcp.port.<n>` claim.

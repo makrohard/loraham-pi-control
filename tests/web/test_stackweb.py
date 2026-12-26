@@ -326,6 +326,17 @@ def test_plain_http_to_a_tls_listener_is_sent_to_https_at_the_address_that_the_b
         assert redirects == (["error_page 497 https://$http_host$request_uri;"] if scheme == "https" else [])
 
 
+def test_a_stack_page_gets_the_address_with_its_port_and_the_console_without():
+    """An app that compares `Host` with the page's own address refuses one without the port. The console's app expects none
+    (its lifecycle links add the console's port)."""
+    conf = webserver.render_nginx_config(
+        _paths(), WebserverConfig(),
+        [_proxy("meshcom", mode="local", port=8444), _proxy("graywolf", mode="local", port=8445, scheme="http")])
+    console, *pages = conf.split("\n    server {\n")[1:]
+    hosts = [{line.strip() for line in block.splitlines() if "proxy_set_header Host " in line} for block in (console, *pages)]
+    assert hosts == [{"proxy_set_header Host $host;"}] + [{"proxy_set_header Host $http_host;"}] * 2
+
+
 # HSTS covers every port of the host name, also the plain-http pages of programs LHPC does not manage. So no listener
 # sets a policy: each TLS one sends max-age=0, which a browser obeys on its next https visit by dropping a policy it
 # kept (RFC 6797 6.1.1).
