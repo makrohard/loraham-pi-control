@@ -96,11 +96,16 @@ def test_yes_opens_beside_what_is_open_there_without_a_login_already(box):
     assert rc == 0 and "No login" not in out and box.camp() == 2
 
 
+def _named(out):
+    """The commands that the answer names, whole."""
+    return [line[line.index("lhpc network --open"):] for line in out.splitlines() if "lhpc network --open" in line]
+
+
 def test_with_several_networks_it_names_them_and_changes_nothing(box):
     box.lists("10.0.0.0/8", page=("10.0.0.0/8",))
     box.at(CABLE, WIFI)
     rc, out = box.run("--open", "--yes")
-    assert rc == 1 and f"lhpc network --open {HOME}" in out and f"lhpc network --open {CAMP}" in out and box.camp() == 0
+    assert rc == 1 and _named(out) == [f"lhpc network --open {n}" for n in (HOME, CAMP)] and box.camp() == 0
     assert box.run("--open", CAMP, "--yes")[0] == 0 and box.camp() == 2
 
 
@@ -108,7 +113,7 @@ def test_with_several_networks_it_names_them_and_changes_nothing(box):
 def test_with_several_networks_the_closed_one_is_not_picked_by_itself(box, args):
     box.at(CABLE, WIFI)
     rc, out = box.run(*args, answer="y")
-    assert rc == 1 and f"lhpc network --open {CAMP}" in out and f"--open {HOME}" not in out and not box.asked and box.camp() == 0
+    assert rc == 1 and _named(out) == [f"lhpc network --open {CAMP}"] and not box.asked and box.camp() == 0
     assert box.run("--open", CAMP, "--yes")[0] == 0 and box.camp() == 2
     assert box.run(*args)[0] == 0                                          # open in both: nothing to name
 

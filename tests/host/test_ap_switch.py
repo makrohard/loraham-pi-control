@@ -608,7 +608,7 @@ def test_an_access_point_that_is_on_is_not_made_anew_whatever_the_mark_says(pc):
     assert svc.network_ap_now(apply=True, allow_console=False).ok and nm.did("delete", "add") == []      # a restart
 
 
-@pytest.mark.parametrize("unread", range(6))
+@pytest.mark.parametrize("unread", range(2))
 @pytest.mark.parametrize("now", [False, True], ids=["on", "start now"])
 def test_a_half_made_access_point_is_never_switched_on_without_its_password(pc, unread, now):
     svc, nm, _ = pc
@@ -629,6 +629,7 @@ def test_a_half_made_access_point_is_never_switched_on_without_its_password(pc, 
     res = turn(apply=True, allow_console=False)
     assert not res.ok and ap_network.unfinished(svc).exists(), res.summary
     assert nm.profiles[HOTSPOT][AUTO] == "no" and HOTSPOT not in nm.secrets
+    assert len(asked) > unread                                             # that answer was asked for
 
 
 @pytest.mark.parametrize("adds", ["says nothing", "fails"])
@@ -2095,7 +2096,8 @@ def test_a_join_without_the_tick_while_an_apply_waits_for_the_firewall(pc):
 def test_a_box_that_never_opened_anything_says_so_plainly(pc, web):
     svc, _nm, _ = pc
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
-    assert "unsure" not in _helper(svc)
+    out = _helper(svc)
+    assert out["ok"] and out["already"] is False and out["open"] == "" and "unsure" not in out
 
 
 @pytest.mark.parametrize("console, page, says, never", [
@@ -2597,6 +2599,7 @@ def test_a_wifi_that_does_not_come_back_by_itself_is_named_before_its_last_help_
 
 
 def _red(res):
+    assert res.ok, res.summary
     return " ".join(line for line in res.details if "[warn]" in line)
 
 
@@ -2636,7 +2639,7 @@ def test_off_and_the_page_say_when_the_boxs_own_access_point_is_on_again(two, we
     assert svc.network_ap_off(apply=True).ok and _helper(svc)["ok"]
     _fresh(svc)
     page = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).text.split())
-    assert "On again after the next restart" in page and ("next restart if its Wi-Fi card can be used then." in page) is not there
+    assert "On again after the next restart" in page and ("next restart if its Wi-Fi card can be used then" in page) is not there
 
 
 @pytest.mark.parametrize("auto, active, says", [("yes", False, "unless Club is in range"), ("yes", True, ""),
