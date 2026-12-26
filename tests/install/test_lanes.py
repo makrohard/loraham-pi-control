@@ -3240,8 +3240,18 @@ def test_auto_install_records_the_lane_manual_also_when_nothing_is_fetched(box):
     assert (box.head(), box.selector()) == (box.c[0], "manual")
 
 
-@pytest.mark.parametrize("what", ["edited file", "own commit", "no pin, on Development", "Known working chosen"])
-def test_auto_install_leaves_what_the_user_did_not_pin(box, git, what):
+@pytest.mark.parametrize("first, then", [("pinned", "manual"), ("manual", "pinned")])
+def test_auto_install_takes_the_lane_and_a_new_address_also_at_the_same_commit(box, git, first, then):
+    assert box.cli("install", "s", "--source", first, "--yes") == 0
+    _local(box, ELSEWHERE)
+    assert box.cli("auto-install", "--source", then, "--yes") == 0
+    assert (box.head(), box.selector()) == (box.c[0], then) and _origin(box, git) == (OTHER, OTHER)
+
+
+@pytest.mark.parametrize("what, rc, why", [
+    ("edited file", 1, "modified locally"), ("own commit", 1, "identity drift"),
+    ("no pin, on Development", 0, f"[kept] {REL}"), ("Known working chosen", 0, f"[kept] {REL}")])
+def test_auto_install_leaves_what_the_user_did_not_pin(box, git, capsys, what, rc, why):
     if what == "no pin, on Development":
         assert box.cli("install", "s", "--source", "dev", "--yes") == 0
     else:
@@ -3252,8 +3262,8 @@ def test_auto_install_leaves_what_the_user_did_not_pin(box, git, what):
     elif what == "own commit":
         _local_commit(box, git)
     before = box.head(), box.selector()
-    box.cli("auto-install", "--source", "pinned" if what == "Known working chosen" else "manual", "--yes")
-    assert (box.head(), box.selector()) == before
+    got, out = _run(box, capsys, "auto-install", "--source", "pinned" if what == "Known working chosen" else "manual", "--yes")
+    assert got == rc and why in out and (box.head(), box.selector()) == before, out
     assert what != "edited file" or (box.dest / "f").read_text() == "mine\n"
 
 

@@ -97,12 +97,14 @@ def channel(svc, target: str | None, lane: str) -> str:
 
 def leads(svc, comp, lane: str, commit: str) -> bool:
     """Auto-install brings `comp` to `commit`, the target of `lane`, without the question whether that is a way forward:
-    on Manual for a part that is on Manual already or has a pin, and when only the lane in its record changes."""
+    on Manual for a part that is on Manual already or has a pin, and when the commit stays and only the lane or the address
+    in its record changes."""
     rec = record(svc, comp)
     before = rec.selector if rec is not None else ""
     if lane == "manual" and (before == "manual" or saved(svc.config(), svc.stacks(), comp)):
         return True
-    return "manual" in (lane, before) and stands_at(rec, commit or comp.source.pin_commit, svc._effective_remote(comp))
+    want = commit or comp.source.pin_commit
+    return "manual" in (lane, before) and rec is not None and bool(want) and rec.resolved_commit == want
 
 
 def keeps(svc, comp, lane: str, commit: str) -> str:
