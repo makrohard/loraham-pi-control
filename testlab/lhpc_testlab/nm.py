@@ -147,7 +147,8 @@ def simulate(paths, argv: list, stdin_text: str = "") -> CommandResult:
         return _ok("org.freedesktop.NetworkManager.network-control:yes\n"
                    "org.freedesktop.NetworkManager.settings.modify.system:yes\n"
                    "org.freedesktop.NetworkManager.wifi.share.open:yes\n"
-                   "org.freedesktop.NetworkManager.wifi.share.protected:yes\n")
+                   "org.freedesktop.NetworkManager.wifi.share.protected:yes\n"
+                   "org.freedesktop.NetworkManager.wifi.scan:yes\n")
 
     if "connection show --active" in joined:
         act = _by_uuid(st, st.get("active_uuid", ""))

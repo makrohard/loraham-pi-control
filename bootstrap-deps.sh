@@ -1383,7 +1383,8 @@ polkit.addRule(function(action, subject) {
     if (subject.user == "$OP" &&
         (action.id == "org.freedesktop.NetworkManager.network-control" ||
          action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
-         action.id == "org.freedesktop.NetworkManager.wifi.share.protected")) {
+         action.id == "org.freedesktop.NetworkManager.wifi.share.protected" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.scan")) {
         return polkit.Result.YES;
     }
 });

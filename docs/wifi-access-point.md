@@ -37,7 +37,9 @@ address, on every box. The list below describes a box with a Wi-Fi profile `lhpc
 ([creating the profile](#creating-lhpc-ap-by-hand)); without one,
 [a PC or a Desktop box](#an-access-point-on-a-pc-or-a-desktop-box) has the same actions with its own access point. The
 actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
-`--no-network-controls`); the panel shows the install command when it is missing.
+`--no-network-controls`); the panel shows the install command when it is missing. When **Scan for networks** says that
+its list can be an old one, the box has an earlier rule: the command under *How to fix* in the
+[CHANGELOG](../CHANGELOG.md) brings the current one.
 
 - **Access point: On / Off.** **On** ends no connection: the AP starts by itself when no network with **Auto-join** can be
   joined. **Start it now** starts it at once and asks first. **Off** asks first while the AP runs.

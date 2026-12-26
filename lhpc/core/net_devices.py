@@ -192,6 +192,16 @@ def cards(svc) -> list[str]:
     return sorted(dev for dev in svc._system.fs.listdir(_SYS, 256) if _kind(svc._system.fs, dev) == "wifi")
 
 
+def old_list(svc) -> str:
+    """After a scan: what to say when NetworkManager does not let LHPC scan, else "". nmcli ends ok then, too, and prints
+    what NetworkManager saw earlier."""
+    right, out = "org.freedesktop.NetworkManager.wifi.scan:", svc._nmcli(["-t", "-f", "PERMISSION,VALUE", "general", "permissions"])[1]
+    if all(line == f"{right}yes" for line in out.splitlines() if line.startswith(right)):
+        return ""
+    return ("this list can be an old one: NetworkManager does not let LHPC look for networks. "
+            'The command under "How to fix" in the CHANGELOG allows it')
+
+
 def first_card(svc) -> str:
     """The card for an `lhpc-ap` that names none and does not run; "wlan0" on a box without one."""
     return (*cards(svc), "wlan0")[0]

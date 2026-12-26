@@ -63,10 +63,9 @@ class NetworkOpsMixin:
     _NET_PROBE_TTL_S: ClassVar[float] = 60.0
     _NET_VIEW_TTL_S: ClassVar[float] = 10.0
     _NM_ACTIVE: ClassVar[tuple] = ("-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active")
-    # NetworkManager actions the Network panel needs (scan/list are already unprivileged):
-    # join/save a client profile, plus re-activate the box's own shared AP (wifi.share.protected:
-    # it has a password) — without the latter the access point, the way home, cannot be started and
-    # the box strands.
+    # NetworkManager actions the Network panel needs: join/save a client profile, plus start the box's own shared AP
+    # (wifi.share.protected: it has a password), without which the box strands. The rule grants `wifi.scan`, too; it is
+    # not asked for here, else a box with an older rule would lose the whole panel (`net_devices.old_list`).
     _NET_ACTIONS: ClassVar[tuple] = ("org.freedesktop.NetworkManager.network-control",
                                      "org.freedesktop.NetworkManager.settings.modify.system",
                                      "org.freedesktop.NetworkManager.wifi.share.protected")
@@ -406,7 +405,8 @@ class NetworkOpsMixin:
             # cached alike). Manual entry is the commissioning path; say so instead of a bare "found 0".
             return ActionResult(True, "found 0 networks — scanning is limited while this "
                                       "box runs its own AP; enter the network name below")
-        return ActionResult(True, f"found {len(rows)} network(s)")
+        old = net_devices.old_list(self)
+        return ActionResult(not old, old or f"found {len(rows)} network(s)")
 
     @invalidates_snapshot
     def network_connect(self, *, ssid: str = "", uuid: str = "", psk: str = "",

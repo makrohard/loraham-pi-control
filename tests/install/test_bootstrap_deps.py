@@ -1647,7 +1647,7 @@ def test_power_controls_installed_by_default(tmp_path):
     nbody = (tmp_path / "network-rule.out").read_text()
     assert f'subject.user == "{_USER}"' in nbody
     assert re.findall(r'action\.id == "org\.freedesktop\.NetworkManager\.([^"]+)"', nbody) == [
-        "network-control", "settings.modify.system", "wifi.share.protected"]
+        "network-control", "settings.modify.system", "wifi.share.protected", "wifi.scan"]
     # the clock rule, same guarantees: the text is the copybox's, for the run's operator
     from lhpc.core import deps as deps_mod
     clock_log = (tmp_path / "clock.log").read_text()

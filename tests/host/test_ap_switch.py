@@ -85,7 +85,8 @@ class _Pc:
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
         self.iw = (1, "")                                # its answer: the devices on the access point
-        self.allowed = "yes"                             # NetworkManager's answer for every permission
+        self.allowed = "yes"                             # NetworkManager's answer for every permission the panel asks for
+        self.may_scan = "yes"                            # and for the one to scan; "": it does not know that one
         self.silent = ""                                 # the profile whose card NetworkManager does not tell
 
     def _of(self, card, what):
@@ -157,7 +158,8 @@ class _Pc:
                 own = self.held.get(self.where[card]) or self.profiles.get(self.where[card], {}).get("ipv4.addresses", "192.168.1.40/24")
                 return 0, f"{own}\n" if self.address else "\n"
             case ["-t", "-f", "PERMISSION,VALUE", *_]:
-                return 0, "".join(f"{a}:{self.allowed}\n" for a in ACTIONS)
+                return 0, "".join(f"{a}:{self.allowed}\n" for a in ACTIONS) + (
+                    f"org.freedesktop.NetworkManager.wifi.scan:{self.may_scan}\n" if self.may_scan else "")
             case ["-t", "-f", "WIFI-HW,WIFI", "radio"]:
                 return 0, "enabled:disabled\n"
             case ["-t", "-f", _, "device", "show"] if "devices" in self.mute:
@@ -3041,6 +3043,16 @@ def test_forget_says_that_the_allowed_cidrs_keep_the_networks_addresses(pc, cons
     assert asked.data["ask"] and done.ok and HOME not in nm.profiles
     assert ["Allowed CIDRs" in text for text in ("\n".join(asked.details), done.summary)] == [says, says]
     assert svc.config().webserver.allowed_cidrs == tuple(console)
+
+
+@pytest.mark.parametrize("may, ok", [("yes", True), ("", True), ("auth", False), ("no", False)])
+def test_a_scan_that_networkmanager_refuses_is_not_called_a_success(pc, may, ok):
+    """nmcli ends ok then, too, and prints the list of an earlier scan."""
+    svc, nm, _ = pc
+    nm.may_scan = may
+    res = svc.network_scan()
+    assert res.ok is ok and ("found 2 network(s)" in res.summary, "CHANGELOG" in res.summary) == (ok, not ok)
+    assert "Club" in [r["ssid"] for r in svc.network_view()["scan"]], "the old list is of use, too"
 
 
 def test_a_scan_on_a_pc_leaves_out_its_own_access_point(pc):

@@ -8,6 +8,8 @@
   **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
 - While its access point runs, a box looks for its networks right after a restart, then every 10 minutes, but not while a
   cable is in; before, it went back to the one set to **Prefer** also then. **Look now** looks at once, cable or not
+- **Scan for networks** really looks for networks; before, it showed an old list, after some minutes on a Wi-Fi only that
+  one. A box from before this release needs the command under *How to fix* for it, and Scan says so
 - A Wi-Fi that hides its name: a tick beside the typed name lets **Auto-join** find it at a new router or a second access
   point too
 - **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
@@ -85,8 +87,9 @@ Upgrading from 0.17.5 or older:
 
 From 0.17.4 or older: also do the steps under 0.17.5 below.
 
-Only when the Network panel says "Not authorized", as on a box written from a Desktop or PC image made before this
-release: allow it once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its name in):
+So that **Scan for networks** finds networks that are new, and when the Network panel says "Not authorized" (a Desktop or
+PC image made before this release): run this once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its
+name in):
 
 ```bash
 sudo apt install -y polkitd
@@ -96,7 +99,8 @@ polkit.addRule(function(action, subject) {
     if (subject.user == "$USER" &&
         (action.id == "org.freedesktop.NetworkManager.network-control" ||
          action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
-         action.id == "org.freedesktop.NetworkManager.wifi.share.protected")) {
+         action.id == "org.freedesktop.NetworkManager.wifi.share.protected" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.scan")) {
         return polkit.Result.YES;
     }
 });

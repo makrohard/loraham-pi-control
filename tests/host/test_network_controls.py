@@ -30,7 +30,8 @@ CL_JOINS = "CL-UUID-2:HomeNet:802-11-wireless:yes:0\n"
 PERMS_YES = ("org.freedesktop.NetworkManager.network-control:yes\n"             # what the rule gives, and nothing else
              "org.freedesktop.NetworkManager.settings.modify.system:yes\n"
              "org.freedesktop.NetworkManager.wifi.share.open:auth\n"
-             "org.freedesktop.NetworkManager.wifi.share.protected:yes\n")
+             "org.freedesktop.NetworkManager.wifi.share.protected:yes\n"
+             "org.freedesktop.NetworkManager.wifi.scan:yes\n")
 
 
 def _svc(tmp_path, files=None, uptime="100.0 200.0\n"):
@@ -161,7 +162,7 @@ def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
     txt = deps_mod.network_rule_text("makro")
     assert 'subject.user == "makro"' in txt
     assert re.findall(r'action\.id == "org\.freedesktop\.NetworkManager\.([^"]+)"', txt) == [
-        "network-control", "settings.modify.system", "wifi.share.protected"]
+        "network-control", "settings.modify.system", "wifi.share.protected", "wifi.scan"]
     cmd = deps_mod.network_rule_install_cmd("makro")
     assert f"sudo install -D -m 0644 /dev/stdin {deps_mod.NETWORK_RULE_PATH}" in cmd
     svc = _svc(tmp_path)
@@ -195,6 +196,14 @@ def test_each_right_that_is_missing_alone_closes_the_panels_controls(tmp_path, d
     svc = _svc(tmp_path)
     svc._nmcli = lambda *_a, **_k: (0, "".join(f"{a}:{'auth' if a == denied else 'yes'}\n" for a in svc._NET_ACTIONS), "")
     assert svc._network_authorized() is not bool(denied)
+
+
+def test_a_box_with_the_rule_of_an_older_release_keeps_the_panels_controls(tmp_path):
+    """That one has no `wifi.scan`: only the scan lacks it, and nmcli does not say so."""
+    svc = _svc(tmp_path)
+    svc._nmcli = lambda *_a, **_k: (0, "".join(f"org.freedesktop.NetworkManager.{a}\n" for a in (
+        "network-control:yes", "settings.modify.system:yes", "wifi.share.protected:yes", "wifi.scan:auth")), "")
+    assert svc._network_authorized()
 
 
 # --- connect + PSK hygiene ------------------------------------------------------------------------
