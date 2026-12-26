@@ -4279,21 +4279,26 @@ def _away(svc, nm, *ups):
 
 
 @pytest.mark.parametrize("case, takes", [("", True), ("an address", False), ("a cable", False), ("not told", False), ("off", False),
-                                         ("still joining", False)])  # "not told": asked again a minute later
+                                         ("a late address", False), ("still joining", False)])  # "not told": asked again a minute later
 def test_a_wifi_without_an_ipv4_address_gives_the_card_back_in_the_minute_watch(pc, case, takes):
     """Whoever joined it: NetworkManager after a restart, a look or a join whose last answer did not come."""
     svc, nm, _ = pc
     _made(svc, nm)
+    svc._paths.under("state", "network-look.json").unlink()     # as after a restart: nobody was on it, and no look yet
     nm.on, nm.iw, nm.address = HOME, NOBODY, case == "an address"
     nm.profiles[HOTSPOT][AUTO] = "no" if case == "off" else "yes"
     nm.cable = "192.168.5.5/24" if case == "a cable" else ""
     nm.state = "70 (connecting)" if case == "still joining" else nm.state
-    run = svc._system.runner.run
-    svc._system.runner.run = lambda argv, timeout=None, **kw: (
-        nm._res(0, "") if argv[0] == "ip" and not (nm.address or nm.cable) else
-        nm._res(8, "") if case == "not told" and argv[1:3] == ["-g", "IP4.ADDRESS"] else run(argv, timeout, **kw))
+    real, late = svc._system.runner.run, ap_fallback.time.monotonic() + 30
+
+    def run(argv, timeout=None, **kw):
+        nm.address = nm.address or case == "a late address" and ap_fallback.time.monotonic() >= late
+        return (nm._res(0, "") if argv[0] == "ip" and not (nm.address or nm.cable) else
+                nm._res(8, "") if case == "not told" and argv[1:3] == ["-g", "IP4.ADDRESS"] else real(argv, timeout, **kw))
+    svc._system.runner.run = run
     assert _minute(svc, nm, 100) == [HOTSPOT] * takes and nm.on == (HOTSPOT if takes else HOME)
-    nm.on, nm.address = HOME, case == "an address"          # the access point went off again
+    assert _minute(svc, nm, 159) == [], "the next look is ten minutes later"
+    nm.on, nm.address = HOME, nm.address and not takes      # the access point went off again
     assert _minute(svc, nm, 160) == [] and _minute(svc, nm, 701) == [HOTSPOT] * takes
 
 
