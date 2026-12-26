@@ -106,6 +106,12 @@ def test_yes_opens_beside_what_is_open_there_without_a_login_already(box):
     assert rc == 0 and "No login" not in out and box.camp() == 2
 
 
+def _waits(out, saved):
+    """The status line of CAMP says that a change waits before it says what is `saved`, and names the command that applies it."""
+    [line] = [line for line in out.splitlines() if f"Web pages in {CAMP}:" in line]
+    return 0 < line.find("not applied") < line.find(saved) and line.endswith(" lhpc webserver apply")
+
+
 def _named(out):
     """The commands that the answer names, whole."""
     return [line[line.index("lhpc network --open"):] for line in out.splitlines() if "lhpc network --open" in line]
@@ -172,8 +178,7 @@ def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypat
     for args, says in ((("--open", CAMP), f"{CAMP} is not let in yet"), (("--open",), "the firewall waits")):
         rc, out = box.run(*args, "--yes")
         assert rc == 1 and says in out and "sudo bash firewall-apply.sh" in out and HOME not in out and box.camp() == 0
-        out = box.run()[1]
-        assert f"Web pages in {CAMP}: a saved change is not applied yet, so this can differ now: allowed." in out and f"{CAMP}: open" not in out
+        assert _waits(box.run()[1], "allowed") and box.camp() == 0
 
 
 @pytest.mark.parametrize("device, args, says", [
@@ -190,12 +195,11 @@ def test_a_network_the_box_is_not_in_applies_nothing_while_a_saved_change_waits(
 
 def test_the_status_says_when_the_saved_settings_are_not_applied(box):
     box.lists(HOME, CAMP, page=(HOME, CAMP), apply=False)
-    assert f"Web pages in {CAMP}: a saved change is not applied yet, so this can differ now: allowed." in box.run()[1] and box.camp() == 0
+    assert _waits(box.run()[1], "allowed") and box.camp() == 0
     box.apply()
     assert f"Web pages in {CAMP}: open" in box.run()[1] and box.camp() == 2
     box.lists(HOME, apply=False)                                          # taken out again: nginx still lets it in
     out = box.run()[1]
-    assert f"Web pages in {CAMP}: a saved change is not applied yet, so this can differ now: closed there: LHPC and Graywolf APRS @r1. To apply it: lhpc webserver apply" in out
-    assert "--open" not in out and box.camp() == 2
+    assert _waits(out, "closed there: LHPC and Graywolf APRS @r1") and "--open" not in out and box.camp() == 2
     box.apply()
     assert f"To open: lhpc network --open {CAMP}" in box.run()[1] and box.camp() == 0
