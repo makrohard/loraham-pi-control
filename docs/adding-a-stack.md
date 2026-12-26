@@ -242,7 +242,7 @@ list cannot be read.
 that backend needs the text inside that file; the start refuses it otherwise
 (`<stack>@<rid>: backend <value> needs <marker_note>`), and an unsaved instance's first start saves the param's default
 only when its marker is found. Nothing else reads the file. `<venv>/lib/python3*/` in the path is the folder of the Python
-that `<venv>/bin/python` runs.
+that `<venv>/bin/python` links to (a venv made with `--copies` has no such link, and its build does not count).
 
 A `require` may name the install sources it holds on with `sources = [...]` (`pinned`, `stable`, `dev`, `binary`; no
 key = every source). The install gate, the start gate, the stack page's System dependencies section and `lhpc doctor`
