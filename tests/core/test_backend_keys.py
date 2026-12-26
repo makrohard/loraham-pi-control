@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 import radios_fixture
 
-from lhpc.core import instances, radios, spi_mode, usb_access
+from lhpc.core import instances, radio_start, radios, spi_mode, usb_access
 from lhpc.core.manifest import ManifestError
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -193,8 +193,13 @@ def test_a_missing_or_locked_stick_refuses_the_start(tmp_path, monkeypatch):
     svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""))
     assert _start_refusal(svc, "r2") == ""
     assert _names(_start_refusal(svc, "r3"), "r3", "PINE0003")
-    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: usb_access.Probe.ABSENT)
-    assert "r2: no access to /dev/bus/usb/001/065" in _start_refusal(svc, "r2")
+
+
+def test_a_stick_without_access_refuses_the_start_known_by_its_port_or_its_serial(tmp_path, monkeypatch):
+    svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""), ("1-2", "66", "PINE0003"), access=usb_access.Probe.ABSENT)
+    for rid in ("r2", "r3"):
+        why = _start_refusal(svc, rid)
+        assert f"{rid}: no access to " in why and radio_start.USB_SETUP_HINT in why
 
 
 @pytest.mark.parametrize("mode, owned, refused", [("kernel", (8, 7), True), ("soft", (8, 7), False),

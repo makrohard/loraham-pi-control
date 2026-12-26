@@ -207,16 +207,16 @@ def usb_precheck(radio, model, system) -> str:
 
 
 def spi_stick(svc, row) -> tuple:
-    """("<bus>:<address>", "") of USB radio `row`'s stick as the kernel numbers it now (they change when it is plugged
-    in again), or ("", why)."""
+    """(device, "") of USB radio `row`'s stick, with its bus and address as the kernel numbers it now (they change when it
+    is plugged in again), or (None, why)."""
     found = _scan(svc)
     port, why = stick_port(row.usb_serial, row.usb_port, found)
     if why:
-        return "", why
+        return None, why
     d = next(d for d in found.devices if d.port == port)
     if not (d.busnum.value and d.devnum.value):
-        return "", f"the USB address of the stick on port {port} cannot be read"
-    return f"{int(d.busnum.value)}:{int(d.devnum.value)}", ""
+        return None, f"the USB address of the stick on port {port} cannot be read"
+    return d, ""
 
 
 def _self_driven(svc, stack, rid: str) -> tuple:
@@ -237,7 +237,12 @@ def direct_refusal(svc, stack, rid: str) -> str:
     if model.transport != "spi":
         if why := usb_precheck(row, model, svc._system):
             return why
-        why = spi_stick(svc, row)[1]
+        stick, why = spi_stick(svc, row)
+        if stick is not None:                        # known by its serial: usb_precheck leaves the access to the daemon
+            from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
+            effective, _configured, euid = _groups(svc._system)
+            if usb_access.node_access(stick, effective, euid) is usb_access.Probe.ABSENT:
+                why = f"no access to its USB stick on port {stick.port}; {USB_SETUP_HINT}"
         return f"{rid}: {why}" if why else ""
     cs = radios.variant(row, model).pins["cs"]
     if spi_mode.live_mode() != spi_mode.KERNEL or cs in spi_mode.CE_PINS:
@@ -251,8 +256,9 @@ def direct_tokens(svc, target: str, inst) -> dict:
     (_self_driven): the board's preset and its stick's "<bus>:<address>" ("" for a board on SPI). Else both ""."""
     rid = commands.own_rid(inst)
     row, model = _self_driven(svc, svc.stack(svc.stack_of(target) or target), rid)
+    stick = spi_stick(svc, row)[0] if row and model.transport != "spi" else None
     return {"{radio_preset}": row_preset(svc._paths, rid) if row else "",
-            "{usb_device}": spi_stick(svc, row)[0] if row and model.transport != "spi" else ""}
+            "{usb_device}": f"{int(stick.busnum.value)}:{int(stick.devnum.value)}" if stick else ""}
 
 
 def _no_groups() -> tuple:
