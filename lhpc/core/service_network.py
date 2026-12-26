@@ -144,9 +144,9 @@ class NetworkOpsMixin:
         cached = getattr(self, "_net_cap_cache", None)
         if cached is not None and now - cached[1] < self._NET_PROBE_TTL_S:
             return cached[0]
-        name = net_devices.ap_profile(self, self._nm_connections()).get("name", "")
-        self._net_cap_cache = (name, now)
-        return name
+        ap = net_devices.ap_profile(self, self._nm_connections())
+        self._net_cap_cache = (ap.get("name", ""), now, ap.get("uuid", ""))
+        return self._net_cap_cache[0]
 
     def ap_firewall_gap(self) -> dict | None:
         """NM serves the AP profile (`ipv4.method shared`: DHCP + DNS on the box), but the managed firewall drops both:

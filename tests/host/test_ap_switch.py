@@ -662,24 +662,40 @@ def test_an_add_that_does_not_say_what_it_made_leaves_nothing(pc, adds):
 
 
 def _with_a_cable_of_its_name(nm):
-    """A cable connection named like the access point, listed before it."""
-    nm.profiles, answer = {CLUB: {"connection.id": "lhpc-hotspot", AUTO: "yes"}, **nm.profiles}, nm._answer
+    """A cable connection named like the access point, listed before it: what it stores."""
+    nm.profiles, answer = {CLUB: {"connection.id": "lhpc-hotspot", AUTO: "yes", "ipv4.addresses": ""}, **nm.profiles}, nm._answer
 
     def wired(args):
         rc, out = answer(args)
         return rc, re.sub(rf"^({CLUB}:lhpc-hotspot:)802-11-wireless", r"\g<1>802-3-ethernet", out, flags=re.M) if args[-2:] == ["connection", "show"] else out
     nm._answer = wired
+    return dict(nm.profiles[CLUB])
 
 
 @pytest.mark.parametrize("remove", [False, True], ids=["off", "remove"])
 def test_off_and_remove_take_the_access_point_not_a_cable_connection_of_its_name(pc, remove):
     svc, nm, _ = pc
     _made(svc, nm)
-    _with_a_cable_of_its_name(nm)
+    cable = _with_a_cable_of_its_name(nm)
     svc._net_cap_cache = None
     _fresh(svc)
-    assert svc.network_ap_off(remove=remove, apply=True).ok
-    assert json.loads(svc._net_pending_path().read_text())["uuid"] == HOTSPOT
+    assert svc.network_ap_off(remove=remove, apply=True).ok and _helper(svc)["ok"]
+    assert nm.on == HOME and (HOTSPOT in nm.profiles) is not remove and nm.profiles[CLUB] == cable
+
+
+@pytest.mark.parametrize("way", ["start", "the minute watch"])
+def test_the_access_points_address_never_goes_to_a_cable_connection_of_its_name(pc, way):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on = HOME
+    cable = _with_a_cable_of_its_name(nm)
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
+    svc._invalidate_config()
+    if way == "start":
+        assert _again(svc).ok and _helper(svc)["ok"]
+    else:
+        assert ap_network.follow_subnet(svc) == ""
+    assert nm.profiles[CLUB] == cable and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.43.0.1/24"
 
 
 def test_a_half_made_access_point_beside_a_cable_connection_of_its_name_is_not_made_anew(pc):

@@ -74,7 +74,7 @@ def switch_on(svc, ssid: str, psk: str, allow_console: bool, card: str, without_
             return ActionResult(False, "Cannot switch the access point on: NetworkManager does not list this box's "
                                        "networks; try again")
         ap = net_devices.ap_profile(svc, conns)
-        svc._net_cap_cache = (ap.get("name", ""), time.monotonic())     # one answer for everything below
+        svc._net_cap_cache = (ap.get("name", ""), time.monotonic(), ap.get("uuid", ""))     # one answer for everything below
         off = ap_network.switched_on(svc) is None                       # before a start or `bind` changes it
         name = ap.get("name") or svc.HOTSPOT_PROFILE
         home = name == svc.AP_PROFILE

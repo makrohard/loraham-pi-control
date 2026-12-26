@@ -40,6 +40,12 @@ def _name(svc) -> str:
     return svc._ap_profile() or svc.AP_PROFILE
 
 
+def _key(svc) -> str:
+    """What names that profile for nmcli: the panel's by its uuid, as another connection of the box can have its name."""
+    name = _name(svc)
+    return svc._net_cap_cache[2] if name == svc.HOTSPOT_PROFILE else name
+
+
 def fw_ap_live(svc, iface: str, cidr: str) -> bool:
     """The AP rules for (iface, cidr) are in force: the root helper's fresh, verified receipt
     is for the candidate it accepted, and that candidate enables exactly this AP. Unrelated
@@ -197,7 +203,7 @@ def profile(svc) -> tuple[str, str] | None:
     """The AP profile's (interface, address as stored), "" for what it does not name; None when it cannot be read.
     The same query as ap_firewall_gap uses (one nmcli shape)."""
     rc, out, _err = svc._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
-                                "connection", "show", _name(svc)], timeout=READ_S)
+                                "connection", "show", _key(svc)], timeout=READ_S)
     if rc != 0:
         return None
     iface, _method, address = [*out.replace("\\", "").splitlines(), "", "", ""][:3]
@@ -293,7 +299,7 @@ def _console_gap(bind, cidrs, old: ipaddress.IPv4Interface, net: ipaddress.IPv4N
 
 def ssid(svc) -> str:
     """The access point's name as devices see it; the box's name when the profile cannot be read."""
-    rc, out, _err = svc._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", _name(svc)])
+    rc, out, _err = svc._nmcli(["-g", "802-11-wireless.ssid", "connection", "show", _key(svc)])
     return (svc._nm_split(out.strip())[0] if rc == 0 else "") or socket.gethostname()      # nmcli escapes ":"
 
 
@@ -552,7 +558,7 @@ def ap_start_gate(svc) -> ActionResult | None:
 
 def _set_address(svc, address: str) -> str:
     """Write `address` into the AP profile; "" or why not. A running AP keeps its own until it is started again."""
-    rc, _out, err = svc._nmcli(["connection", "modify", _name(svc), "ipv4.addresses", address], timeout=MODIFY_S)
+    rc, _out, err = svc._nmcli(["connection", "modify", _key(svc), "ipv4.addresses", address], timeout=MODIFY_S)
     return "" if rc == 0 else f"the AP profile's address could not be set: {err.strip()[:300]}"
 
 
