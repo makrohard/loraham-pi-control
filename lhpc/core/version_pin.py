@@ -9,6 +9,7 @@ recorded inputs and the marker name, so a build follows it; a pin that is only s
 `manifest_stacks` keeps the numbers of Known working."""
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import json
 import os
@@ -30,6 +31,7 @@ GRAYWOLF, WEB, TOOL, SIDEBAND = "graywolf", "meshtastic-web", "meshtastic-cli", 
 _PYPI = {TOOL: "meshtastic", SIDEBAND: "sbapp"}
 NUMBERED = (GRAYWOLF, WEB, TOOL, SIDEBAND)
 RECORD = "state/version-pins.json"
+_BUILDING = contextvars.ContextVar("lhpc_version_building", default=None)    # {part: entry} of the build that runs here
 _CARRIER = {TOOL: "meshtastic"}                # the component whose build installs the part, when it is not the part itself
 
 
@@ -114,8 +116,13 @@ def refused(run, config, stacks, patch: dict) -> list:
 # ---- the number in effect ----------------------------------------------------------------------
 
 def in_effect(paths) -> dict:
-    """{part: {"version", "sha256"}} of the parts on the lane Manual; version "" = without a pin, Known working. A record
-    that cannot be read is none."""
+    """{part: {"version", "sha256"}} of the parts on the lane Manual; version "" = without a pin, Known working. A build of
+    `build_at` sees its own number here, which is recorded when it has succeeded."""
+    return {cid: n for cid, n in {**_recorded(paths), **(_BUILDING.get() or {})}.items() if n is not None}
+
+
+def _recorded(paths) -> dict:
+    """The record; one that cannot be read is none."""
     try:
         rec = json.loads(runtime_fs.read_text_regular(paths, paths.under(*RECORD.split("/")), max_bytes=4096))
         return {cid: {"version": validators.version_number(rec[cid]["version"]), "sha256": str(rec[cid]["sha256"])}
@@ -163,7 +170,7 @@ def forget_removed(svc, out: list) -> bool:
 
 def _write(paths, cid: str, entry) -> None:
     with reslock.operation_lock(paths, "version-pins", "write", cid, blocking=True):
-        rec = {**in_effect(paths), cid: entry}
+        rec = {**_recorded(paths), cid: entry}
         runtime_fs.atomic_write(paths, paths.under(*RECORD.split("/")),
                                 json.dumps({k: v for k, v in rec.items() if v is not None}, indent=1) + "\n")
 
@@ -171,7 +178,7 @@ def _write(paths, cid: str, entry) -> None:
 def stacks_of(svc, base: tuple) -> tuple:
     """`base`, the manifest's stacks of the service `svc`, with the numbers in effect. The record is looked at every time:
     another process may have written it."""
-    if (sig := signature(svc._paths)) is None:
+    if (sig := (signature(svc._paths), _BUILDING.get())) == (None, None):
         return base
     kept = getattr(svc, "_stacks_in_effect", None)
     if kept is None or kept[0] != sig or kept[1] is not base:
@@ -263,18 +270,22 @@ def state_on_lane(svc, cid: str, state: dict) -> dict:
 
 
 def build_at(svc, cid: str, entry, build, succeeded=lambda res: res.ok):
-    """Run `build` with `entry` as the record of `cid` (None: the manifest's number). A build that has not `succeeded` puts
-    the previous record back, as what it names is what is still installed."""
-    before, ok = in_effect(svc._paths).get(cid), False
-    if entry != before:
-        _write(svc._paths, cid, entry)
+    """Run `build` with `entry` in effect for `cid` (None: the manifest's number). It is recorded once the build has
+    `succeeded`: until then, after a failure and after a power cut the record names what is installed."""
+    token = _BUILDING.set({**(_BUILDING.get() or {}), cid: entry})
     try:
         res = build()
-        ok = succeeded(res)
-        return res
     finally:
-        if not ok and entry != before:
-            _write(svc._paths, cid, before)
+        _BUILDING.reset(token)
+    if not succeeded(res) or entry == _recorded(svc._paths).get(cid):
+        return res
+    try:
+        _write(svc._paths, cid, entry)
+        return res
+    except (OSError, PathContainmentError) as exc:
+        why = f"installed, but its version number was not recorded ({RECORD}: {exc}): please run this again"
+        return dataclasses.replace(res, **({"ok": False, "summary": f"{cid}: {why}"} if isinstance(res, ActionResult) else
+                                           {"status": "failed", "detail": why}))
 
 
 def sideband_number(svc) -> str:
@@ -295,27 +306,24 @@ def adopt(svc, comp, lane: str, fetch):
     if comp.id != SIDEBAND:
         return fetch()
     from .install import PlanAction, new_source_active
-    failed = PlanAction("adopt", comp.source.path, "", status="failed")
     own = number_of(svc.config(), comp) if lane == LANE else ""
     if own and (why := lookup(svc._system.runner.run, SIDEBAND, own)[0]):
-        return dataclasses.replace(failed, detail=f"nothing changed: {why}")
-    try:
-        return build_at(svc, SIDEBAND, {"version": own, "sha256": ""} if lane == LANE else None, fetch,
-                        lambda act: act.status == "done" or new_source_active(act))
-    except (OSError, PathContainmentError) as exc:
-        return dataclasses.replace(failed, detail=f"{RECORD}: {exc}")
+        return PlanAction("adopt", comp.source.path, "", status="failed", detail=f"nothing changed: {why}")
+    return build_at(svc, SIDEBAND, {"version": own, "sha256": ""} if lane == LANE else None, fetch,
+                    lambda act: act.status == "done" or new_source_active(act))
 
 
 def install(svc, cid: str, apply: bool, build) -> ActionResult:
     """`lhpc update <cid> --source manual`: `build` runs with the number of the lane in effect. The number is asked for
     once more, as it was saved some time ago; one that cannot be installed changes nothing."""
+    from .binary_install import read_journal
     comp, (number, origin) = manifest_part(svc, cid), wanted(svc, cid)
     cmd = f"lhpc update {cid} --source {LANE} --yes"
     if not apply:
         return ActionResult(True, f"Plan: install {comp.name} {number} ({origin}).", next_commands=[cmd], data={"changes": 1})
     own = number_of(svc.config(), comp)
     why, sha = lookup(svc._system.runner.run, cid, own) if own else ("", "")
-    if why:
+    if why and not (cid == TOOL and read_journal(svc._paths)[1] != "absent"):     # a stopped one is undone first, by `build`
         return ActionResult(False, f"{comp.name} was not changed: {why}.", next_commands=[cmd])
     return build_at(svc, cid, {"version": own, "sha256": sha}, build)
 

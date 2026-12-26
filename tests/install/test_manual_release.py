@@ -45,7 +45,7 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
     class Box:
         def __init__(self):
             self.fetched, self.fails, self.asked = [], False, []
-            self.asking = self.in_the_middle = lambda: None             # called while a number is looked up, while pip runs
+            self.asking = self.in_the_middle = lambda: None             # called while a number is looked up, while a part is fetched
             self.svc = ControllerService(system=RealSystem(), paths=Paths(runtime_root=tmp_path))
 
         def pin(self, part, number):
@@ -116,6 +116,7 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
         if VENV in " ".join(argv):
             return pip(argv)
         b.fetched.append((*argv[3:], (env or {}).get("GRAYWOLF_BASE_URL")) if "graywolf" in argv[1] else tuple(argv[3:]))
+        b.in_the_middle()
         if b.fails:
             return CommandResult(1, "", "curl: (6) could not resolve host")
         dest = tmp_path / argv[2]
@@ -329,12 +330,8 @@ def test_a_cleaned_app_is_installed_again_on_its_usual_lane(box, part):
     assert box.svc.config().pins[part] == OWN                                 # the saved pin stays
 
 
-@pytest.mark.parametrize("op, stack, part", [("clean", "graywolf", "graywolf"), ("uninstall", "meshtastic", "meshtastic-cli")])
-def test_a_record_that_cannot_be_written_is_named_and_the_rest_is_removed(box, monkeypatch, op, stack, part):
-    box.pin(part, OWN)
-    assert box.update(part, "manual")
-    if op == "uninstall":
-        _owns_the_tool(box)
+def _full_disk(monkeypatch):
+    """The record of the version numbers cannot be written."""
     write = runtime_fs.atomic_write
 
     def full(paths, path, *a, **k):
@@ -342,6 +339,15 @@ def test_a_record_that_cannot_be_written_is_named_and_the_rest_is_removed(box, m
             raise OSError(28, "No space left on device")
         return write(paths, path, *a, **k)
     monkeypatch.setattr(runtime_fs, "atomic_write", full)
+
+
+@pytest.mark.parametrize("op, stack, part", [("clean", "graywolf", "graywolf"), ("uninstall", "meshtastic", "meshtastic-cli")])
+def test_a_record_that_cannot_be_written_is_named_and_the_rest_is_removed(box, monkeypatch, op, stack, part):
+    box.pin(part, OWN)
+    assert box.update(part, "manual")
+    if op == "uninstall":
+        _owns_the_tool(box)
+    _full_disk(monkeypatch)
     res = getattr(box.svc, op)(stack, apply=True, **({"purge": True} if op == "clean" else {}))
     assert not res.ok and "incomplete" in res.summary.lower()
     assert [d for d in res.details if "[fail]" in d] == ["  [fail] state/version-pins.json: [Errno 28] No space left on device"]
@@ -372,10 +378,75 @@ def test_an_update_of_the_tool_that_was_stopped_is_finished_or_undone_by_the_nex
     box.pin("meshtastic-cli", OWN)
     _stopped_in_the_middle(box, tmp_path, monkeypatch)
     assert box.installed("meshtastic-cli") == ""
+    assert version_pin.in_effect(box.svc._paths) == {}                          # not the number that was never installed
     box.fails = fails
-    assert box.update("meshtastic-cli") is not fails, box.said
+    assert box.update("meshtastic-cli", "manual") is not fails, box.said
     assert box.installed("meshtastic-cli") == (known if fails else OWN) and box.built("meshtastic-cli")
+    assert (box.lane("meshtastic-cli") == "manual") is not fails
     assert not (tmp_path / "state/binary/install.journal.json").exists()
+
+
+@pytest.mark.parametrize("lane", [("manual",), ()])
+def test_a_stopped_update_of_the_tool_is_undone_also_without_network(box, tmp_path, monkeypatch, lane):
+    assert box.update("meshtastic-cli")
+    known = box.installed("meshtastic-cli")
+    box.pin("meshtastic-cli", OWN)
+    _stopped_in_the_middle(box, tmp_path, monkeypatch)
+    run = backends.RealCommandRunner.run
+    monkeypatch.setattr(backends.RealCommandRunner, "run", lambda self, argv, *a, **k: CommandResult(
+        6, "", "no network") if argv[0] == "curl" else run(self, argv, *a, **k))
+    box.fails = True
+    assert not box.update("meshtastic-cli", *lane)
+    assert box.installed("meshtastic-cli") == known and box.built("meshtastic-cli") and version_pin.in_effect(box.svc._paths) == {}
+
+
+def _second(box):
+    """A second console or terminal on the same box."""
+    return ControllerService(system=RealSystem(), paths=Paths(runtime_root=box.svc._paths.runtime_root))
+
+
+def test_an_update_that_is_refused_as_busy_leaves_the_number_of_the_running_one(box):
+    box.pin("graywolf", OWN)
+    ran, recorded = [], []
+
+    def meanwhile():
+        if not ran:
+            ran.append(True)
+
+            def other():
+                res = _second(box).update("graywolf", apply=True, source="binary")
+                recorded.extend([res.ok, version_pin.in_effect(box.svc._paths)])
+            thread = threading.Thread(target=other)                             # it sees the record alone, as another process
+            thread.start()
+            thread.join()
+    box.in_the_middle = meanwhile
+    assert box.update("graywolf", "manual"), box.said
+    assert recorded == [False, {}] and (box.installed("graywolf"), box.lane("graywolf")) == (OWN, "manual")
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_a_job_that_is_superseded_leaves_the_number_that_another_run_installed(box, part, monkeypatch):
+    assert box.update(part, "binary")
+    box.pin(part, OWN)
+    build_at, others = version_pin.build_at, []
+
+    def with_the_other_first(svc, cid, entry, build, *a):
+        if others:
+            return build_at(svc, cid, entry, build, *a)
+        others.append(1)
+        return build_at(svc, cid, entry, lambda: (_second(box).update(part, apply=True, source="manual"), build())[1], *a)
+    monkeypatch.setattr(version_pin, "build_at", with_the_other_first)
+    assert not box.svc.install(part, apply=True, source="manual", on_admit=lambda: False).ok
+    assert (box.installed(part), box.lane(part)) == (OWN, "manual")
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_a_number_that_cannot_be_recorded_is_said(box, part, monkeypatch):
+    assert box.update(part, "binary")
+    box.pin(part, OWN)
+    _full_disk(monkeypatch)
+    assert not box.update(part, "manual")
+    assert "installed, but its version number was not recorded" in box.said and "No space left on device" in box.said
 
 
 def test_a_tool_that_could_not_be_put_back_is_said_to_be_gone_until_the_next_update(box, monkeypatch):

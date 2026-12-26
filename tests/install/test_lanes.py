@@ -3418,7 +3418,7 @@ def test_sidebands_number_follows_a_source_whose_old_version_could_not_be_put_aw
     assert sideband.number() == NEWER
 
 
-def test_a_number_of_sideband_that_cannot_be_recorded_moves_nothing(sideband, capsys, monkeypatch):
+def test_a_number_of_sideband_that_cannot_be_recorded_is_installed_by_the_next_update(sideband, capsys, monkeypatch):
     from lhpc.core import runtime_fs
     assert sideband.cli("install", "s", "--source", "pinned", "--yes") == 0
     _to_manual(sideband, NUMBER)
@@ -3429,10 +3429,12 @@ def test_a_number_of_sideband_that_cannot_be_recorded_moves_nothing(sideband, ca
         if path.name == "version-pins.json":
             raise OSError(28, "No space left on device")
         return write(paths, path, *a, **k)
-    monkeypatch.setattr(runtime_fs, "atomic_write", full)
-    rc, out = _run(sideband, capsys, "update", "s", "--yes")
-    assert rc != 0 and "  [failed] sideband: state/version-pins.json: [Errno 28] No space left on device" in out, out
+    with monkeypatch.context() as disk:
+        disk.setattr(runtime_fs, "atomic_write", full)
+        rc, out = _run(sideband, capsys, "update", "s", "--yes")
+    assert rc != 0 and "its version number was not recorded (state/version-pins.json: [Errno 28] No space left on device)" in out, out
     assert sideband.number() == NUMBER
+    assert sideband.cli("update", "s", "--yes") == 0 and sideband.number() == NEWER
 
 
 @pytest.mark.parametrize("lane", ["dev", "stable"])
