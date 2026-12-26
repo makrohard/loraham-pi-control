@@ -249,6 +249,18 @@ def way_back(svc, card: str) -> str:
     return BACK if not (card and own) or card == own else "the box's own access point is not touched"
 
 
+def leave_without_address(svc, uuid: str, made: bool, act: dict, back: str) -> str:
+    """After a join of `uuid` that got no address: remove it when the join `made` it, end a stored one when the access point
+    comes back then. It can stay connected with IPv6 alone, and LHPC opens to IPv4 networks only. `act`: what is on the
+    card, `back`: `way_back`. "" or what to add to the join's message."""
+    if made:
+        return svc._net_drop_made(uuid)
+    if back != BACK or act.get("uuid") != uuid or not act["address_read"]:
+        return ""
+    ended = svc._nmcli(["connection", "down", uuid], timeout=30.0)[0] == 0
+    return f" — {back if ended else 'the box could not leave that network'}"
+
+
 def join_details(svc, label: str, new: bool, find: str, act: dict, card: str) -> list:
     """What the question before a join says while the box's own access point does not run on that card, or the box has none.
     `act`: what is on there now."""

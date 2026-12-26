@@ -12,6 +12,8 @@
   point too
 - **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
   another one, and the join failed
+- A known Wi-Fi that gives the box no IPv4 address no longer keeps it there, out of reach: the join fails, and the
+  access point comes back
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
 - Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.

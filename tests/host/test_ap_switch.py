@@ -2248,6 +2248,41 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
     assert "could not be removed: forget it" in out["error"]
 
 
+@pytest.mark.parametrize("case, does, says", [
+    ("no address", "down", ap_switch.BACK), ("cannot end it", "down", "the box could not leave that network"),
+    ("a new one", "delete", ""), ("not told", "", ""), ("no way back", "", ""), ("on another by then", "", ""),
+    ("at the last moment", "", None)])
+def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
+    """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
+    nm.profiles[HOTSPOT][AUTO] = "no" if case == "no way back" else "yes"
+    _fresh(svc)
+    assert svc.network_connect(uuid=CLUB, apply=True).ok
+    if case == "a new one":
+        pending = svc._net_pending_path()
+        pending.write_text(json.dumps({**json.loads(pending.read_text()), "made": True}))
+    clock, real = ap_network.time, nm.run
+    monkeypatch.setattr(service_network, "time", clock)
+    nm.ups, late = ["no address"], clock.monotonic() + svc.NET_HELPER_BUDGET_S
+
+    def run(argv, timeout=None, **kw):
+        if argv[1:3] == ["-g", "IP4.ADDRESS"]:
+            if case == "not told":
+                return nm._res(8, "")
+            nm.address = case == "at the last moment" and clock.monotonic() >= late
+            nm.where[CARD] = HOME if case == "on another by then" else CLUB
+        nm.stuck = case == "cannot end it" and argv[1:3] == ["connection", "down"]
+        return real(argv, timeout=timeout, **kw)
+    svc._system.runner.run = run
+    out = _helper(svc)
+    assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
+    assert (nm.on == CLUB) is (case not in ("no address", "a new one", "on another by then")) and out["ok"] is (says is None)
+    if says is not None:
+        assert out["error"] == "no IP address received in time" + (f" — {says}" if says else "")
+
+
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IP address"), ("later", "")],
                          ids=["the join fails", "the card changes hands", "joined after a wait"])
 def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault, says):
