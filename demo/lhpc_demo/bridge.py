@@ -98,6 +98,7 @@ _OPEN_COOKIE = "lhpc_open"
 
 
 _NO_FILES = "The demo hands out no files; on a box this link downloads one."
+_NO_OPENHOP = "The demo runs no openHop; on a box this link opens its dashboard logged in."
 
 
 def handle(method: str, path: str, form_json: str = "", cookies: str = "") -> str:
@@ -122,6 +123,9 @@ def handle(method: str, path: str, form_json: str = "", cookies: str = "") -> st
     if resp.headers.get("Content-Disposition", "").startswith("attachment"):      # a file, perhaps binary: no page to show
         return json.dumps({"status": 200, "ctype": "text/html; charset=utf-8",
                            "body": f"<p>{_NO_FILES}</p><p><a href='/'>Back to Home</a></p>"})
+    if resp.status_code == 503 and path.startswith("/stacks/openhop-login/"):     # a start in the demo makes no login secret
+        return json.dumps({"status": 200, "ctype": "text/html; charset=utf-8",
+                           "body": f"<p>{_NO_OPENHOP}</p><p><a href='/'>Back to Home</a></p>"})
     # A renewed certificate's page holds the file itself, in its link.
     return json.dumps({"status": resp.status_code, "ctype": ctype,
                        "body": re.sub(r'<a [^>]*href="data:[^>]*>.*?</a>', _NO_FILES, resp.get_data(as_text=True),
