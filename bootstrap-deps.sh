@@ -1287,7 +1287,7 @@ else
 	if [ "$_live_ok" = 1 ] && [ "$_persisted" = 1 ]; then
 		echo "[bootstrap-deps]   Wi-Fi power-save disabled now (live)."
 	elif [ "$_live_ok" = 1 ]; then
-		echo "[bootstrap-deps]   Wi-Fi power-save disabled now (live) but NOT persisted - it is on again after the next reboot (fix $WIFI_PSAVE_CONF, then re-run)." >&2
+		echo "[bootstrap-deps]   Wi-Fi power-save disabled now (live) but NOT persisted - it may be on again after the next reboot (fix $WIFI_PSAVE_CONF, then re-run)." >&2
 	elif [ "$_persisted" = 1 ]; then
 		echo "[bootstrap-deps]   Wi-Fi power-save NOT applied live - takes effect after the next reboot."
 	else

@@ -1003,7 +1003,8 @@ def test_wifi_a_drop_in_that_cannot_be_written_leaves_the_verdict_to_the_last_li
         "FAKE_NM_ACTIVE": active, "WIFI_PSAVE_CONF": str(tmp_path / "plain" / "x.conf")})
     said = r.stdout + r.stderr
     assert r.returncode == 0 and "could not write" in said and "disabled now (live)" in said, said
-    assert ("NOT persisted" not in said) is stored, said
+    (warned,), (last,) = ([line for line in said.splitlines() if what in line] for what in ("could not write", "disabled now (live)"))
+    assert ("persisted" in warned, "NOT persisted" in last) == (False, not stored), said
 
 
 def test_wifi_no_live_op_available_reports_after_reboot_not_live(tmp_path):

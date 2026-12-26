@@ -1967,7 +1967,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\tif [ "$_live_ok" = 1 ] && [ "$_persisted" = 1 ]; then',
         '\t\techo "[bootstrap-deps]   Wi-Fi power-save disabled now (live)."',
         '\telif [ "$_live_ok" = 1 ]; then',
-        '\t\techo "[bootstrap-deps]   Wi-Fi power-save disabled now (live) but NOT persisted - it is on again after the next reboot (fix $WIFI_PSAVE_CONF, then re-run)." >&2',
+        '\t\techo "[bootstrap-deps]   Wi-Fi power-save disabled now (live) but NOT persisted - it may be on again after the next reboot (fix $WIFI_PSAVE_CONF, then re-run)." >&2',
         '\telif [ "$_persisted" = 1 ]; then',
         '\t\techo "[bootstrap-deps]   Wi-Fi power-save NOT applied live - takes effect after the next reboot."',
         "\telse",
