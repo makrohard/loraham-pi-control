@@ -124,11 +124,20 @@ def in_effect(paths) -> dict:
 
 
 def _recorded(paths) -> dict:
-    """The record; one that cannot be read is none, and so is a single damaged entry."""
+    """The record; one that cannot be read is none."""
     try:
-        rec, out = json.loads(runtime_fs.read_text_regular(paths, paths.under(*RECORD.split("/")), max_bytes=4096)), {}
-    except (OSError, ValueError, PathContainmentError):
+        return _entries(paths)
+    except (OSError, PathContainmentError):
         return {}
+
+
+def _entries(paths) -> dict:
+    """The entries on the disk, {} without the file. A damaged one is none, and so is a file that is no JSON."""
+    out = {}
+    try:
+        rec = json.loads(runtime_fs.read_text_regular(paths, paths.under(*RECORD.split("/")), max_bytes=4096))
+    except (FileNotFoundError, ValueError):
+        return out
     for cid in NUMBERED:
         with contextlib.suppress(ValueError, KeyError, TypeError):
             out[cid] = {"version": validators.version_number(rec[cid]["version"]), "sha256": str(rec[cid]["sha256"])}
@@ -174,7 +183,7 @@ def forget_removed(svc, out: list) -> bool:
 
 def _write(paths, cid: str, entry) -> None:
     with reslock.operation_lock(paths, "version-pins", "write", cid, blocking=True):
-        rec = {**_recorded(paths), cid: entry}
+        rec = {**_entries(paths), cid: entry}                # unreadable: refused, the other parts' entries stay
         runtime_fs.atomic_write(paths, paths.under(*RECORD.split("/")),
                                 json.dumps({k: v for k, v in rec.items() if v is not None}, indent=1) + "\n")
 

@@ -444,6 +444,23 @@ def test_a_job_that_is_superseded_leaves_the_number_that_another_run_installed(b
     assert (box.installed(part), box.lane(part)) == (OWN, "manual")
 
 
+def test_a_record_that_cannot_be_read_keeps_the_numbers_of_the_other_parts(box, monkeypatch):
+    assert box.update("meshtastic-web", "manual") and box.update("graywolf", "binary")
+    box.pin("graywolf", OWN)
+    record, read = box.svc._paths.under("state", "version-pins.json"), runtime_fs.read_text_regular
+    before = record.read_text()
+
+    def unreadable(paths, path, **kw):
+        if path == record:
+            raise PermissionError(13, "Permission denied")
+        return read(paths, path, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(runtime_fs, "read_text_regular", unreadable)
+        assert not box.update("graywolf", "manual")
+    assert "Permission denied" in box.said and record.read_text() == before
+    assert box.update("graywolf", "manual") and set(version_pin.in_effect(box.svc._paths)) == {"graywolf", "meshtastic-web"}
+
+
 @pytest.mark.parametrize("part", PARTS)
 def test_a_number_that_cannot_be_recorded_is_said(box, part, monkeypatch):
     assert box.update(part, "binary")
