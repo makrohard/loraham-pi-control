@@ -3134,6 +3134,16 @@ def test_a_commit_made_while_the_question_is_open_stays(box, git, capsys, monkey
     assert rc != 0 and (box.dest / "local.txt").exists() and f"HEAD is now {box.head()[:9]}" in out, out
 
 
+def test_a_pin_saved_while_the_plan_is_read_is_not_confirmed_unseen(box, capsys, monkeypatch):
+    _manual(box, box.c[0])
+    _pin(box, box.c[1])
+    real = ControllerService._update_probe
+    monkeypatch.setattr(ControllerService, "_update_probe", lambda self, *a, **k: (real(self, *a, **k), _pin(box, box.c[2]))[0])
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: True)
+    rc, out = _run(box, capsys, "update", "s")
+    assert rc != 0 and "nothing was changed" in out and box.head() == box.c[0], out
+
+
 CHANGES = {"pin": lambda box: _pin(box, box.c[2]),
            "address": lambda box: _local(box, ELSEWHERE + f'[pins]\napp = "{box.c[1]}"\n'),
            "nothing": lambda box: None}

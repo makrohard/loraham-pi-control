@@ -28,9 +28,10 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
     return out
 
 
-def pins(svc, items, sel: dict) -> str:
-    """What an update of `items` on the lanes `sel` is confirmed for (`manual_pin.confirmation`)."""
-    return manual_pin.confirmation(svc.config(), svc.stacks(), [c for _, c in items if sel[c.source.path] == "manual"])
+def pins(svc, config, items, sel: dict) -> str:
+    """What an update of `items` on the lanes `sel` is confirmed for (`manual_pin.confirmation`). The dry run takes `config`
+    before it reads what it shows: a pin saved in between is then refused, never confirmed unseen."""
+    return manual_pin.confirmation(config, svc.stacks(), [c for _, c in items if sel[c.source.path] == "manual"])
 
 
 def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
