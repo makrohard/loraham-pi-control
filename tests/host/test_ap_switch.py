@@ -367,10 +367,16 @@ def test_the_helper_opens_only_what_counted_at_the_tick(pc, monkeypatch, way):
     assert [key for key, *_ in open_network.counted(svc)] == ["", "meshcom"]
 
 
-@pytest.mark.parametrize("op, way", [("connect", "network_connect"), ("ap", "network_ap_now"), ("ap-on", "network_ap_on")])
-def test_a_yes_opens_only_what_its_page_named(pc, web, csrf, monkeypatch, op, way):
+@pytest.mark.parametrize("op, way, there", [
+    ("connect", "network_connect", False), ("ap", "network_ap_now", False), ("ap", "network_ap_now", True), ("ap-on", "network_ap_on", False)],
+    ids=["join", "first start", "start again", "on"])
+def test_a_yes_opens_only_what_its_page_named(pc, web, csrf, monkeypatch, op, way, there):
     """Another window opens a stack page right after the check that the page is not an old one."""
-    svc, _, _ = pc
+    svc, nm, _ = pc
+    if there:
+        _made(svc, nm)
+        nm.on = HOME
+        _fresh(svc)
     _console_runs_for(svc, "192.168.1.0/24")
     c, real = web(service_factory=lambda: svc), getattr(svc, way)
     _asked, sent = _question(c, {"_csrf": csrf(c), "ssid": "Club"}, f"/network/{op}")
@@ -380,7 +386,7 @@ def test_a_yes_opens_only_what_its_page_named(pc, web, csrf, monkeypatch, op, wa
         svc._invalidate_config()
         return real(*args, **kw)
     monkeypatch.setattr(svc, way, later)
-    c.post(f"/network/{op}", data={**sent, "psk": PSK, "allow_console": "1", "confirmed": "yes"})
+    c.post(f"/network/{op}", data={**sent, **({} if there else {"psk": PSK}), "allow_console": "1", "confirmed": "yes"})
     assert json.loads(svc._net_pending_path().read_text())["pages"] == [""]
     assert [key for key, *_ in open_network.counted(svc)] == ["", "meshcom"]
 
