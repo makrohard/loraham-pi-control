@@ -3664,6 +3664,20 @@ def test_reset_that_nginx_refuses_keeps_every_saved_setting(tmp_path):
     assert local.read_bytes() == before and not _reloaded(fake, paths)
 
 
+@pytest.mark.parametrize("harm, way_out", [("damaged", "tls-renew"), ("gone", "tls-renew"), ("none", "")])
+def test_a_refused_reset_never_sends_a_box_with_a_pki_to_init(tmp_path, harm, way_out):
+    # `init` would void every device certificate; `tls-renew` makes a new server certificate with the CA that is there.
+    paths = _svc(tmp_path)._paths
+    assert ControllerService(system=FakeSystem().system, paths=paths).webserver_init(dns_sans=["pi.local"]).ok
+    [crt] = paths.runtime_root.rglob("server.crt")
+    crt.write_bytes(b"") if harm == "damaged" else crt.unlink() if harm == "gone" else None
+    _live_master(paths)
+    fake = FakeSystem(commands={**_apply_cmds(paths), ("nginx", "-t", "-c", _staged(paths)): CR(1, "", "nginx: [emerg] no")})
+    r = ControllerService(system=fake.system, paths=paths).webserver_reset_defaults()
+    assert not r.ok and "nothing was reset" in r.summary
+    assert ("webserver tls-renew" in r.summary, "webserver init" in r.summary) == (bool(way_out), False)
+
+
 def test_reset_on_a_box_without_nginx_saves_the_defaults(tmp_path):
     save_webserver_config(paths := Paths(runtime_root=tmp_path), port=9555, bind="0.0.0.0", remote_exposed=True,
                           allowed_cidrs=["192.168.0.0/24"])

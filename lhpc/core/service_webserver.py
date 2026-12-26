@@ -1549,10 +1549,9 @@ class WebserverOpsMixin:
         # What nginx may serve now: the saved ports, those of the last Apply and, when its record is lost, those held.
         config, applied = self.config(), _ws.read_applied(self._paths)
         console_ports = [config.webserver.port] + ([applied["console"]["port"]] if applied else [])
-        old_ports = {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}
         disabled = [sid for sid, swc in config.stackweb.items() if swc.enabled]
-        for sid in disabled:
-            old_ports.setdefault(config.stackweb[sid].port, sid)      # nginx may still serve the applied proxy there
+        old_ports = {config.stackweb[sid].port: sid for sid in disabled}
+        old_ports |= {p["port"]: p["stack_id"] for p in applied.get("proxies", [])}      # nginx may still serve these
         console_ports = sorted(_ws.held_ports(self._system, self._paths) - {*console_ports, *old_ports}) + console_ports
         port, kept = _ws.reset_port(self._system, self._paths, console_ports, self._owner_map)
         # Before the save: nginx refuses https on a box without a certificate, and the settings in use would be lost.
@@ -1561,9 +1560,10 @@ class WebserverOpsMixin:
                     "remote_exposed": False, "allowed_cidrs": ()}
         ok, msg, conf = _ws.stage_and_validate(self._system, self._paths, _dc.replace(config.webserver, **defaults), ())
         if not ok and _ws.nginx_installed(self._system):
-            init = "" if _pki.pki_status(self._paths)["server_cert"].get("present") else "; run `lhpc webserver init`"
+            st = _pki.pki_status(self._paths)
+            way_out = "" if st["server_cert"].get("present") else "tls-renew" if st["server_ca"].get("present") else "init"
             return ActionResult(False, "nothing was reset: loopback config invalid — remote access not proven off "
-                                f"({msg}){kept}{init}")
+                                f"({msg}){kept}" + (f"; run `lhpc webserver {way_out}`" if way_out else ""))
         # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
         # removes the block; mode and CIDRs stay for a later enable.
         try:
