@@ -299,7 +299,7 @@ def ssid(svc) -> str:
 
 def console_open_to(svc, address: str, *, any_device: bool = False) -> bool:
     """Whether the console, as nginx was last proven to run it, answers the whole network of this address of the box, or
-    with `any_device` at least one device there."""
+    with `any_device` at least one device there; the box itself is none."""
     own = ipaddress.ip_interface(address)
     try:
         ran = webserver.read_applied(svc._paths)["console"]
@@ -307,7 +307,8 @@ def console_open_to(svc, address: str, *, any_device: bool = False) -> bool:
     except (KeyError, TypeError, ValueError):       # not known, or bound to a name
         return False
     return (bind.is_unspecified or bind == own.ip) and any(
-        n.version == 4 and (own.network.overlaps(n) if any_device else own.network.subnet_of(n)) for n in allowed)
+        n.version == 4 and (own.network.overlaps(n) and n != ipaddress.ip_network(own.ip) if any_device else own.network.subnet_of(n))
+        for n in allowed)
 
 
 def console_refusal(svc, change: str = "") -> ActionResult | None:

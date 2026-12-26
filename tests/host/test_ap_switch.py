@@ -729,6 +729,16 @@ def test_the_question_counts_the_range_of_the_card_that_is_not_picked(two, monke
     assert said[STICK]["warns"]
 
 
+@pytest.mark.parametrize("lets_in, warns", [("192.168.7.2/32", True), ("192.168.7.9/32", False)], ids=["the box itself", "a laptop"])
+def test_the_boxs_own_address_in_the_consoles_list_lets_no_device_in(pc, lets_in, warns):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.cable = "192.168.7.2/24"
+    _console(svc, "10.42.0.0/24", lets_in)
+    _fresh(svc)
+    assert bool(_loses_the_box(svc)) is warns
+
+
 def test_the_range_can_be_changed_before_the_first_access_point_as_its_question_says(pc):
     svc, nm, _ = pc
     nm.cable = "10.42.0.7/24"
