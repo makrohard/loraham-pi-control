@@ -1,6 +1,6 @@
 """Binary CHANNEL resolution + coverage predicates.
 
-The channel is a fourth selector, never a persisted preference: declaration + platform decide
+The channel is a selector beside the source lanes, never a persisted preference: declaration + platform decide
 availability, a valid receipt decides "is it on binary now", and SOURCE_CHOICES stays without it
 so the git planners can never see "binary"."""
 

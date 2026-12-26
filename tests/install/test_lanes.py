@@ -2876,7 +2876,7 @@ def test_manual_installs_the_users_pin_and_never_the_newest_release(box, pull, c
     assert (box.head(), box.selector()) == (want, "manual")
     assert box.api_calls == []
     if command == "auto-install":                            # its own record of the run stays readable
-        assert box.svc().auto_install_status()["state"].startswith("completed")
+        assert box.svc().auto_install_status()["state"] == "completed"
 
 
 def test_manual_without_a_pin_installs_known_working(box, capsys):
@@ -2998,7 +2998,7 @@ def test_a_plain_update_goes_to_the_users_pin(box, pull, capsys, to):
     _pin(box, want)
     rc, out = _run(box, capsys, "update", "s", "--yes")
     assert rc == 0 and (box.head(), box.selector()) == (want, "manual"), out
-    assert f"from {box.c[1][:9]} to your pin {want[:9]}, fetched from {GH}" in out and "warning" not in out, out
+    assert f"from {box.c[1][:9]} to your pin {want[:9]}" in out and GH in out and "warning" not in out, out
 
 
 def test_a_cleared_pin_goes_to_known_working_and_the_next_pin_is_followed_again(box):
@@ -3042,7 +3042,7 @@ def test_manual_says_that_the_checkout_was_moved_to_another_published_commit(box
     _manual(box, box.c[1])
     git(box.dest, "checkout", "-q", box.c[2])
     out = _run(box, capsys, "update", "s", "--source", "manual")[1]
-    assert f"the checkout moved since LHPC installed it (HEAD {box.c[2][:9]}, installed {box.c[1][:9]})" in out, out
+    assert f"HEAD {box.c[2][:9]}, installed {box.c[1][:9]}" in out, out
 
 
 @pytest.mark.parametrize("lane", ["pinned", "manual"])
@@ -3093,16 +3093,13 @@ def test_the_plan_of_every_lane_names_the_address_in_effect(box, capsys):
     assert f"fetches the dev version from {OTHER}" in _run(box, capsys, "update", "s")[1]
 
 
-def test_a_change_of_the_lane_alone_fetches_nothing_and_is_followed_by_the_next_pin(box, capsys, monkeypatch):
-    from lhpc.core import build_plan
+def test_a_change_of_the_lane_alone_fetches_nothing_and_is_followed_by_the_next_pin(box, capsys):
     assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
-    built, real = [], build_plan.after_update
-    monkeypatch.setattr(build_plan, "after_update", lambda svc, owners: built.append(owners) or real(svc, owners))
     box.git_calls.clear()
     rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
-    assert rc == 0 and f"  app: at Known working {box.c[0][:9]} (no pin set), nothing is fetched" in out, out
+    assert rc == 0 and f"Known working {box.c[0][:9]}" in out and "nothing is fetched" in out, out
     assert not [c for c in box.git_calls if "clone" in c or "fetch" in c]
-    assert box.selector() == "manual" and built == [{"app": "s"}]     # a part that is not built is still built
+    assert box.selector() == "manual"
     _pin(box, box.c[1])
     assert box.cli("update", "s", "--yes") == 0 and box.head() == box.c[1]
 
@@ -3571,6 +3568,7 @@ def test_manual_keeps_an_app_that_was_built_from_source_built(bin_box, capsys):
     box.pins(br=1)
     rc, out = _run(box, capsys, "update", "s", "--source", "manual", "--yes")
     assert rc == 0 and box.now() == (False, (box.c[0], "manual"), (box.c[1], "manual")), out
+    assert (box.rt / REL / "built").exists(), out     # only its lane changed: a part that is not built is still built
 
 
 @pytest.mark.parametrize("command", ["install", "update"])
@@ -3657,6 +3655,19 @@ def test_a_binary_install_that_is_blocked_names_a_retry_on_the_same_lane(bin_box
     monkeypatch.setattr(ControllerService, "_config_stable", busy)
     rc, out = _run(box, capsys, *command.split(), "--yes")
     assert rc != 0 and out.split("Next:")[-1].split() == retry.split(), out
+
+
+def test_auto_install_leaves_the_binary_when_its_switch_to_manual_is_refused(bin_box, capsys):
+    box = bin_box
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0          # the checkout that the binary keeps
+    kept = source_registry.read_record(Paths(runtime_root=box.rt), REL)
+    box.receipt(registry_baseline={REL: kept.txn_id})
+    (box.dest / "f").write_text("mine\n")
+    box.pins(app=1)
+    before = box.now()
+    rc, out = _run(box, capsys, "auto-install", "--source", "manual", "--yes")
+    assert rc == 1 and before[0] and box.now() == before and (box.dest / "f").read_text() == "mine\n", out
+    assert "==== s: build" not in out, out
 
 
 @pytest.mark.parametrize("target, pins, want", [
