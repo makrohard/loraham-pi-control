@@ -61,14 +61,14 @@ def _daemon(svc, binary_receipt, commit):
     binary_receipt(svc, "meshtastic", commits=dict.fromkeys(svc.binary_spec("meshtastic").covers, commit))
 
 
-def _binary_client(svc, version):
-    """What the `binary` build leaves: the fetch script's files and record, then the controller's."""
+def _binary_client(svc, version, sha=""):
+    """What the `binary` build leaves: the fetch script's files and record, then the controller's. `sha`: the manifest's."""
     from lhpc.core.lifecycle import BUILD_MARKER_TEXT
     comp = wc.component(svc)
     root = svc._paths.runtime_root
     (root / wc.ROOT_REL / "web").mkdir(parents=True, exist_ok=True)
     (root / wc.ROOT_REL / "web" / "index.html").write_text("pinned client")
-    (root / wc.PROVENANCE_REL).write_text(f"web_version={version}\nweb_sha256={'1' * 64}\n"
+    (root / wc.PROVENANCE_REL).write_text(f"web_version={version}\nweb_sha256={sha or wc.pin(comp)[1]}\n"
                                           "pinned=yes\nsource=lhpc-manifest\n")
     wc.record_binary(svc)
     svc.build_inputs_path(comp).write_text(svc.build_inputs_text(comp))
@@ -242,7 +242,7 @@ def _fetch_svc(tmp_path, monkeypatch, rc):
         def get(self, argv, default=None):
             web = len(argv) > 1 and argv[1].endswith("/" + wc.SCRIPT)
             if web and rc == 0:
-                (tmp_path / wc.PROVENANCE_REL).write_text(f"web_version={argv[3]}\nweb_sha256={'2' * 64}\npinned=yes\n")
+                (tmp_path / wc.PROVENANCE_REL).write_text(f"web_version={argv[3]}\nweb_sha256={argv[4]}\npinned=yes\n")
             return CommandResult(rc, "", "" if rc == 0 else "curl: (6) could not resolve host") if web else default
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     return ControllerService(system=FakeSystem(commands=_Fetch()).system, paths=Paths(runtime_root=tmp_path))
@@ -362,6 +362,28 @@ def test_a_source_check_names_a_client_older_than_the_pin(tmp_path, monkeypatch,
     before, after = doc["data"], current["data"]
     assert after["checked"] == before["checked"] >= 1, current
     assert after["counts"]["up_to_date"] == before["counts"]["up_to_date"] + 1, current
+
+
+@pytest.mark.parametrize("target", [(), ("meshtastic",), ("meshtastic-web",)])
+def test_other_files_of_the_pinned_version_are_an_update_until_the_command_brings_them(tmp_path, monkeypatch, binary_receipt,
+                                                                                        capsys, web, target):
+    """2.8.3 came first as upstream's build.tar, without files that it asks for. A box that has it keeps the version number
+    when the pin moves to the complete files, so the number alone would call it current."""
+    svc = _fetch_svc(tmp_path, monkeypatch, rc=0)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _serve(monkeypatch, [])
+    version, sha = wc.pin(wc.component(svc))
+    _binary_client(svc, version, sha="1" * 64)
+    page = web(service_factory=lambda: svc)
+    assert f"web client {version} (binary, behind; the pin has other files of this version)" in wc.status(svc)
+    assert "other files than the pin's" in page.get("/stacks?open=meshtastic").get_data(as_text=True)
+    assert _source_check(svc, monkeypatch, capsys, *target)["data"]["stacks_behind"] == ["meshtastic-web"]
+
+    assert _cli(svc, monkeypatch, "update", "meshtastic-web", "--yes") == 0
+    assert wc.read_provenance(svc._paths)["web_sha256"] == sha
+    assert f"web client {version} (binary, current)" in wc.status(svc)
+    assert _source_check(svc, monkeypatch, capsys, *target)["data"]["stacks_behind"] == []
+    assert "other files than the pin's" not in page.get("/stacks?open=meshtastic").get_data(as_text=True)
 
 
 def test_a_check_of_the_client_alone_does_not_date_the_sources_check(tmp_path, monkeypatch, binary_receipt, capsys):

@@ -89,26 +89,27 @@ def selector(prov: dict) -> str:
     return sel if sel in SELECTORS else "binary"
 
 
-def state(prov: dict, pin_version: str, daemon_commit: str) -> tuple[str, bool]:
+def state(prov: dict, target: tuple[str, str], daemon_commit: str) -> tuple[str, bool]:
     """(`current` | `behind` | `differs` | `unknown`, unproven): `behind` = a `binary` or `manual` client
-    whose version is not the pin of its line (`wanted`); `differs` = a `stable`/`dev` client (not the known-working
+    that is not the pin of its line (`target`, see `wanted`), by its version or its checksum; `differs` = a `stable`/`dev` client (not the known-working
     one); unproven = it was paired with another meshtasticd than the installed one."""
     if not prov.get("web_version"):
         return "unknown", False
     sel = selector(prov)
     word = ("differs" if sel in ("stable", "dev") else
-            "current" if prov["web_version"] == pin_version else "behind")
+            "current" if prov["web_version"] == target[0] and target[1] in ("", prov.get("web_sha256")) else "behind")
     paired = prov.get("meshtasticd", "")
     return word, bool(daemon_commit) and paired != daemon_commit
 
 
-def status_line(prov: dict, pin_version: str, daemon_commit: str) -> str:
+def status_line(prov: dict, target: tuple[str, str], daemon_commit: str) -> str:
     """The one status/doctor line for an installed client ("" when none is recorded)."""
-    word, unproven = state(prov, pin_version, daemon_commit)
+    word, unproven = state(prov, target, daemon_commit)
     if word == "unknown":
         return ""
-    line = (f"web client {prov['web_version']} ({selector(prov)}, {word}"
-            + (f"; pin {pin_version}" if word == "behind" else "") + ")")
+    if word == "behind":
+        word += f"; pin {target[0]}" if target[0] != prov["web_version"] else "; the pin has other files of this version"
+    line = f"web client {prov['web_version']} ({selector(prov)}, {word})"
     if unproven:
         line += (f" — unproven for this meshtasticd ({daemon_commit[:9]}): "
                  f"lhpc update {DAEMON} --yes re-pairs it, or lhpc update {COMPONENT} "
@@ -124,10 +125,11 @@ def component(svc):
     return st.component(COMPONENT) if st else None
 
 
-def wanted(svc, comp, prov: dict) -> str:
-    """The version that an update of the installed client goes to on its line: the user's pin on `manual`, else the
-    manifest's."""
-    return version_pin.wanted(svc, COMPONENT)[0] if selector(prov) == version_pin.LANE else pin(comp)[0]
+def wanted(svc, comp, prov: dict) -> tuple[str, str]:
+    """(version, sha256) that an update of the installed client goes to on its line: the user's pin on `manual`, else the
+    manifest's. The user's pin is a version only: its checksum is looked up at the update ("" here)."""
+    own = version_pin.number_of(svc.config(), comp) if selector(prov) == version_pin.LANE else ""
+    return (own, "") if own else pin(comp)
 
 
 def daemon_commit(svc) -> str:
@@ -188,7 +190,7 @@ def view(svc) -> dict:
               "dev": "dev (the newest nightly paired with your meshtasticd)",
               version_pin.LANE: f"manual {own} (your pin)" if own else f"manual (no pin set: {pin_version})"}
     return {"installed": prov.get("web_version", ""), "line": selector(prov) if prov.get("web_version") else "",
-            "state": word, "unproven": unproven, "pin": target,
+            "state": word, "unproven": unproven, "pin": target[0],
             "options": [{"line": s, "label": labels[s], "disabled": no_index if s in ("stable", "dev") else ""}
                         for s in SELECTORS]}
 

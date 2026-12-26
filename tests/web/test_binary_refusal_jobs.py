@@ -175,7 +175,7 @@ def test_the_web_build_child_records_the_binary_line_paired_with_meshtasticd(tmp
     assert calls == [("build", "meshtastic-web")]
     prov = web_client.read_provenance(svc._paths)
     assert (prov["selector"], prov["meshtasticd"]) == ("binary", _MTD)
-    assert web_client.state(prov, web_client.pin(web_client.component(svc))[0], _MTD)[1] is False
+    assert web_client.state(prov, web_client.pin(web_client.component(svc)), _MTD)[1] is False
 
 
 @pytest.mark.needs_session                 # the job marker carries this process's identity

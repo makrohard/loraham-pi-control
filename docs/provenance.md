@@ -194,8 +194,10 @@ and `.@+_-`, at most 64 characters) or both 40-hex commits fails the web client'
 anything is downloaded. `build/tools/meshtastic-web/web.provenance` records the version, sha256,
 selector and the meshtasticd commit it was paired with, and `lhpc status meshtastic` shows it:
 
-- `binary` reads *current*, or *behind* after a pin move until `lhpc update meshtastic-web`;
-  [`lhpc source-check`](cli.md#source-check) names it then; `manual` reads the same against your pin;
+- `binary` reads *current*, or *behind* after a pin move until `lhpc update meshtastic-web`, also when the pin has other
+  files of the same version;
+  [`lhpc source-check`](cli.md#source-check) names it then; `manual` reads the same against your pin, by its version
+  number only;
 - `stable`/`dev` read *differs* (not the known-working client); a pin move leaves them as they are;
 - *unproven for this meshtasticd* once meshtasticd changed since the pairing (also in `lhpc doctor`).
   The binary install or update that moves meshtasticd re-pairs the kept choice in the same run;

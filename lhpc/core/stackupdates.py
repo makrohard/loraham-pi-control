@@ -259,7 +259,8 @@ def verdicts(svc, snapshot) -> dict:
 
 def fetched_releases(svc, target: str = "") -> dict:
     """{name: verdict} of the installed releases that are fetched and have no source, for `target`
-    or ("") all: behind while this manifest pins a newer version, on the lane Manual while the user's pin is another one.
+    or ("") all: behind while this manifest pins a newer version (of the web client also other files of
+    the same one), on the lane Manual while the user's pin is another one.
     The name is the one `lhpc update` takes: the Meshtastic web client's own, since an update of its stack leaves it when
     the binary is current. A `stable`/`dev` web client does not follow the pin and is left out. Network-free."""
     from . import web_client as wc
@@ -276,8 +277,8 @@ def fetched_releases(svc, target: str = "") -> dict:
         prov = wc.read_provenance(svc._paths)
         pinned, on_manual = wc.wanted(svc, comp, prov), wc.selector(prov) == version_pin.LANE
         if (word := wc.state(prov, pinned, "")[0]) in ("behind", "current"):   # "behind": any version but the pin's
-            newer = on_manual or _version_key(pinned) > _version_key(prov["web_version"])
-            out[wc.COMPONENT] = BEHIND if word == "behind" and newer else UP_TO_DATE
+            older = _version_key(pinned[0]) < _version_key(prov["web_version"])                 # the pin moved back
+            out[wc.COMPONENT] = BEHIND if word == "behind" and (on_manual or not older) else UP_TO_DATE
     return out
 
 

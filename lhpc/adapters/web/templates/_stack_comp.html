@@ -49,7 +49,7 @@
                       <input type="hidden" name="op" value="update">
                       <input type="hidden" name="target" value="meshtastic-web">
                       <p>Web client: {% if wc.installed %}<span class="pill mono">{{ wc.installed }}</span> — {{ wc.line }}
-                        {%- if wc.state == 'behind' %} <span class="ver ver-yellow" data-state="behind">behind the pin {{ wc.pin }}</span>{% endif %}
+                        {%- if wc.state == 'behind' %} <span class="ver ver-yellow" data-state="behind">{% if wc.pin == wc.installed %}other files than the pin's{% else %}behind the pin {{ wc.pin }}{% endif %}</span>{% endif %}
                         {%- if wc.unproven %} <span class="ver ver-yellow" data-state="unproven">unproven for this meshtasticd</span>{% endif %}
                         {%- else %}<span class="pill">not installed</span>{% endif %}</p>
                       <label>line
