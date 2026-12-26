@@ -2605,7 +2605,7 @@ class Installer:
                      timeout=self._CLONE_TIMEOUT_S).returncode == 0 \
                     and dest.exists():
                 git = ["git", "-C", str(dest)]
-                if run([*git, "cat-file", "-e", f"{expected_pin}^{{commit}}"], 15.0).returncode != 0:
+                if source == "manual" and run([*git, "cat-file", "-e", f"{expected_pin}^{{commit}}"], 15.0).returncode != 0:
                     # On no branch and no tag (a pull request, say): the remote is asked for that very commit.
                     step([*git, "fetch", "--no-tags", "origin", expected_pin], self._CLONE_TIMEOUT_S,
                          f"fetch {expected_pin[:12]}")

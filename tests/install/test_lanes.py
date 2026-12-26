@@ -20,6 +20,7 @@ import pytest
 from lhpc.adapters.cli import main as cli
 from lhpc.core import source_registry, version_pin
 from lhpc.core import stackupdates as su
+from lhpc.core.install import Installer
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -2892,6 +2893,21 @@ def test_a_pin_that_is_gone_upstream_installs_nothing(box, capsys):
     assert box.cli("install", "s", "--source", "manual", "--yes") != 0
     assert not box.dest.exists() and "fetch 111111111111" in "".join(
         p.read_text() for p in (box.rt / "logs").glob("adopt-app*"))
+
+
+def test_latest_stable_asks_for_no_commit_that_its_clone_does_not_hold(box, git, monkeypatch):
+    """Upstream takes the release's tag and commit back while the clone runs: the source stays, as before the lane Manual."""
+    git(box.work, "push", "-q", "origin", f"{box.c[0]}:refs/tags/old")
+    box.release = "v2.8.0.7239fe8"
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    git(box.rt.parent / "up.git", "config", "uploadpack.allowAnySHA1InWant", "true")       # GitHub still answers for it
+    real = Installer._clone
+
+    def clone(*a, **k):
+        git(box.work, "push", "-qf", "origin", ":refs/tags/v2.8.0.7239fe8", f"{box.c[0]}:refs/heads/main")
+        return real(*a, **k)
+    monkeypatch.setattr(Installer, "_clone", clone)          # the moment between the look and the clone
+    assert box.cli("update", "s", "--source", "stable", "--yes") != 0 and (box.head(), box.selector()) == (box.c[0], "pinned")
 
 
 def test_a_pin_that_the_clone_already_holds_is_not_fetched_again(box):
