@@ -685,7 +685,8 @@ def test_the_meshcore_build_installs_pinned_radio_packages(tmp_path):
     comp = next(c for s in svc.stacks() for c in s.components if c.id == "meshcore-node")
     pip = next(s["argv"] for s in comp.build_steps
                if "{asset}/openhop-repeater-constraints.txt" in s["argv"])
-    asked = {a.lower().replace("_", "-") for a in pip[pip.index("-c") + 2:]}
+    assert pip[1:4] == ["install", "-c", "{asset}/openhop-repeater-constraints.txt"]
+    asked = {a.lower().replace("_", "-") for a in pip[4:]}
     assert {"python-periphery", "pyusb"} <= asked
     assert asked <= set(_pins("openhop-repeater-constraints.txt"))
 

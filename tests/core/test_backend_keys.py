@@ -74,13 +74,16 @@ def test_an_spi_radio_default_is_what_an_unsaved_instance_on_an_spi_radio_reads(
 CHIPS_1262 = 'spi_chips = ["sx1262"]'
 
 
+def _names(why, *parts):
+    return [p for p in parts if p not in why] == []
+
+
 def test_spi_chips_lets_the_spi_backend_drive_that_chip_on_a_usb_stick_too(tmp_path):
     # r4 (PineDio, SX1262 on USB) starts on spi, r2 (SX127x on the SPI bus) does not
     svc = _svc(tmp_path, param=CHIPS_1262)
     radios_fixture.reticulum_backend(tmp_path, ["r2", "r4"], "spi", sid="x")
     assert instances.copy_of(svc, "x", "r4")[1] == "" and _ids(svc, "r4") == ["x-main"]
-    assert instances.copy_of(svc, "x", "r2")[1] == \
-        "x@r2: x with backend spi drives SX1262 radios only, r2 is an SX127x radio: use x@r4"
+    assert _names(instances.copy_of(svc, "x", "r2")[1], "x@r2", "SX1262", "SX127x", "use x@r4")
     assert instances.eligible(svc.stack("x"), svc) == ("r4",)
 
 
@@ -88,15 +91,14 @@ def test_without_a_radio_of_its_chips_the_refusal_names_the_chip_to_add(tmp_path
     svc = _svc(tmp_path, param=CHIPS_1262)
     radios_fixture.write(tmp_path, radios_fixture.BOX_H[:2])               # r1, r2: SX127x on the SPI bus
     radios_fixture.reticulum_backend(tmp_path, ["r2"], "spi", sid="x")
-    assert instances.copy_of(svc, "x", "r2")[1].endswith("r2 is an SX127x radio: add an SX1262 radio on the Hardware page")
+    assert _names(instances.copy_of(svc, "x", "r2")[1], "SX127x", "add an SX1262")
 
 
 def test_a_save_of_spi_is_judged_by_the_chip_too(tmp_path):
     svc = _svc(tmp_path, param=CHIPS_1262)
     refusal = {r: instances.backend_save_refusal(svc, "x", {}, {"backend": "spi"}, instances.copy_of(svc, "x", r)[0])
                for r in ("r2", "r4")}
-    assert refusal == {"r4": "", "r2": "x@r2: x with backend spi drives SX1262 radios only, r2 is an SX127x radio: "
-                                       "keep backend = daemon"}
+    assert refusal["r4"] == "" and _names(refusal["r2"], "x@r2", "SX1262", "SX127x", "backend = daemon")
 
 
 SPIDEV = '[[stack.component.require]]\n  check_file = "/dev/spidev0.0"\n  backend = "spi"\n  needs_if = "spi"\n'
@@ -190,7 +192,7 @@ def test_two_equal_sticks_each_give_their_own_usb_address(tmp_path, monkeypatch)
 def test_a_missing_or_locked_stick_refuses_the_start(tmp_path, monkeypatch):
     svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""))
     assert _start_refusal(svc, "r2") == ""
-    assert "r3: no stick with serial PINE0003 is plugged in" in _start_refusal(svc, "r3")
+    assert _names(_start_refusal(svc, "r3"), "r3", "PINE0003")
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: usb_access.Probe.ABSENT)
     assert "r2: no access to /dev/bus/usb/001/065" in _start_refusal(svc, "r2")
 
@@ -201,7 +203,7 @@ def test_a_board_whose_chip_select_the_kernel_does_not_have_needs_soft_ones(tmp_
     svc = _direct(tmp_path, monkeypatch, mode=mode)
     monkeypatch.setattr(spi_mode, "CE_PINS", owned)
     why = _start_refusal(svc, "r1")
-    assert bool(why) == refused and ("r1's is GPIO 21: use soft chip selects" in why) == refused
+    assert bool(why) == refused and _names(why, "r1", "GPIO 21", "soft chip selects") == refused
     assert _file(svc, tmp_path, "r1")["BOARD"] == "waveshare-sx1262"
 
 

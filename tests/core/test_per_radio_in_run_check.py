@@ -193,8 +193,11 @@ def test_a_daemon_on_a_usb_stick_is_no_bus_user_for_a_lone_one(tmp_path):
         assert _bus(svc, RNS, "r2", "868") == ([], [])
     with _box(tmp_path, (*RNS, "r2", "868"), manifest=man) as svc:
         assert _bus(svc, DAEMON, "r4", "868") == ([], [])
-    with _box(tmp_path, (*RNS, "r2", "868"), (*DAEMON, "r4", "868"), manifest=man) as svc:
-        assert [c for c in svc.observed_conflicts() if c.resource_key == "spi.bus.0"] == []
+    def shown(*holders):                                               # the bus conflicts the console lists
+        with _box(tmp_path, *holders, manifest=man) as svc:
+            return [set(c.holders) for c in svc.observed_conflicts() if c.resource_key == "spi.bus.0"]
+    assert shown((*RNS, "r2", "868"), (*DAEMON, "r1", "433")) == [{"rns", "loraham-daemon"}]
+    assert shown((*RNS, "r2", "868"), (*DAEMON, "r4", "868")) == []
 
 
 def test_a_board_on_the_daemon_and_a_stick_driven_itself_make_no_bus_user(tmp_path):

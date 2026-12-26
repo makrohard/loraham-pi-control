@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+import socket
 import sys
 import tomllib
 from pathlib import Path
@@ -107,12 +108,12 @@ class _Stick(_Spi):
         self.gpio_manager = _Pins(irq)
 
 
-def _toml(tmp_path, *lines, role="chat", board="pinedio-usb-1262", device=NO_STICK):
+def _toml(tmp_path, *lines, role="chat", board="pinedio-usb-1262", device=NO_STICK, port=5999):
     p = tmp_path / "host.toml"
     rep = "" if role == "chat" else (
         f'[repeater]\nrole = "{role}"\njwt_secret = "{"j" * 64}"\nstate_dir = "{tmp_path}/openhop"\nplugins = "off"\n'
         f'use_gps = "off"\nrestart_cmd = "lhpc restart"\ncli_lock = "{tmp_path}/cli.lock"\n')
-    p.write_text(f'[companion]\nname = "Chat 1"\nport = 5999\n[identity]\nkey = "{SEED}"\n[radio]\n'
+    p.write_text(f'[companion]\nname = "Chat 1"\nport = {port}\n[identity]\nkey = "{SEED}"\n[radio]\n'
                  f'backend = "spi"\nboard = "{board}"\nusb_device = "{device}"\npreset = "eu_uk_narrow"\n'
                  + "".join(f"{line}\n" for line in lines) + rep)
     return p
@@ -358,8 +359,8 @@ def test_a_stick_that_does_not_open_ends_the_program_with_one_line(tmp_path, mon
         raise RuntimeError("Access denied")
     monkeypatch.setattr(ch341_spi_transport, "CH341SPITransport", refused)
     assert main([str(_toml(tmp_path, role=role))]) == 1
-    last = caplog.records[-1]
-    assert "Access denied" in last.getMessage() and last.exc_info is None
+    last = [r for r in caplog.records if r.name.startswith("meshcore-host") and r.levelname == "ERROR"]
+    assert len(last) == 1 and "Access denied" in last[0].getMessage() and last[0].exc_info is None
 
 
 @pytest.mark.parametrize("board, package", [("pinedio-usb-1262", "usb"), ("waveshare-sx1262", "periphery"),
@@ -394,7 +395,9 @@ async def test_a_stick_pulled_out_stops_the_program(tmp_path, stick, plugged_in,
 def test_a_lost_stick_is_a_failed_run(tmp_path, stick, caplog):
     """The chat role end to end: it starts, its stick is not there (NO_STICK), it stops in order and reports a failure."""
     caplog.set_level("INFO")
-    assert main([str(_toml(tmp_path))]) == 1
+    with socket.create_server(("127.0.0.1", 0)) as s:                 # the only test here that opens its port
+        port = s.getsockname()[1]
+    assert main([str(_toml(tmp_path, port=port))]) == 1
     text = caplog.text
     assert text.index("USB stick is gone") < text.index("MeshCore host stopped")
 
