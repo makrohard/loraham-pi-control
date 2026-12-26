@@ -229,8 +229,9 @@ def test_the_terminal_calls_no_moving_branch_known_working(box, pin, tmp_path):
     manifest.write_text(head + found + lib.replace(f'pin_commit = "{box.main}"\n', ""))
     box.svc = ControllerService(manifest_path=manifest, system=box.system, paths=box.paths)
     assert "Known working" in pin("app")[1]
-    for said in (pin("lib"), pin("lib", "--clear")):
-        assert said[0] == 0 and "lib" in said[1] and "Known working" not in said[1], said
+    for part, moving in (("lib", True), ("app", False)):
+        for said in (pin(part), pin(part, "--clear")):
+            assert said[0] == 0 and part in said[1] and ("default branch" in said[1]) is moving, said
 
 
 def test_the_terminal_names_an_own_address(box, pin):

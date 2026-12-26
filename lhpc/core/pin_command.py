@@ -77,7 +77,8 @@ def save(svc, target: str, pin: str) -> ActionResult:
                             .replace(f"Config saved for '{stack.id}'", f"Pin of '{target}' saved"), details=details)
     if not pin.strip():
         return ActionResult(True, f"Pin of '{target}' cleared.",
-                            details=[*details, "  The lane Manual installs LHPC's own version again, from the next update on."])
+                            details=[*details, *_lines(svc, manual_pin.repository(svc.stacks(), comp)),
+                                     "  The lane Manual installs that from the next update on."])
     if comp.source is None:                                    # a download goes alone, beside the app that is there
         command = f"install {comp.id if svc.is_installed(stack.id) else stack.id}"
     else:

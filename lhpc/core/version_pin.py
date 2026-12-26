@@ -1,7 +1,7 @@
 """The parts that LHPC downloads as a release: their Manual Pin is a version number, not a commit sha (manual_pin.py).
 
 A number is looked up before it is saved, at the place its download is checked against: GitHub's sha256 of the web
-client's archive, Graywolf's own checksums.txt, PyPI's list of files. A release without a checksum is refused.
+client's archive, Graywolf's own checksums.txt, PyPI's list of files. A GitHub release without a checksum is refused.
 
 The number IN EFFECT is a record of its own (`RECORD`), written once a build on the lane Manual has succeeded and removed by
 every other lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the

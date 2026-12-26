@@ -25,6 +25,7 @@ from lhpc.core import (
 )
 from lhpc.core import binary_receipt as binary_receipt_mod
 from lhpc.core.install import PlanAction
+from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -471,6 +472,7 @@ def test_a_job_that_is_superseded_leaves_the_number_that_another_run_installed(b
     assert (box.installed(part), box.lane(part)) == (OWN, "manual")
 
 
+@pytest.mark.needs_nonroot
 @pytest.mark.parametrize("part, lane", [("graywolf", "binary"), ("graywolf", "stable"), ("meshtastic-cli", "pinned")])
 def test_the_way_back_from_manual_says_that_the_record_cannot_be_read(box, part, lane):
     box.pin(part, OWN)
@@ -483,6 +485,7 @@ def test_the_way_back_from_manual_says_that_the_record_cannot_be_read(box, part,
     assert box.update(part, lane) and box.lane(part) != "manual"
 
 
+@pytest.mark.needs_nonroot
 @pytest.mark.parametrize("stack, ok", [("graywolf", False), ("meshcom", True)])
 def test_a_clean_says_that_the_record_cannot_be_read_when_it_can_name_a_part_of_it(box, stack, ok):
     box.pin("graywolf", OWN)
@@ -855,6 +858,20 @@ def test_the_console_shows_a_part_that_was_put_on_manual_behind_its_plan(box, ap
     assert answer(again) is None and jobs_started == ["binary"]
 
 
+def test_the_consoles_install_job_does_not_take_back_a_part_put_on_manual_before_it_ran(box, app, web, csrf, monkeypatch):
+    jobs_started = []
+    monkeypatch.setattr(Lifecycle, "spawn_job", lambda self, name, argv, cwd, env=None: (jobs_started.append(argv), (None, None))[1])
+    _pins(box, web=OWN)
+    client = web(service_factory=lambda: box.svc)
+    client.post("/action", data={"_csrf": csrf(client), "op": "install", "target": "meshtastic", "source": "binary", "confirmed": "yes"})
+    [argv] = jobs_started                                                       # up to its `--web-result`, `_web_job` has these
+    options = argv[argv.index("--source"):argv.index("--web-result")]
+    assert box.update(BOTH[0], "manual")
+    assert not box.update("meshtastic", command="install", options=(*options, *_web_job(box, "meshtastic")))
+    assert _state(box)[0] == (OWN, "manual", True) and app.calls == 0
+    assert box.update("meshtastic", "binary") and _state(box)[0] == (box.known(BOTH[0]), "binary", True)
+
+
 def test_a_part_that_fails_beside_the_binary_is_named_and_the_app_stays(box, app):
     _pins(box, web=GONE, tool=OWN)
     known = box.known(BOTH[0])
@@ -903,9 +920,10 @@ def test_auto_install_on_manual_leaves_a_number_whose_pin_was_cleared(box, app):
 
 
 def test_auto_install_on_manual_without_a_pin_leaves_the_parts_of_the_binary(box, app):
-    before = _state(box)
+    before, lines = _state(box), []
     box.fetched.clear()
-    _auto_install(box, "meshtastic", "manual", lambda line: None)
+    _auto_install(box, "meshtastic", "manual", lines.append)
+    assert any(ln.startswith("  [ok] meshtastic:") for ln in lines) and app.calls == 1, lines
     assert _state(box) == before and box.fetched == []
 
 

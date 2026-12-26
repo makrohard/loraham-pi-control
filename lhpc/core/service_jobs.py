@@ -112,7 +112,7 @@ class JobsOpsMixin:
     def spawn_web_job(self, op: str, target: str, source: str = "pinned", pins: str | None = None):
         """Start the detached build, test or install job(s) of `target`: (log name, admission, text), the admission
         "admitted", "pending" or "blocked" (no log name; the text says why). The main job goes first; when it is
-        blocked, no other is started. `pins`: what an install on the lane Manual was confirmed for."""
+        blocked, no other is started. `pins`: what an install was confirmed for (`manual_pin.confirmation`), None: not compared."""
         import os
         import sys
         import time as _time

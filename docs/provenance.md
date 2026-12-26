@@ -255,4 +255,4 @@ is the ready-made one that lhpc ships.
 
 Four parts are installed as a release, so their pin is a **version number** (`2.7.1`, a `v` in front is dropped): Graywolf,
 Meshtastic's web client and command line tool, and Sideband's program. The number is looked up where the download is
-checked: the releases on GitHub for the first two, PyPI for the others. A release without a checksum is refused.
+checked: the releases on GitHub for the first two, PyPI for the others. A GitHub release without a checksum is refused.

@@ -105,6 +105,7 @@ def test_a_pin_that_is_refused_saves_nothing_and_says_why(web, csrf, tmp_path, l
 def _lane_lists(client, sid):
     """Every lane list on the page of `sid`: {part: [(value, class, chosen)]}."""
     doc = parse(client.get(f"/stacks/{sid}/menu/stackrow-{sid}").get_data(as_text=True))
+    assert doc.by_id(f"stackrow-{sid}") is not None                             # a row without a list is there itself
     out = {}
     for sel in doc.find("select", name="source"):
         out[sel["aria-label"].removeprefix("Lane for ")] = [
@@ -223,5 +224,6 @@ def test_graywolfs_button_for_the_newest_release_says_that_it_leaves_manual(web,
     monkeypatch.setattr(ControllerService, "graywolf_upstream_state", lambda self, sid, **k: {
         "latest": "2.0.0", "installed": "1.0.0", "ahead": True, "checked_at": 1, "error": ""} if sid == "graywolf" else {})
     monkeypatch.setattr(ControllerService, "fetched_artifacts_present", lambda self, sid: sid == "graywolf")
-    page = web().get("/stacks/graywolf/menu/stack-install-graywolf--actions").get_data(as_text=True)
-    assert "Update to 2.0.0" in page and ("leaves the lane Manual" in page) == manual
+    page = parse(web().get("/stacks/graywolf/menu/stack-install-graywolf--actions").get_data(as_text=True))
+    [form] = map(page.within, page.find("form", action="/graywolf/upstream-update/graywolf"))
+    assert "2.0.0" in form.find("button")[0].text and len(form.find("span", class_="muted")) == manual

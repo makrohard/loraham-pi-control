@@ -2732,7 +2732,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash("System dependencies missing — install them first: "
                       + "; ".join(d["install"] for d in missing if d["install"]), "warn")
                 return _redirect_for(target, rid)
-            on_pins = op == "install" and (source == "manual" or version_pin.follows(service, target))     # to the pins or back
+            on_pins = op == "install" and (source == "manual" or version_pin.app_parts(service, target))     # to the pins or back
             pins = request.form.get("pins", "") if on_pins else None
             if on_pins and pins != (service.run_action(
                     op, target, source=source).data or {}).get("pins", ""):
