@@ -669,7 +669,7 @@ def test_service_construction_spawns_no_threads(tmp_path):
 # --- web ------------------------------------------------------------------------------------------
 
 
-VIEW = {"home": True, "same_range": "", "ap": "lhpc-ap", "authorized": True, "mode": "ap", "active": {}, "read": True, "devices": [], "card": "wlan0", "cuts": {},
+VIEW = {"home": True, "same_range": "", "ap": "lhpc-ap", "silent": False, "authorized": True, "mode": "ap", "active": {}, "read": True, "devices": [], "card": "wlan0", "cuts": {},
         "stored": [{"uuid": "U1", "name": "HomeNet", "type": "802-11-wireless",
                     "autoconnect": False, "priority": "0", "preferred": False}],
         "preferred": {}, "hostname": "zero2w-ref", "outcome": {},

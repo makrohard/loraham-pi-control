@@ -209,13 +209,10 @@ class NetworkOpsMixin:
             return cached[0]
         rc, out, _err = self._nmcli(["-t", "-f", "PERMISSION,VALUE", "general",
                                      "permissions"])
-        got = {}
-        if rc == 0:
-            for line in out.splitlines():
-                perm, _, val = line.partition(":")
-                got[perm.strip()] = val.strip()
+        got = {perm.strip(): val.strip() for perm, _, val in (line.partition(":") for line in out.splitlines())}
         ok = all(got.get(a) == "yes" for a in self._NET_ACTIONS)
-        self._net_auth_cache = (ok, now)
+        if rc == 0:                         # no answer is not "not authorized": the next page asks again
+            self._net_auth_cache = (ok, now)
         return ok
 
     # ---- pending record (op_id resume token; TTL recovers crashes only) --------------

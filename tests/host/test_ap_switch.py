@@ -1271,6 +1271,33 @@ def test_a_state_that_networkmanager_does_not_tell_is_not_called_off(pc, web, cl
         assert ("AP running" if says else "AP not known") in page.by_id("controller-network").text
 
 
+@pytest.mark.parametrize("home", [True, False], ids=["lhpc-ap", "lhpc-hotspot"])
+def test_while_networkmanager_is_down_every_button_says_so_and_nobody_is_sent_to_a_terminal(pc, web, cli, csrf, home):
+    """It is down for a moment, for example while its own package is updated: that is no missing right and no missing page."""
+    svc, nm, _ = pc
+    _home_box(nm) if home else _made(svc, nm)
+    c, answer = web(service_factory=lambda: svc), nm._answer
+    token = csrf(c)
+
+    def panel():
+        svc._net_cap_cache = None
+        _fresh(svc)
+        page = htmlq.parse(c.get("/stacks?open=network").get_data(as_text=True)).by_id("controller-network").text
+        return page, page + cli.run()[1]
+    nm._answer, svc._net_auth_cache = lambda args: (8, ""), None
+    assert "not known" in panel()[1] and not re.search("not authorized|may not change", panel()[1], re.I)
+    for op in ("ap-off", "ap", "ap-on", "forget", "connect"):
+        said = c.post(f"/network/{op}", data={"_csrf": token, "uuid": HOME, "ssid": "Club"}, follow_redirects=True)
+        assert said.status_code == 200 and "Nothing was changed: NetworkManager does not answer" in said.get_data(as_text=True), op
+    for args in (["--ap", "on"], ["--ap", "off"], ["--ap", "start"], ["--ap", "remove"], ["--look"]):
+        svc._net_auth_cache = None
+        code, said = cli.run(*args)
+        assert code and "Nothing was changed: NetworkManager does not answer" in said and "Traceback" not in said, args
+    nm._answer = answer
+    assert "AP running" in panel()[0] and not re.search("not authorized|may not change", panel()[1], re.I)
+    assert c.post("/network/nonsense", data={"_csrf": token}).status_code == 404
+
+
 @pytest.mark.parametrize("gone, says", [(CARD, "no Wi-Fi card was found"), ("nmcli", "NetworkManager does not manage the Wi-Fi card")])
 def test_without_a_wifi_card_or_networkmanager_the_answer_is_not_that_it_does_not_answer(pc, cli, gone, says):
     svc, nm, _ = pc

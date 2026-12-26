@@ -323,6 +323,7 @@ def _with_login(view: dict, goes: str = "") -> str:
 
 
 NOT_TOLD = "NetworkManager does not answer, so LHPC cannot say whether the box connects by itself after a restart"
+SILENT = "Nothing was changed: NetworkManager does not answer; try again in a minute"
 
 
 def _back_after_restart(view: dict) -> bool:

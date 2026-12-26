@@ -2202,16 +2202,19 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.post("/network/<op>")
     def network_action(op: str):
         # Wi-Fi Network panel: its networks and its access point. POST + CSRF; 404 for an action this box does not
-        # have (`ap_switch.actions`). The connect flow is
+        # have (`ap_switch.actions`), unless NetworkManager is silent: then it is not known which it has. The connect flow is
         # two-stage (dedicated confirm page — the AP drops with the session) and
         # respond-first: the detached finalize helper does the activation.
         if not _csrf_ok():
             abort(400)
-        if op not in _ap_switch.actions(service):
-            abort(404)
-        confirmed = request.form.get("confirmed") == "yes"
         back = redirect(url_for("stacks_overview", open="network")
                         + "#controller-network")
+        if op not in _ap_switch.actions(service):
+            if not service.network_view()["silent"]:
+                abort(404)
+            flash(_ap_switch.SILENT, "warn")
+            return back
+        confirmed = request.form.get("confirmed") == "yes"
         ticked = op in ("connect", "ap", "ap-on") and request.form.get("allow_console") == "1"
         tick = _open_network.tick(service, op != "connect") if ticked else {}
         if ticked and _changed_since("shown_opens", tick["opens"], "What the tick opens", "the button"):

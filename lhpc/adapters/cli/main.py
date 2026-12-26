@@ -439,8 +439,10 @@ def _network_ap(svc, act: str, yes: bool) -> int:
     """`lhpc network --ap on|off|start|remove`: the Network panel's buttons. `on` ends no connection; one that
     ends the SSH session it runs in, or the last way to the box, or meets another network's address range, asks first."""
     from lhpc.core.ap_network import console_open_to, first_host, unread_refusal
-    from lhpc.core.ap_switch import NOT_POSSIBLE, on_warning
+    from lhpc.core.ap_switch import NOT_POSSIBLE, SILENT, on_warning
     view = svc.network_view()
+    if view["silent"] and not view["authorized"]:
+        return _render(ActionResult(False, SILENT))
     on, start, runs = act in ("on", "start"), act == "start", view["mode"] == "ap"
     if on and not view["ap"] and view["can"] in NOT_POSSIBLE:
         return _render(ActionResult(False, f"Cannot switch the access point on: {NOT_POSSIBLE[view['can']]}"))
@@ -492,7 +494,10 @@ def _network_look(svc, yes: bool) -> int:
     """`lhpc network --look`: the Network panel's look for the box's networks. It switches the access point off for a while,
     so it asks first in an SSH session that came in over it."""
     from lhpc.core.ap_network import unread_refusal
+    from lhpc.core.ap_switch import SILENT
     view = svc.network_view()
+    if view["silent"] and not view["authorized"]:
+        return _render(ActionResult(False, SILENT))
     if not view["authorized"]:
         return _render(ActionResult(False, "LHPC may not change the network on this box yet", next_commands=[view["install"]]))
     if not view["read"]:
