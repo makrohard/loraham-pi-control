@@ -78,6 +78,7 @@
   LHPC names the command for the right ones; before, a device that joined got no address, without a warning
 - The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
   most they looked like any other button
+- The Network panel's **This page** names the address that answers now, also while a new port waits for its Apply
 - Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
   stored stack passwords have the same eye, and their copy button is always called "copy"
 - The hint in the password field before joining a Wi-Fi is no longer cut off

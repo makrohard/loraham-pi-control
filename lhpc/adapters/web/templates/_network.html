@@ -3,7 +3,8 @@
    show on a box with the lhpc-ap profile (`nv.home`), the access point's also where the card can be one. The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
-{% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
+{# The address that answers now: after a change that is saved and not applied yet still the old one. #}
+{% set ws_scheme, ws_port = (ws_mon.posture.scheme, ws_mon.live_port) if ws_mon else ('https', 8443) %}
 {% set cards = nv.devices|default([])|selectattr('kind', 'equalto', 'wifi')|list %}
 {% set ap_card = nv.active.device if nv.mode == 'ap' else '' %}
 {% set wifi_on = cards|selectattr('address')|rejectattr('device', 'equalto', ap_card)|first %}{# also a Wi-Fi that NetworkManager does not manage #}
@@ -43,7 +44,7 @@
 {% endmacro %}
 {% set can_scan = nv.mode != 'ap' or join_cards|length > 1 %}
 {% set needs_right = nv.home or nv.can not in ('none', 'unmanaged') %}
-{% set local_only = ws_mon and not ws_mon.desired.remote_exposed %}
+{% set local_only = ws_mon and (ws_mon.live_scope == 'loopback' or (ws_mon.live_scope != 'exposed' and not ws_mon.desired.remote_exposed)) %}
 <details class="advcfg" id="controller-network"{% if request.args.get('open') == 'network' %} open data-force-open="1"{% endif %}>
   <summary>Network
     {% if nv.mode == 'client' %}<span class="pill pill-ok">{{ nv.active.name }}</span>

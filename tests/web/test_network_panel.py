@@ -6,9 +6,9 @@ from __future__ import annotations
 import pytest
 from htmlq import parse
 
-from lhpc.core import ap_switch, config
+from lhpc.core import ap_switch, config, webserver
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
@@ -81,6 +81,25 @@ def test_a_console_that_listens_only_on_the_box_shows_that_address(panel):
     config.save_webserver_config(panel.paths, bind="127.0.0.1", remote_exposed=False)
     for view in (_view(), _view(home=True, mode="ap", active={"name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"})):
         assert _table(panel(view))["This page"] == "https://127.0.0.1:8443 · only on this box"
+
+
+@pytest.mark.parametrize("applied, saved, live, shows", [
+    ({}, {"port": 9443}, "0.0.0.0", "https://shack-pc.local:8443"),
+    ({}, {"scheme": "http", "access_mode": "no-auth"}, "0.0.0.0", "https://shack-pc.local:8443"),
+    ({}, {"bind": "127.0.0.1", "remote_exposed": False}, "0.0.0.0", "https://shack-pc.local:8443"),
+    ({"bind": "127.0.0.1", "remote_exposed": False}, {"bind": "0.0.0.0", "remote_exposed": True}, "127.0.0.1",
+     "https://127.0.0.1:8443 · only on this box"),
+], ids=["the port", "the scheme", "closed", "opened"])
+def test_a_change_that_is_saved_and_not_applied_does_not_move_this_pages_address(panel, applied, saved, live, shows):
+    svc = panel.svc
+    config.save_webserver_config(svc._paths, **applied)
+    svc._invalidate_config()
+    webserver.write_evidence(svc._paths, {"effective": {}})
+    webserver.record_applied(svc._paths, webserver.applied_snapshot_of(svc.config().webserver))
+    svc._system.procfs.listeners[:] = [Listener("ipv4", live, 8443, 5)]
+    config.save_webserver_config(svc._paths, **saved)
+    svc._invalidate_config()
+    assert _table(panel(_view(devices=[_row("cable", "eth0", "192.168.1.5/24")])))["This page"] == shows
 
 
 @pytest.mark.parametrize("devices, pills", [
