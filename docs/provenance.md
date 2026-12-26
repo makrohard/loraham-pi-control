@@ -169,7 +169,7 @@ replaces, so switching the client never touches meshtasticd.
 
 | `--source` | what is installed | trust anchor |
 |---|---|---|
-| `binary` (default, Known working) | the manifest pin's meshtastic/web release `build.tar` | the manifest's sha256 |
+| `binary` (default, Known working) | the manifest pin's meshtastic/web release, from the container that upstream publishes with it: the release's `build.tar` lacks files that the client asks for | the manifest's sha256 |
 | `stable` | the newest upstream release, republished by lhpc-binaries | the index-v3 sha256 and the entry's lab smoke against that meshtasticd |
 | `dev` | the latest lab-built snapshot of upstream `main` | as `stable` |
 | `manual` | the meshtastic/web release that you pinned by its version number; without a pin, as `binary` | the sha256 that GitHub states for the release's `build.tar`, asked for at the update |

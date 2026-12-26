@@ -321,3 +321,14 @@ def test_the_graywolf_version_checked_is_the_one_the_manifest_fetches_and_marks(
 def test_a_fetch_step_that_is_not_declared_exactly_once_is_refused():
     with pytest.raises(AssertionError, match=re.escape("declares 0 build steps running no-such-fetch.sh")):
         rel.fetch_argv("no-such-fetch.sh")
+
+
+def test_a_web_client_that_names_files_it_does_not_have_is_found(tmp_path):
+    """The names as a build writes them: whole addresses in scripts and styles. A bare name is a library's default."""
+    (tmp_path / "fonts").mkdir()
+    (tmp_path / "dist-a.js").write_text('u=new URL(`/sqlite3-x.wasm`,import.meta.url);f="sqlite3.wasm";C.wasm.exports')
+    (tmp_path / "index.css").write_text("@font-face{src:url(/fonts/A.woff2)format('woff2')}")
+    assert rel.files_named_in(tmp_path) == (["/fonts/A.woff2", "/sqlite3-x.wasm"], ["/fonts/A.woff2", "/sqlite3-x.wasm"])
+    (tmp_path / "sqlite3-x.wasm").write_bytes(b"")
+    (tmp_path / "fonts" / "A.woff2").write_bytes(b"")
+    assert rel.files_named_in(tmp_path)[1] == []

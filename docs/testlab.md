@@ -191,7 +191,7 @@ each from the release its index entry names, `binaries` or `binaries-2`
 (`.github/scripts/acquire-binaries.sh`, read through the lab-only
 `LHPC_BINARY_MIRROR`, which fails closed; the release lane only with
 [`waiting`](#builds-that-wait-for-the-lab)); the testlab lane's Python packages, Chromium and the
-Meshtastic web client's `build.tar` (`.github/scripts/lab-lane-install.sh`). Release-verify's
+Meshtastic web client's archive (`.github/scripts/lab-lane-install.sh`). Release-verify's
 Python packages are fetched at the start of its lane's step, and its dev lane clones the commit
 in `testlab/meshtastic-develop.sha` (`mirror-sources.py pin-dev`; a commit the mirror lacks stops
 the job there). The product's own pip steps, a
@@ -256,7 +256,7 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
   before the lane, with the transfer backoff, and each one's wall time is written to
   `transfers.toml` in the evidence: recorded, never judged. The lane times against the local copies
   and checks, before timing, that git and pip see them, so the budget judges local work; the graywolf
-  build's `.deb` and the Meshtastic web client's `build.tar` too: their build steps read the local
+  build's `.deb` and the Meshtastic web client's archive too: their build steps read the local
   copies (`GRAYWOLF_BASE_URL`, `LHPC_MESHTASTIC_WEB_TARBALL`).
   The lab's reset reads the lhpc-binaries artifacts from the same binary mirror as the testlab job.
   - `test_slow_build_env` fails unless the throttle is in force — `io.max` holds a tight line for

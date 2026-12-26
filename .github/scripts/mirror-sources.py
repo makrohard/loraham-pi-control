@@ -11,7 +11,7 @@
     mirror-sources.py graywolf-version <manifest>   the Graywolf release the manifest pins
     mirror-sources.py cli-requirements <manifest>   the Meshtastic CLI venv's pip requirements
     mirror-sources.py web-tarball <manifest>   "<url> <sha256>" of the Meshtastic web client's
-                                               build.tar the manifest pins
+                                               archive the manifest pins (the registry wants a token, any)
     mirror-sources.py pin-dev <dir> <manifest> <component> <sha>
                                                point <component>'s `dev_branch` in its mirror at
                                                <sha>; exit 1 if the mirror lacks that commit
@@ -145,17 +145,17 @@ def resolved(directory: Path) -> int:
 
 def web_tarball(manifest: Path) -> str:
     """`<url> <sha256>` of the `meshtastic-web-assets.sh <dest> <version> <sha256>` step: the URL
-    is the script's own (its `URL="…${VERSION}…"` line), so it is written in one place. The script
+    is the script's own (its `URL="…${EXPECTED}"` line), so it is written in one place. The script
     is found next to the manifest (lhpc/data/scripts), never from this file's location: the
     proof steps run this file alone, with only .github/scripts mounted."""
     script = manifest.resolve().parent / "scripts" / "meshtastic-web-assets.sh"
-    m = re.search(r'^\s*URL="(https://[^"]*\$\{VERSION\}[^"]*)"', script.read_text(), re.MULTILINE)
+    m = re.search(r'^\s*URL="(https://[^"]*\$\{EXPECTED\})"', script.read_text(), re.MULTILINE)
     if not m:
-        raise SystemExit(f"no URL=\"…${{VERSION}}…\" line in {script}")
+        raise SystemExit(f"no URL=\"…${{EXPECTED}}\" line in {script}")
     for argv in _build_steps(manifest):
         for i, tok in enumerate(argv):
             if tok.endswith("meshtastic-web-assets.sh") and len(argv) > i + 3:
-                return f"{m.group(1).replace('${VERSION}', argv[i + 2])} {argv[i + 3]}"
+                return f"{m.group(1).replace('${EXPECTED}', argv[i + 3])} {argv[i + 3]}"
     raise SystemExit(f"no meshtastic-web-assets.sh step in {manifest}")
 
 

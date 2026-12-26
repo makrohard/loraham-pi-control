@@ -1904,7 +1904,7 @@ main = "meshtastic"
   # fetches it, and meshtastic's binary install installs it in the same run.
   optional = true
   build_steps = [
-    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.3", "4589d57f6a0542d5d38fe975003c9e897551ded12d05c626351e7c84fdc81d47"], announce = "[fetch] Meshtastic web client v2.8.3 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
+    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.3", "c411a5d7e32898fb7af46031b62d2203bc9987f1a0689314a79f5e15fb961395"], announce = "[fetch] Meshtastic web client v2.8.3 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
   ]
   bin = "build/tools/meshtastic-web/web"
   build_marker = "build/tools/meshtastic-web/.lhpc-built"

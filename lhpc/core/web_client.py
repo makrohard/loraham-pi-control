@@ -3,8 +3,8 @@
 `meshtastic-web` is served by meshtasticd from `RootPath` (`build/tools/meshtastic-web/web`), outside
 the meshtasticd tree a binary install replaces. Four selectors:
 
-- `binary` (default, known-working): the manifest pin's upstream `build.tar`, fetched and verified by
-  the component's own build step (`meshtastic-web-assets.sh <dest> <version> <sha256>`);
+- `binary` (default, known-working): the manifest pin's upstream release, from upstream's container, fetched and verified
+  by the component's own build step (`meshtastic-web-assets.sh <dest> <version> <sha256>`);
 - `stable` / `dev`: an index-v3 entry (stack `meshtastic-web`) whose `channel` is the selector and
   whose recorded meshtasticd commit is the installed one, lab-smoked against that daemon;
 - `manual`: the release that the user pinned, without a pin the manifest's, by the same build step as `binary`

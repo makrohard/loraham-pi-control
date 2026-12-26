@@ -969,6 +969,25 @@ def test_web_client_is_verified_against_the_manifest_pin_and_recorded(tmp_path):
     assert "pinned=yes" in prov and "source=lhpc-manifest" in prov
 
 
+def test_the_web_client_is_taken_whole_out_of_the_containers_layer(tmp_path):
+    """The layer has the client in the web server's folder, and there also the release's build.tar with the gzipped folder
+    that it was packed from: neither is a file of the client."""
+    import hashlib
+    import tarfile
+    html = tmp_path / "layer" / "usr" / "share" / "nginx" / "html"
+    for name in ("index.html", "fonts/a.woff2", "sqlite3-x.wasm", "output/index.html.gz", "build.tar"):
+        (html / name).parent.mkdir(parents=True, exist_ok=True)
+        (html / name).write_text(name)
+    layer = tmp_path / "layer.tar.gz"
+    with tarfile.open(layer, "w:gz") as tf:
+        tf.add(tmp_path / "layer" / "usr", arcname="usr")
+    dest = tmp_path / "web"
+    r = _run_web(tmp_path, dest, layer, sha=hashlib.sha256(layer.read_bytes()).hexdigest())
+    assert r.returncode == 0, r.stderr
+    assert {str(f.relative_to(dest)): f.read_text() for f in dest.rglob("*") if f.is_file()} == {
+        name: name for name in ("index.html", "fonts/a.woff2", "sqlite3-x.wasm")}
+
+
 def test_web_client_mismatch_fails_and_keeps_the_old_ui(tmp_path):
     dest = tmp_path / "web"
     dest.mkdir(); (dest / "index.html").write_text("PREVIOUS")

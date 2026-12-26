@@ -1,6 +1,6 @@
 """The testlab lane takes its transfers from copies acquired before it.
 
-The lane's Python packages, Chromium and the Meshtastic web client's build.tar are acquired in a
+The lane's Python packages, Chromium and the Meshtastic web client's archive are acquired in a
 workflow step of their own (with `backoff`), proved complete with no network, and read by the lane
 with no index, through PLAYWRIGHT_BROWSERS_PATH and through LHPC_MESHTASTIC_WEB_TARBALL. On
 2026-11-08 the browser lane's reset fetched the web client live and a GitHub 504 failed all 53 of
@@ -36,7 +36,7 @@ def _step(name: str) -> str:
 def test_the_testlab_lane_fetches_no_package_browser_or_web_client_itself():
     lane = _step("Run the lab lanes in the image")
     assert "export PLAYWRIGHT_BROWSERS_PATH=/xfer/ms-playwright" in lane
-    assert "export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar" in lane
+    assert "export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/web.tar" in lane
     assert ". /tmp/repo/.github/scripts/lab-lane-install.sh" in lane
     assert '-v "$PWD/xfer":/xfer:ro' in lane
     assert PIP_INSTALL not in lane and "playwright install" not in lane
@@ -67,7 +67,7 @@ def test_the_acquisition_and_its_offline_proof_come_before_the_lane():
     proof = _step("Prove the lane's packages, Chromium and web client are complete (no network)")
     assert "--network none" in proof and ". .github/scripts/lab-lane-install.sh" in proof
     acquire = _step("Acquire the lane's Python packages, Chromium and web client (transfer backoff)")
-    assert 'echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -' in [ln.strip() for ln in acquire.splitlines()]
+    assert 'echo "$web_sha  xfer/meshtastic-web/web.tar" | sha256sum -c -' in [ln.strip() for ln in acquire.splitlines()]
     assert "mirror-sources.py web-tarball" in acquire
 
 
@@ -82,11 +82,11 @@ def test_the_slow_build_lane_reads_the_web_client_from_a_copy():
     """The timed Meshtastic build fetched the web client itself: a GitHub error in it failed the lane (testlab job
     142282477840). It is acquired and sha256-checked before the lane, like the build's other transfers."""
     acquire = _step("Acquire the timed operations' transfers (timed, recorded, never judged)")
-    assert 'backoff curl -fsSL -o xfer/meshtastic-web/build.tar "$web_url"' in acquire
+    assert 'backoff curl -fsSL -H "Authorization: Bearer QQ==" -o xfer/meshtastic-web/web.tar "$web_url"' in acquire
     assert "mirror-sources.py web-tarball" in acquire
-    assert 'echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -' in [ln.strip() for ln in acquire.splitlines()]
+    assert 'echo "$web_sha  xfer/meshtastic-web/web.tar" | sha256sum -c -' in [ln.strip() for ln in acquire.splitlines()]
     lane = _step("Slow-target build")
-    assert "export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar" in [ln.strip() for ln in lane.splitlines()]
+    assert "export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/web.tar" in [ln.strip() for ln in lane.splitlines()]
     assert '-v "$PWD/xfer":/xfer:ro' in lane
 
 
@@ -100,7 +100,7 @@ def test_the_web_tarball_is_the_scripts_own_url_and_the_manifests_pin():
     template = re.search(r'URL="([^"]+)"', script).group(1)
     manifest = (REPO / "lhpc" / "data" / "manifest.example.toml").read_text()
     step = re.search(r'meshtastic-web-assets\.sh", "[^"]+", "([^"]+)", "([0-9a-f]{64})"', manifest)
-    assert url == template.replace("${VERSION}", step.group(1)) and sha == step.group(2)
+    assert url == template.replace("${EXPECTED}", step.group(2)) and sha == step.group(2)
 
 
 def test_mirror_sources_runs_alone_as_the_proof_steps_run_it():

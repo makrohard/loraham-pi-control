@@ -401,9 +401,11 @@ warning after it that the plugin-manager marker could not be cleared. "Plugin ma
 unclean: check the handler first. Plugins stay blocked until a reboot.
 
 **Two pins are not commits**, and the bot moves both: the Meshtastic web client (meshtastic/web
-release version + sha256 of its `build.tar`) and the Meshtastic CLI (a pip version in a build
-step). By hand: download the release's `build.tar`, `sha256sum` it, put version and digest into the
-`meshtastic-web-assets.sh` step, and open the UI through the proxy on the box before tagging.
+release version + a sha256) and the Meshtastic CLI (a pip version in a build step). The sha256 is the
+digest of one layer of upstream's container `ghcr.io/meshtastic/web:v<version>` (linux/arm64): the one that
+its history names `ADD ./apps/web/dist .`. By hand: put version and digest into the
+`meshtastic-web-assets.sh` step, and open the UI through the proxy on the box before tagging, also its map
+and a node's page: what it loads from another site must still show.
 The web client is its own component (`meshtastic-web`, [provenance](provenance.md#the-web-client)):
 its move changes only that step, republishes nothing, and a box on `binary` reads *behind* until
 `lhpc update meshtastic-web`. A CLI move also requires:

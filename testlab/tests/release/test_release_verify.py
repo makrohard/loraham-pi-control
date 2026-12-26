@@ -39,6 +39,7 @@ from lhpc_testlab.release import (
     busy_case_wrong,
     fetch_argv,
     file_mark,
+    files_named_in,
     gui_startable,
     inherits,
     install_build,
@@ -582,7 +583,10 @@ def _web_client_is_the_pinned_one(env) -> Path:
         f"the installed web client is {got.get('web_version')}, the manifest pins {want_version}")
     assert got.get("web_sha256") == want_sha, (
         f"the installed web client hashes {got.get('web_sha256')}, the manifest pins {want_sha}")
-    return Path(dest.replace("{runtime}", env["LHPC_RUNTIME_ROOT"]))
+    web = Path(dest.replace("{runtime}", env["LHPC_RUNTIME_ROOT"]))
+    named, missing = files_named_in(web)
+    assert named and not missing, f"the installed web client asks for files that it does not have: {missing or 'names none'}"
+    return web
 
 
 def test_release_meshcom(env, svc):

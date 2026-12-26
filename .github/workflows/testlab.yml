@@ -117,7 +117,7 @@ jobs:
       - name: Acquire the lane's Python packages, Chromium and web client (transfer backoff)
         # Class A as above, for the lane's own transfers: the wheels of its own pip installs (the
         # product, the lab package, pytest, playwright, their build backend), the Chromium playwright
-        # drives, and the Meshtastic web client's build.tar (the manifest's pin, sha256-checked here
+        # drives, and the Meshtastic web client's archive (the manifest's pin, sha256-checked here
         # and again by the product). The product's own pip steps still fetch from PyPI, as for a user.
         # In the lab image: its Python and target.
         run: |
@@ -125,8 +125,8 @@ jobs:
           . .github/scripts/retry.sh
           mkdir -p xfer/meshtastic-web
           read -r web_url web_sha < <(python3 .github/scripts/mirror-sources.py web-tarball lhpc/data/manifest.example.toml)
-          backoff curl -fsSL -o xfer/meshtastic-web/build.tar "$web_url"
-          echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -
+          backoff curl -fsSL -H "Authorization: Bearer QQ==" -o xfer/meshtastic-web/web.tar "$web_url"
+          echo "$web_sha  xfer/meshtastic-web/web.tar" | sha256sum -c -
           # From a COPY of the checkout: setuptools writes egg-info into a tree it builds, /repo is read-only.
           crun --user root -e PIP_ROOT_USER_ACTION=ignore -v "$PWD":/repo:ro -v "$PWD/xfer":/xfer \
             "$IMG" bash -lc "
@@ -153,7 +153,7 @@ jobs:
               cd /tmp/repo
               . .github/scripts/lab-lane-install.sh
               PLAYWRIGHT_BROWSERS_PATH=/xfer/ms-playwright python -c \"from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()\"
-              test -s /xfer/meshtastic-web/build.tar'"
+              test -s /xfer/meshtastic-web/web.tar'"
 
       - name: Run the lab lanes in the image
         # Root copies the checkout in and DROPS to the unprivileged lab user — the
@@ -179,7 +179,7 @@ jobs:
                 # pre-installed browser, and the web client tarball the product step reads (verified
                 # against the same sha256 pin). The product pip steps fetch from PyPI.
                 export PLAYWRIGHT_BROWSERS_PATH=/xfer/ms-playwright
-                export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar
+                export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/web.tar
                 . /tmp/repo/.github/scripts/lab-lane-install.sh
                 python3 .github/scripts/mirror-sources.py resolved /srcmirror
                 # A virtual display for the ACCEPTANCE lane only: voice and sideband are
@@ -653,7 +653,7 @@ jobs:
       - name: Acquire the timed operations' transfers (timed, recorded, never judged)
         # Decision (a): a timed operation's transfer is measured as its own number and never
         # fails a budget. The git sources (mirrors), the pinned Graywolf .deb with its
-        # checksums.txt, the Meshtastic web client's build.tar (its sha256 checked here and again
+        # checksums.txt, the Meshtastic web client's archive (its sha256 checked here and again
         # by the product), and the wheels of the Meshtastic CLI venv, of the self-update's pip
         # sync and of every timed build's pip install are fetched here with the transfer
         # backoff, each timed into transfers.toml; the lane then times those operations
@@ -681,8 +681,8 @@ jobs:
             timed "graywolf $f" backoff curl -fsSL -o "xfer/graywolf/v$gw/$f" "$base/$f"
           done
           read -r web_url web_sha < <(python3 .github/scripts/mirror-sources.py web-tarball lhpc/data/manifest.example.toml)
-          timed "meshtastic web client" backoff curl -fsSL -o xfer/meshtastic-web/build.tar "$web_url"
-          echo "$web_sha  xfer/meshtastic-web/build.tar" | sha256sum -c -
+          timed "meshtastic web client" backoff curl -fsSL -H "Authorization: Bearer QQ==" -o xfer/meshtastic-web/web.tar "$web_url"
+          echo "$web_sha  xfer/meshtastic-web/web.tar" | sha256sum -c -
           # In the lab image (the Python of the lane), as root: xfer/ belongs to the runner user.
           cli=$(python3 .github/scripts/mirror-sources.py cli-requirements lhpc/data/manifest.example.toml)
           # The self-update sync installs requirements.txt with no index: these wheels are the files the
@@ -829,7 +829,7 @@ jobs:
           cp /srcmirror/gitconfig ~/.gitconfig
           python3 .github/scripts/mirror-sources.py resolved /srcmirror
           export GRAYWOLF_BASE_URL=file:///xfer/graywolf
-          export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/build.tar
+          export LHPC_MESHTASTIC_WEB_TARBALL=/xfer/meshtastic-web/web.tar
           # No -x: the budget case needs every measurement the run could make.
           LHPC_SLOW_BUILD=1 LHPC_SLOW_BUILD_OUT=/out LHPC_SLOW_BUILD_WHEELS=/xfer/wheels \
             python -m pytest testlab/tests/slowbuild -q -rs \

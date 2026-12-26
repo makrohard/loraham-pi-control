@@ -1327,6 +1327,15 @@ def assert_graywolf_web_ui(env: dict, url: str, version: str, *, timeout: float)
                   api=("/api/version", version_is(version)))
 
 
+def files_named_in(client: Path) -> tuple:
+    """`(named, missing)`: the .wasm and .woff2 files that the scripts and styles of a built web client name by their whole
+    address, and those of them that the client's folder does not have. A browser asks for them only when it needs them, so a
+    page without them opens and fails later (upstream's build.tar of Meshtastic's client lacks both kinds)."""
+    text = "\n".join(f.read_text(errors="replace") for f in sorted(client.rglob("*")) if f.suffix in (".js", ".css"))
+    named = sorted(set(re.findall(r"""["'`(](/[^"'`()\s]{1,200}\.(?:wasm|woff2))\b""", text)))
+    return named, [n for n in named if not (client / n[1:]).is_file()]
+
+
 def fetch_argv(script: str) -> tuple:
     """`(owning component id, argv)` of the ONE build step of the packaged manifest that runs
     `script` — where a fetched component's pinned version is stated."""

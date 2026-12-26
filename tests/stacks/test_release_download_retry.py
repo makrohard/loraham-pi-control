@@ -29,8 +29,9 @@ GW_DEB = f"graywolf_{GW_VERSION}_arm64.deb"
 def flaky_server():
     """A loopback HTTP server: `files` maps a path to its bytes; the path in `fail_once` gets one 618 first,
     the one in `stall_once` half its bytes and then nothing until the server ends.
+    a path in `refused` always its HTTP code. The registry's paths (/v2/) want a token, as GitHub's do.
     `hits` counts the requests per path. Bound (and so ready) before the fixture returns."""
-    state = {"files": {}, "fail_once": None, "stall_once": None, "hits": {}}
+    state = {"files": {}, "fail_once": None, "stall_once": None, "refused": {}, "hits": {}}
     ended = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -42,7 +43,11 @@ def flaky_server():
                 self.end_headers()
                 return
             body = state["files"].get(self.path)
-            self.send_response(200 if body is not None else 404)
+            code = state["refused"].get(self.path) or (200 if body is not None else 404)
+            if self.path.startswith("/v2/") and not self.headers["Authorization"]:
+                code = 401
+            body = body if code == 200 else None
+            self.send_response(code)
             self.send_header("Content-Length", str(len(body or b"")))
             self.end_headers()
             if self.path == state["stall_once"] and state["hits"][self.path] == 1:
@@ -72,6 +77,24 @@ def _shim(dirpath, name, body):
     (dirpath / name).chmod(0o755)
 
 
+RELEASE = "/meshtastic/web/releases/download/v2.7.2/build.tar"
+
+
+def _web_fetch(tmp_path, server, tar):
+    """The script's run for a pin of `tar` -> (its result, the pin's path in the registry). Its two addresses are fixed: the
+    shim hands the real curl the same arguments, both moved to the server and the stall limit's minute cut to a second."""
+    shims = tmp_path / "shims"
+    _shim(shims, "curl", '#!/bin/bash\na=()\nfor x in "$@"; do x="${x/#https:\\/\\/github.com/$FAKE_GH}"; '
+                         'x="${x/#https:\\/\\/ghcr.io/$FAKE_GH}"; [ "$x" = 60 ] && x=1; a+=("$x"); done\n'
+                         'exec "$REAL_CURL" "${a[@]}"\n')
+    sha = hashlib.sha256(tar).hexdigest()
+    r = subprocess.run(["bash", str(asset_path("scripts/meshtastic-web-assets.sh")), str(tmp_path / "web"), "2.7.2", sha],
+                       capture_output=True, text=True, check=False, timeout=60,
+                       env={"PATH": f"{shims}:/usr/bin:/bin", "REAL_CURL": REAL_CURL, "FAKE_GH": server["base"],
+                            "TMPDIR": str(tmp_path)})
+    return r, f"/v2/meshtastic/web/blobs/sha256:{sha}"
+
+
 @pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (2.8 s; 9.6 s with the stall)
 @pytest.mark.wallclock("curl --retry-delay waits 2 s in real time before the retry; curl ends a stall after about 7 s")
 @pytest.mark.parametrize("trouble", ["fail_once", "stall_once"])
@@ -84,23 +107,32 @@ def test_the_web_client_download_survives_one_broken_answer(tmp_path, flaky_serv
         info.size = len(data)
         tf.addfile(info, io.BytesIO(data))
     tar = member.getvalue()
-    path = "/meshtastic/web/releases/download/v2.7.2/build.tar"
+    path = f"/v2/meshtastic/web/blobs/sha256:{hashlib.sha256(tar).hexdigest()}"
     flaky_server["files"][path] = tar
     flaky_server[trouble] = path
-    # The script's URL is GitHub's, fixed: the shim hands the real curl the same arguments, the URL moved to the server
-    # and the stall limit's minute cut to a second.
-    shims = tmp_path / "shims"
-    _shim(shims, "curl", '#!/bin/bash\na=()\nfor x in "$@"; do x="${x/#https:\\/\\/github.com/$FAKE_GH}"; '
-                         '[ "$x" = 60 ] && x=1; a+=("$x"); done\n'
-                         'exec "$REAL_CURL" "${a[@]}"\n')
-    dest = tmp_path / "web"
-    r = subprocess.run(["bash", str(asset_path("scripts/meshtastic-web-assets.sh")), str(dest), "2.7.2",
-                        hashlib.sha256(tar).hexdigest()], capture_output=True, text=True, check=False, timeout=60,
-                       env={"PATH": f"{shims}:/usr/bin:/bin", "REAL_CURL": REAL_CURL, "FAKE_GH": flaky_server["base"],
-                            "TMPDIR": str(tmp_path)})
+    r, asked = _web_fetch(tmp_path, flaky_server, tar)
     assert r.returncode == 0, (r.returncode, r.stderr)
-    assert (dest / "index.html").read_text() == "<html>ok</html>"
-    assert flaky_server["hits"] == {path: 2}
+    assert (tmp_path / "web" / "index.html").read_text() == "<html>ok</html>"
+    assert asked == path and flaky_server["hits"] == {path: 2}
+
+
+@pytest.mark.slow                   # timed wait: curl's --retry-delay 2, three times (6 s)
+@pytest.mark.wallclock("curl --retry-delay waits 2 s in real time before each retry")
+@pytest.mark.parametrize("code, second", [(404, True), (401, False), (403, False), (503, False)])
+def test_only_a_pin_that_the_registry_does_not_know_is_fetched_as_the_releases_archive(tmp_path, flaky_server, code, second):
+    """A number that a user pinned before has the sha256 of the release's build.tar. Any other refusal says nothing about the
+    pin: the older archive in its place would fail the checksum and name the wrong reason."""
+    member = io.BytesIO()
+    with tarfile.open(fileobj=member, mode="w") as tf:
+        tf.addfile(tarfile.TarInfo("index.html"), io.BytesIO())
+    tar = member.getvalue()
+    flaky_server["files"][RELEASE] = tar
+    flaky_server["refused"][f"/v2/meshtastic/web/blobs/sha256:{hashlib.sha256(tar).hexdigest()}"] = code
+    r, asked = _web_fetch(tmp_path, flaky_server, tar)
+    assert (r.returncode == 0, (tmp_path / "web" / "index.html").exists()) == (second, second), r.stderr
+    assert (RELEASE in flaky_server["hits"], asked in flaky_server["hits"]) == (second, True)
+    # curl's own line is the last one: by it the test lab tells an outage from a failure of ours.
+    assert second or r.stderr.splitlines()[-1] == f"curl: (22) The requested URL returned error: {code}"
 
 
 @pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (2.8 s; 9.6 s with the stall)
