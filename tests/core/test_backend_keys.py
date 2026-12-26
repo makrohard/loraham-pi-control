@@ -195,6 +195,13 @@ def test_a_missing_or_locked_stick_refuses_the_start(tmp_path, monkeypatch):
     assert _names(_start_refusal(svc, "r3"), "r3", "PINE0003")
 
 
+def test_a_stick_pulled_out_after_the_starts_check_fails_the_config_file_with_its_reason(tmp_path, monkeypatch):
+    svc = _direct(tmp_path, monkeypatch, ("1-2", "66", "PINE0003"))
+    r2, r3 = (svc.write_config_files("x", inst=instances.copy_of(svc, "x", r)[0])[0] for r in ("r2", "r3"))
+    assert r2.status == "failed" and _names(r2.detail, "port 1-1")
+    assert not (tmp_path / "config/files/r2/x.env").exists() and r3.status == "written"
+
+
 def test_a_stick_without_access_refuses_the_start_known_by_its_port_or_its_serial(tmp_path, monkeypatch):
     svc = _direct(tmp_path, monkeypatch, ("1-1", "65", ""), ("1-2", "66", "PINE0003"), access=usb_access.Probe.ABSENT)
     for rid in ("r2", "r3"):

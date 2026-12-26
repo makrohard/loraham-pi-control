@@ -76,7 +76,8 @@ class ConfigFilesMixin:
 
         # The GPS device comes from the resolved GPS plan, like the lifecycle's. It is empty when GPS is off or the
         # consumer needs no device, and its `omit_if_empty` key is then left out.
-        tokens = {**self._gps_config_values(target, inst), **_radio_start.direct_tokens(self, target, inst),
+        direct, no_stick = _radio_start.direct_tokens(self, target, inst)
+        tokens = {**self._gps_config_values(target, inst), **direct,
                   "{instance_mac}": _instances.instance_mac(self, commands.own_rid(inst))}
 
         def subst(text: str) -> str:
@@ -115,8 +116,7 @@ class ConfigFilesMixin:
                         if getattr(p, "omit_if_empty", False):
                             values[p.name] = ""
                             continue
-                        secret_error = (f"required secret [{table}] {key} is missing or empty in "
-                                        f"config/secrets.toml")
+                        secret_error = f"required secret [{table}] {key} is missing or empty in config/secrets.toml"
                         break
                     values[p.name] = val
                     continue
@@ -194,9 +194,9 @@ class ConfigFilesMixin:
             # The saved MeshCore mode, read before the rows because the identity row precedes the mode row.
             rendered_mode = ""
             if c.id == MESHCORE_COMPONENT:
-                rendered_mode = _meshcore_mode.normalize(
-                    stored.get("mode", _meshcore_mode.DEFAULT_MODE))
-            values, secret_error = _values(c, fc, inst, stored, rendered_mode)
+                rendered_mode = _meshcore_mode.normalize(stored.get("mode", _meshcore_mode.DEFAULT_MODE))
+            values, why = _values(c, fc, inst, stored, rendered_mode)
+            secret_error = no_stick if no_stick and any(p.default == "{usb_device}" for p in fc.params) else why
             members = []                    # the node's other interfaces, each from its own store and band
             if not secret_error and c.id in (_reticulum_interfaces.NODE_ID, MESHCORE_COMPONENT) and inst is not None and inst.rid:
                 secret_error = _radio_start.ensure_rf_dir(self, inst.rid)   # they write logs/<rid>/ and may run without its daemon

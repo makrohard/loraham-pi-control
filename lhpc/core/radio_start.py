@@ -251,14 +251,15 @@ def direct_refusal(svc, stack, rid: str) -> str:
             "(dtoverlay=spi0-0cs in config.txt, then reboot)")
 
 
-def direct_tokens(svc, target: str, inst) -> dict:
+def direct_tokens(svc, target: str, inst) -> tuple:
     """The generated config's `{radio_preset}` and `{usb_device}` of `target`'s stack on `inst`'s radio when it drives its radio itself
-    (_self_driven): the board's preset and its stick's "<bus>:<address>" ("" for a board on SPI). Else both ""."""
+    (_self_driven): the board's preset and its stick's "<bus>:<address>" ("" for a board on SPI). Else both "". With them why
+    the stick has no address now, or "": it can be pulled out after the start's own check, and then no config is written."""
     rid = commands.own_rid(inst)
     row, model = _self_driven(svc, svc.stack(svc.stack_of(target) or target), rid)
-    stick = spi_stick(svc, row)[0] if row and model.transport != "spi" else None
+    stick, why = spi_stick(svc, row) if row and model.transport != "spi" else (None, "")
     return {"{radio_preset}": row_preset(svc._paths, rid) if row else "",
-            "{usb_device}": f"{int(stick.busnum.value)}:{int(stick.devnum.value)}" if stick else ""}
+            "{usb_device}": f"{int(stick.busnum.value)}:{int(stick.devnum.value)}" if stick else ""}, why
 
 
 def _no_groups() -> tuple:
