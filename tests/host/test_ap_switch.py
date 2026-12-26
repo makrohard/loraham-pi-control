@@ -2895,18 +2895,20 @@ OTHER = "44444444-4444-4444-8444-444444444444"
 
 
 @pytest.mark.parametrize("then", ["it gets one", "it is gone", "it stays without one"])
-@pytest.mark.parametrize("listed", [HOME, OTHER], ids=["HomeWiFi", "another stored one"])
+@pytest.mark.parametrize("listed, before", [(HOME, True), (HOME, False), (OTHER, True), (OTHER, False)],
+                         ids=["HomeWiFi", "HomeWiFi, no address at the click", "another stored one", "another one, no address at the click"])
 @pytest.mark.parametrize("what, worked", [("start, new", HOTSPOT), ("start, stored", HOTSPOT), ("join, new", HOTSPOT), ("join, stored", CLUB)],
                          ids=["start, new", "start, stored", "join, new", "join, stored"])
-def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeypatch, what, worked, listed, then):
+def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeypatch, what, worked, listed, before, then):
     """LHPC is not open where the box is, and what NetworkManager lists after the try for HomeWiFi is still being joined.
-    `then`: what comes of that 5 s later."""
+    `then`: what comes of that 5 s later. `before`: whether HomeWiFi had an address at the click; else it can have IPv6 alone,
+    and counts when it stays."""
     svc, nm, _ = pc
     clock, tries, run = ap_network.time, [], nm.run
     if what == "start, stored":
         _made(svc, nm)
         nm.profiles[HOTSPOT][AUTO] = "no"
-    nm.profiles[HOME][AUTO], nm.on = "no", HOME
+    nm.profiles[HOME][AUTO], nm.on, nm.address = "no", HOME, before
     nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if what == "join, stored" else {}
     nginx_fixture.console_open(svc, "10.9.0.0/24")
     _fresh(svc)
@@ -2927,7 +2929,9 @@ def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeyp
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
     out = _helper(svc)
     clock.sleep(5)
-    assert svc._nm_active() and not out["ok"] and len(tries) == 1 and (nm.on, nm.address) == (listed if then == "it gets one" else worked, True)
+    stays = then == "it gets one" or (then == "it stays without one" and listed == HOME and not before)
+    assert svc._nm_active() and not out["ok"] and len(tries) == 1
+    assert (nm.on, nm.address) == ((listed, then == "it gets one") if stays else (worked, True))
 
 
 def test_a_failed_second_join_does_not_end_the_network_while_networkmanager_is_silent(pc, monkeypatch):

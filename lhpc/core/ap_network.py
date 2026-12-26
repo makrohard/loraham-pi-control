@@ -694,13 +694,12 @@ def join_again(svc, uuid: str, was: dict) -> str:
 
 def on_card(svc, card: str, uuid: str, was: dict) -> dict | None:
     """`active` of the card after a failed way back. A network other than `uuid`, the old one or NetworkManager's own choice, that
-    is listed without an IPv4 address can still be joining: it gets the time for one, {} when none comes. Not `was`,
-    the old one, when it had none before (IPv6 alone): the box is back on it."""
+    is listed without an IPv4 address can still be joining: it gets the time for one, {} when none comes. The old
+    one, `was`, counts without one when it had none before (IPv6 alone) and is still there then."""
     deadline = time.monotonic() + ap_fallback.SETTLE_S
-    done = {uuid} if was.get("address") else {uuid, was.get("uuid")}
-    while (act := active(svc, only=card)) and act["uuid"] not in done and not act.get("address"):
+    while (act := active(svc, only=card)) and act["uuid"] != uuid and not act.get("address"):
         if time.monotonic() >= deadline:
-            return {}
+            return act if act["uuid"] == was.get("uuid") and not was.get("address") else {}
         time.sleep(2.0)
     return act
 
