@@ -33,6 +33,7 @@ def question(svc, card: str = "") -> ActionResult:
     cards = [c for c in net_devices.choice(view, for_ap=True) if card in ("", c["device"])]
     # At most one card carries the box's only connection.
     cuts = next(({"card": c["device"], **cut} for c in cards if (cut := cut_by(view, c["device"]))), {})
+    view = {**view, "same_range": ap_network.same_range(svc, view, cards[0]["device"] if len(cards) == 1 else "")}
     details, warns = ap_network.device_notes(view), bool(view["same_range"])
     for d in view["devices"]:
         if d["device"] in [c["device"] for c in cards] and net_devices.connects(d) and d["device"] != cuts.get("card"):
@@ -43,13 +44,15 @@ def question(svc, card: str = "") -> ActionResult:
     return ActionResult(True, "Start the access point now?", details=details, data={
         "restart": False, "own": True, "make": not name or bool(_half_made(svc, name)), "ssid": view["ap_ssid"] or socket.gethostname(),
         **open_network.tick(svc, first=True),
-        "cards": cards, "cuts": cuts, "warns": warns, "url": svc._console_url(ap_network.first_host(svc))})
+        "cards": cards, "cuts": cuts, "warns": warns, "same_range": view["same_range"],
+        "url": svc._console_url(ap_network.first_host(svc))})
 
 
-def on_question(svc) -> ActionResult:
+def on_question(svc, card: str = "") -> ActionResult:
     """What switching on without a start would do: `question` without what a start cuts. With a free Wi-Fi card it starts
     at once, also on the address range of another network."""
-    asked, view = question(svc), svc.network_view()
+    asked, view = question(svc, card), svc.network_view()
+    view = {**view, "same_range": asked.data.get("same_range", view["same_range"])}
     data = {"make": False, **asked.data, "cuts": {}, "warns": bool(view["same_range"])}
     return ActionResult(True, "Switch the access point on?", data=data, details=[
         "  [note] what is connected stays connected; it starts by itself when no network with Auto-join can be joined",

@@ -331,7 +331,7 @@ class NetworkOpsMixin:
         view["mode"] = "ap" if name and act.get("name") == name else "client" if act else "off"
         view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
         view |= {"ap_cidr": ap_network.effective(self), "ap_cidr_confirm": ap_network.AP_CIDR_CONFIRM,     # the panel's fields
-                 "same_range": ap_network.same_range(self, view)}
+                 "same_range": ap_network.same_range(self, view, view["card"])}
         view["ap_restart"] = ap_network.restart_due(self, act)      # the AP still runs on another subnet
         view["active"] = act
         view["ap_ssid"] = ""
@@ -854,7 +854,7 @@ class NetworkOpsMixin:
     def network_ap_on(self, apply: bool = False, *, ssid: str = "", psk: str = "", allow_console: bool = False,
                       without_login=(), card: str = "") -> ActionResult:
         """Switch the access point on: it starts when no network can be joined, and what is connected stays connected."""
-        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self)
+        return ap_switch.switch_on(self, ssid, psk, allow_console, card, without_login, now=False) if apply else ap_switch.on_question(self, card)
 
     @invalidates_snapshot
     def network_ap_off(self, *, remove: bool = False, apply: bool = False, warned: str | None = None) -> ActionResult:

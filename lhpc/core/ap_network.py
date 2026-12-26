@@ -444,14 +444,14 @@ def question_warning(svc) -> str:
                                                     "goes on only if they are live then")
 
 
-def same_range(svc, view: dict) -> str:
+def same_range(svc, view: dict, card: str) -> str:
     """Another network of the box that has addresses of the access point's range, "" without one. One on the access point's
-    own card ends when it starts."""
+    own `card` ends when it starts, so it does not count; with `card` "" (not picked yet) each one does."""
     try:
         own = ap_subnet.validate(effective(svc))
     except ap_subnet.ApSubnetError:
         return ""
-    return next((d["network"] or d["device"] for d in view["devices"] if d["address"] and d["device"] != view["card"]
+    return next((d["network"] or d["device"] for d in view["devices"] if d["address"] and d["device"] != card
                  and ap_subnet.overlap(own, [ipaddress.ip_interface(d["address"]).network]) == "overlap"), "")
 
 

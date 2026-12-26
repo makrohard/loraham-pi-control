@@ -715,6 +715,20 @@ def test_the_panel_names_a_network_with_the_access_points_address_range(pc, web,
                    for asked in (svc.network_ap_now, svc.network_ap_on))
 
 
+@pytest.mark.parametrize("ask", ["network_ap_now", "network_ap_on"])
+def test_the_question_counts_the_range_of_the_card_that_is_not_picked(two, monkeypatch, ask):
+    """Both cards are on a Wi-Fi, so the page offers both, and the one it offers first has the access point's range."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = CARD, {CARD: HOME, STICK: CLUB}
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes", "connection.interface-name": STICK}
+    monkeypatch.setattr(net_devices, "_addresses", lambda svc: {CARD: "10.42.0.77/24", STICK: "192.168.9.5/24"})
+    assert _fresh(svc)["card"] == CARD
+    said = {card: getattr(svc, ask)(card=card).data for card in ("", STICK, CARD)}
+    assert {card: d["same_range"] for card, d in said.items()} == {"": "HomeWiFi", STICK: "HomeWiFi", CARD: ""}
+    assert said[STICK]["warns"]
+
+
 def test_the_range_can_be_changed_before_the_first_access_point_as_its_question_says(pc):
     svc, nm, _ = pc
     nm.cable = "10.42.0.7/24"
