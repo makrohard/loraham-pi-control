@@ -83,6 +83,11 @@ def record(svc, comp):
     return source_registry.read_record(svc._paths, comp.source.path)
 
 
+def taken_back(svc, comps) -> list:
+    """What the user confirms (`confirmation`) for each of `comps` that is on the lane Manual and leaves it."""
+    return [f"{c.id} back" for c in comps if (rec := record(svc, c)) is not None and rec.selector == "manual"]
+
+
 def stands_at(rec, commit: str, remote: str) -> bool:
     """The record `rec` names this commit from this address."""
     return bool(rec is not None and commit) and rec.resolved_commit == commit and \
@@ -193,8 +198,8 @@ def keeps(svc, comp, lane: str, commit: str) -> str:
 
 
 def confirmation(config, stacks, comps, moves=()) -> str:
-    """One hash over what the lane Manual installs for `comps` and over `moves` (`version_pin.confirmed`), "" for none: the
-    plan carries it, and the apply compares it with what it then uses."""
+    """One hash over what the lane Manual installs for `comps` and over `moves` (`version_pin.confirmed`, `taken_back`),
+    "" for none: the plan carries it, and the apply compares it with what it then uses."""
     parts = sorted({*(_confirmed(config, stacks, c) for c in comps), *moves})
     return hashlib.sha256("\n".join(parts).encode()).hexdigest() if parts else ""
 

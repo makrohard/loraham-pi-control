@@ -24,7 +24,7 @@ from lhpc.core.install import Installer
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
 GH = "https://github.com/up/app"
 OTHER = "https://example.invalid/up/app"          # not GitHub: tags only, no releases API
@@ -3982,3 +3982,54 @@ def test_auto_install_on_manual_runs_the_host_test_only_of_an_app_that_it_builds
     assert box.now()[0] is ("app" not in pins) and (box.rt / REL / "tested").exists() is ("app" in pins)
     assert (row["tests"]["ran"], row["tests"]["ok"]) == ((True, True) if "app" in pins else (False, None)), row
     assert "app" in pins or "binary install" in row["tests"]["detail"]
+
+
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_the_part_beside_the_binary_put_on_manual_before_the_yes_is_not_taken_back_unseen(bin_box, capsys, monkeypatch, command):
+    box, applied = bin_box, []
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    monkeypatch.setattr(ControllerService, "_binary_install", lambda self, stack_id, apply=False, **kw: (
+        applied.append(apply), ActionResult(True, "binary", data={"changes": 1}))[1])
+    box.pins(br=1)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: box.cli("update", "br", "--source", "manual", "--yes") == 0)
+    rc, out = _run(box, capsys, command, "s", "--source", "binary")
+    assert rc != 0 and "nothing was changed" in out and applied == [False], out
+    assert box.now()[2] == (box.c[1], "manual")
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: True)
+    rc, out = _run(box, capsys, command, "s", "--source", "binary")
+    assert rc == 0 and f"update br (pinned {box.c[0][:9]})" in out and box.now()[2] == (box.c[0], "pinned"), out
+
+
+def test_an_install_from_sources_does_not_take_back_a_part_put_on_manual_before_the_yes(bin_box, capsys, monkeypatch):
+    box = bin_box
+    box.on_binary()
+    box.pins(br=1)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: box.cli("update", "br", "--source", "manual", "--yes") == 0)
+    rc, out = _run(box, capsys, "install", "s", "--source", "pinned")
+    assert rc != 0 and "nothing was changed" in out and box.now() == (True, None, (box.c[1], "manual")), out
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: True)
+    rc, out = _run(box, capsys, "install", "s", "--source", "pinned")
+    assert rc == 0 and box.now() == (False, (box.c[0], "pinned"), (box.c[0], "pinned")), out
+
+
+@pytest.mark.parametrize("target", ["s", "br"])
+@pytest.mark.parametrize("lane, known, pin", [("dev", 0, 1), ("pinned", 1, 0)])
+def test_an_update_from_sources_does_not_take_back_a_part_put_on_manual_before_the_yes(
+        bin_box, capsys, monkeypatch, lane, known, pin, target):
+    box = bin_box
+    box.write_manifest(pin=box.c[known])
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    box.pins(br=pin)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: box.cli("update", "br", "--source", "manual", "--yes") == 0)
+    rc, out = _run(box, capsys, "update", target, "--source", lane)
+    assert rc != 0 and "after the plan you confirmed" in out and box.now()[2] == (box.c[pin], "manual"), out
+
+
+def test_an_install_that_leaves_the_bridge_where_it_is_does_not_ask_for_its_lane(bin_box, capsys, monkeypatch):
+    box = bin_box
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    shutil.rmtree(box.rt / REL)
+    box.pins(br=1)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: box.cli("update", "br", "--source", "manual", "--yes") or True)
+    rc, out = _run(box, capsys, "install", "s", "--source", "pinned")
+    assert rc == 0 and box.now() == (False, (box.c[0], "pinned"), (box.c[1], "manual")), out

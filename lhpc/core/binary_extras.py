@@ -61,7 +61,7 @@ class Parts:
     conflicts: tuple = ()
     inst: object = None     # the installer, with the addresses of that moment
     numbers: tuple = ()     # `version_pin.app_moves`: the downloaded parts whose number changes
-    pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual and of `numbers`
+    pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual or leave it, and of `numbers`
     pins_inst: str = ""     # the same by the installer's configuration, read first: the plan carries it, so a save in between is refused
 
 
@@ -82,8 +82,9 @@ def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
         return "manual" if pinned or (rec is not None and rec.selector == "manual") else "pinned"
     groups, conflicts = svc._plan_source_groups([(svc.stack(stack_id), c) for c in extras], lane_of, freeze=True)
     manual = [c for c in extras if lane == "manual" or lane_of("", c) == "manual"]
+    back = manual_pin.taken_back(svc, [c for c in extras if c not in manual])
     return Parts(lane, extras, tuple(groups or ()), tuple(conflicts or ()), inst, tuple(numbers), *(
-        manual_pin.confirmation(cfg, svc.stacks(), manual, version_pin.confirmed(svc, cfg, numbers)) for cfg in (svc.config(), inst.config)))
+        manual_pin.confirmation(cfg, svc.stacks(), manual, back + version_pin.confirmed(svc, cfg, numbers)) for cfg in (svc.config(), inst.config)))
 
 
 def command(stack_id: str, lane: str) -> str:

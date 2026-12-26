@@ -44,8 +44,9 @@ def pins(svc, config, items, sel: dict, numbers) -> str:
     (`manual_pin.confirmation`). The dry run takes `config` before it reads what it shows: a pin saved in between is then
     refused, never confirmed unseen."""
     parts = [c for _, c in items if sel[c.source.path] == "manual"]
+    back = manual_pin.taken_back(svc, [c for _, c in items if sel[c.source.path] != "manual"])
     return manual_pin.confirmation(config, svc.stacks(), [
-        *parts, *firmware_pin.with_node(svc, parts)], version_pin.confirmed(svc, config, numbers))
+        *parts, *firmware_pin.with_node(svc, parts)], back + version_pin.confirmed(svc, config, numbers))
 
 
 def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
@@ -58,6 +59,13 @@ def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
 
 def _manual_parts(svc, stack_id: str | None, source: str) -> list:
     return [c for st in svc.stacks() if source == "manual" and stack_id in (None, "", st.id) for c in st.components if c.source]
+
+
+def _install_moves(svc, config, stack_id: str | None, source: str, numbers) -> list:
+    """Beside the pins: the parts that leave the lane Manual, and `numbers`."""
+    switch = source != "manual" and stack_id and svc.on_binary_channel(stack_id)      # else a checkout that is there stays as it is
+    return version_pin.confirmed(svc, config, numbers) + manual_pin.taken_back(
+        svc, [c for c in svc.stack(stack_id).components if c.source] if switch else [])
 
 
 def _install_details(svc, stack_id: str | None, source: str) -> list:
@@ -74,7 +82,7 @@ def _install_details(svc, stack_id: str | None, source: str) -> list:
 def with_pins(svc, stack_id: str | None, source: str, numbers, plan: ActionResult) -> ActionResult:
     """The dry run `plan` of an install with the commits of the lane Manual and their hash."""
     config = svc.config()
-    pins = manual_pin.confirmation(config, svc.stacks(), _manual_parts(svc, stack_id, source), version_pin.confirmed(svc, config, numbers))
+    pins = manual_pin.confirmation(config, svc.stacks(), _manual_parts(svc, stack_id, source), _install_moves(svc, config, stack_id, source, numbers))
     return replace(plan, details=[*plan.details, *_install_details(svc, stack_id, source)], data={**plan.data, "pins": pins})
 
 
@@ -82,7 +90,7 @@ def install_refusal(svc, config, stack_id: str | None, source: str, numbers, ret
     """The refusal of an install that would bring other pins than the confirmed ones (None: not asked). `config`: the one
     the installer took before the commits were read; the one of now came after them."""
     parts = _manual_parts(svc, stack_id, source)
-    if expected is None or all(expected == manual_pin.confirmation(c, svc.stacks(), parts, version_pin.confirmed(svc, c, numbers))
+    if expected is None or all(expected == manual_pin.confirmation(c, svc.stacks(), parts, _install_moves(svc, c, stack_id, source, numbers))
                                for c in (config, svc.config())):
         return None
     return pins_refusal("install", stack_id or "", retry.removesuffix(" --yes"),
