@@ -708,6 +708,7 @@ def test_the_panel_names_a_network_with_the_access_points_address_range(pc, web,
     svc._net_view_invalidate()
     page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks?open=network").get_data(as_text=True))
     warned = page.by_id("network-same-range")
+    assert page.find("button", **{"aria-label": "Access point off"})
     assert (warned is not None) is bool(named)
     assert not named or (named in warned.text and "10.42.0.0/24" in warned.text)
     if not ap_on:
@@ -1036,7 +1037,7 @@ def test_a_network_that_is_not_described_is_not_said_to_stay_away(pc, web, csrf,
     page, _sent = _question(c, {"_csrf": csrf(c)}, "/network/ap")
     said, never = " ".join(page.text.split()), "does not join HomeWiFi by itself"
     assert "this cuts HomeWiFi" in said and never not in said and "joins HomeWiFi" not in said
-    assert ap_switch.on_warning(view) == "this cuts HomeWiFi, the only connection of this box"
+    assert view["cuts"] == {"network": "HomeWiFi", "joins": None}
     off = " ".join(svc.network_ap_off().details)
     assert never not in off and ("cannot say whether the box connects by itself" in off) is not home
 
@@ -1071,7 +1072,7 @@ def test_the_question_before_reboot_says_when_networkmanager_does_not_answer(pc,
     svc, nm, _ = pc
     nm.on, nm.cable, nm.mute = ("", "192.168.7.2/24", {mute}) if on == "a cable" else (on, "", {mute})
     if not nmcli:
-        monkeypatch.setattr(svc, "_nm_installed", lambda: False)
+        del svc._system.fs.files["/usr/bin/nmcli"]
     _fresh(svc)
     says = "cannot say whether the box connects by itself after a restart"
     red = [line for line in svc.power_action("reboot").details if "[warn]" in line]
@@ -1489,7 +1490,8 @@ def test_a_failed_start_takes_the_firewall_rules_it_saved_off_again(pc, monkeypa
             answer = nm._answer
             monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if args[1] in ("modify", "edit") else answer(args))
         switch = svc.network_ap_on if way == "the profile" else svc.network_ap_now
-        assert not switch(apply=True, allow_console=way == "the console's gate", **first).ok or (kept and way == "the profile")
+        res = switch(apply=True, allow_console=way == "the console's gate", **first)
+        assert res.ok is (kept and way == "the profile")                   # it runs already: there is nothing to store
     assert _rules(svc)[0] is kept and console_from() == ([] if kept else ["192.168.1.0/24"])
 
 
