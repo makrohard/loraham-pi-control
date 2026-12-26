@@ -480,15 +480,24 @@ def test_the_tick_opens_the_console_to_the_access_points_network(pc, monkeypatch
     assert _helper(svc)["console"] == "applied" and opened == [("10.42.0.0/24", "10.42.0.1", [])]
 
 
-def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, monkeypatch):
+@pytest.mark.parametrize("meanwhile", [False, True], ids=["nothing else", "a newer join ends meanwhile"])
+def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, monkeypatch, meanwhile):
     svc, nm, _ = pc
     _made(svc, nm)
-    out = json.loads(svc._net_outcome_path().read_text())
-    svc._net_outcome_path().write_text(json.dumps({**out, "console": "pending", "firewall_cmd": "sudo x"}))
+    path = svc._net_outcome_path()
+    out = json.loads(path.read_text())
+    newer = {**out, "ok": False, "error": "activation failed", "console": "off", "finished_uptime": out["finished_uptime"] + 30.0}
+    path.write_text(json.dumps({**out, "console": "pending", "firewall_cmd": "sudo x"}))
+
+    def apply(automatic=False, wait=True):
+        if meanwhile:
+            path.write_text(json.dumps(newer))
+        return types.SimpleNamespace(ok=True, data={}, summary="")
     monkeypatch.setattr(svc, "_fw_nginx_decision", lambda: None)
-    monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False, wait=True: types.SimpleNamespace(ok=True, data={}, summary=""))
+    monkeypatch.setattr(svc, "webserver_apply", apply)
     svc._network_watch_tick()
-    assert json.loads(svc._net_outcome_path().read_text())["console"] == "applied"
+    now = json.loads(path.read_text())
+    assert now == newer if meanwhile else now["console"] == "applied"
 
 
 def test_the_doctor_speaks_of_the_firewall_only_while_the_access_point_is_switched_on(pc, monkeypatch):
