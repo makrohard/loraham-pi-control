@@ -391,6 +391,21 @@ def test_a_page_that_is_made_local_meanwhile_is_not_named_as_opened(box, monkeyp
     assert "LHPC" in says and "Graywolf" not in says and _lets_in(box) == {"console": [HOME, CAMP]}
 
 
+@pytest.mark.parametrize("op", ["connect", "ap"])
+def test_a_page_that_is_opened_while_the_helper_works_is_not_opened_there_too(box, monkeypatch, op):
+    """The tick opens nothing else than what stood beside it; a join takes up to a minute."""
+    svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
+    svc._system.fs.files["/proc/uptime"] = "100.0 200.0\n"
+    monkeypatch.setattr("lhpc.core.lifecycle.Lifecycle._real_spawn", lambda *a, **kw: radios_fixture.NO_PID)
+    monkeypatch.setattr("lhpc.core.lifecycle.current_boot_id", lambda: "boot-1")
+    assert svc._net_hand_over({"op": op, "uuid": "u", "allow_console": True}, "") == ""
+    pages = json.loads(svc._net_pending_path().read_text())["pages"]
+    config.save_stackweb_config(box.paths, OTHER, port=8452, mode="lan", access_mode=LOGIN, allowed_cidrs=[HOME])
+    box.apply()
+    svc._net_open_console(out := {"cidr": CAMP, "address": CAMP_IP}, [], first=op == "ap", pages=pages)
+    assert out["console"] == "applied" and _lets_in(box) == {"console": [HOME, CAMP], PAGE: [HOME, CAMP], OTHER: [HOME]}
+
+
 def test_what_stays_closed_is_named_also_while_the_firewall_waits(box, monkeypatch):
     svc = _camped(_opened(box, pages={PAGE: (LOGIN, HOME)}), monkeypatch)
     _saved_while_the_yes_waits(box, monkeypatch, access_mode=NO_LOGIN)

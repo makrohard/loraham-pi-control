@@ -273,8 +273,7 @@ class NetworkOpsMixin:
             self._net_drop_secret(op_id)
             return None
         try:
-            now_up = float((self._system.fs.read_text("/proc/uptime", 128) or "")
-                           .split()[0])
+            now_up = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
         except (OSError, ValueError, IndexError):
             return ("a network operation is pending and its age cannot be determined — "
                     "refusing", "network-pending")
@@ -538,7 +537,9 @@ class NetworkOpsMixin:
         # of an escape and drops plain spaces at the ends: both go in as octal escapes. pwfile and allow_console come only from
         # the pending record: no secrets-adjacent path in a command line.
         pwfile = self._paths.under("state", f"network-psk-{op_id}")
-        rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else ""}
+        rec = {**rec, "boot_id": boot_id, "requested_uptime": up0, "op_id": op_id, "pwfile": str(pwfile) if psk else "",
+               # the tick opens nothing that is added after it
+               "pages": [key for key, *_ in open_network.counted(self, rec["op"] != "connect")] if rec["allow_console"] else None}
         what = "the Wi-Fi password could not be written"
         try:
             if psk:
@@ -597,8 +598,7 @@ class NetworkOpsMixin:
         from .lifecycle import current_boot_id
         cur_boot = current_boot_id()
         try:
-            now_up = float((self._system.fs.read_text("/proc/uptime", 128) or "")
-                           .split()[0])
+            now_up = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
         except (OSError, ValueError, IndexError):
             return 1
         up0 = rec.get("requested_uptime")
@@ -610,11 +610,11 @@ class NetworkOpsMixin:
         # one this service writes (it gets unlinked). No `without_login` (an older record) = none.
         op, own = rec.get("op"), rec.get("ssid") == self.HOTSPOT_PROFILE
         allow_console, without_login = rec.get("allow_console"), rec.get("without_login", [])
-        pwfile = rec.get("pwfile", "")
+        pwfile, pages = rec.get("pwfile", ""), rec.get("pages")
         canonical_pw = str(self._paths.under("state", f"network-psk-{op_id}"))
         if (op not in ("connect", "ap", "console", "look", "off", "remove") or not isinstance(allow_console, bool)
                 or not isinstance(without_login, list) or not all(isinstance(x, str) for x in without_login)
-                or (without_login and not allow_console)
+                or (without_login and not allow_console) or not isinstance(pages, list | None)
                 or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
                 or (op in ("look", "off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
                 or (op == "console" and (pwfile or not allow_console))
@@ -639,11 +639,11 @@ class NetworkOpsMixin:
                                       made=own and rec.get("made") is True, was=card if own else "",
                                       armed=rec.get("armed") is True, own=own)
                 if rc == 0 and allow_console:
-                    self._net_open_console(outcome, without_login, first=True)
+                    self._net_open_console(outcome, without_login, first=True, pages=pages)
                 return rc
             if op == "console":                    # to an access point that was switched on without a start
                 outcome.update(ok=True, address=ap_network.set_address(self), cidr=ap_network.effective(self))
-                self._net_open_console(outcome, without_login, first=True)
+                self._net_open_console(outcome, without_login, first=True, pages=pages)
                 return 0
             if op == "look":
                 return ap_fallback.finish_look(self, outcome)
@@ -703,7 +703,7 @@ class NetworkOpsMixin:
                 pass
             outcome.update(open_network.open_there(self, cidr))
             if allow_console:
-                self._net_open_console(outcome, without_login)
+                self._net_open_console(outcome, without_login, pages=pages)
             return 0
         except Exception as exc:  # a detached helper must never die silently
             outcome["error"] = f"finalize failed: {exc}"
@@ -721,13 +721,13 @@ class NetworkOpsMixin:
             self._safe_unlink(marker)         # completion cleanup — TTL is for crashes
             _lockstack.close()
 
-    def _net_open_console(self, outcome: dict, without_login: list, first: bool = False) -> None:
-        """Open LHPC to the network `outcome` names, and say there what came of it. `first`: see `open_network.counted`."""
+    def _net_open_console(self, outcome: dict, without_login: list, first: bool = False, pages=None) -> None:
+        """Open LHPC to the network `outcome` names, and say there what came of it. `first`: see `open_network.counted`, `pages`: `let_in`."""
         host, cidr = socket.gethostname(), outcome["cidr"]
         shut = open_network.closed(open_network.counted(self, first), cidr)
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
-                                                               extra_dns=names, without_login=without_login, first=first)
+                                                               extra_dns=names, without_login=without_login, first=first, pages=pages)
         outcome.update(open_network.came_of(self, shut, cidr, without_login, first))
         outcome["console"] = state               # applied | pending | refused | error
         outcome["console_detail"] = msg
@@ -821,10 +821,10 @@ class NetworkOpsMixin:
         return cert_note
 
     def _network_extend_console(self, cidr: str, ip: str = "", extra_dns=(), without_login=(),
-                                first: bool = False) -> tuple[str, str, str]:
+                                first: bool = False, pages=None) -> tuple[str, str, str]:
         """Let the network `cidr` in (`open_network.let_in`), then apply: (applied | pending | refused | error, the firewall's
         command for "pending", message). The Apply runs outside every lock and fails closed at the firewall gate."""
-        why, note = open_network.let_in(self, cidr, ip, extra_dns, without_login, first)
+        why, note = open_network.let_in(self, cidr, ip, extra_dns, without_login, first, pages)
         if why:
             return why, "", note
         res, note = self.webserver_apply(), f"; {note}" if note else ""

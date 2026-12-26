@@ -125,14 +125,14 @@ def why_not(svc, first: bool = False) -> str:
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
 
 
-def _plan(svc, cidr: str, approved, first: bool) -> tuple[str, list | None, dict]:
+def _plan(svc, cidr: str, approved, first: bool, only=None) -> tuple[str, list | None, dict]:
     """(why nothing opens, the console's new list or None when it stays, {page: its new list}). `approved`: the ids without
     a login that were named and answered with yes. Another console without a login refuses all, and another such page stays
     closed."""
     if why := why_not(svc, first):
         return why, None, {}
     console, pages = None, {}
-    for key, name, s in closed(counted(svc, first), cidr):
+    for key, name, s in closed([r for r in counted(svc, first) if only is None or r[0] in only], cidr):
         if not key:
             console, missing = svc._net_exposure(s, cidr, CONSOLE_ID in approved)
             if missing:
@@ -155,14 +155,15 @@ def refusal(svc, cidr: str, approved, first: bool) -> str:
     return _plan(svc, cidr, approved, first)[0] or unnamed(svc, approved, first)
 
 
-def let_in(svc, cidr: str, ip: str, names, approved, first: bool) -> tuple[str, str]:
+def let_in(svc, cidr: str, ip: str, names, approved, first: bool, only=None) -> tuple[str, str]:
     """Save the network `cidr` for all that `_plan` opens, and the box's address and names there for the certificate, in one
     step under the config lock (`hold_lock=False`: a save that takes it again would block itself); then the certificate.
-    ("", its note), or ("refused" | "error", why) with nothing saved by a refusal. The Apply is the caller's."""
+    `only`: the keys that `counted` had at the yes (None: all of now). ("", its note), or ("refused" | "error", why) with
+    nothing saved by a refusal. The Apply is the caller's."""
     try:
         with _config.config_lock(svc._paths):
             svc._invalidate_config()                                    # fresh from disk under the lock
-            why, console, pages = _plan(svc, cidr, approved, first)
+            why, console, pages = _plan(svc, cidr, approved, first, only)
             if why:
                 return "refused", why
             cfg = svc.config().webserver
