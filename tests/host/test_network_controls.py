@@ -14,14 +14,16 @@ import radios_fixture
 
 import htmlq
 import nginx_fixture
+import settings_fixture
 from lhpc.core import ap_network
 from lhpc.core import config
 from lhpc.core import deps as deps_mod
 from lhpc.core import firewall_auto
 from lhpc.core import lifecycle as lcmod
+from lhpc.core import pki
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
 NM = "/usr/bin/nmcli"
 AP_ROW = "AP-UUID-1:lhpc-ap:802-11-wireless:yes:0\n"
@@ -1482,6 +1484,47 @@ def test_nm_split_handles_escaped_colons():
         ["UUID-1", "Cafe: Lounge", "802-11-wireless", "yes", "10"]
     assert s("plain:no-escape") == ["plain", "no-escape"]
     assert s("tail\\\\:x") == ["tail\\", "x"]
+
+
+@pytest.mark.parametrize("mode, scheme, bad, answer", [
+    ("no-auth", "http", 1, "error"), ("no-auth", "http", 2, "refused"),
+    ("local-open-remote-auth", "https", 1, "error"), ("local-open-remote-auth", "https", 2, "applied"),
+    ("local-open-remote-auth", "https", 3, "error"), ("local-open-remote-auth", "https", 4, "applied")])
+def test_a_read_that_fails_once_never_gives_a_join_the_defaults(tmp_path, monkeypatch, mode, scheme, bad, answer):
+    """The detached half of a join: a console without a login stays closed to the new network, and no name or network goes."""
+    svc = _svc(tmp_path)
+    assert svc.webserver_init().ok
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, access_mode=mode, scheme=scheme,
+                                 allowed_cidrs=["198.51.100.0/24"], dns_sans=["box.lan"], ip_sans=["198.51.100.7"])
+    svc._invalidate_config()
+    before, issued = config.load_config(svc._paths).webserver, []
+    monkeypatch.setattr(pki, "issue_server_cert", lambda paths, dns_sans, **kw: issued.append(list(dns_sans)))
+    monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: ActionResult(True, "applied"))
+    reads = settings_fixture.fail_once(monkeypatch, bad)
+    assert svc._network_extend_console("192.168.178.0/24", ip="192.168.178.42", extra_dns=["h.local"])[0] == answer
+    assert len(reads) >= bad
+    monkeypatch.undo()
+    after = config.load_config(svc._paths).webserver
+    if answer != "applied":
+        assert after == before and not issued
+    else:
+        assert set(before.allowed_cidrs) < set(after.allowed_cidrs) and set(before.dns_sans) < set(after.dns_sans)
+        assert (not issued) is (bad == 4) and all("box.lan" in names for names in issued)     # the 4th: what it certifies
+
+
+def test_a_join_that_keeps_the_console_is_refused_while_the_settings_do_not_read(tmp_path, monkeypatch):
+    # the defaults expose nothing, so the firewall check let the join through; the console was not opened after it
+    svc = _svc(tmp_path)
+    calls = _fake_nmcli(svc, _std_replies())
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.42.0.0/24"])
+    settings_fixture.spoil(tmp_path)
+    svc._invalidate_config()
+    res = svc.network_connect(ssid="HomeNet2", psk="x", allow_console=True, apply=True)
+    assert not res.ok and any(settings_fixture.LINE in line for line in res.details), (res.summary, res.details)
+    assert not svc._net_pending_path().exists() and not any("add" in c for c in calls)     # the access point stays
+    svc.network_connect(ssid="HomeNet2", psk="x", allow_console=False, apply=True)
+    assert any("add" in c for c in calls)                                                # with SSH only the join goes on
 
 
 def test_connect_refuses_while_old_firewall_rules_loaded(tmp_path, monkeypatch):

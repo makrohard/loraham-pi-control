@@ -661,11 +661,16 @@ def test_an_apply_that_cuts_nothing_off_still_redirects_with_its_result(moving, 
     assert result in moving.client.get("/stacks").get_data(as_text=True)
 
 
-def test_restart_claim_consumes_request_once_and_refuses_stray(tmp_path):
+@pytest.mark.parametrize("settings", ["", "[operator\n"], ids=["read", "do not read"])
+def test_restart_claim_consumes_request_once_and_refuses_stray(tmp_path, settings):
     # Startup-recovery + claim discipline: a (possibly stale) request is consumed exactly once —
     # the declarative restart then proceeds; a second start with no request is a clean stray no-op.
+    # Also while the settings do not read: a request that stays starts the unit again and again.
     from lhpc.core import updater_units as U
     svc = _svc(tmp_path)
+    local = tmp_path / "config" / "local.toml"
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text(settings)
     paths = svc._paths
     req = paths.under(*U.NGINX_RESTART_REQUEST_REL)
     req.parent.mkdir(parents=True, exist_ok=True)

@@ -13,11 +13,14 @@ import types
 import pytest
 from seams import entry_args, exe
 
+import settings_fixture
+
 from lhpc.adapters.web.app import create_app
-from lhpc.core import reslock, status as statusmod
+from lhpc.core import config, reslock, status as statusmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult as CR, FakeSystem
 from lhpc.core.services import ControllerService
+from lhpc.core.snapshot_memo import GOES_ON_UNREAD, invalidates_snapshot
 
 
 def _svc(tmp_path):
@@ -295,6 +298,128 @@ def test_every_public_service_entry_is_classified():
     assert not marked & neutral, f"decorated AND listed neutral: {sorted(marked & neutral)}"
     assert not neutral - universe, f"listed neutral but no longer public: {sorted(neutral - universe)}"
     assert all(isinstance(r, str) and r.strip() for r in SNAPSHOT_NEUTRAL.values())
+
+
+_MARKED = sorted(n for n in dir(ControllerService)
+                 if getattr(inspect.getattr_static(ControllerService, n), "invalidates_snapshot", False) is True)
+
+
+def _spoiled(tmp_path):
+    """A box whose saved settings close every port and no longer read, and what brings them back."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text('[firewall]\nopen_ports = "[]"\n')
+    return _svc(tmp_path), settings_fixture.spoil(tmp_path)
+
+
+def test_only_marked_entries_are_listed_as_going_on():
+    from lhpc.core import kill
+    assert kill.kill.invalidates_snapshot                                # the one marked entry that is no method
+    # Named a second time on purpose: the test below leaves out each listed name, so one more is a decision made here too.
+    assert set(GOES_ON_UNREAD) == set("""
+        auto_install_abort auto_install_ack binary_recover boot_restore_run cap_controller_logs
+        cap_start_logs clock_sync clock_use controller_uninstall_guard_claim
+        controller_uninstall_guard_release controller_uninstall_prep crl_refresh_if_expired dismiss_dep_note
+        dismiss_interactive dismiss_welcome_note firewall_auto_pass firewall_post_update_reconcile
+        firewall_render firewall_scripts firewall_update_after_advance hmac_apply_abort kill network_ap_now
+        network_connect network_finalize network_forget network_prefer network_retry_now network_scan
+        network_set_ap_cidr pki_clock_normalise power_action rflog_clear rflog_clear_all
+        rflog_roll_native_all run_action secrets_backup secrets_restore self_update_apply
+        self_update_apply_operator self_update_check self_update_recover_request
+        self_update_repair_and_trigger self_update_repair_integration self_update_request_repair
+        self_update_run_service self_update_start_repair self_update_trigger stop task_dismiss task_recover
+        webserver_apply_complete_pending webserver_cert_discard_export webserver_cert_revoke
+        webserver_run_restart_service
+        """.split()) <= {*_MARKED, "kill"}
+
+
+@pytest.mark.parametrize("name", [n for n in _MARKED if n not in GOES_ON_UNREAD])
+def test_an_entry_that_acts_is_refused_while_the_settings_do_not_read(tmp_path, monkeypatch, name):
+    """Before its first step: nothing is written and no command runs, whether or not the entry reads the settings."""
+    svc, _repair = _spoiled(tmp_path)
+    ran = []
+    monkeypatch.setattr(type(svc._system.runner), "run", lambda self, *a, **k: ran.append(a))
+    entry = getattr(svc, name)
+    needed = [p.name for p in inspect.signature(entry).parameters.values()
+              if p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    with pytest.raises(config.ConfigError, match=settings_fixture.LINE):
+        entry(**dict.fromkeys(needed, "meshtastic"))
+    assert not ran and {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("entry", [lambda svc: svc.stop("meshtastic", apply=True), lambda svc: svc.self_update_apply()],
+                         ids=["stop", "own update"])
+def test_an_entry_on_the_list_answers_as_with_settings_that_read(tmp_path, entry):
+    svc, repair = _spoiled(tmp_path)
+    unread = entry(svc)
+    repair()
+    read = entry(svc)
+    assert (unread.ok, unread.data) == (read.ok, read.data)
+
+
+@pytest.mark.parametrize("bad", [1, 2, 3])
+def test_a_read_that_fails_once_never_saves_the_defaults(tmp_path, monkeypatch, bad):
+    """The first, second or third read of one save fails, the others do not: SSH stays closed."""
+    svc, repair = _spoiled(tmp_path)
+    repair()
+    reads = settings_fixture.fail_once(monkeypatch, bad)
+    try:
+        svc.firewall_configure(mode="compatibility")
+    except config.ConfigError:
+        pass
+    monkeypatch.undo()
+    assert len(reads) >= bad and config.load_config(svc._paths).firewall.open_ports == ()
+
+
+def test_a_file_that_goes_bad_behind_a_read_is_noticed(tmp_path):
+    """No file, then a link that leads nowhere; a file, then another one with the same time in its place."""
+    local = tmp_path / "config" / "local.toml"
+    local.parent.mkdir()
+    svc = _svc(tmp_path)
+    assert not svc.config().unreadable
+    local.symlink_to("nowhere")
+    assert svc.config().unreadable
+    local.unlink()
+    local.write_text("")
+    assert not svc.config().unreadable
+    then, other = local.stat(), local.with_name("other.toml")
+    other.write_text("[operator")
+    os.utime(other, ns=(then.st_atime_ns, then.st_mtime_ns))
+    other.replace(local)
+    assert svc.config().unreadable
+
+
+def test_a_look_that_fails_twice_the_same_way_reads_again(tmp_path, monkeypatch):
+    svc = _svc(tmp_path)
+    (tmp_path / "config" / "local.toml").write_text("")
+
+    def lstat(*a, **k):
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(config.os, "lstat", lstat)
+    assert not svc.config().unreadable                                   # the read itself works
+    settings_fixture.spoil(tmp_path)
+    assert svc.config().unreadable
+
+
+def test_a_file_that_cannot_be_looked_for_is_not_an_absent_one(tmp_path):
+    svc = _svc(tmp_path)
+    assert not svc.config().unreadable                                   # no file: the defaults apply
+    (tmp_path / "config").rename(tmp_path / "elsewhere")
+    (tmp_path / "config").write_text("")                                 # no folder: the look fails with another error
+    assert svc.config().unreadable
+
+
+def test_a_stop_inside_an_entry_leaves_the_entry_strict(tmp_path):
+    svc, repair = _spoiled(tmp_path)
+    repair()
+
+    def update(self):
+        self.stop("meshtastic")
+        settings_fixture.spoil(tmp_path)
+        return self.config()
+    with pytest.raises(config.ConfigError):
+        invalidates_snapshot(update)(svc)
+    assert svc.config().unreadable                                       # outside it the defaults are shown again
 
 
 def test_set_hardware_setup_drops_the_memo(tmp_path):

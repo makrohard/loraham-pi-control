@@ -18,20 +18,64 @@ invalidate too — harmless by the same argument.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 
 from . import source_cache
 
+# The mutating entries that go on while config/local.toml cannot be read, by reason. Any other one is refused then: it
+# could act on the defaults as if they had been saved.
+_GOES_ON = {
+    "it only stops, ends or closes": ("stop", "kill", "auto_install_abort", "hmac_apply_abort", "power_action"),
+    "it takes back an install that broke off": ("binary_recover",),
+    "it hands on to an entry that is judged by itself": ("run_action",),
+    "no setting is read": (
+        "auto_install_ack", "task_dismiss", "task_recover", "dismiss_welcome_note", "dismiss_dep_note",
+        "dismiss_interactive", "cap_start_logs", "cap_controller_logs", "rflog_roll_native_all", "rflog_clear",
+        "rflog_clear_all", "clock_sync", "clock_use", "webserver_cert_revoke", "webserver_cert_discard_export",
+        "webserver_run_restart_service", "crl_refresh_if_expired", "secrets_backup", "secrets_restore"),
+    "it judges the settings itself, and keeps what is in force": (
+        "firewall_auto_pass", "firewall_render", "firewall_scripts", "firewall_update_after_advance",
+        "firewall_post_update_reconcile", "boot_restore_run", "pki_clock_normalise",
+        "webserver_apply_complete_pending"),
+    "the way to the box, and to a repair, stays": (
+        "network_scan", "network_connect", "network_finalize", "network_retry_now", "network_forget", "network_prefer",
+        "network_ap_now", "network_set_ap_cidr"),
+    "a newer LHPC may be the repair": (
+        "self_update_check", "self_update_apply", "self_update_apply_operator", "self_update_trigger",
+        "self_update_run_service", "self_update_recover_request", "self_update_start_repair",
+        "self_update_request_repair", "self_update_repair_integration", "self_update_repair_and_trigger"),
+    "LHPC goes": ("controller_uninstall_prep", "controller_uninstall_guard_claim", "controller_uninstall_guard_release"),
+}
+GOES_ON_UNREAD = {name: why for why, names in _GOES_ON.items() for name in names}
+
+
+@contextlib.contextmanager
+def _settings_strict(svc, strict: bool):
+    """With `strict`, `svc.config()` in this thread raises a ConfigError while the settings cannot be read, from here to the
+    end of the block; without it, it gives their defaults, also inside a strict block."""
+    state = svc._snapshot_state
+    before, state.strict = getattr(state, "strict", False), strict
+    try:
+        if strict:
+            svc.config()
+        yield
+    finally:
+        state.strict = before
+
 
 def invalidates_snapshot(fn):
     """Decorate a public mutating service entry: drop the memoized snapshot, and the process's cached
-    source probes (a mutation may change a checkout), on entry and exit."""
+    source probes (a mutation may change a checkout), on entry and exit. While the saved settings cannot be read it is
+    refused before its first step, with a ConfigError, unless `GOES_ON_UNREAD` names it."""
+    strict = fn.__name__ not in GOES_ON_UNREAD
     @functools.wraps(fn)
     def _wrap(self, *args, **kwargs):
         self.invalidate_snapshot()
         source_cache.SHARED.clear()
         try:
-            return fn(self, *args, **kwargs)
+            with _settings_strict(self, strict):
+                return fn(self, *args, **kwargs)
         finally:
             self.invalidate_snapshot()
             source_cache.SHARED.clear()

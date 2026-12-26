@@ -61,7 +61,7 @@ def _seed(tmp_path, rels):
         if rel in LINKS:
             p.symlink_to(tmp_path / "src" / "LoRaHAM_Voice" / p.name)
         else:
-            p.write_text("x")
+            p.write_text("# x\n" if rel == "config/local.toml" else "x")          # settings that read
 
 
 @pytest.mark.parametrize("sid", sorted(OWNED))

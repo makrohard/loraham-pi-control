@@ -501,7 +501,7 @@ class NetworkOpsMixin:
         if allow_console:
             try:
                 allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
-                    self._prospective_nginx_ports())
+                    self._prospective_nginx_ports(self.config().strict()))
             except Exception as exc:
                 # An unverifiable firewall fails CLOSED — dropping the AP on an
                 # unknown ruleset is exactly the lockout this gate exists to prevent.
@@ -778,7 +778,7 @@ class NetworkOpsMixin:
         from .config import WebserverConfig
         try:
             with _config.config_lock(self._paths):
-                full = _config.load_config(self._paths)
+                full = _config.load_config(self._paths).strict()
                 cfg = full.webserver
                 # A console open to every network on every address already stays as it is: only its pages are to do.
                 everywhere = cfg.remote_exposed and cfg.bind == "0.0.0.0" and _ws.cidr_set_is_public(cfg.allowed_cidrs)
@@ -834,7 +834,7 @@ class NetworkOpsMixin:
                 # certificate -> nothing issued; a new name -> an automatic keep-key reissue
                 # (no prompt in a detached helper) that names old and new.
                 self._invalidate_config()            # FRESH from disk under the lock, not the memo
-                fresh = self.config().webserver
+                fresh = self.config().strict().webserver
                 dns, ips = self._exposure_target(fresh, ip)
                 state, rep, why = self._replacement_for(ip, dns, ips, any_name=True)
                 if state == "unreadable":

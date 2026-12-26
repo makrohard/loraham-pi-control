@@ -224,6 +224,8 @@ def apply_now(svc) -> ActionResult:
 
 
 def refusal_note(svc, st) -> str:
-    """The sentence a refused start or webserver apply adds when LHPC asked and was refused."""
+    """The sentence a refused start or webserver apply adds: why there are no rules to apply, or why the helper refused."""
+    if error := st.get("settings_error"):
+        return f" LHPC cannot build the rules from the saved settings: {error}."
     why = "" if st.get("config_ok") and st.get("live_ok") else refusal(svc, st)
     return f" LHPC did not apply it itself: {why}." if why else ""

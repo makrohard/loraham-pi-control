@@ -6,7 +6,7 @@
         {% for w in sw.warnings %}<p class="depnote {{ depnote_classes(w.level) }}">{{ w.text }}</p>{% endfor %}
         <p class="summary">Reverse-proxies <code>{{ sw.upstream_scheme }}://{{ sw.upstream_address }}</code>
           through nginx, reusing the console's client certificate.
-          {% if sw.cfg.enabled or sw.pending_disable %}
+          {% if sw.cfg.enabled or sw.live %}
             {% if sw.pending_disable %}<strong>Disabled in the saved settings — still served until Apply.</strong>{% endif %}
             {% if sw.listen_scope == 'exposed' %}
               <strong>Currently listening on port {{ live_port }} on all interfaces</strong> — reachable from the LAN now.

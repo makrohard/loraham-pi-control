@@ -1024,8 +1024,7 @@ def test_stack_info_carries_the_same_exposure_warnings_as_the_console(tmp_path):
     assert v["warnings"] == _ws.exposure_warnings(
         remote=False, access_mode="local-open-remote-auth", allowed_cidrs=(),
         bind="127.0.0.1", port=8444, live_scope=v["listen_scope"])
-    assert any("Remote exposure is disabled — listening on loopback only" in w["text"]
-               for w in v["warnings"])
+    assert [(w["level"], "nothing listens" in w["text"], "8444" in w["text"]) for w in v["warnings"]] == [("info", True, True)]
 
 
 def _app(web, tmp_path, listeners=()):

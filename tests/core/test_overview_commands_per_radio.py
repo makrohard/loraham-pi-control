@@ -132,4 +132,4 @@ def test_the_dashboard_renders_while_a_stack_settings_file_does_not_read(tmp_pat
     c = web(service_factory=lambda: svc)
     assert _r2_boxes(c) == control
     r = c.get("/stacks/meshtastic/body?radio=r2")                             # that instance's own settings: repair
-    assert r.status_code == 409 and "Repair or remove it" in r.get_data(as_text=True)
+    assert r.status_code == 409 and "Repair it" in r.get_data(as_text=True)

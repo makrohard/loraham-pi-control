@@ -6,8 +6,9 @@ import tomllib
 
 import pytest
 
+import settings_fixture
 from lhpc.adapters.cli import main as cli
-from lhpc.core import manual_pin, version_pin, web_client
+from lhpc.core import config, manual_pin, version_pin, web_client
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -235,6 +236,15 @@ def test_a_release_that_is_gone_since_the_save_changes_nothing(box):
     res = _on_manual(box.svc, "sideband")
     assert not res.ok and "has no version 2.2.9" in res.summary
     assert version_pin.in_effect(box.svc._paths)["sideband"]["version"] == "2.3.1"
+
+
+@pytest.mark.parametrize("stack, part, number", RIGHT)
+def test_the_number_in_effect_stays_while_the_settings_do_not_read(box, stack, part, number):
+    assert box.save(stack, **{part: number}).ok and _on_manual(box.svc, part).ok
+    settings_fixture.spoil(box.svc._paths.runtime_root)
+    with pytest.raises(config.ConfigError, match="local.toml"):
+        box.svc.update(part, apply=True, source="manual")
+    assert version_pin.in_effect(box.svc._paths)[part]["version"] == number
 
 
 def test_a_part_that_leaves_the_lane_leaves_the_others_on_it(box):

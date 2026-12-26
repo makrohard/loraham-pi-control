@@ -17,6 +17,7 @@ import types
 
 import pytest
 
+import settings_fixture
 from htmlq import parse
 from firewall_fixture import (
     _REAL_OWNER, R1, R2, R3, Lab, _boot, _gate, _HostFs, _kiss, _nginx_stubs, _Nft, _remote_console, nft_table,
@@ -1518,6 +1519,41 @@ def test_only_a_real_false_switches_off(quiet, text, enabled, said):
     (quiet.root / "config" / "local.toml").write_text("[firewall]\n" + text)
     cfg = quiet.svc().config()
     assert cfg.firewall.enabled is enabled and sum("enabled" in d for d in cfg.diagnostics) == said
+
+
+@pytest.mark.parametrize("how", ["syntax", "symlink", "table"])
+@pytest.mark.parametrize("on", [True, False], ids=["limited", "closed"])
+def test_the_rules_stay_while_the_settings_do_not_read(box, how, on):
+    box.save(open_ports=[{**_ssh("192.168.178.7")[0], "on": on}])
+    box.go()
+    assert _applied(box)
+    before, script, asked = box.snapshot(), _script(box), len(box.asked)
+    repair = settings_fixture.spoil(box.root, how)
+    box.go(background=True)
+    box.go()
+    assert len(box.asked) == asked and box.snapshot() == before and _script(box) == script
+    st = box.status()
+    assert st["candidate"] is None and settings_fixture.LINE in st["settings_error"]
+    said, command = auto.advice(box.svc(), st)
+    assert st["settings_error"] in said and command == ""
+    let_go, why, _commands = _gate(box.svc(), "meshtastic", "r2", render=True)      # what it may open is unknown
+    assert not let_go and st["settings_error"] in why and _script(box) == script
+    repair()
+    box.go(background=True)
+    assert _applied(box) and len(box.asked) == asked and box.snapshot() == before
+
+
+def test_no_firewall_setting_is_saved_over_settings_that_do_not_read(box, capsys, monkeypatch):
+    assert box.svc().firewall_render().ok
+    script = _script(box)
+    settings_fixture.spoil(box.root)
+    local = (box.root / "config" / "local.toml").read_bytes()
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: box.svc())
+    for command in (["--mode", "compatibility"], ["off"], ["--script"]):
+        assert cli.main(["firewall", *command]) == 1
+        out = capsys.readouterr()
+        assert settings_fixture.LINE in out.err and "(at line " in out.err and "candidate" not in out.out
+    assert box.asked == [] and _script(box) == script and (box.root / "config" / "local.toml").read_bytes() == local
 
 
 def test_the_access_points_rules_count_as_live_after_an_automatic_apply(box):

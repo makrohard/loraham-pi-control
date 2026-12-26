@@ -44,6 +44,19 @@ def run_fix(cmd: str) -> Fix:
     return Fix("run", cmd, action=(m[1], m[2])) if m else Fix("copy", cmd)
 
 
+def settings_findings(config) -> list[Finding]:
+    """The settings file while it cannot be read, and the operator's callsign, which is not called missing then."""
+    op, why = config.operator, config.unreadable
+    found = [Finding("system", "settings", "warn", f"settings: cannot be read ({why}); until that file is repaired, LHPC "
+                     "starts, saves and installs nothing; stop, backup, restore, Wi-Fi and its own update go on")] if why else []
+    if op.configured:
+        found.append(Finding("system", "operator", "ok", f"operator: {op.callsign}"))
+    elif not why:
+        found.append(Finding("system", "operator", "warn", "operator: not configured (set in runtime config/local.toml)",
+                             fixes=(Fix("link", "operator"),)))
+    return found
+
+
 def render(findings, install_cmds) -> list[str]:
     """The CLI lines: each finding's prefix + text and its continuation lines (an empty line before a block),
     then the install block last."""

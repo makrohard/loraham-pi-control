@@ -10,12 +10,13 @@ from __future__ import annotations
 import datetime as _dt
 import ipaddress
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import commands, exposure_hints, pki
 from .config import WebserverConfig
-from .paths import Paths
+from .paths import PathContainmentError, Paths
 
 # Fixed runtime-owned locations (never user-controlled).
 WAITRESS_SOCK = ("state", "run", "lhpc-web.sock")
@@ -443,13 +444,16 @@ def forget_pages(paths: Paths, rid: str, moved: dict) -> None:
 
 
 def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: str, port: int,
-                      live_scope, posture: dict | None = None, name: str = "") -> list:
+                      live_scope, posture: dict | None = None, name: str = "", known: bool = True) -> list:
     """The remote-access warnings of one listener, worded the same for the console and a stack proxy. `remote`: what is
     wanted. `live_scope`: what listens ("exposed", "loopback", "absent", None = not known). `posture`, `name`: the
     listener's; a live exposed one is warned about in the colour and the words of Home's Webserver box. A saved setting
-    that this does not cover keeps its own warning. A caller may add its own."""
+    that this does not cover keeps its own warning. A caller may add its own. Without `known` the saved settings could not be
+    read: only what the listener itself shows is said."""
     seen = posture if posture and live_scope == "exposed" else {}
     w = exposure_hints.warnings(seen, name) if seen else []
+    if not known:
+        return w
     judged = bool(w)
     if remote and access_mode == "no-auth" and seen.get("auth") != "no-auth":
         w.append({"level": "danger", "text": "Remote access is enabled without client authentication."})
@@ -471,6 +475,8 @@ def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: st
     elif live_scope is None:
         w.append({"level": "warn", "text": f"Remote exposure is disabled, but whether port {port} is still exposed "
                                            "can't be read right now."})
+    elif live_scope == "absent":
+        w.append({"level": "info", "text": f"Remote exposure is disabled — nothing listens on port {port}."})
     else:
         w.append({"level": "info", "text": "Remote exposure is disabled — listening on loopback only."})
     return w
@@ -595,6 +601,18 @@ def listener_addresses(system, port: int) -> list:
         if ip not in out:
             out.append(ip)
     return out
+
+
+def serves_beyond_box(paths: Paths) -> bool:
+    """Whether the nginx config on the disk listens on an address others reach; also when it cannot be read."""
+    from . import runtime_fs
+    try:
+        text = runtime_fs.read_text_regular(paths, paths.under(*NGINX_CONF))
+    except (OSError, PathContainmentError):
+        return True
+    listens = re.findall(r"^\s*listen\s+(\S+)", text, re.MULTILINE)
+    # A server without a `listen` is one that nginx opens to every address.
+    return not listens or any(not at.startswith("127.0.0.1:") for at in listens)
 
 
 def _ssl_suffix(scheme: str) -> str:
@@ -1168,14 +1186,16 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
                  served_via_nginx: bool | None = None,
                  firewall_contained: bool | None = None,
                  applied_console: dict | None = None, live_port: int | None = None,
-                 unread: bool = False) -> dict:
+                 unread: bool = False, unreadable: str = "", known: bool = True) -> dict:
     """What the Monitor shows: the saved settings, the stored evidence and the PKI state. It makes no network or
     subprocess probe, and the saved settings never count as proof that something is active.
 
     `live_listener_scope`: what the caller read from /proc just now ("exposed", "loopback", "absent"); None takes the
     scope of the last `verify()`. A string and not a bool: "absent" is not "still loopback-only".
     `applied_console`: the console's entry of `applied_snapshot_of`. `live_port`: the port a listener was found on,
-    after a saved port move the old one. `unread`: the listeners could not be read, so "absent" is not proven."""
+    after a saved port move the old one. `unread`: the listeners could not be read, so "absent" is not proven.
+    `unreadable`: why the saved settings, or a table of them, could not be read. `known`: the console's own could be, so
+    `cfg` is what was saved; else it holds the defaults, and `pending` is None."""
     ev = read_evidence(paths)
     effective = ev.get("effective", {}) if isinstance(ev.get("effective"), dict) else {}
     scope = live_listener_scope if live_listener_scope is not None else effective.get("listener_scope")
@@ -1197,7 +1217,11 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
     warnings = exposure_warnings(remote=cfg.remote_exposed, access_mode=cfg.access_mode,
                                  allowed_cidrs=cfg.allowed_cidrs, bind=bind, port=port,
                                  live_scope=None if unread else scope, posture=security,
-                                 name=exposure_hints.page_name({"kind": "console"}))
+                                 name=exposure_hints.page_name({"kind": "console"}), known=known)
+    if unreadable:
+        warnings.insert(0, {"level": "warn", "text": f"The settings cannot be read ({unreadable}). "
+                            + ("" if known else "The values shown are the defaults, not yours. ")
+                            + "nginx keeps the settings of its last Apply."})
     # nginx present or absent as the last verify found it, not checked here.
     checks = ev.get("checks", {})
     _st = {"ok": "present", "failed": "absent"}
@@ -1234,7 +1258,7 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
         # After a saved port move this is the old port until Apply; the settings form takes `desired.port`.
         "live_port": port,
         "pending": bool(scope is not None
-                        and (scope == "absent" or cfg.remote_exposed != (scope == "exposed"))),
+                        and (scope == "absent" or cfg.remote_exposed != (scope == "exposed"))) if known else None,
         "checks": checks,
         "system_deps": system_deps,
         "pki": pki.pki_status(paths),

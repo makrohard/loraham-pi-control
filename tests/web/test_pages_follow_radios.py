@@ -11,6 +11,7 @@ import pytest
 
 import nginx_fixture
 import radios_fixture
+import settings_fixture
 from lhpc.core import proxy_rerender, radio_start, radios, webserver
 from lhpc.core.probes.backends import CommandResult
 from lhpc.core.services import ControllerService
@@ -416,6 +417,16 @@ def test_an_error_in_the_apply_is_a_note_and_no_error_page(two, monkeypatch):
     monkeypatch.setattr(ControllerService, "webserver_apply", broken)
     message = two.switch("r3", False)
     assert message.startswith("r3 disabled. ") and "no space left" in message         # rule-10: as above
+
+
+def test_the_pages_stay_and_the_answer_names_the_file_while_the_settings_do_not_read(two):
+    repair = settings_fixture.spoil(two.root)
+    said = two.switch("r3", False)
+    assert settings_fixture.LINE in said and "(at line " in said and two.served() == {8445: False, 8446: False}
+    repair()
+    two.switch("r3", True)
+    two.switch("r3", False)
+    assert two.served() == {8445: False}
 
 
 def test_an_apply_the_firewall_defers_confirms_what_it_would_have_served(two, monkeypatch):

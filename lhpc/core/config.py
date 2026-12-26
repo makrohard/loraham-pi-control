@@ -637,6 +637,15 @@ class Config:
     remotes: dict = field(default_factory=dict)   # per-component GitHub remote overrides
     pins: dict = field(default_factory=dict)      # per-component pins of the lane Manual (manual_pin.py)
     diagnostics: list = field(default_factory=list)   # config-parse problems (non-fatal)
+    unreadable: str = ""      # why local.toml, or a table of it, could not be read, with the file: defaults stand here then
+    unread: tuple = ()        # the tables of `_APPLIED_TABLES` that this is true of
+
+    def strict(self) -> Config:
+        """This config, for what acts on the saved settings: refused while they could not be read. Its defaults are fit
+        to be shown, not to be applied: they open SSH to every address and close the web pages to the network."""
+        if self.unreadable:
+            raise ConfigError(self.unreadable)
+        return self
 
     def get(self, section: str, key: str, default=None):
         # A hand-edited wrong-type section (e.g. `install = "x"`) must never crash a
@@ -674,7 +683,8 @@ def _load_runtime_toml(paths: Paths, path: Path) -> dict:
     try:
         return tomllib.loads(raw.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        raise ConfigError(f"{path}: {exc}") from exc
+        last = f"at line {len(raw.splitlines())}, the end of the file"           # tomllib names no line there
+        raise ConfigError(f"{path}: {exc}".replace("at end of document", last)) from exc
     except RecursionError as exc:
         # Pathologically deep inline-table nesting makes tomllib recurse past
         # the interpreter limit — a malformed config must be a diagnostic, not a crash.
@@ -939,6 +949,21 @@ def _parse_stackweb(merged: dict, diagnostics: list) -> dict:
     return out
 
 
+_APPLIED_TABLES = ("webserver", "stackweb", "firewall", "remotes", "pins")     # what `Config.strict` is asked for
+
+
+def local_stamp(paths: Paths) -> tuple | None:
+    """What changes when local.toml does: the inode and change time of the file, or of a link in its place; None without
+    either. After any other error it equals no earlier one, so the settings are read again."""
+    try:
+        st = os.lstat(paths.runtime_root / "config" / "local.toml")
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return (object(),)
+    return st.st_ino, st.st_ctime_ns
+
+
 def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     """Merge tracked defaults with the runtime-local override layer (read-only)."""
     defaults = _load_toml(defaults_path or _DEFAULTS_PATH)
@@ -946,13 +971,11 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     # Malformed operator config is a DIAGNOSTIC, not a crash: fall back to defaults
     # and surface the parse error so the operator can fix local.toml.
     diagnostics: list = []
+    unreadable = ""
     try:
         local = _load_runtime_toml(paths, local_path)
     except ConfigError as exc:
-        local, diagnostics = {}, [f"ignored malformed local config — {exc}"]
-        local_layer_failed = True
-    else:
-        local_layer_failed = False
+        local, diagnostics, unreadable = {}, [f"ignored malformed local config — {exc}"], str(exc)
     merged = _deep_merge(defaults, local)
 
     # STRUCTURE validation (not just syntax): a wrong-typed section — e.g. a hand-edited
@@ -1001,10 +1024,10 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     webserver = _parse_webserver(merged, diagnostics)
     stackweb = _parse_stackweb(merged, diagnostics)
     firewall = _parse_firewall(merged, diagnostics)
-    network = _parse_network(local, local_layer_failed)
+    network = _parse_network(local, bool(unreadable))
     boot = _parse_boot(merged, diagnostics)
     gps = _parse_gps(merged, diagnostics)
-    if gps.source == "auto" and gps.auto_listening is None:
+    if not unreadable and gps.source == "auto" and gps.auto_listening is None:       # unreadable: `gps` is replaced below
         # Resolve `auto` HERE, once per load: every consumer of this Config object — the
         # service (which caches it per operation), Lifecycle (handed the same object) — then
         # shares ONE frozen verdict, instead of re-probing live /proc state mid-start.
@@ -1013,8 +1036,8 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     # FAIL CLOSED (deliberate deviation from the fail-soft convention above): when the
     # LOCAL layer itself could not be read (malformed/unreadable/symlinked local.toml), the
     # operator's boot-restore switch is unknown — an autonomous process-starter must not fall
-    # back to the default-ON. Every other consumer keeps the fail-soft defaults.
-    if local_layer_failed:
+    # back to the default-ON. What applies settings refuses too (`Config.strict`); what shows them keeps the defaults.
+    if unreadable:
         boot = BootConfig(restore=False, valid=False,
                           reason="local config unreadable/malformed — boot restore disabled")
         # `[gps]` lives in that same unreadable layer, so its ABSENCE from `merged` means
@@ -1023,6 +1046,10 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
         # simply no source, instead of refusing because the setting is unknown.
         gps = GpsConfig(source="off", valid=False,
                         reason="local config unreadable/malformed — position source unknown")
+    # `[[firewall]]` or `firewall = "x"`: its defaults are not what was saved either
+    unread = _APPLIED_TABLES if unreadable else tuple(t for t in _APPLIED_TABLES if not isinstance(local.get(t, {}), dict))
+    if unread and not unreadable:
+        unreadable = f"{local_path}: [{unread[0]}] is not a table"
 
     return Config(
         values=merged,
@@ -1037,6 +1064,8 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
         remotes=remotes,
         pins=pins,
         diagnostics=diagnostics,
+        unreadable=unreadable,
+        unread=unread,
     )
 
 

@@ -49,6 +49,14 @@
         {{- before }}{% if name %}<a href="{{ url_for('hardware_add_page') }}">{{ name }}</a>{% endif %}{{ after }}.{% endif %}
       {%- endcall %}
     {% endif %}
+    {# config/local.toml, or a table of it, cannot be read. #}
+    {% if settings_unread %}
+      {% call(part) banner('bad', id='settings-notice', title='The settings cannot be read') %}
+        {%- if part == 'body' %}{{ settings_unread }}: until that file is repaired, LHPC starts, saves and installs nothing;
+        stop, backup, restore, Wi-Fi and its own update go on. The settings on these pages may be the defaults, not yours.
+        <code>lhpc doctor</code> says what is wrong in the file.{% endif %}
+      {% endcall %}
+    {% endif %}
     {# No hardware list, and an old [radio] configuration or one that cannot be read. #}
     {% if old_radio_notice %}
       {% call(part) banner('warn', id='old-radio-notice') %}{% if part == 'body' %}{{ old_radio_notice }}. Run

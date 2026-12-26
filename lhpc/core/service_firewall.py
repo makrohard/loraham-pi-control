@@ -19,6 +19,7 @@ from . import firewall as _fw
 from . import firewall_auto
 from . import listeners as _listener_inv
 from . import open_ports as _op
+from .config import ConfigError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
@@ -117,8 +118,8 @@ class FirewallOpsMixin:
         listeners get a selectable direct-access row; console + proxy ingress become
         proxy_ingress scopes following their configured bind + allowed CIDRs. `fwcfg` overrides
         the firewall section (a PROSPECTIVE FirewallConfig) so `firewall_configure` can build and
-        validate the candidate BEFORE persisting anything."""
-        cfg = self.config()
+        validate the candidate BEFORE persisting anything. A ConfigError while the settings cannot be read."""
+        cfg = self.config().strict()
         if fwcfg is None:
             fwcfg = cfg.firewall
         mode = fwcfg.mode
@@ -835,8 +836,8 @@ class FirewallOpsMixin:
         config is never falsely marked applied. Settings that an earlier Apply had get a deferred
         Apply here (`_ws_reopens`). Returns an ActionResult whose `ok` the CLI
         maps to the exit code: True → nginx may start (verified, or safely loopback-only); False
-        → FAIL CLOSED (the fallback could not be established, so nginx must NOT start rather than
-        bind the promoted remote config)."""
+        → FAIL CLOSED (the fallback could not be established, or the settings for it cannot be read, so nginx must NOT
+        start rather than bind the promoted remote config)."""
         import time as _t
 
         from . import webserver as _ws
@@ -845,8 +846,7 @@ class FirewallOpsMixin:
         if state == "absent":
             return ActionResult(True, "firewall integration absent — no boot gate")
         cfg = self.config()
-        prospective = self._prospective_nginx_ports(cfg)
-        if not prospective:
+        if not (_ws.serves_beyond_box(self._paths) if cfg.unreadable else self._prospective_nginx_ports(cfg)):
             return ActionResult(True, "no remote listener desired — nothing to gate")
         # PARTIAL / unsafe (a required artifact missing, or an interrupted-op journal present):
         # the firewall cannot be trusted to protect a remote listener this boot, and a bounded
@@ -857,12 +857,18 @@ class FirewallOpsMixin:
             deadline = _t.monotonic() + _fw.BOOT_GATE_WAIT_S
             while True:
                 st = self.firewall_status()
-                if not self._fw_nginx_decision(st):
+                # nginx starts with the config on the disk. While the settings cannot be read, they do not tell which rules
+                # it needs: those of the last apply must be live and verified.
+                if self._fw_applied_candidate() if cfg.unreadable else not self._fw_nginx_decision(st):
                     return ActionResult(True,
                                         "firewall verified this boot — remote listener allowed")
                 if _t.monotonic() >= deadline:
                     break
                 _t.sleep(1.0)
+        if cfg.unreadable:                         # the fallback would be made of the defaults, and stay on the disk
+            return ActionResult(False, "firewall not verified this boot, and the settings cannot be read — refusing to "
+                                f"start nginx with the remote config ({cfg.unreadable})",
+                                next_commands=["systemctl --user restart lhpc-nginx.service"])
         # Fall back to a loopback-only ACTIVE config generated from the current desired config.
         ws = cfg.webserver
         loopback = WebserverConfig(bind="127.0.0.1", port=ws.port, access_mode=ws.access_mode,
@@ -1293,7 +1299,7 @@ class FirewallOpsMixin:
         """Regenerate the operator scripts from current config. Never silent on failure."""
         try:
             self.firewall_scripts()
-        except OSError as exc:
+        except (ConfigError, OSError) as exc:
             return ActionResult(False, f"could not render firewall scripts: {exc}",
                                 next_commands=["lhpc firewall --script"])
         return ActionResult(True, "firewall scripts regenerated")
