@@ -1,69 +1,13 @@
 # Changelog
 
-## Unreleased
-
-- **Manual**: install any commit of an app's repositories: enter it as **Manual Pin** under Repositories and choose the lane
-  **Manual**; an empty field is Known working. In the terminal: `--source manual`, for an app or one part
-- **Manual** also takes a version number, for Graywolf, Meshtastic's web client and command line tool, and Sideband's
-  program. It is looked up before it is saved
-- **Install** and **Update** have their lane list beside the button, for an app and each of its parts (a firmware goes with
-  its app); the page after it shows the plan of that lane only
-- **Update** takes your own repository address also for an app that is installed already; before, it refused
-- `lhpc update` in the terminal keeps a commit that you make in an app's folder while its question is open; before, the
-  update deleted it
-- An install or update tries a source download again when it breaks off or no data comes for a while; a build does so
-  for Graywolf and the Meshtastic web page
-- The installer says when the web console did not start, and what to do, instead of calling it running
-- A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
-  earlier no longer makes Home and the stack page fail with an error 500
-- A full or read-only disk: Start, Restart, Install, Build, Update and the other jobs say that the disk refuses the task
-  lock, instead of an internal error on the page
-- A start without a radio for the stack asks for the radio first, no longer for a node name or callsign that cannot be
-  saved yet
-- A build, update or start blocked by a replaced source folder that you have to clear also names the other unfinished
-  source changes, with what to do
-- A USB or SPI group that was just granted: the USB setup, `lhpc doctor`, the Hardware page and the bootstrap now say
-  "reboot the box"; logging out and in does not bring it to the running console
-- Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
-  console no longer starts on packages that are still being replaced, and the command says how to finish the update
-- A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
-- `install.sh` over an earlier installation checks the `state` folder also when the disk fails to answer once; a failed
-  install could then delete a folder of yours in it
-- `uninstall.sh` no longer ends with "completely removed": it says that the system changes of `bootstrap-deps.sh`
-  stay and links the new steps to undo them (docs: Install on a Raspberry Pi, "Undo the system changes")
-- A dropped SSH session ends the running `lhpc` command as Ctrl-C does, its build step included (in tmux or under nohup it
-  goes on)
-- A Reticulum Connect that is declined or fails no longer removes a radio that was a member already; Remove takes it off
-- The RF log of Meshtastic also decodes a second channel that has no key of its own: the node uses the first channel's
-- The MeshCore chat node keeps 512 messages for an app that is away, as openHop does: the oldest channel messages go
-  first; before, it kept all of them
-- After this update the pages of MeshCore, Graywolf and Meshtastic can say *Rebuild available*; they still start as built.
-  MeshCore's limit of 512 messages needs `lhpc build meshcore --yes`, then a restart of MeshCore if it runs
-- The REVERT line that `bootstrap-deps.sh` prints for Wi-Fi power-save brings it back: it also names the connection, and
-  works when its file is gone already. When only the connection could be changed, it no longer says "UNCHANGED"
-- An update from source cut off while it deletes the old version: the next install, update or build finishes that,
-  instead of refusing for every stack until you delete two things by hand
-- An update from source waits up to 3 seconds for a program that is still reading in the old source folder, such as the
-  console itself; before, it was reported as failed at once
-- The console's **Update** starts on the lane that is installed; before, Confirm with nothing chosen moved a stack built
-  from source to Binary or, without one, to Known working, or refused when that was older
-- The console's **Update** to a version type older than the installed one (Development to Known working) shows its
-  warning, then moves on Confirm; before, it refused with "the checkout changed after the warning you confirmed"
-- `lhpc update` without a name updates only installed apps, and leaves an app installed from its binary on it; before, it
-  also downloaded the sources of the others
-- `lhpc update graywolf --source stable --yes` installs the newest release that the check found; before, it showed its
-  plan and did nothing
-- The LoRaHAM daemon and Chat come from one repository: an own address for it, saved at either of them, counts for both
-- An own address for the MeshCom firmware is the one that a build from source fetches; before, the build took LHPC's
-- `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
-  instead of stopping with "Could not get lock"
-- Home, the Hardware pages and an opened stack need about a quarter less computing time to show
-- A running stack stands under Running in Home's **Webserver** box also while the hardware list can't be read
-- A stack port out of range in a settings file changed by hand no longer empties Home's **Webserver** box: its row says so
-- Home's **Webserver** box, while the listening ports can't be read: a page says *listener unverified*, no longer *proxy
-  not active — Apply*
+## 0.17.5
 
 How to fix
+
+Upgrading from 0.17.4 or older:
+
+- The pages of MeshCore, Graywolf and Meshtastic can say *Rebuild available*; they still start as built.
+- Only if you want MeshCore's new limit of 512 kept messages: `lhpc build meshcore --yes`, then restart MeshCore if it runs.
 
 Upgrading from 0.17.3 or older: do the steps under 0.17.4 below.
 
@@ -73,17 +17,62 @@ data. The example has Meshtastic and MeshCore on radio r2 and Graywolf on r1: pu
 lines of stacks you do not have.
 
 ```bash
-cd ~/loraham-pi-control      # or the folder you installed LHPC into
-mkdir -p state/r1 state/r2
-mv -T state/meshtasticd state/r2/meshtasticd            # Meshtastic
-mv -T state/meshcore state/r2/meshcore                  # MeshCore, and the next two
-mv -T state/meshcore-webui state/r2/meshcore-webui
-mv -T state/openhop state/r2/openhop                    # only there if you ran a repeater mode
-mv -T state/graywolf state/r1/graywolf                  # Graywolf
+S=~/loraham-pi-control/state      # or `state` in the folder you installed LHPC into
+ls -d "$S" && mkdir -p "$S/r1" "$S/r2"
+mv -T "$S/meshtasticd" "$S/r2/meshtasticd"            # Meshtastic
+mv -T "$S/meshcore" "$S/r2/meshcore"                  # MeshCore, and the next two
+mv -T "$S/meshcore-webui" "$S/r2/meshcore-webui"
+mv -T "$S/openhop" "$S/r2/openhop"                    # only there if you ran a repeater mode
+mv -T "$S/graywolf" "$S/r1/graywolf"                  # Graywolf
 ```
 
 If a line says "Directory not empty", the stack was started already: stop it, look into both folders and keep a copy
 of each before you decide. Never copy one over the other.
+
+Main features
+
+- **Manual**: install any commit of an app's repositories: enter it as **Manual Pin** under Repositories and choose the lane
+  **Manual**; an empty field is Known working. In the terminal: `lhpc pin`, then `--source manual`, for an app or one part
+- **Manual** also takes a version number, for Graywolf, Meshtastic's web client and command line tool, and Sideband's
+  program. It is looked up before it is saved
+- **Install** and **Update** have their lane list beside the button, for an app and its parts (a firmware and Meshtastic's
+  command line tool go with their app); the page after it shows the plan of that lane only
+- **Update** takes your own repository address also for an app that is installed already; before, it refused
+- The console's **Update** starts on the lane that is installed; before, Confirm with nothing chosen moved a stack built
+  from source to Binary or, without one, to Known working, or refused when that was older
+- The console's **Update** to a version type older than the installed one (Development to Known working) shows its
+  warning, then moves on Confirm; before, it refused with "the checkout changed after the warning you confirmed"
+- `lhpc update` without a name updates only installed apps, and leaves an app installed from its binary on it; before, it
+  also downloaded the sources of the others
+- `lhpc update graywolf --source stable --yes` installs the newest release that the check found; before, it showed its
+  plan and did nothing
+- An install or update tries a source download again when it breaks off or no data comes for a while; a build does so
+  for Graywolf and the Meshtastic web page
+- An update from source cut off while it deletes the old version: the next install, update or build finishes that,
+  instead of refusing for every stack until you delete two things by hand
+- The installer says when the web console did not start, and what to do, instead of calling it running
+- `install.sh` over an earlier installation checks the `state` folder also when the disk fails to answer once; a failed
+  install could then delete a folder of yours in it
+- `bootstrap-deps.sh` waits up to 5 minutes for another package installation, such as Ubuntu's automatic updates,
+  instead of stopping with "Could not get lock"
+- A USB or SPI group that was just granted: the USB setup, `lhpc doctor`, the Hardware page and the bootstrap now say
+  "reboot the box"; logging out and in does not bring it to the running console
+- A full or read-only disk: Start, Restart, Install, Build, Update and the other jobs say that the disk refuses the task
+  lock, instead of an internal error on the page
+- Ctrl-C during `lhpc self-update --apply` while it installs the Python packages is taken when they are in: the web
+  console no longer starts on packages that are still being replaced, and the command says how to finish the update
+- A dropped SSH session ends the running `lhpc` command as Ctrl-C does, its build step included (in tmux or under nohup it
+  goes on)
+- A change of the clock, as on a Pi without a clock chip after a boot, no longer makes the maintenance record *stale*
+- A MeshCore CLI port that is out of range on its radio (65500 on the second one) is refused when you save it; one saved
+  earlier no longer makes Home and the stack page fail with an error 500
+- A Reticulum Connect that is declined or fails no longer removes a radio that was a member already; Remove takes it off
+- The RF log of Meshtastic also decodes a second channel that has no key of its own: the node uses the first channel's
+- The MeshCore chat node keeps 512 messages for an app that is away, as openHop does: the oldest channel messages go
+  first; before, it kept all of them
+- An own address for the MeshCom firmware is the one that a build from source fetches; before, the build took LHPC's
+- Home, the Hardware pages and an opened stack need about a quarter less computing time to show
+- All stacks stay at the versions of 0.17.4
 
 ## 0.17.4
 
