@@ -692,6 +692,19 @@ def join_again(svc, uuid: str, was: dict) -> str:
     return f"; the box is back on {name}" if back else f"; {name} could not be {again} again"
 
 
+def on_card(svc, card: str, uuid: str, was: dict) -> dict | None:
+    """`active` of the card after a failed way back. A network other than `uuid`, the old one or NetworkManager's own choice, that
+    is listed without an IPv4 address can still be joining: it gets the time for one, {} when none comes. Not `was`,
+    the old one, when it had none before (IPv6 alone): the box is back on it."""
+    deadline = time.monotonic() + ap_fallback.SETTLE_S
+    done = {uuid} if was.get("address") else {uuid, was.get("uuid")}
+    while (act := active(svc, only=card)) and act["uuid"] not in done and not act.get("address"):
+        if time.monotonic() >= deadline:
+            return {}
+        time.sleep(2.0)
+    return act
+
+
 def says_was(rec: dict, own: bool) -> bool:
     """A start's pending record says what the profile was (`put_back`), unless the start made it (only an `own` one)."""
     was = rec.get("was")
@@ -721,8 +734,8 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
             if up and not opened() and before.get("uuid", uuid) != uuid:
                 up = outcome["ok"] = False
                 outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}{join_again(svc, uuid, before)}"
-                card, before = before["device"], {}                    # tried once: NetworkManager can have chosen another by now
-                there = active(svc, only=card) or {}
+                card = before["device"]
+                there, before = on_card(svc, card, uuid, before) or {}, {}      # once: NetworkManager can have chosen another by now
                 if there.get("uuid", uuid) == uuid and (
                         there.get("address") == outcome["address"] or not _bring_up(svc, uuid, outcome["address"], card)):
                     up, outcome["error"] = True, f"{outcome['error']} — the access point stays on"
