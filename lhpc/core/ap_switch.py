@@ -321,7 +321,7 @@ def only_until_lost(view: dict) -> str:
     """The warning that the box is connected only by Wi-Fi networks it does not join by itself: gone after a restart, unless
     another one is in range then. "" otherwise, and with `lhpc-ap`, which is back then. A cable that NetworkManager does not
     manage has the network ""."""
-    here = {d["network"] for d in view["devices"] if net_devices.connects(d) and d["network"] != (view["ap"] or None)}
+    here = {d["network"] for d in view["devices"] if net_devices.connects(d) and not net_devices.has_ap(view, d)}
     known = {c["name"] for c in joins(view)}
     if _back_after_restart(view) or not here or here & known or here - {c["name"] for c in view["stored"]}:
         return ""

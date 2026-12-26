@@ -8,7 +8,7 @@ import json
 import socket
 
 from . import config as _config
-from . import open_ports, proxy_rerender, runtime_fs
+from . import net_devices, open_ports, proxy_rerender, runtime_fs
 from . import webserver as _ws
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -204,7 +204,7 @@ def networks(svc, view: dict) -> list[dict]:
     without a login, new: nothing that counts lets it in}."""
     rows, out = counted(svc), {}
     for d in view["devices"]:
-        if d["kind"] not in ("cable", "wifi") or not d["address"] or (view["ap"] and d["network"] == view["ap"]):
+        if d["kind"] not in ("cable", "wifi") or not d["address"] or net_devices.has_ap(view, d):
             continue
         own = ipaddress.ip_interface(d["address"])
         if not 8 <= own.network.prefixlen <= 30:

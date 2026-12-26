@@ -136,6 +136,11 @@ def connects(row: dict) -> bool:
     return bool(row["address"]) and row["kind"] in ("cable", "wifi", "modem", "usb")
 
 
+def has_ap(view: dict, row: dict) -> bool:
+    """Whether this device of a `network_view` carries the access point; a cable connection can have its name, too."""
+    return row["kind"] == "wifi" and row["network"] == (view["ap"] or None)
+
+
 def only_connection(devices: list, card: str, joins: set) -> dict:
     """{network, joins: whether it comes back by itself} when `card` carries the box's only connection, else {}.
     `joins`: the networks that connect automatically."""

@@ -727,6 +727,19 @@ def test_the_firewalls_warning_is_about_the_access_point_not_a_cable_connection_
     assert svc.ap_firewall_gap()["interface"] == CARD
 
 
+def test_a_cable_connection_of_its_name_keeps_the_box_reachable(pc):
+    svc, nm, _ = pc
+    _made(svc, nm)
+    nm.on, nm.cable, nm.profiles[HOME][AUTO], nm.profiles[HOTSPOT][AUTO] = HOME, "192.168.5.9/24", "no", "no"
+    svc._system.fs.files["/sys/class/net/enp3s0/carrier"] = "1\n"
+    view = _fresh(svc)
+    [cable] = [d for d in view["devices"] if d["kind"] == "cable"]
+    cable["network"] = "lhpc-hotspot"
+    assert view["ap"] == "lhpc-hotspot" and ap_switch.only_until_lost(view) == ""
+    view["devices"].remove(cable)
+    assert "cannot be reached without a cable" in ap_switch.only_until_lost(view)
+
+
 def test_the_access_point_is_read_while_another_request_forgets_the_list(pc, monkeypatch):
     """The page's requests share what was read last. Here it is gone again after each look at it."""
     svc, nm, _ = pc
