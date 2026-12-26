@@ -1559,6 +1559,31 @@ def test_reset_proven_with_running_master(tmp_path):
     assert svc.webserver_monitor().data["effective"].get("remote_cessation_proven") is True
 
 
+@pytest.mark.parametrize("step", ["init", "renew"])
+def test_a_certificate_gets_the_names_that_another_request_saved_right_before_it(tmp_path, monkeypatch, step):
+    # An Apply or the end of a join saves new names after the click and before the lock of the save (`init`) or of the
+    # certificate (`renew`). The file keeps its time stamp: a cached config would not show the change.
+    svc = _svc_webserver_blockers(tmp_path)
+    assert svc.webserver_init(dns_sans=["old.lan"], ip_sans=["192.0.2.7"]).ok and svc.config().webserver.dns_sans == ("old.lan",)
+    owner, name = (config, "config_lock") if step == "init" else (reslock, "operation_lock")
+    real, saves = getattr(owner, name), []
+
+    def lock(*a, **k):
+        if not saves:
+            saves.append(1)
+            toml = tmp_path / "config" / "local.toml"
+            then = toml.stat()
+            save_webserver_config(svc._paths, dns_sans=["new.lan"], ip_sans=["10.1.0.9"])
+            os.utime(toml, ns=(then.st_atime_ns, then.st_mtime_ns))
+        return real(*a, **k)
+    monkeypatch.setattr(owner, name, lock)
+    assert (svc.webserver_init(confirm=True) if step == "init" else svc.webserver_tls_renew()).ok and saves
+    saved = load_config(svc._paths).webserver
+    assert (saved.dns_sans, saved.ip_sans) == (("new.lan",), ("10.1.0.9",))
+    state, names = pki.server_cert_names(svc._paths)
+    assert state == "names" and [list(n) for n in names[:2]] == [["new.lan"], ["10.1.0.9"]]
+
+
 def test_init_recreate_requires_confirmation(tmp_path):
     svc = _svc_webserver_blockers(tmp_path)
     assert svc.webserver_init(dns_sans=["pi.local"]).ok          # fresh PKI: no confirm needed

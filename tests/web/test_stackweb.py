@@ -1637,6 +1637,22 @@ def test_reset_proves_cessation_when_the_restart_removes_the_console_and_a_stack
     assert res.data["effective"]["remote_cessation_proven"] is True
 
 
+@pytest.mark.parametrize("mode", ["lan", "local"])
+def test_reset_also_switches_off_a_page_that_was_switched_on_while_nginx_checked(tmp_path, monkeypatch, mode):
+    svc = _reset_svc(tmp_path)
+    others, real = [ControllerService(system=svc._system, paths=svc._paths)], webserver.stage_and_validate
+
+    def check(*a):
+        if others:                                                      # before the save, not at the look after it
+            assert others.pop().stack_web_configure("meshcom@r1", mode=mode, port=8444, cidrs=["192.168.0.0/24"], confirm=True).ok
+        return real(*a)
+    monkeypatch.setattr(webserver, "stage_and_validate", check)
+    res = svc.webserver_reset_defaults()
+    assert res.ok and "  disabled stack web-UI proxy: meshcom@r1" in res.details, (res.summary, res.details)
+    page = load_config(svc._paths).stackweb["meshcom@r1"]
+    assert (page.enabled, page.port, page.mode) == (False, 0, mode)
+
+
 def _reset_svc_default_port_taken(tmp_path):
     """The console is on the network on port 9000 with a stack page beside it; another program holds 8443."""
     svc = _reset_svc(tmp_path)

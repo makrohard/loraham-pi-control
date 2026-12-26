@@ -335,31 +335,29 @@ class WebserverOpsMixin:
             return ActionResult(False, "PKI already exists — recreating the CAs is DESTRUCTIVE "
                                 "(invalidates all issued client/server certificates). Confirm to "
                                 "proceed.", next_commands=["lhpc webserver init --confirm-recreate"])
-        cfg = self.config().webserver
-        dns = list(dns_sans) if dns_sans is not None else list(cfg.dns_sans)
-        ips = list(ip_sans) if ip_sans is not None else list(cfg.ip_sans)
-        if not dns and not ips:
-            dns = ["localhost"]                    # usable loopback default SANs — must match the
-            ips = ["127.0.0.1"]                    # advertised https://127.0.0.1:8443/ endpoint
         try:
             with self._pki_lock("init"):
                 # Re-check under the lock: two fresh inits can both pass the no-PKI check above,
                 # and the second would otherwise wait, then run force=True over the CAs the
                 # first just created -- a destructive recreate nobody confirmed.
                 st = _pki.pki_status(self._paths)
-                if ((st["server_ca"].get("present") or st["client_ca"].get("present"))
-                        and not confirm):
+                if (st["server_ca"].get("present") or st["client_ca"].get("present")) and not confirm:
                     return ActionResult(False, "PKI already exists (created concurrently) — "
                                         "recreating the CAs is DESTRUCTIVE. Confirm to proceed.",
                                         next_commands=["lhpc webserver init --confirm-recreate"])
-                # Save the names first: the trusted-host check and `tls-renew` use the saved ones. Under the lock and
-                # after the re-check, as a refused init must leave the config as it was. If the save fails for any
-                # reason, stop here: no PKI file is touched yet.
+                # Save the names first: the trusted-host check and `tls-renew` use the saved ones. Under the lock and after the
+                # re-check, as a refused init must leave the config as it was. A save that fails stops here, before any PKI file.
                 try:
-                    _config.save_webserver_config(self._paths, dns_sans=dns, ip_sans=ips)
+                    with _config.config_lock(self._paths):      # names saved by another request meanwhile stay
+                        self._invalidate_config()
+                        cfg = self.config().webserver
+                        dns = list(cfg.dns_sans if dns_sans is None else dns_sans)
+                        ips = list(cfg.ip_sans if ip_sans is None else ip_sans)
+                        if not dns and not ips:
+                            dns, ips = ["localhost"], ["127.0.0.1"]     # the advertised https://127.0.0.1:8443/
+                        _config.save_webserver_config(self._paths, dns_sans=dns, ip_sans=ips, hold_lock=False)
                 except Exception as exc:
-                    return ActionResult(False, f"webserver init aborted — could not persist SANs "
-                                        f"to config ({exc}); no PKI was created or replaced")
+                    return ActionResult(False, f"webserver init aborted — could not persist SANs to config ({exc}); no PKI was created or replaced")
                 self._invalidate_config()
                 clock_ok, _why = clock_verified()
                 validity = None if clock_ok else _pki.PROVISIONAL_VALIDITY
@@ -1567,9 +1565,11 @@ class WebserverOpsMixin:
         # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go in the same write. port=0
         # removes the block; mode and CIDRs stay for a later enable.
         try:
-            # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
-            # console on http could not be reset.
-            _config.save_webserver_config(self._paths, **defaults, pages={sid: {"port": 0} for sid in disabled})
+            # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused.
+            with _config.config_lock(self._paths):              # a page switched on since the look above goes off too
+                self._invalidate_config()
+                disabled = [sid for sid, swc in self.config().stackweb.items() if swc.enabled]
+                _config.save_webserver_config(self._paths, **defaults, pages={sid: {"port": 0} for sid in disabled}, hold_lock=False)
         except (PathContainmentError, OSError) as exc:      # nginx has none of it
             self._invalidate_config()
             return ActionResult(False, f"reset not finished — {exc}; remote access is not proven off")
@@ -1676,11 +1676,11 @@ class WebserverOpsMixin:
         refused = self._clock_gate("renew the server certificate", accept_unverified)
         if refused is not None:
             return refused
-        cfg = self.config().webserver
         try:
             with self._pki_lock("tls-renew"):
-                summ = _pki.issue_server_cert(self._paths, dns_sans=list(cfg.dns_sans),
-                                              ip_sans=list(cfg.ip_sans), days=cfg.server_cert_days)
+                self._invalidate_config()                       # the names as they are saved now
+                cfg = self.config().webserver
+                summ = _pki.issue_server_cert(self._paths, dns_sans=list(cfg.dns_sans), ip_sans=list(cfg.ip_sans), days=cfg.server_cert_days)
         except ResourceBusy as exc:
             return self._pki_busy(exc)
         except (_pki.PKIError, PathContainmentError, OSError) as exc:
