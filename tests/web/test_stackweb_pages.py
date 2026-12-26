@@ -528,11 +528,12 @@ def test_deny_notice_is_off_by_default_and_a_flagged_endpoint_carries_it(tmp_pat
 
 
 def test_deny_notice_must_be_a_bool():
-    from lhpc.core.manifest import _parse_deny_notice
-    assert _parse_deny_notice(True) is True and _parse_deny_notice(False) is False
+    from lhpc.core.manifest import _proxy_flag
+    assert _proxy_flag({"proxy_deny_notice": True}, "proxy_deny_notice") is True
+    assert _proxy_flag({"proxy_deny_notice": False}, "proxy_deny_notice") is False and _proxy_flag({}, "proxy_deny_notice") is False
     for raw in ("true", 1, None):
         with pytest.raises(ManifestError, match="proxy_deny_notice"):
-            _parse_deny_notice(raw)
+            _proxy_flag({"proxy_deny_notice": raw}, "proxy_deny_notice")
 
 
 def test_denied_routes_answer_200_notice_on_a_flagged_page_else_404():

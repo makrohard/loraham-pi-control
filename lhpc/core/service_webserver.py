@@ -647,7 +647,7 @@ class WebserverOpsMixin:
         for p in self.web_pages():
             swc = saved.get(self._page_keys(p, saved)[0])
             if swc is not None and swc.enabled:
-                out.append(_ws.StackWebProxy(swc, p.address, p.scheme, p.deny_paths, p.deny_notice, p.page_id))
+                out.append(_ws.StackWebProxy.of(swc, p))
         return out
 
     def _stack_listen_scope(self, swc, listeners=None) -> str:

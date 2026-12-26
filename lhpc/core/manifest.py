@@ -1111,7 +1111,7 @@ def _parse_endpoint(raw: dict) -> EndpointSpec:
         scheme=raw.get("scheme", ""),
         firewall=_parse_firewall_meta(raw.get("firewall")),
         proxy_deny_paths=_parse_proxy_deny_paths(raw.get("proxy_deny_paths")),
-        proxy_deny_notice=_parse_deny_notice(raw.get("proxy_deny_notice", False)),
+        proxy_deny_notice=_proxy_flag(raw, "proxy_deny_notice"),
         proxy_name=str(raw.get("proxy_name", "")),
         card_component=str(raw.get("card_component", "")),
     )
@@ -1141,10 +1141,11 @@ def _parse_venv_packages(raw, cid: str) -> tuple:
     return tuple(raw)
 
 
-def _parse_deny_notice(raw) -> bool:
-    if not isinstance(raw, bool):
-        raise ManifestError("proxy_deny_notice must be true or false")
-    return raw
+def _proxy_flag(raw: dict, name: str) -> bool:
+    value = raw.get(name, False)
+    if not isinstance(value, bool):
+        raise ManifestError(f"{name} must be true or false")
+    return value
 
 
 def _parse_proxy_deny_paths(raw) -> tuple:

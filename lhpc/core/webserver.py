@@ -513,6 +513,11 @@ class StackWebProxy:
     deny_notice: bool = False        # refuse with a 200 + the backend's error shape (see below)
     page_id: str = ""                # the page served; `swc.stack_id` is the id its settings are saved under
 
+    @classmethod
+    def of(cls, swc, page) -> StackWebProxy:
+        """The proxy of `page` (model.WebPage) under its saved settings."""
+        return cls(swc, page.address, page.scheme, page.deny_paths, page.deny_notice, page.page_id)
+
 
 def nginx_token(stack_id: str) -> str:
     """A page id (a stack id, or `<stack>-<component>`) reduced to `[a-z0-9_]` for use in nginx
