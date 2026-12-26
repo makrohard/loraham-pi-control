@@ -36,11 +36,13 @@ def _kind(fs, dev: str) -> str:
     return "cable" if hw_type == "1" and fs.exists(f"{here}/device") else "other"
 
 
-def _addresses(svc) -> dict[str, str]:
-    """The first IPv4 address of each device, as `ip` prints it."""
-    r = svc._system.runner.run(["ip", "-4", "-o", "addr", "show"], 5.0)
+def addresses(svc) -> dict[str, str] | None:
+    """The first IPv4 address of each device, as `ip` prints it; None when it does not answer, also when it is asked again."""
+    run, argv = svc._system.runner.run, ["ip", "-4", "-o", "addr", "show"]
+    if (r := run(argv, 5.0)).returncode != 0 and (r := run(argv, 5.0)).returncode != 0:
+        return None
     out: dict[str, str] = {}
-    for line in (r.stdout or "").splitlines() if r.returncode == 0 else ():
+    for line in (r.stdout or "").splitlines():
         words = line.split()
         if len(words) > 3 and words[2] == "inet":
             out.setdefault(words[1], words[3])
@@ -168,7 +170,7 @@ def read(svc, card: str = "") -> dict:
     asked one, can: `_able` of that card, uplink: the first row with an address besides Wi-Fi, or None; a VPN runs over
     one of the others}. A row = {kind, label, device, address, link, network, can_ap, state}; `link` is "1" with a cable
     plugged in, "0" without, "" while the device is off; `state` is NetworkManager's number, "" without it."""
-    fs, addresses, nm = svc._system.fs, _addresses(svc), _nm_devices(svc)
+    fs, known, nm = svc._system.fs, addresses(svc) or {}, _nm_devices(svc)
     rows = []
     for dev in fs.listdir(_SYS, 256):
         if not (kind := _kind(fs, dev)):
@@ -176,8 +178,8 @@ def read(svc, card: str = "") -> dict:
         link = fs.read_text(f"{_SYS}/{dev}/carrier", 8).strip()
         # A device inside a bridge or bond has its address there, also while its own cable is out.
         # The kernel keeps the fixed address of a port whose cable is out or that is off: nobody reaches the box there.
-        address = "" if kind in ("cable", "usb") and link != "1" else addresses.get(dev, "") or (
-            addresses.get(fs.readlink(f"{_SYS}/{dev}/master").rpartition("/")[2], "") if link == "1" else "")
+        address = "" if kind in ("cable", "usb") and link != "1" else known.get(dev, "") or (
+            known.get(fs.readlink(f"{_SYS}/{dev}/master").rpartition("/")[2], "") if link == "1" else "")
         if kind not in ("cable", "wifi") and not address and not (kind in ("modem", "usb") and link == "1"):
             continue
         got = (nm or {}).get(dev, {})

@@ -178,10 +178,6 @@ def simulate(paths, argv: list, stdin_text: str = "") -> CommandResult:
         return _ok(f"GENERAL.DEVICE:{WIFI}\nGENERAL.STATE:{'100 (connected)' if act else '30 (disconnected)'}\n"
                    f"GENERAL.CONNECTION:{_esc(act['name']) if act else ''}\nWIFI-PROPERTIES.AP:yes\n")
 
-    if "IP4.ADDRESS device show" in joined:
-        addr = _address(st)
-        return _ok(f"{addr}\n" if addr else "")
-
     if "DHCP4.OPTION device show" in joined:
         act = _by_uuid(st, st.get("active_uuid", ""))
         if act is None or act["name"] == AP_NAME:

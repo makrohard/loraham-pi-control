@@ -249,7 +249,6 @@ _NM_READS = (["-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "co
              ["-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active"],
              ["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"],
              ["-g", "802-11-wireless.ssid", "connection", "show", "LabNet"],
-             ["-g", "IP4.ADDRESS", "device", "show", "wlan0"],
              ["-g", "DHCP4.OPTION", "device", "show", "wlan0"],
              ["-g", "connection.interface-name", "connection", "show", "lhpc-ap"],
              ["-g", "connection.interface-name,ipv4.method,ipv4.addresses", "connection", "show", "lhpc-ap"],
@@ -271,12 +270,13 @@ def test_nmcli_sim_reads_never_write_its_state(tmp_path, monkeypatch):
     runner = build_lab_system(paths).runner
     store = paths.under("state", "testlab", "nm.json")
     outs = [runner.run(["nmcli", *argv], 5.0) for argv in _NM_READS]
+    address = runner.run(["ip", "-4", "-o", "addr", "show"], 5.0).stdout
     assert [o.returncode for o in outs] == [0] * len(_NM_READS)
     assert "lhpc-ap:802-11-wireless:yes:0" in outs[0].stdout and "LabNet" in outs[1].stdout
     assert outs[2].stdout.splitlines()[0] == "LabNet:87:WPA2" and outs[3].stdout == "LabNet\n"
-    assert outs[4].stdout == "192.168.87.42/24\n" and "domain_name = lab.lan" in outs[5].stdout
-    assert outs[6].stdout == "wlan0\n" and outs[7].stdout == "wlan0\nshared\n10.42.0.1/24\n"
-    assert outs[8].stdout.splitlines()[2] == "GENERAL.CONNECTION:LabNet"
+    assert "inet 192.168.87.42/24 " in address and "domain_name = lab.lan" in outs[4].stdout
+    assert outs[5].stdout == "wlan0\n" and outs[6].stdout == "wlan0\nshared\n10.42.0.1/24\n"
+    assert outs[7].stdout.splitlines()[2] == "GENERAL.CONNECTION:LabNet"
     assert not store.exists()
     assert runner.run(["nmcli", *_NM_ADD_COFFEESHOP], 5.0).returncode == 0
     saved = json.loads(store.read_text())

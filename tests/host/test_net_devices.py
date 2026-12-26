@@ -112,8 +112,6 @@ def test_home_shows_the_connection_in_use(tmp_path, web, dev, address, wifi, pil
                      nm=_nm((dev, "100 (connected)", "Wired connection 1", "no"), ("wlan0", "100 (connected)", "HomeNet" * wifi, "yes")))
     active = f"U9:Wired connection 1:802-3-ethernet:{dev}\n" + "U1:HomeNet:802-11-wireless:wlan0\n" * wifi
     fake.commands[("nmcli", *svc._NM_ACTIVE)] = CommandResult(0, active, "")
-    for card, ip in ((dev, address), ("wlan0", "192.168.1.5/24")):
-        fake.commands["nmcli", "-g", "IP4.ADDRESS", "device", "show", card] = CommandResult(0, f"{ip}\n", "")
     doc = htmlq.parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
     row = doc.within(doc.by_id("sys-link-row"))
     assert [p.text for p in row.find("span", class_="pill")] == [pill] and doc.by_id("sys-link-val").text == text

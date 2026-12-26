@@ -146,8 +146,6 @@ class NetworkSim:
             case ["-g", fields, "connection", "show", key]:
                 p = self.find(key)
                 return (0, "".join(p[f] + "\n" for f in fields.split(","))) if p else (10, "")
-            case ["-g", "IP4.ADDRESS", "device", "show", card]:
-                return 0, f"{self._address(card)}\n"
             case ["-t", "-f", "GENERAL.DEVICE,GENERAL.STATE,GENERAL.CONNECTION,WIFI-PROPERTIES.AP", "device", "show"]:
                 cards = [(c, self.find(uuid)) for c, uuid in self._on.items()]
                 return 0, "\n".join("".join(_terse(row) + "\n" for row in (

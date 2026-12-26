@@ -505,7 +505,7 @@ class _FakeNm:
             return 0, "", ""
         if "general permissions" in joined:
             return 0, _PERMS, ""
-        if self.unread and {"active": "connection show --active", "address": "IP4.ADDRESS"}[self.unread] in joined:
+        if self.unread and {"active": "connection show --active", "address": "addr show"}[self.unread] in joined:
             return 8, "", "NetworkManager is not running"
         if "connection show --active" in joined:
             return 0, (f"{AP_UUID}:lhpc-ap:802-11-wireless:wlan0\n" if self.on or self.waits
@@ -521,8 +521,8 @@ class _FakeNm:
             if flag == "-g":
                 return 0, "".join(f"{vals.get(n, '')}\n" for n in names), ""
             return 0, "".join(f"{n}:{vals.get(n, '')}\n" for n in names), ""
-        if "IP4.ADDRESS" in joined and "device show" in joined:
-            return 0, "\n" if self.waits else f"{self.on or '192.168.178.20/24'}\n", ""
+        if "addr show" in joined:
+            return 0, "" if self.waits else f"3: wlan0    inet {self.on or '192.168.178.20/24'} scope global wlan0\n", ""
         if "station dump" in joined:
             return 0, "", ""
         if "up" in args and AP_UUID in args:
@@ -542,11 +542,11 @@ class _FakeNm:
 
 
 def _with_fake_nm(system, nm):
-    """Route every nmcli/iw call of `system` to `nm`; other commands go to the FakeSystem."""
+    """Route every nmcli/iw/ip call of `system` to `nm`; other commands go to the FakeSystem."""
     orig = system.runner.run
 
     def run(argv, timeout=None, *a, **k):
-        if argv and os.path.basename(argv[0]) in ("nmcli", "iw"):
+        if argv and os.path.basename(argv[0]) in ("nmcli", "iw", "ip"):
             nm.calls.append(list(argv))
             rc, out, err = nm.reply(list(argv[1:]))
 

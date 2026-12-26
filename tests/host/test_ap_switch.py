@@ -94,8 +94,7 @@ class _Pc:
 
     def run(self, argv, timeout=None, **_kw):
         if argv[0] == "ip":
-            on = {HOME: "192.168.1.40/24", HOTSPOT: "10.42.0.1/24", CLUB: "192.168.9.5/24"}
-            here = {**{c: on.get(uuid) for c, uuid in self.where.items()}, "enp3s0": self.cable, "wg0": self.vpn}
+            here = {**{c: self.address and uuid and self._address(uuid) for c, uuid in self.where.items()}, "enp3s0": self.cable, "wg0": self.vpn}
             return self._res(0, "".join(f"3: {dev}    inet {a} scope global {dev}\n" for dev, a in here.items() if a))
         if argv[1:2] + argv[3:] == ["dev", "station", "dump"]:
             return self._res(*(self.iw if self.where.get(argv[2]) == HOTSPOT else (237, "")))
@@ -108,6 +107,11 @@ class _Pc:
     @staticmethod
     def _res(rc, out):
         return CommandResult(returncode=rc, stdout=out, stderr="" if rc == 0 else "Error: device busy")
+
+    def _address(self, uuid):
+        """What it runs with, or its profile's own address, or the one its router gives it; a first new network has HOTSPOT's uuid."""
+        router = {HOME: "192.168.1.40/24", HOTSPOT: "192.168.1.40/24", CLUB: "192.168.9.5/24"}
+        return self.held.get(uuid) or self.profiles.get(uuid, {}).get("ipv4.addresses") or router.get(uuid)
 
     def _name(self, key):
         return next((u for u, p in self.profiles.items() if key in (u, p["connection.id"])), "")
@@ -160,9 +164,6 @@ class _Pc:
             case ["-g", fields, "connection", "show", key]:
                 p = self.profiles.get(self._name(key))
                 return (0, "".join(p.get(f, "").replace(":", "\\:") + "\n" for f in fields.split(","))) if p else (10, "")
-            case ["-g", "IP4.ADDRESS", "device", "show", card]:
-                own = self.held.get(self.where[card]) or self.profiles.get(self.where[card], {}).get("ipv4.addresses", "192.168.1.40/24")
-                return 0, f"{own}\n" if self.address else "\n"
             case ["-t", "-f", "PERMISSION,VALUE", *_]:
                 return 0, "".join(f"{a}:{self.allowed}\n" for a in ACTIONS) + (
                     f"org.freedesktop.NetworkManager.wifi.scan:{self.may_scan}\n" if self.may_scan else "")
@@ -1837,7 +1838,7 @@ def test_an_access_point_whose_profile_names_no_card_ends_like_one_that_does(pc,
     nm.profiles[HOTSPOT]["connection.interface-name"], nm.on = "", HOTSPOT if on else HOME
     assert svc.network_ap_off(remove=remove, apply=True).ok
     if on:
-        monkeypatch.setattr(net_devices, "_addresses", lambda svc: {CARD: "10.42.0.1/24"})           # for a moment longer
+        monkeypatch.setattr(net_devices, "addresses", lambda svc: {CARD: "10.42.0.1/24"})           # for a moment longer
     out = _helper(svc)
     assert out["ok"] and "note" not in out and not _rules(svc)[0]
     assert ("10.42.0.0/24" in svc.config().webserver.allowed_cidrs) is not remove
@@ -1852,7 +1853,7 @@ def test_remove_keeps_the_lists_only_for_another_device_with_the_access_points_a
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: types.SimpleNamespace(ok=True, summary=""))
     nm.on, nm.cable = HOME, "10.42.0.1/24" if card != CARD else ""
     if card == CARD:
-        monkeypatch.setattr(net_devices, "_addresses", lambda svc: {CARD: "10.42.0.1/24"})
+        monkeypatch.setattr(net_devices, "addresses", lambda svc: {CARD: "10.42.0.1/24"})
     assert svc.network_ap_off(remove=True, apply=True).ok
     out = _helper(svc)
     assert out["ok"] and HOTSPOT not in nm.profiles
@@ -2495,7 +2496,7 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     def run(argv, timeout=None, **kw):
         if case in ("it does not come", "cannot end it") and argv[1:4] == ["connection", "up", HOTSPOT]:
             return nm._res(4, "")
-        if argv[1:3] == ["-g", "IP4.ADDRESS"] and len(nm.did("up")) == 1 and not nm.did("down"):
+        if argv[0] == "ip" and len(nm.did("up")) == 1 and not nm.did("down"):
             if case == "not told":
                 return nm._res(8, "")
             nm.address = case == "after another one" or case in ("at the last moment", "while it is asked") and clock.monotonic() >= late
@@ -2968,11 +2969,11 @@ def test_an_access_point_that_lhpc_is_not_open_to_stays_when_the_old_wifi_is_gon
 
 
 def _hesitates(svc):
-    """From now on NetworkManager leaves out its first answer to every question, and answers the same one when it is asked again."""
+    """From now on NetworkManager and `ip` leave out their first answer to every question, and answer the same one when it is asked again."""
     run, open_question = svc._system.runner.run, [None]
 
     def answers(argv, timeout=None, **kw):
-        if argv[0] != "nmcli" or not argv[1].startswith("-"):
+        if argv[0] not in ("nmcli", "ip") or not argv[1].startswith("-"):
             return run(argv, timeout, **kw)
         open_question[0] = None if open_question[0] == argv else argv
         return CommandResult(returncode=8, stdout="", stderr="") if open_question[0] else run(argv, timeout, **kw)
@@ -3022,6 +3023,17 @@ def test_only_the_helper_asks_again_and_no_command_is_given_twice(pc):
     _helper(svc)
     assert nm.calls.count(list(svc._NM_ACTIVE)) == 3 and nm.did("up") == []          # it asks twice, and has not left anything yet
     assert svc._nmcli(svc._NM_ACTIVE)[0] == 8 and nm.calls.count(list(svc._NM_ACTIVE)) == 4
+
+
+def test_a_join_from_the_access_point_takes_the_address_of_the_new_network(pc, monkeypatch):
+    """For a moment after the change NetworkManager still gives the access point's address, for the card and for the new network."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+    real = nm._answer
+    monkeypatch.setattr(nm, "_answer", lambda args: (0, "10.42.0.1/24\n") if "IP4.ADDRESS" in args else real(args))
+    out = _helper(svc)
+    assert out["ok"] and (out["address"], out["cidr"]) == ("192.168.9.5/24", "192.168.9.0/24")
 
 
 def test_a_box_that_is_back_on_its_wifi_is_not_taken_off_it_when_one_answer_is_missing(pc, monkeypatch):
@@ -4832,8 +4844,7 @@ def test_a_wifi_without_an_ipv4_address_gives_the_card_back_in_the_minute_watch(
 
     def run(argv, timeout=None, **kw):
         nm.address = nm.address or case == "a late address" and ap_fallback.time.monotonic() >= late
-        return (nm._res(0, "") if argv[0] == "ip" and not (nm.address or nm.cable) else
-                nm._res(8, "") if case == "not told" and argv[1:3] == ["-g", "IP4.ADDRESS"] else real(argv, timeout, **kw))
+        return (nm._res(1, "") if case == "not told" and argv[0] == "ip" else real(argv, timeout, **kw))
     svc._system.runner.run = run
     assert _minute(svc, nm, 100) == [HOTSPOT] * takes and nm.on == (HOTSPOT if takes else HOME)
     assert _minute(svc, nm, 159) == [], "the next look is ten minutes later"
@@ -5191,12 +5202,12 @@ def test_a_look_does_not_stay_in_a_network_without_an_ipv4_address(pc, ups, case
     real, asked = nm.run, []
 
     def run(argv, timeout=None, **kw):
-        if argv[1:3] == ["-g", "IP4.ADDRESS"] and nm.on == HOME:
+        if argv[0] == "ip" and nm.on == HOME:
             asked.append(ap_fallback.time.monotonic())
             if case == "not told" or case == "not told at last" and asked[-1] - asked[0] >= ap_fallback.SETTLE_S - 2:
                 return nm._res(8, "")
             nm.address = case == "after a while" and asked[-1] - asked[0] > 20
-        elif argv[1:3] == ["-g", "IP4.ADDRESS"] and nm.on == CLUB and ups[0] == "fails":
+        elif argv[0] == "ip" and nm.on == CLUB and ups[0] == "fails":
             nm.address = False
         return real(argv, timeout=timeout, **kw)
     svc._system.runner.run = run

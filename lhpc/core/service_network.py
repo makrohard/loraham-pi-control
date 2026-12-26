@@ -110,7 +110,7 @@ class NetworkOpsMixin:
         return net_devices.connections(self) or []
 
     def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "", but: str = "") -> dict:
-        """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
+        """The active wifi connection as {uuid, name} plus its device and address, or {}: with two cards the access point
         when it is on, or the one with the uuid or on the card `only`, without the uuid `but`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
         when it needs that answer too. {} and an empty address can also mean no answer: `ap_network.active` tells the two apart."""
         rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
@@ -119,9 +119,9 @@ class NetworkOpsMixin:
         rows.sort(key=lambda p: (p[1] != self.AP_PROFILE, p[1] != self.HOTSPOT_PROFILE))
         act = {"uuid": rows[0][0], "name": rows[0][1], "device": rows[0][3]} if rows else {}
         if act:
-            rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show", act["device"]], timeout=timeout)
-            act["address"] = self._nm_values(out)[0] if rc == 0 else ""
-            act["address_read"] = rc == 0
+            # The kernel's: NetworkManager itself still gives the last network's for a moment after a change.
+            known = net_devices.addresses(self)
+            act["address"], act["address_read"] = (known or {}).get(act["device"], ""), known is not None
         return act
 
     # ---- gates -----------------------------------------------------------------------

@@ -43,13 +43,13 @@ def _svc(tmp_path, files=None, uptime="100.0 200.0\n"):
 
 
 def _fake_nmcli(svc, replies):
-    """Substring-keyed nmcli fake; every call is recorded. Non-nmcli calls pass through."""
+    """Substring-keyed fake of nmcli, iw and ip; every call is recorded. Other calls pass through."""
     orig = svc._system.runner.run
     calls: list = []
 
     def run(argv, timeout=None):
         calls.append(list(argv))
-        if argv and os.path.basename(argv[0]) in ("nmcli", "iw"):
+        if argv and os.path.basename(argv[0]) in ("nmcli", "iw", "ip"):
             key = " ".join(argv[1:])
             for k, (rc, out, err) in replies.items():
                 if k in key:
@@ -72,13 +72,13 @@ _DETAILS = ("connection.uuid:AP-UUID-1\nconnection.interface-name:wlan0\nconnect
 
 
 def _std_replies(conns=AP_ROW + CL_ROW, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n",
-                 addr="10.42.0.1/24\n", perms=PERMS_YES):
+                 addr=("10.42.0.1/24",), perms=PERMS_YES):
     return {
         "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show": (0, conns, ""),
         "connection show --active": (0, active, ""),
         "connection.uuid,connection.interface-name,connection.timestamp,802-11-wireless.mode,802-11-wireless.mac-address,802-11-wireless-security.psk-flags connection show": (0, _DETAILS, ""),
         "general permissions": (0, perms, ""),
-        "IP4.ADDRESS device show": (0, addr, ""),
+        "-4 -o addr show": (0, "".join(f"3: wlan0    inet {a} scope global wlan0\n" for a in addr), ""),
         "station dump": (0, "", ""),                   # idle AP: no associated station
     }
 
@@ -371,7 +371,7 @@ def _finalize_svc(tmp_path, *, up_rc=0):
     pw = tmp_path / "state" / "network-psk-tok1"
 
     def run(argv, timeout=None):
-        if argv and argv[0] == "nmcli":
+        if argv and argv[0] in ("nmcli", "ip"):
             key = " ".join(argv[1:])
             class R:
                 returncode = 0
@@ -386,8 +386,8 @@ def _finalize_svc(tmp_path, *, up_rc=0):
                 R.stdout = ""
             elif "--active" in key:
                 R.stdout = "CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
-            elif "IP4.ADDRESS" in key:
-                R.stdout = "192.168.178.42/24\n"
+            elif "addr show" in key:
+                R.stdout = "3: wlan0    inet 192.168.178.42/24 scope global wlan0\n"
             elif "UUID,NAME,TYPE" in key:
                 R.stdout = AP_ROW + CL_ROW
             else:
@@ -569,6 +569,7 @@ def test_every_nmcli_call_names_the_card_of_the_access_points_profile(tmp_path, 
     svc = _svc(tmp_path)
     calls = _fake_nmcli(svc, {"-g connection.interface-name connection show AP-UUID-1": (0, "wlp2s0\n", ""), **_std_replies(
         conns=AP_ROW + CL_JOINS, active="AP-UUID-1:lhpc-ap:802-11-wireless:wlp2s0\n"), "station dump": (0, "", ""),
+                              "-4 -o addr show": (0, "3: wlp2s0    inet 10.42.0.1/24 scope global wlp2s0\n", ""),
                               "connection.uuid,connection.interface-name,": (0, _DETAILS.replace("wlan0", "wlp2s0"), ""),
                               "DHCP4.OPTION": (0, "", ""), "connection modify": (0, "", ""), "connection up": (0, "", ""),
                               "connection add": (0, "Connection 'New' (12345678-1234-1234-1234-123456789abc) added.\n", "")})
@@ -1387,11 +1388,10 @@ def test_network_view_reports_the_ap_ssid(tmp_path):
 
 
 def test_network_view_shows_the_first_address_of_the_wifi(tmp_path):
-    # `nmcli -g IP4.ADDRESS` joins a link's addresses with " | " on one line.
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
                                          "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n",
-                                  addr="192.0.2.66/24 | 198.51.100.7/24\n"))
+                                  addr=("192.0.2.66/24", "198.51.100.7/24")))
     nv = svc.network_view()
     assert nv["active"]["address"] == "192.0.2.66/24"
 

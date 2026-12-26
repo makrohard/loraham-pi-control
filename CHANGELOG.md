@@ -18,6 +18,8 @@
   switched on: the box is back as after any failed join, and within a few minutes also after a restart
 - After a failed join LHPC tries to take the box back to what it was on: its access point, or the Wi-Fi, also one without
   **Auto-join** and while an access point waits; before, that box ended on its access point. When that fails, the message says so
+- A quick join from the box's running access point no longer takes the access point's address (10.42.0.1) for the one in
+  the new network; before, the panel then showed that one, and LHPC was not opened to the new network
 - A Wi-Fi called `lhpc-ap` or `lhpc-hotspot` can be joined; before, the box took it for its own access point
 - Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
   shows the settings that nginx really runs
