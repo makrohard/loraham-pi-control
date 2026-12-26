@@ -80,6 +80,7 @@ class _Pc:
         self.kept, self.typed = {}, ""
         self.held = {}                                   # the address that one which runs keeps after a change of its profile
         self.stuck = False
+        self.lingers, self.leaving = False, ""           # whether one that was ended is still listed for a moment; its row
         self.state, self.can_ap, self.cable, self.vpn = "100 (connected)", "yes", "", ""
         self.stick = {}                                  # what differs on the second card: state, can_ap
         self.iw = (1, "")                                # its answer: the devices on the access point
@@ -128,8 +129,8 @@ class _Pc:
                 return 0, "".join(f"{u}:{p['connection.id']}:802-11-wireless:{p['connection.autoconnect']}:{self._rank(u)}\n"
                                   for u, p in self.profiles.items())
             case ["-t", "-f", _, "connection", "show", "--active"]:
-                return 0, "".join(f"{u}:{self.profiles[u]['connection.id']}:802-11-wireless:{c}\n"
-                                  for c, u in self.where.items() if u)
+                return 0, self.leaving + "".join(f"{u}:{self.profiles[u]['connection.id']}:802-11-wireless:{c}\n"
+                                                 for c, u in self.where.items() if u)
             case ["-t", "-f", fields, "connection", "show", *uuids] if fields.startswith("connection.uuid,connection.interface-name,"):
                 gone = self.silent in uuids or any(u not in self.profiles for u in uuids)
                 return 10 if gone else 0, "\n".join(f"connection.uuid:{u}\nconnection.interface-name:"
@@ -179,7 +180,7 @@ class _Pc:
                         self.secrets[uuid] = _as_nmcli_reads(fh.read())
                 if "802-11-wireless-security.key-mgmt" in self.profiles[uuid] and uuid not in self.secrets:
                     return 4, ""
-                how = self.ups.pop(0) if self.ups else "ok"
+                how, self.leaving = self.ups.pop(0) if self.ups else "ok", ""
                 self.state = "70 (connecting)" if how == "hangs" else "100 (connected)"
                 if how in ("hangs", "later"):            # no address, and nothing else starts meanwhile; or joined after the try
                     self.where[card] = uuid
@@ -198,6 +199,7 @@ class _Pc:
                     return 4, ""
                 if not (uuid := self._name(key)):
                     return 10, ""
+                self.leaving = f"{uuid}:{self.profiles[uuid]['connection.id']}:802-11-wireless:{CARD}\n" if self.lingers else ""
                 if verb == "delete":
                     del self.profiles[uuid]
                     self.secrets.pop(uuid, None)
@@ -2473,7 +2475,7 @@ def test_a_failed_join_does_not_leave_the_box_without_the_wifi_it_was_on(pc, mon
     """NetworkManager joins that one again by itself only with Auto-join."""
     svc, nm, _ = pc
     monkeypatch.setattr(service_network, "time", ap_network.time)
-    nm.profiles[HOME][AUTO], nm.ups = auto, list(ups)
+    nm.profiles[HOME][AUTO], nm.ups, nm.lingers = auto, list(ups), True
     if stored:
         nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
     _fresh(svc)

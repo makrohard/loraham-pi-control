@@ -111,13 +111,13 @@ class NetworkOpsMixin:
         """All NM profiles (`net_devices.connections`); [] also when NetworkManager does not list them."""
         return net_devices.connections(self) or []
 
-    def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "") -> dict:
+    def _nm_active(self, listed=None, timeout: float = 15.0, only: str = "", but: str = "") -> dict:
         """The active wifi connection as {uuid, name} plus the device address, or {}: with two cards the access point
-        when it is on, or the one with the uuid or on the card `only`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
+        when it is on, or the one with the uuid or on the card `only`, without the uuid `but`. `listed`: the caller's (rc, out) of `_NM_ACTIVE`,
         when it needs that answer too. {} and an empty address can also mean no answer: `ap_network.active` tells the two apart."""
         rc, out = listed or self._nmcli(self._NM_ACTIVE, timeout=timeout)[:2]
         rows = [p for p in map(self._nm_split, out.splitlines() if rc == 0 else ())
-                if len(p) >= 4 and p[2].startswith("802-11-wireless") and only in ("", p[0], p[3])]
+                if len(p) >= 4 and p[2].startswith("802-11-wireless") and only in ("", p[0], p[3]) and p[0] != but]
         rows.sort(key=lambda p: (p[1] != self.AP_PROFILE, p[1] != self.HOTSPOT_PROFILE))
         act = {"uuid": rows[0][0], "name": rows[0][1], "device": rows[0][3]} if rows else {}
         if act:
