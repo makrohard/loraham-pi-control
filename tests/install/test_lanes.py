@@ -3105,6 +3105,16 @@ def test_an_own_address_moves_no_checkout_that_holds_more_than_the_record(box, g
     assert what != "edited file" or (box.dest / "f").read_text() == "mine\n"
 
 
+def test_back_at_lhpcs_address_an_own_commit_is_named_and_goes_only_on_the_yes(box, git, capsys):
+    _local(box, ELSEWHERE + f'[pins]\napp = "{box.c[1]}"\n')
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    mine = _local_commit(box, git)
+    _pin(box, box.c[2])                                                   # no address of the user's any more
+    _rc, out = _run(box, capsys, "update", "s")
+    assert f"deletes 1 commit(s) only this checkout has, not recoverable by LHPC: {mine[:7]}" in out and box.head() == mine, out
+    assert box.cli("update", "s", "--yes") == 0 and box.head() == box.c[2] and _origin(box, git)[0] == GH
+
+
 def test_the_plan_of_every_lane_names_the_address_in_effect(box, capsys):
     assert box.cli("install", "s", "--source", "dev", "--yes") == 0
     _local(box, ELSEWHERE)

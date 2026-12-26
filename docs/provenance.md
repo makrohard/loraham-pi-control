@@ -234,10 +234,11 @@ A per-component remote override (`[remotes]` in `local.toml`) must be `https://`
 `git@host:path`; it is validated before any Git use, and a non-string value is dropped at config
 load. One repository has one address: an override counts for every component whose manifest names the same
 repository, the daemon and Chat for example, from the next time an address of either is saved. An installed source is
-cloned from its new address by the next update that moves it, while its origin and commit are the recorded ones. It
-changes only where the source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the
-pin moved to a commit of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)); the lane `manual`
-needs none.
+cloned from its new address by the next update that moves it, while its origin and commit are the recorded ones:
+with a commit of your own in it, another own address is refused. Without an override again, or when an LHPC update moves
+the address, the plan names your commits and your yes deletes them, as at an unchanged address. An override changes only
+where the source comes from, never the pin/signature policy: a `pinned` install of a fork also needs the pin moved to a
+commit of the fork, a manifest change ([moving a pin](maintenance.md#moving-a-pin)); the lane `manual` needs none.
 
 ## Your own pins
 
