@@ -285,4 +285,5 @@ def test_the_build_that_counts_is_the_one_of_the_python_the_venv_runs(tmp_path, 
     left_over.write_text("an older host" if runs_the_new_one else "spi_txpower")
     with _box(tmp_path, spi=("r1",)) as svc:
         _named(svc, "r1")
-        assert svc.start("meshcore", inst=_inst(svc, "meshcore", "r1")).ok == runs_the_new_one
+        res = svc.start("meshcore", inst=_inst(svc, "meshcore", "r1"))
+        assert (res.ok, "lhpc build meshcore" in res.summary) == (runs_the_new_one, not runs_the_new_one), res.summary
