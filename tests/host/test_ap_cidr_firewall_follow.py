@@ -23,7 +23,9 @@ def _svc(tmp_path, authorized=True):
     (tmp_path / "state").mkdir(exist_ok=True)
     no_wifi_on = {("nmcli", *ControllerService._NM_ACTIVE): CommandResult(0, "", ""),
                   ("nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"):
-                      CommandResult(0, "U1:lhpc-ap:802-11-wireless:yes:0\n", "")}
+                      CommandResult(0, "U1:lhpc-ap:802-11-wireless:yes:0\n", ""),
+                  ("nmcli", "-g", "connection.interface-name,ipv4.method,ipv4.addresses", "connection", "show", ControllerService.AP_PROFILE):
+                      CommandResult(0, "wlan0\nshared\n10.42.0.1/24\n", "")}
     svc = ControllerService(system=FakeSystem(files={"/proc/uptime": "100.0 200.0\n"}, commands=no_wifi_on).system,
                             paths=Paths(runtime_root=tmp_path))
     svc._ap_profile = lambda: svc.AP_PROFILE if authorized else ""      # the network gate: an AP box, the operator
