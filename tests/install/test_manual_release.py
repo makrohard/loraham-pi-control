@@ -270,6 +270,7 @@ def _package_line(web, box):
     doc = parse(web(service_factory=lambda: box.svc).get("/stacks?open=graywolf").get_data(as_text=True))
     row = doc.by_id("stackrow-graywolf")
     fields = [{i["name"]: i["value"] or "" for i in doc.within(f).find("input") if i["name"]}
+              | {"source": o["value"] for o in doc.within(f).find("option") if o.has_attr("selected")}
               for f in doc.within(row).find("form") if any(b.text == "Update" for b in doc.within(f).find("button"))]
     return " ".join(doc.within(row).text.split()), fields
 
@@ -280,7 +281,8 @@ def test_graywolfs_row_offers_the_update_to_the_pin_and_no_newer_release_on_manu
     assert box.update("graywolf", "manual")
     _newest(box, "9.9.0")
     words, updates = _package_line(web, box)
-    assert f"deb {OWN}" in words and "update →" not in words and "upstream 9.9.0" not in words and updates == []
+    assert f"deb {OWN}" in words and "update →" not in words and "upstream 9.9.0" not in words
+    assert [f["source"] for f in updates] == ["manual"]                         # the list beside Update starts on its lane
     page = web(service_factory=lambda: box.svc)
 
     def hint():

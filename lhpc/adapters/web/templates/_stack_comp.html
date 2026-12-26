@@ -40,7 +40,7 @@
                   </div>
                   {% if comp.source and comp.source.remote %}{{ result_slot('slot-srccheck-' ~ comp.id) }}{% endif %}
                   {% if comp.kind.value == 'firmware' and comp.source %}<p class="muted">Built with the QEMU node, it follows that lane: choose Manual there or at the app.</p>
-                  {% elif comp.source and pin_set(comp.id) %}<p class="muted">Your pin is set under Repositories; the lane Manual installs it.</p>{% endif %}
+                  {% elif pin_set(comp.id) %}<p class="muted">Your pin is set under Repositories; the lane Manual installs it.</p>{% endif %}
                   {% if comp.id == 'meshtastic-web' and g.web_client %}{% set wc = g.web_client %}
                     {# Switch the web client's line (binary / stable / dev / manual) from here. Switch opens the
                        plan page (the exact version, or why not); nothing is installed before Confirm. #}

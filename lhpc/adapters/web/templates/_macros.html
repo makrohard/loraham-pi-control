@@ -134,16 +134,16 @@
 {% macro stack_actions(stack_id, installed, has_source, buildable=False, removable=False, fetched={}, upstream=None, run_on=(), pick="", start_on=()) %}
 {# A fetched-binary stack (no clone) still has an artifact on disk, and the CLI removes it —
    so it gets its own removal line instead of silently having none. Not labelled "Source":
-   there is no source here, and Update/source-check have nothing to act on. #}
-{% if removable and not has_source %}
+   there is no source here, and source-check has nothing to act on. #}
+{% if not has_source and (removable or buildable) %}
   <div class="actline">
     <span class="grouplabel">Package</span>
     {# Not the build op: a build fetches the number in effect, and only an update takes over a pin saved later. #}
-    {% if fetched.has_update %}{{ action_btn('update', stack_id, 'Update') }}{% endif %}
+    {% if fetched %}{{ lane_btn('update', stack_id, 'Update' if removable else 'Install') }}{% endif %}
     {# Upstream (fetched package with a release_repo): a network Check, and a one-click Update
        to the latest release — verified against that release's own checksums.txt — shown only
        when upstream is genuinely ahead of the installed version. #}
-    {% if upstream %}
+    {% if upstream and removable %}
       <form method="post" action="{{ url_for('graywolf_upstream_check', target=stack_id) }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <button type="submit" name="_slot" value="slot-upstream-{{ stack_id }}">Check upstream</button>
@@ -152,11 +152,12 @@
       <form method="post" action="{{ url_for('graywolf_upstream_update', target=stack_id) }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <button type="submit" class="warnbtn" name="_slot" value="slot-upstream-{{ stack_id }}">Update to {{ upstream.latest }}</button>
+        {% if fetched.manual %}<span class="muted">It leaves the lane Manual; your pin stays saved.</span>{% endif %}
       </form>
       {% endif %}
     {% endif %}
-    {{ action_btn('uninstall', stack_id, 'Uninstall') }}
-    {{ action_btn('clean', stack_id, 'Clean all') }}
+    {% if removable %}{{ action_btn('uninstall', stack_id, 'Uninstall') }}
+    {{ action_btn('clean', stack_id, 'Clean all') }}{% endif %}
   </div>
   {% if upstream %}{{ result_slot('slot-upstream-' ~ stack_id) }}{% endif %}
 {% endif %}

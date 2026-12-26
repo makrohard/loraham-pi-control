@@ -2601,6 +2601,12 @@ def test_the_gps_card_never_renders_a_coordinate(tmp_path, web):
         assert coord not in body, f"{coord} leaked into the page"
 
 
+def _package_line_lanes(body):
+    doc = parse(body)
+    [lanes] = [s for s in doc.find("select", name="source") if s["aria-label"] == "Lane for graywolf"]
+    return [o["value"] for o in doc.within(lanes).find("option")]
+
+
 def _package_line_buttons(body):
     """The button labels on the Package line of graywolf's row: the innermost block whose label
     reads "Package" (the actions macro's grouplabel), asserted on structure rather than on a
@@ -2683,7 +2689,7 @@ def test_fetched_stack_shows_its_version_and_an_update_when_the_pin_moves(tmp_pa
         "/stacks?open=graywolf").get_data(as_text=True)
     assert f"deb {pinned}" in body_ok
     assert "update →" not in body_ok, "no update pill when installed==pinned"
-    assert "Update" not in _package_line_buttons(body_ok), "no Update button when installed==pinned"
+    assert _package_line_lanes(body_ok) == ["manual"], "no Update to Known working when installed==pinned"
     # The pin moves on (an older install stays on disk) -> update, NAMING the new pin.
     (marker_dir / f".lhpc-built-{pinned}").unlink()
     (marker_dir / ".lhpc-built-0.0.1").write_text("")
@@ -2696,6 +2702,7 @@ def test_fetched_stack_shows_its_version_and_an_update_when_the_pin_moves(tmp_pa
     assert "deb 0.0.1" in body
     assert f"update → {pinned}" in body
     assert "Update" in _package_line_buttons(body), "the Package line must offer Update on a pin mismatch"
+    assert _package_line_lanes(body) == ["binary", "manual"]
 
 
 def test_the_settings_card_refusal_does_not_ask_for_two_saves(tmp_path, web, csrf):

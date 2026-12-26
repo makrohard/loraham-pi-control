@@ -3,8 +3,8 @@
 A number is looked up before it is saved, at the place its download is checked against: GitHub's sha256 of the web
 client's archive, Graywolf's own checksums.txt, PyPI's list of files. A release without a checksum is refused.
 
-The number IN EFFECT is a record of its own (`RECORD`), written when the lane Manual is chosen and removed by every other
-lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the
+The number IN EFFECT is a record of its own (`RECORD`), written once a build on the lane Manual has succeeded and removed by
+every other lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the
 recorded inputs and the marker name, so a build follows it; a pin that is only saved changes nothing on the box.
 `manifest_stacks` keeps the numbers of Known working."""
 from __future__ import annotations
@@ -276,6 +276,14 @@ def state_on_lane(svc, cid: str, state: dict) -> dict:
     return {**state, "pinned": number, "has_update": bool(state["installed"]) and moved, "manual": origin}
 
 
+def lane_list(svc, app: str) -> dict:
+    """`manual_pin.lane_list` of an app that is a download as a whole (Graywolf). At Known working already, or newer, it is
+    offered Manual alone: there is no update to that number."""
+    state, lane = svc.fetched_version_state(app), LANE if app in in_effect(svc._paths) else svc.BINARY_CHANNEL
+    there = lane != LANE and state["installed"] and not state["has_update"]
+    return {"choices": (LANE,) if there else (svc.BINARY_CHANNEL, LANE), "start": LANE if there else lane, "lanes": [lane]}
+
+
 def build_at(svc, cid: str, entry, build, succeeded=lambda res: res.ok):
     """Run `build` with `entry` in effect for `cid` (None: the manifest's number). It is recorded once the build has
     `succeeded`: until then, after a failure and after a power cut the record names what is installed."""
@@ -408,7 +416,8 @@ def app_parts(svc, app: str) -> tuple:
 
 def follows(svc, app: str) -> bool:
     """A part of `app` that is a version number is on the lane Manual."""
-    return any(c.id in in_effect(svc._paths) for st in svc.stacks() if st.id == app for c in st.components)
+    on_lane = in_effect(svc._paths)
+    return any(c.id in on_lane for st in svc.stacks() if st.id == app for c in st.components)
 
 
 def app_moves(svc, app: str, lane: str, auto: bool = False) -> list:

@@ -7,7 +7,7 @@ import tomllib
 import pytest
 from htmlq import parse
 
-from lhpc.core import manual_pin
+from lhpc.core import manual_pin, version_pin
 from lhpc.core.services import ControllerService
 
 SHA, OTHER = "1" * 40, "2" * 40
@@ -136,3 +136,77 @@ def test_an_app_on_a_binary_that_is_no_longer_offered_starts_as_installed(web, m
     monkeypatch.setattr(ControllerService, "on_binary_channel", lambda self, sid: sid == "meshcom")
     lists = _lane_lists(web(installed=("meshcom",)), "meshcom")
     assert [v for v, _, on in lists["meshcom"] if on] == [""] and "binary" not in [v for v, _, _ in lists["meshcom"]]
+
+
+# --- the parts whose pin is a version number ---
+
+@pytest.fixture
+def numbers(monkeypatch):
+    """The lookup of a version number without the network: every one but 9.9.9 is there. Collects what it was asked."""
+    asked = []
+    monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: (
+        asked.append((cid, number)), (f"version {number} is not there", "") if number == "9.9.9" else ("", "a" * 64))[1])
+    return asked
+
+
+@pytest.mark.parametrize("sid, parts, address", [
+    ("graywolf", ["graywolf"], False), ("meshtastic", ["meshtastic-web", "meshtastic-cli"], False), ("reticulum", ["sideband"], True)])
+def test_repositories_asks_for_a_version_number_where_the_part_is_a_release(web, csrf, tmp_path, numbers, sid, parts, address):
+    client, local = web(), tmp_path / "config" / "local.toml"
+    fields, form = _repos(client, sid)
+    labels = {i["name"]: i["aria-label"] for i in form.find("input") if i["name"].startswith("pin_")}
+    assert {name for name, label in labels.items() if "(version number)" in label} == {f"pin_{p}" for p in parts}
+    assert all((f"remote_{p}" in fields) == address for p in parts)
+    _save(client, csrf, sid, **{**fields, **{f"pin_{p}": "v1.2.3" for p in parts}})
+    assert tomllib.loads(local.read_text())["pins"] == dict.fromkeys(parts, "1.2.3") and len(numbers) == len(parts)
+    page = _repos(client, sid)[0]
+    assert all(page[f"pin_{p}"] == "1.2.3" for p in parts)
+    _save(client, csrf, sid, **page)
+    assert len(numbers) == len(parts)                                          # nothing changed: nothing is asked again
+    before = local.read_text()
+    assert "version 9.9.9 is not there" in _save(client, csrf, sid, **{**page, f"pin_{parts[0]}": "9.9.9"})
+    assert local.read_text() == before
+
+
+@pytest.mark.parametrize("sid, part", [("graywolf", "graywolf"), ("meshtastic", "meshtastic-web"), ("reticulum", "sideband")])
+def test_the_list_says_that_a_version_number_is_set(web, tmp_path, sid, part):
+    client = web()
+    assert _lane_lists(client, sid)[sid][-1][:2] == ("manual", "lane-empty")
+    _pin(tmp_path, **{part.replace("-", "_"): "1.2.3"})
+    assert _lane_lists(client, sid)[sid][-1][:2] == ("manual", "lane-set")
+
+
+def _on_manual(monkeypatch, *parts):
+    monkeypatch.setattr(version_pin, "in_effect", lambda paths: {p: {"version": "", "sha256": ""} for p in parts})
+
+
+def test_an_app_with_only_its_web_client_on_manual_starts_as_installed(web, monkeypatch):
+    """Else a plain click on Update would take the web client back."""
+    client = web(installed=("meshtastic",))
+    assert [v for v, _, on in _lane_lists(client, "meshtastic")["meshtastic"] if on] == ["pinned"]
+    _on_manual(monkeypatch, "meshtastic-web")
+    assert [v for v, _, on in _lane_lists(client, "meshtastic")["meshtastic"] if on] == [""]
+
+
+@pytest.mark.parametrize("installed, manual, offered, start", [
+    ("", False, ["binary", "manual"], "binary"), ("0.0.1", False, ["binary", "manual"], "binary"),
+    ("1.0.0", False, ["manual"], "manual"), ("999.0.0", False, ["manual"], "manual"),       # no update to Known working
+    ("999.0.0", True, ["binary", "manual"], "manual")])
+def test_graywolf_offers_known_working_and_manual(web, monkeypatch, installed, manual, offered, start):
+    known = {"pinned": "1.0.0", "installed": installed, "has_update": installed == "0.0.1"}
+    monkeypatch.setattr(ControllerService, "fetched_version_state", lambda self, sid: known if sid == "graywolf" else {})
+    if manual:
+        _on_manual(monkeypatch, "graywolf")
+    options = _lane_lists(web(), "graywolf")["graywolf"]
+    assert [v for v, _, _ in options] == offered and [v for v, _, on in options if on] == [start]
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_graywolfs_button_for_the_newest_release_says_that_it_leaves_manual(web, monkeypatch, manual):
+    state = {"pinned": "1.0.0", "installed": "1.0.0", "has_update": False, **({"manual": "your pin"} if manual else {})}
+    monkeypatch.setattr(ControllerService, "fetched_version_state", lambda self, sid: state if sid == "graywolf" else {})
+    monkeypatch.setattr(ControllerService, "graywolf_upstream_state", lambda self, sid, **k: {
+        "latest": "2.0.0", "installed": "1.0.0", "ahead": True, "checked_at": 1, "error": ""} if sid == "graywolf" else {})
+    monkeypatch.setattr(ControllerService, "fetched_artifacts_present", lambda self, sid: sid == "graywolf")
+    page = web().get("/stacks/graywolf/menu/stack-install-graywolf--actions").get_data(as_text=True)
+    assert "Update to 2.0.0" in page and ("leaves the lane Manual" in page) == manual

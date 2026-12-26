@@ -11,12 +11,14 @@
         {% for src in g.view.sources %}
           <tr><th>{{ src.name }}{% if src.overridden %} <span class="pill">override</span>{% endif %}
               {%- if src.shared %}<br><small class="muted">one repository, one pin</small>{% endif %}</th>
-            <td><label>Repository<br><input aria-label="Remote for {{ src.name }}" type="text" name="remote_{{ src.id }}" value="{{ src.remote }}"
-                 placeholder="{{ src.default }}" autocomplete="off" class="wide"></label></td>
-            <td><label>Manual Pin (commit sha)<br><input aria-label="Manual Pin (commit sha) for {{ src.name }}" type="text" name="pin_{{ src.id }}"
+            {% set field = 'Manual Pin (version number)' if src.number else 'Manual Pin (commit sha)' %}
+            <td>{% if src.default %}<label>Repository<br><input aria-label="Remote for {{ src.name }}" type="text" name="remote_{{ src.id }}" value="{{ src.remote }}"
+                 placeholder="{{ src.default }}" autocomplete="off" class="wide"></label>{% else %}<span class="muted">downloaded as a release</span>{% endif %}</td>
+            <td><label>{{ field }}<br><input aria-label="{{ field }} for {{ src.name }}" type="text" name="pin_{{ src.id }}"
                  value="{{ src.pin }}" autocomplete="off" spellcheck="false" class="wide"></label>
               {%- if src.ships_page %}<small class="muted">Your commit changes the program behind the page. The page itself stays LHPC's own.</small>{% endif %}
-              {%- if src.firmware %}<small class="muted">Built with the QEMU node, it follows that lane.</small>{% endif %}</td></tr>
+              {%- if src.firmware %}<small class="muted">Built with the QEMU node, it follows that lane.</small>{% endif %}
+              {%- if src.number and src.default %}<small class="muted">The number of the program from PyPI. Its source stays at Known working.</small>{% endif %}</td></tr>
         {% endfor %}
       </table>
       <div class="actrow"><button type="submit" name="_slot" value="slot-repos-{{ g.stack.id }}">Save repositories and pins</button></div>

@@ -49,18 +49,19 @@ def pin_of(config, stacks, comp) -> str:
 def fields(config, stacks, comps) -> list:
     """The rows of the page Repositories for `comps`: one per repository, named by its first part, with the address and the
     pin saved for it. `ships_page`: LHPC brings the ready-made page of a part, a pin changes only the program behind it.
-    `firmware`: it is built with its app."""
+    `firmware`: it is built with its app. `number`: its pin is a version number; a download has no address (`default` "")."""
     rows, seen = [], set()
     for c in comps:
-        if not (c.source and c.source.remote) or c.id in seen:
+        number, address = version_pin.is_numbered(c.id), c.source.remote if c.source else ""
+        if not (number or address) or c.id in seen:
             continue
         same = [d for d in repository(stacks, c) if d in comps]
         seen.update(d.id for d in same)
         argv = [a for d in same for args in (d.run_argv, *(s["argv"] for s in d.build_steps)) for a in args]
         remote = next((config.remotes[d.id] for d in same if config.remotes.get(d.id)), "")
         rows.append({"id": c.id, "name": ", ".join(d.name for d in same), "shared": len(same) > 1,
-                     "remote": remote or c.source.remote, "default": c.source.remote, "overridden": bool(remote),
-                     "pin": pin_of(config, stacks, c), "firmware": c.kind.value == "firmware",
+                     "remote": remote or address, "default": address, "overridden": bool(remote), "number": number,
+                     "pin": saved(config, stacks, c), "firmware": c.kind.value == "firmware",
                      "ships_page": any(a.startswith("{asset}/") and a.endswith("-dist") for a in argv)})
     return rows
 
@@ -115,6 +116,8 @@ def lane_list(svc, target: str, installed: bool = True) -> dict:
     st, app = svc.stack(sid), svc.stack(target) is not None
     if st is None:                                              # every app, or a name that is none
         return {"choices": (), "start": "", "lanes": []}
+    if app and version_pin.is_downloaded(target):
+        return version_pin.lane_list(svc, target)
     kept = in_binary(svc, sid) if svc.on_binary_channel(sid) else ()
     if target in kept:
         return {"choices": ("manual",), "start": "manual", "lanes": [svc.BINARY_CHANNEL]}     # alone it can go nowhere else
@@ -124,6 +127,8 @@ def lane_list(svc, target: str, installed: bool = True) -> dict:
     lanes = {rec.selector if (rec := record(svc, c)) is not None else "pinned" for c in parts}
     if app and svc.on_binary_channel(sid):
         lanes.add(svc.BINARY_CHANNEL)
+    if app and version_pin.follows(svc, sid):
+        lanes.add("manual")
     choices = svc.allowed_channels(sid) if app else svc.SOURCE_CHOICES
     start = (min(lanes) if len(lanes) == 1 else svc.stack_lane(target)) if installed or not app else start_lane(svc, sid)
     return {"choices": choices, "start": start if start in choices else "",      # a binary that is no longer offered: kept
@@ -134,7 +139,7 @@ def is_set(svc, target: str) -> bool:
     """A part of `target`, an app or one part, has a pin."""
     st = svc.stack(svc.stack_of(target) or target)
     return bool(svc.config().pins) and st is not None and any(
-        pin_of(svc.config(), svc.stacks(), c) for c in st.components if c.source and target in (st.id, c.id))
+        saved(svc.config(), svc.stacks(), c) for c in st.components if target in (st.id, c.id))
 
 
 def meaning(svc, target: str) -> str:
