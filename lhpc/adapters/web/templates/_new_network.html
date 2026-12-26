@@ -12,6 +12,7 @@
     <form method="post" action="{{ url_for('new_network') }}" class="act">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <input type="hidden" name="cidr" value="{{ new_network.cidr }}">
+      <input type="hidden" name="shown_name" value="{{ new_network.name }}">
       <input type="hidden" name="without_login" value="{{ new_network.without_login|join(' ') }}">
       <input type="hidden" name="shown_opens" value="{{ new_network.opens }}">
       <button type="submit" name="answer" value="open" data-busy-label="Opening…">Open</button>

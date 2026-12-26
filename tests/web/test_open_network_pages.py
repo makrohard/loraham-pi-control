@@ -273,6 +273,16 @@ def test_open_in_an_old_window_opens_nothing_that_its_question_did_not_name(home
     assert "MeshCore" in q.text and home.ask("open").status_code == 302 and home.camp() == 3
 
 
+@pytest.mark.parametrize("answer", ["open", "later"])
+def test_an_answer_counts_only_for_the_network_that_the_page_named(home, answer):
+    """Another Wi-Fi with the same addresses, joined after the page was opened."""
+    old = home.form()
+    home.at("192.168.7.50/24", devices=[{"kind": "wifi", "device": "wlan0", "address": "192.168.7.50/24", "network": "Cafe", "label": "Wi-Fi"}])
+    home.c.post("/new-network", data={**old, "answer": answer})
+    doc, q = home.see()
+    assert q and "New network Cafe" in q.text and "changed after this page was opened" in doc.text and home.camp() == 0
+
+
 def test_open_lets_the_network_in_and_home_does_not_ask_again_when_it_is_removed(home):
     assert home.ask("open").status_code == 302
     doc, q = home.see()

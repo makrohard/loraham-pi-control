@@ -251,19 +251,23 @@ def questions(svc) -> list[dict]:
     return [{**n, **tick(svc)} for n in new] if new and not why_not(svc) else []
 
 
+def here(svc, cidr: str) -> dict | None:
+    """The one of `networks` with these addresses that the box is in now."""
+    svc._net_view_invalidate()
+    return next((n for n in networks(svc, svc.network_view()) if n["cidr"] == cidr), None)
+
+
 @invalidates_snapshot
 def open_to(svc, cidr: str, approved=(), restart_later: bool = False) -> ActionResult:
     """Open to `cidr`, a network the box is in now, all that counts and does not let it in; then apply. `approved`: the
     ids without a login that the answer was given under; with another one now, nothing opens. `restart_later`: see
     `webserver_apply`."""
-    svc._net_view_invalidate()
-    here = next((n for n in networks(svc, svc.network_view()) if n["cidr"] == cidr), None)
-    if here is None:
+    if (net := here(svc, cidr)) is None:
         return ActionResult(False, f"This box is not in the network {cidr} now. Nothing was opened.")
-    if unseen := [name for key, name in here["without_login"].items() if key not in approved]:
+    if unseen := [name for key, name in net["without_login"].items() if key not in approved]:
         return ActionResult(False, f"Nothing was opened: everybody in {cidr} could open {', '.join(unseen)} without a login.")
     host, shut = socket.gethostname(), closed(counted(svc), cidr)
-    why, note = let_in(svc, cidr, here["ip"], (host, f"{host}.local"), approved, False)
+    why, note = let_in(svc, cidr, net["ip"], (host, f"{host}.local"), approved, False)
     if why:
         return ActionResult(False, f"Nothing was opened to {cidr}: {note}")
     did = came_of(svc, shut, cidr, approved, False)

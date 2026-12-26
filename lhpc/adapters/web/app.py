@@ -3728,6 +3728,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not _csrf_ok():
             abort(400)
         cidr, back = request.form.get("cidr", ""), url_for("dashboard")
+        if (net := _open_network.here(service, cidr)) and _changed_since("shown_name", net["name"], "The box's network", "the button"):
+            return redirect(back)
         if request.form.get("answer") == "open":
             if _changed_since("shown_opens", _open_network.tick(service)["opens"], "What opens there", "Open"):
                 return redirect(back)
