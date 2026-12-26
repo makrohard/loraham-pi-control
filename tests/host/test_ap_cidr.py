@@ -912,10 +912,8 @@ def _no_space(*_args, **_kw):
 
 
 @pytest.mark.parametrize("on, profile, back", [("10.42.0.1/24", "10.42.0.1/24", "10.42.0.1/24"),
-                                               ("", "10.42.0.1/24", "10.42.0.1/24"),
-                                               ("", "", "10.42.0.1/24"),
                                                ("10.42.0.1/24", "10.43.0.1/24", "10.42.0.1/24")],
-                         ids=["ap-on", "client", "no-address-named", "profile-edited-by-hand"])
+                         ids=["ap-on", "profile-edited-by-hand"])
 @pytest.mark.parametrize("fault, firewall", [("fails", "absent"), ("no address", "present"), ("old address", "absent")])
 def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, fault, on, profile, back, firewall):
     svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on, addr=profile, ups=[fault], card="wlp2s0")

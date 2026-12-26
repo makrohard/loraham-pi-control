@@ -2560,21 +2560,19 @@ def test_a_failed_start_of_the_boxs_own_access_point_after_off_goes_back_to_the_
     assert nm.profiles[HOTSPOT][AUTO] == "yes", "the box's own access point starts again after a restart"
 
 
-@pytest.mark.parametrize("ups, on, says", [
-    (["fails", "ok"], HOTSPOT, "back on 10.42.0.1/24"), (["fails", "fails", "ok"], HOME, "; the box is back on HomeWiFi")],
-    ids=["it runs on the old subnet", "that fails too"])
-def test_a_failed_start_on_a_new_subnet_leaves_the_box_with_one_way_in(pc, monkeypatch, ups, on, says):
-    """The old Wi-Fi is joined again only while the access point does not run: that would end it."""
+@pytest.mark.parametrize("came_from, says", [(HOTSPOT, "back on 10.42.0.1/24"), (HOME, "; the box is back on HomeWiFi")])
+def test_a_failed_start_on_a_new_subnet_goes_back_to_what_the_box_was_on(pc, monkeypatch, came_from, says):
+    """Not to the access point on its old subnet, for which the firewall has no rules any more, when the box was on a Wi-Fi."""
     svc, nm, _ = pc
     _home_box(nm)
-    nm.on, nm.ups = HOME, list(ups)
+    nm.on, nm.ups = came_from, ["fails", "ok"]
     config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
     monkeypatch.setattr(ap_network, "firewall_refusal", lambda svc: None)
     monkeypatch.setattr(ap_network, "console_refusal", lambda svc, change="": None)
     _fresh(svc)
     assert svc.network_ap_now(apply=True).ok
     out = _helper(svc)
-    assert not out["ok"] and nm.on == on and out["error"].endswith(says) and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
+    assert not out["ok"] and nm.on == came_from and out["error"].endswith(says) and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
 
 
 @pytest.mark.parametrize("question", [0, 1], ids=["which Wi-Fi is on", "what is on its card"])

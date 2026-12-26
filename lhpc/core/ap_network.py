@@ -736,11 +736,11 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
 
 def _start(svc, uuid: str, approved, outcome: dict, pwfile: str, iface: str, stored: str, act: dict, was: dict) -> bool | None:
     """Under the helper's network lock: the set subnet's address into the profile (`iface`, `stored`), the AP up, its
-    address there. When that fails and the AP was on another subnet, the old address goes back and the AP starts on it,
-    but for a panel-made AP that was off. True when it runs, None when it runs on the old one again, else False."""
+    address there. When that fails and the AP ran on another subnet, the old address goes back and the AP starts on it;
+    one that was off stays off. True when it runs, None when it runs on the old one again, else False."""
     net, name = ap_subnet.validate(approved), _name(svc)
     wanted = ap_subnet.ap_address(net)
-    home, was_on = name == svc.AP_PROFILE, act.get("name") == name
+    was_on = act.get("name") == name
     card, old = iface or (act["device"] if was_on else net_devices.first_card(svc)), old_address(svc, stored, act)
     came_from = ipaddress.ip_interface(old).network          # before anything is changed: an odd address raises here
     was["address"] = old                                     # `stored` can be the new one, which may not work
@@ -750,7 +750,7 @@ def _start(svc, uuid: str, approved, outcome: dict, pwfile: str, iface: str, sto
     if not (why := _bring_up(svc, uuid, wanted, card, pwfile)):
         outcome.update(ok=True, address=wanted, ssid=name, cidr=str(net))
         return True
-    if not home and (not was_on or came_from == net):
+    if not was_on:
         outcome["error"] = f"the access point did not start: {why}"
     elif came_from == net:
         outcome["error"] = why
