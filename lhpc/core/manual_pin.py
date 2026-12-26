@@ -21,6 +21,7 @@ from . import (
     version_pin,
 )
 from .paths import PathContainmentError
+from .service_base import ActionResult
 
 LOOKUP_S = 30.0     # one lookup; on a console request the request's budget cuts it further (netbudget)
 
@@ -74,7 +75,8 @@ def start_lane(svc, stack_id: str) -> str:
     binary keeps does not count: its record is from before that binary."""
     st = svc.stack(stack_id)
     parts = [c for c in st.components if c.source and not svc.binary_covers(c.id)] if st is not None else []
-    return "manual" if any((rec := record(svc, c)) and rec.selector == "manual" for c in parts) else svc.default_channel(stack_id)
+    return "manual" if version_pin.follows(svc, stack_id) or any(
+        (rec := record(svc, c)) and rec.selector == "manual" for c in parts) else svc.default_channel(stack_id)
 
 
 def meaning(svc, target: str) -> str:
@@ -93,6 +95,14 @@ def meaning(svc, target: str) -> str:
 def channel(svc, target: str | None, lane: str) -> str:
     """The channel that `lane` takes `target` to: `lane` itself, for Manual its `meaning`."""
     return meaning(svc, target) if target and lane == "manual" else lane
+
+
+def auto_row(svc, app: str, lane: str, emit) -> str:
+    """Auto-install's row of an app that it builds next: its parts, or Graywolf itself, go to `lane` first. "" or why not."""
+    res = version_pin.follow_app(svc, version_pin.built_moves(svc, app, lane, fresh=True, auto=True), ActionResult(True, ""))
+    for line in res.details:
+        emit(line)
+    return "" if res.ok else next(ln.strip() for ln in res.details if ln.startswith("  [failed] "))
 
 
 def leads(svc, comp, lane: str, commit: str) -> bool:

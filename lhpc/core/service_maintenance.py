@@ -1370,6 +1370,12 @@ class MaintenanceOpsMixin:
                 False, "No sources.",
                 details=["  nothing to run here — the manifest declares no managed source, so "
                          "there is nothing to update"])
+        numbers = version_pin.built_moves(self, target, source, fresh=False)
+        return version_pin.with_app(self, numbers, apply, self._update_sources(
+            target, apply, source, auto_install_ctx, build, expect_heads, expect_pins, all_items, numbers))
+
+    def _update_sources(self, target, apply, source, auto_install_ctx, build, expect_heads, expect_pins, all_items, numbers) -> ActionResult:
+        """`update` of apps that are built from their sources, or of one part."""
         # A component asked for by name updates itself alone, a stack (or all) what `_stack_scope_keeps`.
         is_component = target != "" and self.stack(target) is None
         if is_component:
@@ -1406,7 +1412,7 @@ class MaintenanceOpsMixin:
                 details=update_plan.details(self, items, sel, stable_refs, kept, warned),
                 next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
                 data={"changes": len(items), "warned_heads": {p: head for p, (_, head) in warned.items()},
-                      "lanes": sorted({sel[c.source.path] for _, c in items}), "pins": update_plan.pins(self, config, items, sel)})
+                      "lanes": sorted({sel[c.source.path] for _, c in items}), "pins": update_plan.pins(self, config, items, sel, numbers)})
         # Every consumer of an affected path, a shared one too, must be stopped. An update stops nothing itself: the
         # refusal names the commands.
         affected = {c.source.path for _, c in items}
@@ -1449,9 +1455,9 @@ class MaintenanceOpsMixin:
                     return refusal
                 if moved := update_plan.heads_refusal(target, _retry, affected, warned, expect_heads):
                     return moved
-                if expect_pins is not None and expect_pins != update_plan.pins(self, self.config(), items, sel):
-                    return update_plan.pins_refusal("update", target, _retry, update_plan.details(
-                        self, items, sel, stable_refs, kept, warned))
+                if expect_pins is not None and expect_pins != update_plan.pins(self, self.config(), items, sel, numbers):
+                    return update_plan.pins_refusal("update", target, _retry, [*update_plan.details(
+                        self, items, sel, stable_refs, kept, warned), *version_pin.app_plan(self, numbers)])
                 items = [(s, c) for s, c in items if c.source.path not in kept]
                 if not items:
                     return ActionResult(True, f"Nothing to update for '{target or 'all'}': every source already holds "

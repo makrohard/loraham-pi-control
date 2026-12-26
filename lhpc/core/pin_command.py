@@ -78,8 +78,8 @@ def save(svc, target: str, pin: str) -> ActionResult:
     if not pin.strip():
         return ActionResult(True, f"Pin of '{target}' cleared.",
                             details=[*details, "  The lane Manual installs Known working again, from the next update on."])
-    if comp.source is None:                                    # a download has no other part of its app beside it
-        command = f"install {comp.id}"
+    if comp.source is None:                                    # a download goes alone, beside the app that is there
+        command = f"install {comp.id if svc.is_installed(stack.id) else stack.id}"
     else:
         builder = next(c for c in stack.components if c.id == (NODE if comp.id == FIRMWARE else comp.id))
         command = f"update {builder.id}" if svc._source_present(builder) else f"install {stack.id}"

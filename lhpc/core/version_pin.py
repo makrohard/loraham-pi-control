@@ -360,14 +360,19 @@ def update_release(svc, target: str, source: str, apply: bool, build: bool, on_a
 # ---- an app whose web client and command line tool are downloaded on their own (Meshtastic) ------
 
 def installed(svc, cid: str) -> str:
-    """The version of the web client or the tool that is on the box, "" without one."""
+    """The version of the part that is on the box, "" without one."""
     from . import web_client
+    if cid == GRAYWOLF:
+        return svc.fetched_version_state(cid)["installed"]
     return tool_version(svc._paths) if cid == TOOL else web_client.read_provenance(svc._paths).get("web_version", "")
 
 
 def _from_a_channel(svc, cid: str) -> bool:
-    """The web client is on Latest stable or Development: the same version number is another build there."""
+    """The part is on Latest stable or Development. The same version number of a web client is another build there."""
     from . import web_client
+    if cid == GRAYWOLF:
+        now = svc.fetched_version_state(cid)                   # newer than LHPC's pin; on Manual another number is an update
+        return now["installed"] not in ("", now["pinned"]) and not now["has_update"]
     return cid == WEB and web_client.selector(web_client.read_provenance(svc._paths)) in ("stable", "dev")
 
 
@@ -375,28 +380,59 @@ def _target(svc, cid: str, lane: str) -> tuple[str, str]:
     return wanted(svc, cid) if lane == LANE else (known_working(manifest_part(svc, _CARRIER.get(cid, cid)), cid), "Known working")
 
 
+def app_parts(svc, app: str) -> tuple:
+    """The parts of `app` that are downloaded at a number of their own beside it, as the manifest has them."""
+    return tuple(manifest_part(svc, c.id) for st in svc.stacks() if st.id == app for c in st.components if c.id in (WEB, TOOL))
+
+
+def follows(svc, app: str) -> bool:
+    """A part of `app` that is a version number is on the lane Manual."""
+    return any(c.id in in_effect(svc._paths) for st in svc.stacks() if st.id == app for c in st.components)
+
+
 def app_moves(svc, app: str, lane: str, auto: bool = False) -> list:
-    """[(part, its lane)]: what an install or update of `app` does with the parts that have a number of their own. `lane`:
+    """[(part, its lane, its number)]: what an install or update of `app` does with the parts that have a number of their own. `lane`:
     the one asked for, "" = as installed. Manual takes all of them, every other lane brings back the ones on Manual.
     `auto`, Auto-install, moves on its own only what the user pinned: a web client from Latest stable or Development
     without a pin stays, and so does a part on Manual when another lane is chosen, unless it is at Known working already."""
     out, on_lane = [], in_effect(svc._paths)
-    for cid in (WEB, TOOL) if app == _CARRIER[TOOL] else ():
+    for cid in (GRAYWOLF,) if auto and app == GRAYWOLF else (c.id for c in app_parts(svc, app)):
         if lane == LANE or (not lane and cid in on_lane):
             now = installed(svc, cid) or on_lane.get(cid, {}).get("version") or _target(svc, cid, "")[0]
             pinned = number_of(svc.config(), manifest_part(svc, cid))
             if (cid not in on_lane or now != wanted(svc, cid)[0]) and not (
                     auto and not pinned and _from_a_channel(svc, cid)):
-                out.append((cid, LANE))
+                out.append((cid, LANE, _target(svc, cid, LANE)[0]))
         elif lane and cid in on_lane and not (auto and installed(svc, cid) != _target(svc, cid, lane)[0]):
-            out.append((cid, svc.BINARY_CHANNEL))
+            out.append((cid, svc.BINARY_CHANNEL, _target(svc, cid, lane)[0]))
     return out
+
+
+def built_moves(svc, app: str, lane: str, fresh: bool, auto: bool = False) -> list:
+    """`app_moves` of an app whose sources are installed or updated; without `app`, a run over all of them, of each one that is
+    not on its binary and that is installed already (or `fresh`: also one that is not)."""
+    return [m for st in svc.stacks() if st.id == app or (not app and not svc.on_binary_channel(st.id) and (
+        fresh or svc.is_installed(st.id))) for m in app_moves(svc, st.id, lane, auto)]
+
+
+def confirmed(svc, moves) -> list:
+    """The parts of `moves` whose pin the user confirms with their app (`manual_pin.confirmation`)."""
+    return [manifest_part(svc, cid) for cid, lane, _ in moves if lane == LANE]
+
+
+def with_app(svc, moves, apply: bool, res: ActionResult) -> ActionResult:
+    """`res`, the plan or the result of the app, with `moves`: the plan names them, and each counts as a change; after the
+    app they are carried out."""
+    if not res.ok or not moves:
+        return res
+    return follow_app(svc, moves, res) if apply else dataclasses.replace(
+        res, details=[*res.details, *app_plan(svc, moves)], data={**res.data, "changes": int(res.data.get("changes", 0)) + len(moves)})
 
 
 def app_plan(svc, moves: list) -> list:
     """The lines of `moves` in the plan of their app."""
     out = []
-    for cid, lane in moves:
+    for cid, lane, _ in moves:
         have, (number, origin) = installed(svc, cid), _target(svc, cid, lane)
         out.append(f"  {cid}: " + (f"at {number} ({origin}), nothing is downloaded" if have == number and not _from_a_channel(svc, cid)
                                    else f"{f'from {have} to' if have else 'installs'} {number} ({origin})"))
@@ -404,23 +440,27 @@ def app_plan(svc, moves: list) -> list:
 
 
 def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
-    """`res`, the result of an install or update of the app, with that of `moves` behind it. A part that is not on the box yet
-    gets its number put in effect: the build of its app brings it."""
-    for cid, lane in moves if res.ok else ():
+    """`res`, the result of an app that was installed or updated, with that of `moves` behind it. A part that is not on the box
+    yet gets its number put in effect: the build of its app brings it, and beside a binary it is downloaded here. A pin that
+    the user changed meanwhile is not the confirmed one: that part stays."""
+    for cid, lane, number in moves:
         try:
-            part = _move(svc, cid, lane)
+            part = _move(svc, cid, lane) if _target(svc, cid, lane)[0] == number else ActionResult(
+                False, f"not changed: its pin changed after the plan ({number} then).",
+                next_commands=[f"lhpc update {cid} --source {lane} --yes"])
         except (reslock.ResourceBusy, OSError, PathContainmentError) as exc:
             part = ActionResult(False, f"not changed: {exc}", next_commands=[f"lhpc update {cid} --source {lane} --yes"])
         res = dataclasses.replace(
             res, ok=res.ok and part.ok, details=[*res.details, f"  [{'done' if part.ok else 'failed'}] {cid}: {part.summary}",
-                                                 *part.details], next_commands=res.next_commands if part.ok else part.next_commands)
+                                                 *part.details],
+            next_commands=res.next_commands if part.ok else [*(() if res.ok else res.next_commands), *part.next_commands])
     return res
 
 
 def _move(svc, cid: str, lane: str) -> ActionResult:
     from . import web_client
     have, number = installed(svc, cid), _target(svc, cid, lane)[0]
-    if have and (have != number or _from_a_channel(svc, cid)):
+    if cid != GRAYWOLF and (have or (cid == WEB and svc.on_binary_channel(_CARRIER[TOOL]))) and (have != number or _from_a_channel(svc, cid)):
         return web_client.install(svc, lane, apply=True) if cid == WEB else update_tool(svc, lane, apply=True)
     return _put_in_effect(svc, cid, lane, have, number)
 
@@ -432,7 +472,7 @@ def _put_in_effect(svc, cid: str, lane: str, have: str, number: str) -> ActionRe
         if have and cid == WEB:
             with web_client.lock(svc._paths):
                 web_client.record_binary(svc)
-        return ActionResult(True, f"at {number}, nothing was downloaded." if have else f"its build installs {number}.")
+        return ActionResult(True, f"at {number}, nothing was downloaded." if have == number else f"its build installs {number}.")
     return install(svc, cid, True, record) if lane == LANE else build_at(svc, cid, None, record)
 
 

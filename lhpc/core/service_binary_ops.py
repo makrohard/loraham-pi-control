@@ -27,7 +27,6 @@ from . import (
     reslock,
     runtime_fs,
     source_registry,
-    web_client,
 )
 from . import binary_install as bi
 from . import binary_receipt as brx
@@ -92,10 +91,10 @@ class BinaryOpsMixin:
     def binary_install(self, stack_id: str, apply: bool = False, *, lane: str = "binary",
                        expect_pins: str | None = None, **kw) -> ActionResult:
         """`_binary_install`; meshtastic's web client then follows the daemon in the same run,
-        outside the install's locks (web_client.after_daemon). What a successful recovery of an interrupted install
-        reports leads the details of whatever the install then returns. `lane`: where the parts beside the binary go
-        (`binary_extras.plan`); the apply refuses other pins than `expect_pins` before it touches the binary."""
-        beside = binary_extras.plan(self, stack_id, lane)
+        outside the install's locks (web_client.after_daemon), or goes to its own number, as the command line tool does.
+        What a successful recovery of an interrupted install reports leads the details of whatever the install then
+        returns. `lane`: where the parts beside the binary go (`binary_extras.plan`); the apply refuses other pins than `expect_pins` before it touches the binary."""
+        beside = binary_extras.plan(self, stack_id, lane, auto=kw.get("locked", False))
         if apply and (changed := binary_extras.refusal(self, stack_id, beside, expect_pins)):
             return changed
         recovered: list = []
@@ -103,7 +102,7 @@ class BinaryOpsMixin:
         if recovered:
             res.details = [f"  recovered first: {n}" for n in recovered] + list(res.details)
         res = binary_extras.adopt(self, stack_id, res, apply, kw.get("locked", False), beside)
-        return web_client.after_daemon(self, res) if apply and stack_id == web_client.DAEMON else res
+        return binary_extras.follow(self, stack_id, res, apply, beside)
 
     @invalidates_snapshot
     def _binary_install(self, stack_id: str, apply: bool = False, *,

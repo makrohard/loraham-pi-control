@@ -1301,6 +1301,12 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 return ActionResult(False, "The binary channel installs ONE stack at a time.",
                                     next_commands=["lhpc install <stack> --source binary"])
             return self.binary_install(stack_id, apply=apply, lane=source, expect_pins=expect_pins)
+        numbers = version_pin.built_moves(self, stack_id or "", source, fresh=True, auto=auto_install_ctx is not None)
+        return version_pin.with_app(self, numbers, apply, self._install_sources(
+            stack_id, apply, source, auto_install_ctx, on_admit, expect_pins, numbers))
+
+    def _install_sources(self, stack_id, apply, source, auto_install_ctx, on_admit, expect_pins, numbers) -> ActionResult:
+        """`install` of an app that is built from its sources."""
         # A source install over a binary install retires the artifact, but only after the checks and plans below: a
         # refused install must leave the working binary.
         _retire_note = ""
@@ -1332,7 +1338,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         inst = self._installer()
         plan = inst.plan_install(stack_id)
         if not apply:
-            res = update_plan.with_pins(self, stack_id, source, self._plan_result(plan, applied=False, next_apply=retry))
+            res = update_plan.with_pins(self, stack_id, source, numbers, self._plan_result(plan, applied=False, next_apply=retry))
             if stack_id and self.on_binary_channel(stack_id):
                 # The switch is a change even when every source exists: without it the CLI reports "Nothing to do" and
                 # does not switch.
@@ -1357,7 +1363,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                                          "run's lock context does not match), not a problem on the box; "
                                          "report it with this message"])
         groups, plan_conflicts = self._plan_source_groups(install_items, source)
-        if changed := update_plan.install_refusal(self, inst.config, stack_id, source, retry, expect_pins):
+        if changed := update_plan.install_refusal(self, inst.config, stack_id, source, numbers, retry, expect_pins):
             return changed
         if plan_conflicts:
             return ActionResult(False, f"Refusing to install '{stack_id or 'all'}': "

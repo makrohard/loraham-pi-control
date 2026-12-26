@@ -1216,6 +1216,8 @@ class AutoInstallOpsMixin:
                         if not p_ok:
                             ok = False
                             r["detail"] = p_detail
+                    if ok and (why := manual_pin.auto_row(self, st.id, selection[st.id]["version"], emit)):
+                        ok, r["detail"] = False, why
                     if not ok:
                         r["status"] = ("blocked"
                                        if r["detail"].startswith("blocked:") else "fail")

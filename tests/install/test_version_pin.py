@@ -130,6 +130,9 @@ def test_a_number_belongs_to_the_page_of_its_app(box):
 def test_the_terminal_sets_shows_and_clears_a_number(box, monkeypatch, capsys, stack, part, number):
     monkeypatch.setattr(cli, "ControllerService", lambda: box.svc)
     assert cli.main(["pin", part, number]) == 0 and box.pins() == {part: number}
+    assert f"  lhpc install {stack} --source manual\n" in capsys.readouterr().out       # the app brings its part
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, sid: True)
+    assert cli.main(["pin", part, number]) == 0
     where = stack if part == "sideband" else part                                # its source comes with the app
     assert f"  lhpc install {where} --source manual\n" in capsys.readouterr().out
     assert cli.main(["pin", part]) == 0 and f"pin:     version {number}\n" in capsys.readouterr().out

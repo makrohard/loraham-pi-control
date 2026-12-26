@@ -3,7 +3,8 @@
 A stack's artifact covers some of its components; a component another one names by `backend_depends` and the
 artifact does not cover is installed from source at its manifest pin, on the lane Manual at the user's pin, and builds
 like any source. The one definition (`components`) serves install, update, build and their remedies; `adopt` is the
-install's own step (it also builds them, outside auto-install, which builds them as its own rows); `channel_update` is
+install's own step (it also builds them, outside auto-install, which builds them as its own rows);
+`follow` then brings the downloaded parts to their version numbers (version_pin.py); `channel_update` is
 the part of an update that has to do with a binary; `build_block_reason` is the one build gate of `lhpc build` and the
 console's build job.
 """
@@ -18,6 +19,7 @@ from . import (
     manual_pin,
     reslock,
     update_plan,
+    version_pin,
     web_client,
 )
 from .service_base import ActionResult, AdmissionRefused
@@ -47,7 +49,7 @@ def build_block_reason(svc, target: str) -> str:
 
 def on_manual(svc, stack_id: str) -> bool:
     """A part beside the binary of `stack_id` is recorded on the lane Manual."""
-    return any((rec := manual_pin.record(svc, c)) and rec.selector == "manual" for c in components(svc, stack_id))
+    return version_pin.follows(svc, stack_id) or any((rec := manual_pin.record(svc, c)) and rec.selector == "manual" for c in components(svc, stack_id))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,24 +60,28 @@ class Parts:
     groups: tuple = ()      # their source groups, `_plan_source_groups`
     conflicts: tuple = ()
     inst: object = None     # the installer, with the addresses of that moment
+    numbers: tuple = ()     # `version_pin.app_moves`: the downloaded parts whose number changes
     pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual
     pins_inst: str = ""     # the same by the installer's addresses: another one = saved in between
 
 
-def plan(svc, stack_id: str, lane: str) -> Parts:
+def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
     """The parts beside the binary on `lane`: Manual takes them all to Manual, but without a pin among them it is the
-    same as "binary", which takes them to Known working. A plain update keeps a part that is recorded on Manual there."""
-    if not (extras := components(svc, stack_id)):
+    same as "binary", which takes them to Known working. A plain update keeps a part that is recorded on Manual there.
+    `auto`: for Auto-install (`version_pin.app_moves`)."""
+    extras, downloads = components(svc, stack_id), version_pin.app_parts(svc, stack_id)
+    if not (extras or downloads):
         return Parts(lane)
     inst = svc._installer()
-    pinned = lane == "manual" and any(manual_pin.pin_of(svc.config(), svc.stacks(), c) for c in extras)
+    pinned = lane == "manual" and any(manual_pin.saved(svc.config(), svc.stacks(), c) for c in (*extras, *downloads))
+    numbers = version_pin.app_moves(svc, stack_id, "binary" if lane == "manual" and not pinned else lane, auto)
 
     def lane_of(_sid, comp) -> str:
         rec = manual_pin.record(svc, comp) if lane == "" else None
         return "manual" if pinned or (rec is not None and rec.selector == "manual") else "pinned"
     groups, conflicts = svc._plan_source_groups([(svc.stack(stack_id), c) for c in extras], lane_of, freeze=True)
-    manual = [c for c in extras if lane_of("", c) == "manual"]
-    return Parts(lane, extras, tuple(groups or ()), tuple(conflicts or ()), inst, *(
+    manual = [c for c in extras if lane_of("", c) == "manual"] + version_pin.confirmed(svc, numbers)
+    return Parts(lane, extras, tuple(groups or ()), tuple(conflicts or ()), inst, tuple(numbers), *(
         manual_pin.confirmation(cfg, svc.stacks(), manual) for cfg in (svc.config(), inst.config)))
 
 
@@ -91,7 +97,8 @@ def refusal(svc, stack_id: str, todo: Parts, expected: str | None) -> ActionResu
         return None
     return update_plan.pins_refusal("update" if todo.lane == "" else "install", stack_id,
                                     command(stack_id, todo.lane).removesuffix(" --yes"),
-                                    [f"  {comp.id}: {_label(comp, resolved)}" for _, comp, _, resolved in todo.groups])
+                                    [f"  {comp.id}: {_label(comp, resolved)}" for _, comp, _, resolved in todo.groups]
+                                    + version_pin.app_plan(svc, todo.numbers))
 
 
 def _label(comp, resolved) -> str:
@@ -167,6 +174,17 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, besi
                                 details=[*res.details, *lines, f"  the binary stays installed; retry: {retry}"],
                                 next_commands=[retry], data=data)
     return dataclasses.replace(res, details=[*res.details, *lines], data=data)
+
+
+def follow(svc, stack_id: str, res: ActionResult, apply: bool, beside: Parts) -> ActionResult:
+    """After `adopt`, also of a binary that stays as it is: the web client goes with its meshtasticd, and each part of
+    `beside.numbers` to its number (`version_pin.with_app`)."""
+    if not (res.ok and apply):
+        return version_pin.with_app(svc, beside.numbers, apply, res)
+    if stack_id == web_client.DAEMON and web_client.COMPONENT not in {cid for cid, *_ in beside.numbers}:
+        res = web_client.after_daemon(svc, res)
+    done = version_pin.follow_app(svc, beside.numbers, res)
+    return done if done.ok or not res.ok else dataclasses.replace(done, data={**done.data, "binary_extras_failed": True})
 
 
 def switches(svc, target: str) -> bool:

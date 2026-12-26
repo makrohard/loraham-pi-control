@@ -24,6 +24,7 @@ from lhpc.core import (
     web_client,
 )
 from lhpc.core import binary_receipt as binary_receipt_mod
+from lhpc.core.install import PlanAction
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -479,6 +480,8 @@ def test_another_app_brings_no_part(box, app):
 
 
 def test_parts_that_are_not_there_yet_are_built_at_their_numbers(box):
+    binary_receipt_mod.remove_receipt(box.svc._paths, "meshtastic")             # an app that is built
+    box.svc.invalidate_snapshot()
     _pins(box, web=OWN, tool=OTHER)
     assert _follow(box, "manual") == [f"  {p}: installs {n} (your pin)" for p, n in zip(BOTH, (OWN, OTHER), strict=True)] and box.fetched == []
     assert _follow(box, "manual") == []                                         # their numbers are in effect already
@@ -524,13 +527,6 @@ def test_a_part_that_fails_is_named_and_the_next_one_still_goes(box):
     assert _state(box) == [(box.known(BOTH[0]), "binary", True), (OWN, "manual", True)]
 
 
-def test_an_app_that_failed_brings_no_part(box):
-    _pins(box, web=OWN)
-    moves = version_pin.app_moves(box.svc, "meshtastic", "manual")
-    res = version_pin.follow_app(box.svc, moves, ActionResult(False, "Meshtastic"))
-    assert moves and not res.ok and version_pin.in_effect(box.svc._paths) == {}
-
-
 def test_a_part_that_another_run_holds_is_named_with_its_retry(box):
     assert box.update(BOTH[0], "binary")
     held, go = threading.Event(), threading.Event()
@@ -543,7 +539,7 @@ def test_a_part_that_another_run_holds_is_named_with_its_retry(box):
     other.start()
     try:
         assert held.wait(30)
-        res = version_pin.follow_app(box.svc, [(BOTH[0], "manual")], ActionResult(True, "Meshtastic"))
+        res = version_pin.follow_app(box.svc, [(BOTH[0], "manual", box.known(BOTH[0]))], ActionResult(True, "Meshtastic"))
     finally:
         go.set()
         other.join()
@@ -560,3 +556,269 @@ def test_the_number_of_a_download_is_part_of_what_is_confirmed(box, part):
     assert before == confirmed()
     box.pin(part, OTHER)
     assert confirmed() != before
+
+
+# --- the same through the commands of Meshtastic on its binary ---
+
+@pytest.fixture
+def app(box, monkeypatch):
+    """`box` with Meshtastic on a binary that is current. `app.fails`: the apply of its install fails, `app.calls` counts the applies;
+    `move(command, *lane)` runs the command and is the state of the two parts after it."""
+    from lhpc.core import binary_extras
+
+    class App:
+        fails, calls = False, 0
+
+        def move(self, command, *lane, options=()):
+            assert box.update("meshtastic", *lane, command=command, options=options) != self.fails, box.said
+            return _state(box)
+    b = App()
+
+    def binary(self, stack_id, apply=False, **kw):
+        b.calls += apply
+        fails = b.fails and apply
+        return ActionResult(not fails, "binary refused" if fails else "Meshtastic is current", data={"changes": 0})
+    monkeypatch.setattr(ControllerService, "_binary_install", binary)
+    monkeypatch.setattr(binary_extras, "components", lambda svc, stack_id: ())      # the bridge: test_lanes.py
+    assert box.update(BOTH[0], "binary") and box.update(BOTH[1], "pinned")
+    return b
+
+
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_the_app_on_its_binary_takes_its_parts_to_manual_and_back(box, app, command):
+    known = [(box.known(p), "binary", True) for p in BOTH]
+    assert app.move(command, "manual") == known and box.fetched == []           # no pin: the ready-made binary, as it is
+    _pins(box, web=OWN, tool=OTHER)
+    own = [(OWN, "manual", True), (OTHER, "manual", True)]
+    assert app.move(command, "manual") == own
+    assert all(f"{p}: from {box.known(p)} to {n} (your pin)" in box.said for p, n in zip(BOTH, (OWN, OTHER), strict=True))
+    assert app.move("update") == own and box.fetched == []                      # as installed: at their pins already
+    _pins(box, web=OTHER, tool=OTHER)
+    assert app.move("update") == [(OTHER, "manual", True), own[1]] and len(box.fetched) == 1
+    assert app.move(command, "binary") == known
+
+
+def test_a_pin_of_one_part_takes_both_to_manual(box, app):
+    _pins(box, tool=OWN)
+    assert app.move("update", "manual") == [(box.known(BOTH[0]), "manual", True), (OWN, "manual", True)]
+
+
+def test_a_web_client_that_is_missing_beside_the_binary_is_downloaded_once_at_its_number(box, app):
+    shutil.rmtree(box.svc._paths.under("build", "tools", "meshtastic-web"))
+    _pins(box, web=OWN)
+    assert app.move("update", "manual")[0] == (OWN, "manual", True)
+    assert box.fetched == [(OWN, SHA)]
+
+
+def test_a_binary_that_is_refused_brings_no_part(box, app):
+    _pins(box, web=OWN, tool=OWN)
+    before, app.fails = _state(box), True
+    assert app.move("update", "manual") == before and box.fetched == []
+    assert version_pin.in_effect(box.svc._paths) == {}
+
+
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_a_number_changed_before_the_yes_leaves_the_app_and_its_parts(box, app, command, monkeypatch, capsys):
+    _pins(box, web=OWN)
+    before = _state(box)
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: _pins(box, web=OTHER) or True)
+    box.fetched.clear()
+    assert cli_main.main([command, "meshtastic", "--source", "manual"]) != 0
+    out = capsys.readouterr().out
+    assert f"{BOTH[0]}: from {box.known(BOTH[0])} to {OTHER} (your pin)" in out, out
+    assert _state(box) == before and box.fetched == [] and app.calls == 0
+
+
+def test_a_part_that_fails_beside_the_binary_is_named_and_the_app_stays(box, app):
+    _pins(box, web=GONE, tool=OWN)
+    known = box.known(BOTH[0])
+    assert not box.update("meshtastic", "manual")
+    assert f"no version {GONE}" in box.said and "lhpc update meshtastic-web --source manual --yes" in box.said
+    assert _state(box) == [(known, "binary", True), (OWN, "manual", True)]
+    res = box.svc.binary_install("meshtastic", apply=True, lane="manual")
+    assert not res.ok and res.data["binary_extras_failed"]                      # Auto-install offers no build from source for it
+
+
+def test_a_new_meshtasticd_is_paired_with_the_web_client_also_when_only_the_tool_goes(box, app, binary_receipt):
+    _pins(box, tool=OWN)
+    assert app.move("update", "manual")[1] == (OWN, "manual", True)
+    _pins(box, tool=OTHER)
+    binary_receipt(box.svc, "meshtastic", commits=dict.fromkeys(box.svc.binary_spec("meshtastic").covers, "b" * 40))
+    assert app.move("update") == [(box.known(BOTH[0]), "manual", True), (OTHER, "manual", True)]
+    assert web_client.read_provenance(box.svc._paths)["meshtasticd"] == "b" * 40
+
+
+def _auto_install(box, app, lane, emit):
+    return box.svc.auto_install(apply=True, tests=False, emit=emit, selection={
+        st.id: {"install": st.id == app, "version": lane if st.id == app else "pinned", "tests": False, "tx": False}
+        for st in box.svc.stacks()})
+
+
+@pytest.mark.parametrize("before", ["binary", "manual"])
+@pytest.mark.parametrize("lane", ["manual", "binary"])
+def test_auto_install_brings_the_parts_of_the_binary_under_its_own_locks(box, app, lane, before):
+    """To the user's numbers; with Binary chosen a part at the user's number stays there."""
+    _pins(box, web=OWN, tool=OTHER)
+    known, own, lines = _state(box), [(OWN, "manual", True), (OTHER, "manual", True)], []
+    if before == "manual":
+        app.move("update", "manual")
+    app.calls = 0
+    _auto_install(box, "meshtastic", lane, lines.append)
+    assert any(ln.startswith("  [ok] meshtastic:") for ln in lines), lines      # it goes on to a start, which needs a radio
+    assert app.calls == 1 and _state(box) == (own if "manual" in (lane, before) else known)
+
+
+# --- and of a Meshtastic that is built from its sources ---
+
+@pytest.fixture
+def built(app, box, monkeypatch):
+    """`app`, but Meshtastic is built. Its sources stay where they are: `sources` has what their install or update answered."""
+    binary_receipt_mod.remove_receipt(box.svc._paths, "meshtastic")
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, sid: sid == "meshtastic")
+    monkeypatch.setattr(ControllerService, "is_built", lambda self, comp: True)
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, sid, **kw: {"warn": [], "block": []})
+
+    def adopt(self, inst, comp, selector="pinned", resolved=None, **kw):
+        app.calls += 1
+        return PlanAction("adopt", comp.source.path, "", status="failed" if app.fails else "skipped")
+    monkeypatch.setattr(ControllerService, "_adopt_dev_fallback", adopt)
+    box.svc.invalidate_snapshot()
+    return app
+
+
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_a_built_app_takes_its_parts_to_manual_and_back(box, built, command):
+    known = [box.known(p) for p in BOTH]
+    _pins(box, web=OWN, tool=OTHER)
+    own = [(OWN, "manual"), (OTHER, "manual")]
+    assert [s[:2] for s in built.move(command, "manual")] == own
+    assert all(f"{p}: from {k} to {n} (your pin)" in box.said for p, k, n in zip(BOTH, known, (OWN, OTHER), strict=True))
+    built.move("update")
+    assert box.fetched == []                                                    # as installed: at their pins already
+    assert [s[0] for s in built.move(command, "pinned")] == known and version_pin.in_effect(box.svc._paths) == {}
+
+
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_a_number_changed_before_the_yes_leaves_a_built_app_as_it_is(box, built, command, monkeypatch, capsys):
+    _pins(box, web=OWN)
+    before = _state(box)
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: _pins(box, web=OTHER) or True)
+    box.fetched.clear()
+    assert cli_main.main([command, "meshtastic", "--source", "manual"]) != 0
+    out = capsys.readouterr().out
+    assert "changed after the plan you confirmed" in out and f"to {OTHER} (your pin)" in out, out
+    assert _state(box) == before and box.fetched == [] and built.calls == 0
+
+
+def test_a_built_app_whose_sources_fail_brings_no_part(box, built):
+    _pins(box, web=OWN, tool=OWN)
+    built.fails = True
+    before = _state(box)
+    assert built.move("update", "manual") == before and box.fetched == []
+
+
+@pytest.mark.parametrize("there, lane, want", [(True, "manual", OWN), (False, "manual", ""), (True, "pinned", "")])
+def test_an_update_of_everything_takes_the_parts_of_an_installed_app(box, built, monkeypatch, there, lane, want):
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, sid: there and sid == "meshtastic")
+    _pins(box, web=OWN)
+    assert cli_main.main(["update", "--source", lane, "--yes"]) == 0
+    assert _state(box)[0][0] == (want or box.known(BOTH[0]))
+
+
+def test_an_update_of_everything_leaves_the_parts_beside_a_binary(box, app):
+    _pins(box, web=OWN, tool=OWN)
+    before = _state(box)
+    cli_main.main(["update", "--source", "manual", "--yes"])
+    assert _state(box) == before
+
+
+def test_an_app_that_is_not_there_gets_its_numbers_for_its_first_build(box, built):
+    shutil.rmtree(box.svc._paths.under("build", "tools"))
+    _pins(box, web=OWN, tool=OTHER)
+    built.move("install", "manual")
+    assert box.fetched == [] and {k: v["version"] for k, v in version_pin.in_effect(box.svc._paths).items()} == dict(zip(BOTH, (OWN, OTHER), strict=True))
+
+
+def test_a_pin_saved_while_the_app_is_installed_waits_for_the_next_run(box, app, monkeypatch):
+    _pins(box, web=OWN)
+    real = ControllerService._binary_install
+
+    def binary(self, stack_id, apply=False, **kw):
+        if apply:
+            _pins(box, web=OTHER)
+        return real(self, stack_id, apply, **kw)
+    monkeypatch.setattr(ControllerService, "_binary_install", binary)
+    assert not box.update("meshtastic", "manual")
+    assert f"its pin changed after the plan ({OWN} then)" in box.said and "lhpc update meshtastic-web --source manual --yes" in box.said
+    assert _state(box)[0] == (box.known(BOTH[0]), "binary", True)
+
+
+# --- Auto-install's row of an app that it builds ---
+
+def _row(box, app, lane):
+    said = []
+    why = manual_pin.auto_row(box.svc, app, lane, said.append)
+    return why, said
+
+
+def test_the_row_of_a_built_app_brings_its_parts_first(box, built):
+    _pins(box, web=OWN, tool=GONE)
+    why, said = _row(box, "meshtastic", "manual")
+    assert "meshtastic-cli" in why and f"no version {GONE}" in why and any("[done] meshtastic-web" in ln for ln in said)
+    assert _state(box)[0][:2] == (OWN, "manual")
+
+
+def test_the_row_of_graywolf_builds_the_users_number(box):
+    assert box.update("graywolf", "binary")
+    _pins(box)
+    assert _row(box, "graywolf", "manual")[0] == "" and box.lane("graywolf") == "manual"       # no pin: its lane, no download
+    box.pin("graywolf", OWN)
+    box.fetched.clear()
+    assert _row(box, "graywolf", "manual")[0] == "" and box.fetched == []
+    assert box.svc.build("graywolf", apply=True).ok and box.installed("graywolf") == OWN
+    assert _row(box, "graywolf", "manual") == _row(box, "graywolf", "binary") == ("", [])      # never back on its own
+    assert manual_pin.start_lane(box.svc, "graywolf") == "manual"
+    _pins(box)                                                                  # the pin cleared: Known working's again
+    assert "its build installs" in " ".join(_row(box, "graywolf", "manual")[1])
+
+
+@pytest.mark.parametrize("installed, moved", [(OTHER, False), ("0.0.1", True), ("", True)],
+                         ids=["Latest stable", "behind LHPC's pin", "not there"])
+def test_the_row_of_graywolf_without_a_pin_leaves_only_a_newer_release(box, installed, moved):
+    assert box.update("graywolf", "binary")
+    stamp = next((box.svc._paths.runtime_root / "build").rglob(".lhpc-graywolf-version"))
+    stamp.write_text(f"{installed} arm64\n") if installed else shutil.rmtree(stamp.parent)
+    _pins(box)
+    assert _row(box, "graywolf", "manual")[0] == "" and ("graywolf" in version_pin.in_effect(box.svc._paths)) == moved
+    box.pin("graywolf", OWN)
+    assert any(OWN in ln for ln in _row(box, "graywolf", "manual")[1])
+
+
+@pytest.mark.parametrize("auto", [None, object()], ids=["install", "Auto-install"])
+def test_the_switch_to_a_build_in_auto_install_leaves_a_web_client_from_latest_stable(box, app, monkeypatch, auto):
+    path = box.svc._paths.under("build", "tools", "meshtastic-web", "web.provenance")
+    path.write_text(path.read_text().replace("selector=binary", "selector=stable"))
+    binary_receipt_mod.remove_receipt(box.svc._paths, "meshtastic")
+    monkeypatch.setattr(ControllerService, "default_channel", lambda self, sid: "pinned")
+    monkeypatch.setattr(ControllerService, "_install_sources", lambda self, *a: ActionResult(True, "installed"))
+    assert box.svc.install("meshtastic", apply=True, source="manual", auto_install_ctx=auto).ok
+    assert box.lane(BOTH[0]) == ("stable" if auto else "manual")
+
+
+def test_an_install_of_everything_plans_the_parts_of_an_app_that_is_not_there(box, built, monkeypatch):
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, sid: False)
+    _pins(box, web=OWN)
+    assert any(f"{BOTH[0]}: from" in ln and OWN in ln for ln in box.svc.install(source="manual").details)
+
+
+@pytest.mark.parametrize("number", [OWN, GONE])
+def test_auto_install_builds_graywolf_at_the_users_number(box, monkeypatch, number):
+    monkeypatch.setattr(ControllerService, "_auto_install_scope_edges", lambda self: ([], {}))     # without the daemon it needs
+    assert box.update("graywolf", "binary")
+    (box.svc._paths.runtime_root / "config" / "local.toml").write_text(f'[pins]\ngraywolf = "{number}"\n')
+    lines = []
+    res = _auto_install(box, "graywolf", "manual", lines.append)
+    assert box.installed("graywolf") == (OWN if number == OWN else box.known("graywolf")), (res.summary, res.details, lines)
+    if number == GONE:
+        [row] = [r for r in box.svc.auto_install_status()["stacks"] if r["id"] == "graywolf"]
+        assert row["status"] == "fail" and f"no version {GONE}" in row["detail"]

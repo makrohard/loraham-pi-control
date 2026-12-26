@@ -50,7 +50,11 @@ history copy per upstream and branch under `state/stable-history-v2/` (commits a
 - `manual` on an app that is on its binary, or not installed where a binary is its default: with a pin for a part that
   the binary ships, the whole app is built from source; without one it uses the binary, and a part beside the binary
   (Meshtastic's bridge) goes to its pin. A bare update keeps that part there, `--source binary` takes it back to Known
-  working.
+  working;
+- Meshtastic takes its web client and its command line tool along, on its binary and built: an install or update on
+  `manual` brings them to your version numbers, a bare one keeps them there, one on another lane brings them back to
+  Known working. `auto-install` leaves a part at your number when another lane is chosen, and a web client from
+  *stable* or *dev* without a pin where it is.
 
 Without `--source`, install and `auto-install` (and so the image builder) use the stack's default
 channel (a bare `update` keeps the installed channel): the published **binary** where there is one for this platform, else

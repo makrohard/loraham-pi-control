@@ -53,9 +53,9 @@ SCOPES = {
     "lhpc/core/binary_extras.py": {"adopt", "channel_update"},
     "lhpc/core/service_selfupdate.py": None,
     "lhpc/core/service_build.py": {"build"},
-    "lhpc/core/service_maintenance.py": {"update", "graywolf_upstream_update",
+    "lhpc/core/service_maintenance.py": {"update", "_update_sources", "graywolf_upstream_update",
                                          "_graywolf_upstream_update_locked"},
-    "lhpc/core/services.py": {"install"},
+    "lhpc/core/services.py": {"install", "_install_sources"},
 }
 
 
@@ -190,7 +190,7 @@ DYNAMIC = {
         "built only inside `if _deps_absent:` and `if _refused:`, from their stacks",
         ("tests/install/test_deps.py::test_direct_build_of_an_uninstalled_component_says_so",
          "tests/golden/test_golden_build.py::test_refused_not_installed")),
-    ("lhpc/core/services.py", "install"): (1,
+    ("lhpc/core/services.py", "_install_sources"): (1,
         "the refused install hands on the next steps of the install it completed (`res`): the "
         "HMAC enable that failed afterwards",
         ("tests/web/test_hmac.py::test_install_fails_closed_when_hmac_enable_fails",)),
@@ -205,7 +205,7 @@ DYNAMIC = {
         "the list is `build_plan.binary_update_refusal`'s, a non-empty literal in every branch",
         ("tests/install/test_binary_install.py::test_update_of_a_covered_component_names_its_stack",
          "tests/install/test_binary_install.py::test_update_of_an_uncovered_component_of_a_binary_stack_names_its_stack")),
-    ("lhpc/core/service_maintenance.py", "update"): (2,
+    ("lhpc/core/service_maintenance.py", "_update_sources"): (2,
         "built only inside `if running:`, `owners` their stacks (the preflight and the recheck)",
         ("tests/core/test_uninstall_safety.py::test_update_refuses_while_target_running",
          "tests/core/test_op_serialization.py::test_update_rechecks_running_after_locks")),
@@ -241,7 +241,7 @@ def _same_operation(fn: str) -> str:
     """The command a busy/blocked refusal in `fn` must name to run the same operation again."""
     if fn.startswith(("self_update", "_self_update", "_recover")):
         return "lhpc self-update"
-    if fn.lstrip("_").startswith("binary") or fn == "install":
+    if fn.lstrip("_").startswith("binary") or fn in ("install", "_install_sources"):
         return "lhpc install"
     return "lhpc build" if fn == "build" else "lhpc update"
 
