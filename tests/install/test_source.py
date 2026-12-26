@@ -4540,6 +4540,50 @@ _LATE_WRITERS = {
 }
 
 
+@pytest.fixture
+def no_wait_for_holders(monkeypatch):
+    """For a test whose process stays in the replaced source: it is refused at the first look."""
+    monkeypatch.setattr(install_mod, "_HOLDER_DELAYS", ())
+
+
+@pytest.mark.parametrize("then", ["leaves", "writes and leaves", "stays"])
+def test_an_update_waits_for_a_process_that_only_passes_through_the_old_source(v2_update_env, monkeypatch, then):
+    """A reader inside the old source, as the console's own `git status` is: the update waits for its end, and refuses
+    only when it is still there after the last wait. What it wrote before it left is found and kept."""
+    import subprocess
+    import sys
+    comp, inst, dest, _head = v2_update_env
+    script = "print('in', flush=True); t = input(); t and open('mine.txt', 'w').write(t)"
+    reader = subprocess.Popen([sys.executable, "-c", script], cwd=dest, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True)
+    waits = []
+
+    def wait(seconds):
+        waits.append(seconds)
+        if then != "stays" and len(waits) == 2:
+            reader.communicate("mine\n" if then == "writes and leaves" else "\n", timeout=10)
+    monkeypatch.setattr(install_mod, "_sleep", wait)
+    try:
+        assert reader.stdout.readline() == "in\n"
+        action = inst.adopt_source(comp, force=True, source="dev")
+    finally:
+        reader.kill()
+        reader.wait(10)
+    prev = dest.with_name(".app.prev")
+    assert (dest / "file.txt").read_text() == "v2\n"
+    if then == "stays":
+        assert action.status == "failed" and f"pid {reader.pid} (working directory inside)" in action.detail
+        assert prev.is_dir() and sum(waits) == pytest.approx(3.0)
+        return
+    assert len(waits) == 2
+    if then == "leaves":
+        assert action.status == "done" and not prev.exists() and not inst._pending_journals(), action.detail
+    else:
+        assert action.status == "failed" and (prev / "mine.txt").read_text() == "mine", action.detail
+        assert [w for _r, w, _h in inst.pending_states()] == ["prior-dirty"]
+
+
+@pytest.mark.usefixtures("no_wait_for_holders")
 @pytest.mark.parametrize("how", sorted(_LATE_WRITERS))
 def test_a_write_by_a_process_inside_the_prior_without_a_descriptor_is_never_lost(
         tmp_path, git, make_repo, installer, monkeypatch, how):
@@ -4686,6 +4730,7 @@ def test_a_working_directory_and_a_shared_mapping_inside_are_holders_a_private_o
         os.close(fd)
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 @pytest.mark.parametrize("wrote", [False, True])
 def test_a_prior_kept_in_use_is_removed_by_the_next_command_or_named_prior_dirty(
         tmp_path, git, make_repo, installer, wrote):
@@ -4767,6 +4812,7 @@ def _refusals(monkeypatch, inst, comp):
     return svc, {"build": build.summary, "start": start.summary, "update": update.detail}
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_a_refusal_names_the_terminal_that_holds_a_replaced_source(
         tmp_path, git, make_repo, installer, monkeypatch):
     # A shell left open in the replaced checkout: every refused operation names that process, as
@@ -4784,6 +4830,7 @@ def test_a_refusal_names_the_terminal_that_holds_a_replaced_source(
     assert not inst.paths.under("src", ".app.prev").exists()
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_a_refusal_names_the_kept_changes_and_the_command_that_moves_them(
         tmp_path, git, make_repo, installer, monkeypatch):
     # The other state a user clears: the terminal's process wrote into the replaced checkout.
@@ -4799,6 +4846,7 @@ def test_a_refusal_names_the_kept_changes_and_the_command_that_moves_them(
         assert "state/source-txn" not in text, (op, text)
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_a_refusal_on_an_update_that_recovery_cannot_finish_stays_by_hand(
         tmp_path, git, make_repo, installer, monkeypatch):
     # A commit in the new checkout while the old one was held: recovery keeps everything, so "the
@@ -4820,6 +4868,7 @@ def test_a_refusal_on_an_update_that_recovery_cannot_finish_stays_by_hand(
     assert "next lhpc source command" not in text, text
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_an_activated_journal_reads_prior_in_use_only_while_the_probe_finds_a_holder(
         tmp_path, git, make_repo, installer):
     # The journal stays `activated` either way; the word comes from the in-use probe at the
@@ -4833,6 +4882,7 @@ def test_an_activated_journal_reads_prior_in_use_only_while_the_probe_finds_a_ho
     assert (rel, word) == ("src/app", "update-interrupted"), how
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_an_activated_prior_with_no_holder_is_not_promised_kept(
         tmp_path, git, make_repo, installer):
     """Once nothing holds it, an `activated` journal's archived prior is removed by the next
@@ -4847,6 +4897,7 @@ def test_an_activated_prior_with_no_holder_is_not_promised_kept(
     assert not inst.paths.under("src", ".app.prev").exists() and inst.pending_states() == []
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 @pytest.mark.parametrize("why", ["in use", "late local changes"])
 def test_a_journal_that_cannot_record_the_kept_prior_ends_recovery_required(
         tmp_path, git, make_repo, installer, monkeypatch, request, why):
@@ -4882,6 +4933,7 @@ def test_a_journal_that_cannot_record_the_kept_prior_ends_recovery_required(
         assert "not provably the one the journal recorded" in how and "mv " in how, how
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_recovery_that_cannot_record_the_kept_prior_says_recovery_required(
         tmp_path, git, make_repo, installer, monkeypatch):
     # The same in recovery: a prior still in use, and the journal rewrite fails.
@@ -4930,6 +4982,7 @@ def test_a_malformed_journal_is_shown_as_recovery_required(tmp_path, monkeypatch
         "(RuntimeError) — inspect them by hand" in svc.status().details
 
 
+@pytest.mark.usefixtures("no_wait_for_holders")
 def test_a_write_through_a_descriptor_opened_before_the_update_is_never_lost(
         tmp_path, git, make_repo, installer, monkeypatch):
     """Renaming the archived prior aside stops pathname writers, not a process that opened a file

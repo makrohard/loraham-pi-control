@@ -43,6 +43,8 @@
   works when its file is gone already. When only the connection could be changed, it no longer says "UNCHANGED"
 - An update from source cut off while it deletes the old version: the next install, update or build finishes that,
   instead of refusing for every stack until you delete two things by hand
+- An update from source waits up to 3 seconds for a program that is still reading in the old source folder, such as the
+  console itself; before, it was reported as failed at once
 - The console's **Update** starts on the lane that is installed; before, Confirm with nothing chosen moved a stack built
   from source to Binary or, without one, to Known working, or refused when that was older
 - The console's **Update** to a version type older than the installed one (Development to Known working) shows its

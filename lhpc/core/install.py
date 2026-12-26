@@ -77,6 +77,9 @@ _ENOENT_PREFIX = f"[Errno {errno.ENOENT}]"
 # The waits between `.git` copy attempts while git repacks the checkout: 7 retries, 6.35 s at
 # most. A repack measured 0.92 s on a Pi 5; a longer one still fails the adoption, loudly.
 _GIT_COPY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2)
+# The waits for a process that is still inside a replaced source, 3 s together: the console's own `git status` there is
+# one, and it may take that long (probes/source.py).
+_HOLDER_DELAYS = (0.1, 0.4, 1.0, 1.5)
 _sleep = time.sleep
 
 
@@ -1841,6 +1844,11 @@ class Installer:
             # one is checked BEFORE the last scan, so a write it makes later cannot land after
             # that scan in a tree about to be deleted.
             holders = source_fs.holders(txn.fd, target)
+            for delay in _HOLDER_DELAYS:           # one that only reads and passes on is waited for
+                if not holders:
+                    break
+                _sleep(delay)
+                holders = source_fs.holders(txn.fd, target)
             if holders:
                 scan["why"] = ("the archived prior is still in use by another process ("
                                + ", ".join(holders) + "); a later write there would be lost")

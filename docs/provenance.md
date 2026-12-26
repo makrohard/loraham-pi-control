@@ -120,6 +120,8 @@ process whose working directory, root or an open directory descriptor is inside 
 no file open there, is not seen when lhpc cannot inspect it (another user's, or one of yours that is
 not dumpable, such as `systemd --user` or `ssh-agent`; an open directory lets it create files), nor
 is a superuser process — move the prior out by hand if such a process exists.
+Before an update or a recovery keeps the prior for this reason, it looks again for up to 3 seconds: a process that has
+ended or left by then, such as the console's own `git status`, does not stop it.
 
 ## The binary channel
 
