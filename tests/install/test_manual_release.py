@@ -755,6 +755,37 @@ def test_a_number_changed_before_the_yes_leaves_the_app_and_its_parts(box, app, 
     assert _state(box) == before and box.fetched == [] and app.calls == 0
 
 
+@pytest.mark.parametrize("command", ["install", "update"])
+def test_a_part_put_on_manual_before_the_yes_is_not_taken_back_unseen(box, app, command, monkeypatch, capsys):
+    _pins(box, web=OWN, tool=OWN)
+    assert box.update(BOTH[0], "manual")
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: box.update(BOTH[1], "manual"))
+    assert cli_main.main([command, "meshtastic", "--source", "binary"]) != 0
+    assert f"{BOTH[1]}: from {OWN} to {box.known(BOTH[1])} (Known working)" in capsys.readouterr().out
+    assert _state(box) == [(OWN, "manual", True)] * 2 and app.calls == 0
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: True)
+    assert cli_main.main([command, "meshtastic", "--source", "binary"]) == 0
+    assert _state(box) == [(box.known(p), "binary", True) for p in BOTH]
+
+
+def test_the_console_shows_a_part_that_was_put_on_manual_behind_its_plan(box, app, web, csrf, monkeypatch):
+    jobs_started = []
+    monkeypatch.setattr(ControllerService, "spawn_web_job", lambda self, *a, **k: jobs_started.append(k["source"]) or ("x.log", "admitted", ""))
+    _pins(box, web=OWN, tool=OWN)
+    assert box.update(BOTH[0], "manual")
+    client = web(service_factory=lambda: box.svc)
+
+    def answer(sent):
+        page = parse(client.post("/action", data=sent).get_data(as_text=True))
+        [form] = [f for f in map(page.within, page.find("form")) if f.find("input", name="confirmed")] or [None]
+        return form and {i["name"]: i["value"] for i in form.find("input", type="hidden")} | {"source": "binary"}
+    sent = answer({"_csrf": csrf(client), "op": "install", "target": "meshtastic", "source": "binary"})
+    assert box.update(BOTH[1], "manual")
+    again = answer(sent)
+    assert again and again["pins"] != sent["pins"] and jobs_started == []
+    assert answer(again) is None and jobs_started == ["binary"]
+
+
 def test_a_part_that_fails_beside_the_binary_is_named_and_the_app_stays(box, app):
     _pins(box, web=GONE, tool=OWN)
     known = box.known(BOTH[0])

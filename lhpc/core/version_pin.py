@@ -445,9 +445,10 @@ def built_moves(svc, app: str, lane: str, fresh: bool, auto: bool = False) -> li
         fresh or svc.is_installed(st.id))) for m in app_moves(svc, st.id, lane, auto)]
 
 
-def confirmed(svc, moves) -> list:
-    """The parts of `moves` whose pin the user confirms with their app (`manual_pin.confirmation`)."""
-    return [manifest_part(svc, cid) for cid, lane, _ in moves if lane == LANE]
+def confirmed(svc, config, moves) -> list:
+    """What the user confirms for each of `moves` with their app (`manual_pin.confirmation`): its pin as `config` has it, or
+    the lane and the number that it goes back to."""
+    return [f"{cid} {number_of(config, manifest_part(svc, cid)) if lane == LANE else f'{lane} {number}'}" for cid, lane, number in moves]
 
 
 def with_app(svc, moves, apply: bool, res: ActionResult) -> ActionResult:

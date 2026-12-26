@@ -45,7 +45,7 @@ def pins(svc, config, items, sel: dict, numbers) -> str:
     refused, never confirmed unseen."""
     parts = [c for _, c in items if sel[c.source.path] == "manual"]
     return manual_pin.confirmation(config, svc.stacks(), [
-        *parts, *firmware_pin.with_node(svc, parts), *version_pin.confirmed(svc, numbers)])
+        *parts, *firmware_pin.with_node(svc, parts)], version_pin.confirmed(svc, config, numbers))
 
 
 def _pin_move(svc, comp, rec, commit: str, label: str, remote: str) -> str:
@@ -73,16 +73,17 @@ def _install_details(svc, stack_id: str | None, source: str) -> list:
 
 def with_pins(svc, stack_id: str | None, source: str, numbers, plan: ActionResult) -> ActionResult:
     """The dry run `plan` of an install with the commits of the lane Manual and their hash."""
-    pins = manual_pin.confirmation(svc.config(), svc.stacks(), [
-        *_manual_parts(svc, stack_id, source), *version_pin.confirmed(svc, numbers)])
+    config = svc.config()
+    pins = manual_pin.confirmation(config, svc.stacks(), _manual_parts(svc, stack_id, source), version_pin.confirmed(svc, config, numbers))
     return replace(plan, details=[*plan.details, *_install_details(svc, stack_id, source)], data={**plan.data, "pins": pins})
 
 
 def install_refusal(svc, config, stack_id: str | None, source: str, numbers, retry: str, expected: str | None) -> ActionResult | None:
     """The refusal of an install that would bring other pins than the confirmed ones (None: not asked). `config`: the one
     the installer took before the commits were read; the one of now came after them."""
-    parts = [*_manual_parts(svc, stack_id, source), *version_pin.confirmed(svc, numbers)]
-    if expected is None or all(expected == manual_pin.confirmation(c, svc.stacks(), parts) for c in (config, svc.config())):
+    parts = _manual_parts(svc, stack_id, source)
+    if expected is None or all(expected == manual_pin.confirmation(c, svc.stacks(), parts, version_pin.confirmed(svc, c, numbers))
+                               for c in (config, svc.config())):
         return None
     return pins_refusal("install", stack_id or "", retry.removesuffix(" --yes"),
                         _install_details(svc, stack_id, source) + version_pin.app_plan(svc, numbers))

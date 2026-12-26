@@ -189,10 +189,10 @@ def keeps(svc, comp, lane: str, commit: str) -> str:
         lane, commit)
 
 
-def confirmation(config, stacks, comps) -> str:
-    """One hash over what the lane Manual installs for `comps`, "" for none: the plan carries it, and the apply compares it
-    with what it then uses."""
-    parts = sorted({_confirmed(config, stacks, c) for c in comps})
+def confirmation(config, stacks, comps, moves=()) -> str:
+    """One hash over what the lane Manual installs for `comps` and over `moves` (`version_pin.confirmed`), "" for none: the
+    plan carries it, and the apply compares it with what it then uses."""
+    parts = sorted({*(_confirmed(config, stacks, c) for c in comps), *moves})
     return hashlib.sha256("\n".join(parts).encode()).hexdigest() if parts else ""
 
 

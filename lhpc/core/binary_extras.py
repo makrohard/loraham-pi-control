@@ -61,7 +61,7 @@ class Parts:
     conflicts: tuple = ()
     inst: object = None     # the installer, with the addresses of that moment
     numbers: tuple = ()     # `version_pin.app_moves`: the downloaded parts whose number changes
-    pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual
+    pins: str = ""          # `manual_pin.confirmation` of the parts that go to Manual and of `numbers`
     pins_inst: str = ""     # the same by the installer's addresses: another one = saved in between
 
 
@@ -80,9 +80,9 @@ def plan(svc, stack_id: str, lane: str, auto: bool = False) -> Parts:
         rec = manual_pin.record(svc, comp) if lane == "" else None
         return "manual" if pinned or (rec is not None and rec.selector == "manual") else "pinned"
     groups, conflicts = svc._plan_source_groups([(svc.stack(stack_id), c) for c in extras], lane_of, freeze=True)
-    manual = [c for c in extras if lane == "manual" or lane_of("", c) == "manual"] + version_pin.confirmed(svc, numbers)
+    manual = [c for c in extras if lane == "manual" or lane_of("", c) == "manual"]
     return Parts(lane, extras, tuple(groups or ()), tuple(conflicts or ()), inst, tuple(numbers), *(
-        manual_pin.confirmation(cfg, svc.stacks(), manual) for cfg in (svc.config(), inst.config)))
+        manual_pin.confirmation(cfg, svc.stacks(), manual, version_pin.confirmed(svc, cfg, numbers)) for cfg in (svc.config(), inst.config)))
 
 
 def command(stack_id: str, lane: str) -> str:
@@ -118,10 +118,10 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool, besi
         again = (f"lhpc install {stack_id} --source binary --yes", f"lhpc install {stack_id} --yes")
         return dataclasses.replace(res, next_commands=[
             command(stack_id, beside.lane) if c in again else c for c in res.next_commands])
-    lines = []
-    if beside.lane != "binary":                                      # else exactly the binary install's own result
+    lines, res = [], dataclasses.replace(res, data={**res.data, "pins": beside.pins})
+    if beside.lane != "binary":                                      # else the binary install's own words
         lines += [f"  no part in the binary has a pin: on Manual '{stack_id}' uses its ready-made binary"] * (beside.lane == "manual")
-        res = dataclasses.replace(res, data={**res.data, "pins": beside.pins}, next_commands=[
+        res = dataclasses.replace(res, next_commands=[
             command(stack_id, beside.lane) if c.startswith("lhpc install ") else c for c in res.next_commands])
     if not beside.parts:
         return dataclasses.replace(res, details=[*res.details, *lines])

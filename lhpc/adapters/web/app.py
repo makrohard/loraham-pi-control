@@ -68,6 +68,7 @@ from lhpc.core import (
     manual_pin,
     stackupdates,
     update_plan,
+    version_pin,
     web_client,
 )
 from lhpc.core import clock_controls as _clock_controls
@@ -2731,8 +2732,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash("System dependencies missing — install them first: "
                       + "; ".join(d["install"] for d in missing if d["install"]), "warn")
                 return _redirect_for(target, rid)
-            pins = request.form.get("pins", "") if source == "manual" else None      # another lane has none
-            if op == "install" and source == "manual" and pins != (service.run_action(
+            on_pins = op == "install" and (source == "manual" or version_pin.follows(service, target))     # to the pins or back
+            pins = request.form.get("pins", "") if on_pins else None
+            if on_pins and pins != (service.run_action(
                     op, target, source=source).data or {}).get("pins", ""):
                 flash("Nothing was changed yet: this is the plan for your pins as they are now.", "warn")
                 return _render_confirm(op, target, source, frm)

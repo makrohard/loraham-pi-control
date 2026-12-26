@@ -1455,11 +1455,15 @@ def _run(argv: list[str] | None = None) -> int:
             if _chan == svc.BINARY_CHANNEL and not args.check:
                 # `--check` stays a READ-ONLY preview and must never prompt: it falls through
                 # to the plan render below (which prints the binary plan without applying).
-                rc = _apply_flow(lambda apply: svc.install(args.stack, apply=apply,
-                                                           source=svc.BINARY_CHANNEL),
-                                 yes=args.yes)
-                if rc == 0:
-                    return 0
+                last = {}
+
+                def _binary(apply, shown):
+                    res = svc.install(args.stack, apply=apply, source=svc.BINARY_CHANNEL, expect_pins=shown.get("pins"))
+                    last.update(res.data)
+                    return res
+                rc = _apply_flow_pins(_binary, yes=args.yes)
+                if rc == 0 or last.get("pins_changed"):        # another plan is no failed binary
+                    return rc
                 # THE settled fallback: ask explicitly, never switch silently. Only for a named
                 # stack (the all-stacks form has no binary channel to fail), only when a human is
                 # there to answer, and through the same gates as any source install: the
@@ -1467,9 +1471,8 @@ def _run(argv: list[str] | None = None) -> int:
                 if args.stack and not args.yes and _confirm("\nBuild from source instead? [y/N] "):
                     if _print_install_dep_gate(svc, args.stack, check=False, source="pinned"):
                         return 1
-                    return _apply_flow(
-                        lambda apply: svc.install(args.stack, apply=apply, source="pinned"),
-                        yes=args.yes)
+                    return _apply_flow_pins(lambda apply, shown: svc.install(
+                        args.stack, apply=apply, source="pinned", expect_pins=shown.get("pins")), yes=args.yes)
                 return rc
             if args.check:
                 # Read-only preview: render the plan FIRST (so the bootstrap precondition and adoptions
