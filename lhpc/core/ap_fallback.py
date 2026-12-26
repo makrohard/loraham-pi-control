@@ -61,13 +61,15 @@ def looks_for(svc, conns: list, stored: list) -> list[dict]:
     return [c for c in stored if c["autoconnect"]] if needs is None else needs
 
 
-def arm(svc, uuid: str) -> str:
-    """Let NetworkManager start the access point by itself, in its rank; "" or why not."""
+def arm(svc, uuid: str, address: str = "") -> str:
+    """Let NetworkManager start the access point by itself, in its rank and on `address` ("": the one it has); "" or why not.
+    The one place that stores a start: the disk gets the whole profile in one command, with the card from `bind`."""
     conns = svc._nm_connections()
     rank = _rank(needs_ap_card(svc, conns))
-    if any(c["uuid"] == uuid and c["autoconnect"] and c["priority"] == rank for c in conns):
+    if not address and any(c["uuid"] == uuid and c["autoconnect"] and c["priority"] == rank for c in conns):
         return ""
-    return _modify(svc, uuid, "connection.autoconnect", "yes", "connection.autoconnect-priority", rank)
+    return _modify(svc, uuid, *(["ipv4.addresses", address] if address else []),
+                   "connection.autoconnect", "yes", "connection.autoconnect-priority", rank)
 
 
 def disarm(svc, uuid: str, home: bool) -> str:

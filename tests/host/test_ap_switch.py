@@ -318,7 +318,7 @@ def test_an_access_point_that_is_there_starts_again_without_a_password(pc):
     _made(svc, nm)
     nm.on = HOME
     assert svc.network_ap_now(apply=True, allow_console=False).ok and _helper(svc)["ok"]
-    assert nm.did("add", "delete", "modify") == [] and nm.did("up") == [["connection", "up", HOTSPOT, "ifname", CARD]]
+    assert nm.did("add", "delete", "edit") == [] and nm.did("up") == [["connection", "up", HOTSPOT, "ifname", CARD]]
 
 
 @pytest.mark.parametrize("on", [HOTSPOT, HOME], ids=["on", "off"])
@@ -2487,6 +2487,54 @@ def test_a_failed_start_of_the_access_point_does_not_leave_the_box_without_its_w
     assert out["error"].endswith(says) and ("HomeWiFi" in out["error"]) is bool(says)
 
 
+def test_a_failed_start_of_the_boxs_own_access_point_after_off_goes_back_to_the_wifi(pc):
+    """Off lasts until the restart, so NetworkManager starts neither of the two by itself."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    ap_fallback.disarm(svc, HOTSPOT, home=True)
+    nm.on, nm.ups = HOME, ["fails", "ok"]
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True).ok
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == HOME and out["error"].endswith("; the box is back on HomeWiFi")
+    nm.restart()
+    assert nm.profiles[HOTSPOT][AUTO] == "yes", "the box's own access point starts again after a restart"
+
+
+@pytest.mark.parametrize("ups, on, says", [
+    (["fails", "ok"], HOTSPOT, "back on 10.42.0.1/24"), (["fails", "fails", "ok"], HOME, "; the box is back on HomeWiFi")],
+    ids=["it runs on the old subnet", "that fails too"])
+def test_a_failed_start_on_a_new_subnet_leaves_the_box_with_one_way_in(pc, monkeypatch, ups, on, says):
+    """The old Wi-Fi is joined again only while the access point does not run: that would end it."""
+    svc, nm, _ = pc
+    _home_box(nm)
+    nm.on, nm.ups = HOME, list(ups)
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
+    monkeypatch.setattr(ap_network, "firewall_refusal", lambda svc: None)
+    monkeypatch.setattr(ap_network, "console_refusal", lambda svc, change="": None)
+    _fresh(svc)
+    assert svc.network_ap_now(apply=True).ok
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == on and out["error"].endswith(says) and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.42.0.1/24"
+
+
+@pytest.mark.parametrize("question", [0, 1], ids=["which Wi-Fi is on", "what is on its card"])
+@pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
+def test_nothing_is_started_while_networkmanager_does_not_say_what_the_start_would_end(pc, monkeypatch, made, question):
+    svc, nm, _ = pc
+    if not made:
+        _made(svc, nm)
+        nm.profiles[HOTSPOT][AUTO], nm.on = "no", HOME
+    assert (_on(svc) if made else svc.network_ap_now(apply=True, allow_console=False)).ok
+    run, silent = svc._system.runner.run, []
+    monkeypatch.setattr(ap_network, "_refusal_now", lambda *_a: silent.extend([False] * question + [True]))      # they ask it, too
+    svc._system.runner.run = lambda argv, timeout=None, **kw: (
+        nm._res(8, "") if argv[-1] == "--active" and silent and silent.pop(0) else run(argv, timeout, **kw))
+    out = _helper(svc)
+    assert not out["ok"] and "did not say which Wi-Fi is on" in out["error"] and not silent
+    assert nm.on == HOME and nm.did("up") == [] and (HOTSPOT in nm.profiles) is not made
+
+
 @pytest.mark.parametrize("stored", [True, False], ids=["stored", "new"])
 @pytest.mark.parametrize("auto, ups, on, says", [
     ("no", ["fails"], HOME, "; the box is back on HomeWiFi"), ("no", ["no address"], HOME, "; the box is back on HomeWiFi"),
@@ -2605,8 +2653,7 @@ def test_a_power_cut_during_a_start_on_the_other_card_leaves_the_access_points_s
         ("yes", CARD, "10.42.0.1/24") if cut else ("yes", STICK, f"{net}.1/24"))
 
 
-def test_a_failed_start_on_the_other_card_is_undone_on_the_disk_too(two):
-    """Only the old card and the switch come back: the profile keeps the new subnet's address, also after a restart."""
+def test_a_failed_start_on_the_other_card_leaves_the_disk_as_it_was(two):
     svc, nm, _ = two
     _made(svc, nm)
     nm.profiles[HOTSPOT] |= {"connection.interface-name": CARD, AUTO: "no"}
@@ -2617,7 +2664,55 @@ def test_a_failed_start_on_the_other_card_is_undone_on_the_disk_too(two):
     assert svc.network_ap_now(apply=True, allow_console=False, card=STICK).ok and not _helper(svc)["ok"]
     nm.restart()
     ap = nm.profiles[HOTSPOT]
-    assert (ap[AUTO], ap["connection.interface-name"], ap["ipv4.addresses"]) == ("no", CARD, "10.43.0.1/24")
+    assert (ap[AUTO], ap["connection.interface-name"], ap["ipv4.addresses"]) == ("no", CARD, "10.42.0.1/24")
+
+
+@pytest.mark.parametrize("way", ["now", "stand by"])
+@pytest.mark.parametrize("card", ["", CARD, STICK], ids=["no card", "another card", "the picked card"])
+def test_nothing_of_a_start_reaches_the_disk_before_the_access_point_is_on(two, way, card):
+    """The power goes at every command in turn, and one read of the profile fails: the disk has the old card, address and switch
+    or, from the last command on, all of the new ones."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    old, new = {"connection.interface-name": card, "ipv4.addresses": "10.42.0.1/24", AUTO: "yes"}, {
+        "connection.interface-name": STICK, "ipv4.addresses": "10.43.0.1/24", AUTO: "yes"}
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
+    svc._invalidate_config()
+    answer, seen = nm._answer, []
+
+    def on_the_disk(args):
+        said = answer(args)
+        disk = nm.profiles[HOTSPOT] | nm.kept.get(HOTSPOT, {})
+        seen.append(({name: disk[name] for name in old}, way == "stand by" or nm.where[STICK] == HOTSPOT))
+        return said
+    nm.profiles[HOTSPOT] |= old
+    nm.where, nm._answer = {CARD: HOME, STICK: ""}, on_the_disk
+    _fresh(svc)
+    assert (svc.network_ap_now if way == "now" else svc.network_ap_on)(apply=True, allow_console=False, card=STICK).ok
+    if way == "now":
+        assert _helper(svc)["ok"]
+    assert seen[0][0] == old and seen[-1][0] == new and all(disk == old or disk == new and on for disk, on in seen)
+
+
+def test_nothing_is_started_when_the_helper_cannot_read_the_profile(two):
+    """`was` names no card: a card that could not be read looked the same, and the move counted for none."""
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT]["connection.interface-name"], nm.where = "", {CARD: HOME, STICK: ""}
+    config.set_network(svc._paths, ap_cidr="10.43.0.0/24")
+    svc._invalidate_config()
+    _fresh(svc)
+    assert _again(svc, card=STICK).ok
+    answer, silent = nm._answer, [True]
+    nm._answer = lambda args: (8, "") if args[:2] == ["-g", "connection.interface-name,ipv4.method,ipv4.addresses"] and (
+        silent and silent.pop()) else answer(args)
+    ups = nm.did("up")
+    out = _helper(svc)
+    assert not out["ok"] and "could not be read" in out["error"] and nm.did("up") == ups
+    for _ in ("in this boot", "after a restart"):
+        ap = nm.profiles[HOTSPOT]
+        assert (ap[AUTO], ap["connection.interface-name"], ap["ipv4.addresses"]) == ("yes", "", "10.42.0.1/24")
+        nm.restart()
 
 
 def test_a_way_back_that_is_cut_short_leaves_the_access_points_switch_on(two):
@@ -2893,23 +2988,25 @@ def test_an_access_point_that_names_no_card_takes_the_picked_one(two):
     assert _again(svc, card=STICK).ok and _helper(svc)["ok"] and nm.where == {CARD: HOME, STICK: HOTSPOT}
 
 
-@pytest.mark.parametrize("fails", ["the start", "the hand-over"])
+@pytest.mark.parametrize("fails", ["the start", "the hand-over", "the helper's check"])
 @pytest.mark.parametrize("names", [CARD, "", STICK], ids=["another card", "no card", "the picked card"])
 @pytest.mark.parametrize("on", ["yes", "no"])
 def test_a_start_that_fails_leaves_the_access_points_card_and_switch_as_they_were(two, monkeypatch, on, names, fails):
     svc, nm, _ = two
     _made(svc, nm)
     nm.profiles[HOTSPOT] |= {"connection.interface-name": names, AUTO: on}
-    nm.where, before = {CARD: HOME, STICK: ""}, len(nm.did("modify"))
+    nm.where = {CARD: HOME, STICK: ""}
     if fails == "the hand-over":
         monkeypatch.setattr(svc, "_net_hand_over", lambda *_a, **_k: "the disk is full")
         assert not _again(svc, card=STICK).ok
     else:
         nm.ups = ["fails"]
-        assert _again(svc, card=STICK).ok and not _helper(svc)["ok"]
+        assert _again(svc, card=STICK).ok
+        if fails == "the helper's check":
+            monkeypatch.setattr(ap_network, "_refusal_now", lambda *_a: ActionResult(False, "the firewall is not finished"))
+        assert not _helper(svc)["ok"] and bool(nm.did("up")) is (fails == "the start")
     assert (nm.profiles[HOTSPOT][AUTO], nm.profiles[HOTSPOT]["connection.interface-name"]) == (on, names)
-    moved = [call for call in nm.did("modify")[before:] if "connection.interface-name" in call]
-    assert bool(moved) is (names != STICK)                                 # one that does not move is left alone
+    assert nm.kept == {}                                                   # on the disk too
 
 
 def test_a_start_changes_nothing_while_the_access_points_profile_cannot_be_read(two):

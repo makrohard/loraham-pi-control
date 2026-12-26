@@ -492,7 +492,7 @@ class _FakeNm:
     def reply(self, args):
         joined = " ".join(args)
         if "modify" in args:
-            rest = args[args.index("modify") + 1:]
+            rest = [a for a in args[args.index("modify") + 1:] if a != "--temporary"]
             if rest[:1] in (["id"], ["uuid"]):
                 rest = rest[1:]
             if "ipv4.addresses" in args and self.modify_rcs and (rc := self.modify_rcs.pop(0)):
@@ -803,11 +803,11 @@ def test_the_ap_starts_when_the_console_stays_as_reachable_as_it_is(tmp_path, mo
     assert _helper(svc)["ok"] and (nm.addr, nm.on) == ("10.43.0.1/24", "10.43.0.1/24")
 
 
-def test_an_ap_start_on_the_same_subnet_asks_nothing_of_the_console_and_leaves_the_profile(tmp_path, monkeypatch):
+def test_an_ap_start_on_the_same_subnet_asks_nothing_of_the_console_and_keeps_the_address(tmp_path, monkeypatch):
     svc, nm, _ = _ap_box(tmp_path, monkeypatch, profile_addr="10.42.0.1/24", live_for=TODAY)     # a control, as above
     _console(svc, ["192.168.178.0/24", "10.42.0.50/32"], None)
     assert svc.network_ap_now(apply=True).ok and _helper(svc)["ok"]
-    assert _modified(nm) == [] and nm.on == "10.42.0.1/24"
+    assert (nm.addr, nm.on) == ("10.42.0.1/24", "10.42.0.1/24")
 
 
 @pytest.mark.parametrize("automatic", ["10.42.0.1/24", "10.42.1.1/24"], ids=["the-usual", "taken"])
@@ -916,12 +916,15 @@ def _no_space(*_args, **_kw):
                                                ("", "", "10.42.0.1/24"),
                                                ("10.42.0.1/24", "10.43.0.1/24", "10.42.0.1/24")],
                          ids=["ap-on", "client", "no-address-named", "profile-edited-by-hand"])
-@pytest.mark.parametrize("fault", ["fails", "no address", "old address"])
-def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, fault, on, profile, back):
+@pytest.mark.parametrize("fault, firewall", [("fails", "absent"), ("no address", "present"), ("old address", "absent")])
+def test_a_failed_ap_start_goes_back_to_the_old_address(tmp_path, monkeypatch, fault, on, profile, back, firewall):
     svc, nm, _, _ = _changed_box(tmp_path, monkeypatch, on=on, addr=profile, ups=[fault], card="wlp2s0")
     assert svc.network_ap_now(apply=True).ok
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: firewall)
+    monkeypatch.setattr(ap_network, "firewall_refusal", lambda svc: None)
     out = _helper(svc)
     assert not out["ok"] and f"back on {back}" in out["error"]
+    assert ("no address there until the box restarts" in out["error"]) is (firewall == "present")     # its rules are the new one's
     assert (nm.addr, nm.on) == (back, back)
     assert [c[c.index("ifname") + 1] for c in nm.calls if "up" in c] == ["wlp2s0", "wlp2s0"]         # there and back
 

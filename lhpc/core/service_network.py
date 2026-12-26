@@ -606,7 +606,7 @@ class NetworkOpsMixin:
                 or not isinstance(card := rec.get("card", ""), str) or not isinstance(pwfile, str) or pwfile not in ("", canonical_pw)
                 or (op in ("look", "off", "remove") and (allow_console or pwfile)) or (op == "remove" and not own)
                 or (op == "console" and (pwfile or not allow_console))
-                or (op == "ap" and not own and (allow_console or pwfile))):
+                or (op == "ap" and ((not own and (allow_console or pwfile)) or not ap_network.says_was(rec, own)))):
             return 1                                    # malformed record: never act
         # Hold the network-op lock for the WHOLE finalize (others are already refused by
         # the fresh record; the lock additionally excludes a duplicate helper).
@@ -624,8 +624,7 @@ class NetworkOpsMixin:
         try:
             if op == "ap":
                 rc = ap_network.start(self, uuid, rec.get("cidr"), outcome, pwfile,
-                                      made=own and rec.get("made") is True, was=card if own else "",
-                                      armed=rec.get("armed") is True, own=own)
+                                      made=own and rec.get("made") is True, was=rec.get("was"), own=own)
                 if rc == 0 and allow_console:
                     self._net_open_console(outcome, without_login, first=True, pages=pages)
                 return rc

@@ -250,7 +250,7 @@ def test_ap_switch_texts_name_the_configured_scheme_and_port(tmp_path, monkeypat
     svc = _http_9443(tmp_path)
     _fake_nmcli(svc, {**_std_replies(conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
                                      active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
-                      "connection modify": (0, "", "")})
+                      "connection modify": (0, "", ""), AP_PROFILE_Q: (0, "wlan0\nshared\n10.42.0.1/24\n", "")})
     dr = svc.network_ap_now(apply=False)
     dev = [d for d in dr.details if "[your device]" in d]
     assert dev and "http://10.42.0.1:9443" in dev[0] and ":8443" not in dev[0], dr.details
@@ -811,7 +811,8 @@ def test_watchdog_tick_heals_expired_crl(tmp_path, monkeypatch):
 def test_ap_now_changes_no_network_and_spawns_finalize(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     calls = _fake_nmcli(svc, {**_std_replies(
-        conns=AP_ROW + CL_JOINS, active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"), "connection modify": (0, "", "")})
+        conns=AP_ROW + CL_JOINS, active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"), "connection modify": (0, "", ""),
+        AP_PROFILE_Q: (0, "wlan0\nshared\n10.42.0.1/24\n", "")})
     dr = svc.network_ap_now(apply=False)
     assert dr.ok and any("10.42.0.1:8443" in d for d in dr.details)
     spawned = []
@@ -1326,11 +1327,12 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
     claiming console/secret are all refused without acting."""
     svc, order, _pw = _finalize_svc(tmp_path)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    was = {"card": "wlan0", "address": "", "armed": False}
 
     def rec(**over):
         base = {"op": "connect", "uuid": "CL-UUID-2", "ssid": "HomeNet",
                 "boot_id": "boot-1", "requested_uptime": 100.0, "op_id": "tok1",
-                "allow_console": False, "pwfile": ""}
+                "allow_console": False, "pwfile": "", "was": was}
         base.update(over)
         svc._net_pending_path().write_text(json.dumps(base))
 
@@ -1344,7 +1346,10 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
                 {"without_login": ["console"]},          # the answer without the tick
                 {"op": "ap", "without_login": ["console"]},
                 {"allow_console": True, "pages": "console"},
-                {"op": "ap", "pwfile": str(tmp_path / "state" / "network-psk-tok1")}):
+                {"op": "ap", "pwfile": str(tmp_path / "state" / "network-psk-tok1")},
+                {"op": "ap", "was": None}, {"op": "ap", "was": "wlan0"},         # no way back after a failed start
+                {"op": "ap", "was": was | {"armed": "no"}}, {"op": "ap", "was": {"card": "wlan0"}},
+                {"op": "ap", "was": None, "made": True}):                        # `lhpc-ap` is never made by a start
         rec(**bad)
         assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1, bad
         assert order == [] and not svc._net_outcome_path().exists(), bad
@@ -1558,9 +1563,9 @@ def test_an_unreadable_profile_or_one_without_an_interface_refuses_the_switch(tm
     assert gap is not None and gap["live"] is False and gap["commands"] == []
     assert ("could not be read (nmcli rc 1)" in gap["line"]) == (profile is None)
     res = svc.network_ap_now(apply=True)
-    assert not res.ok and res.summary.startswith("Cannot switch to AP: ")    # rule-10: a sentence's opening; the result carries no typed field
+    assert not res.ok and ("profile could not be read" in res.summary) is (profile is None)
     assert svc.config().firewall.ap_enabled is False                # nothing saved on a guess
-    assert res.next_commands == svc._fw_apply_lines()               # and no command with a guessed interface
+    assert res.next_commands == ([] if profile is None else svc._fw_apply_lines())      # and no command with a guessed interface
     assert spawned == [] and not svc._net_pending_path().exists()
 
 
