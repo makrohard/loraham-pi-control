@@ -200,6 +200,11 @@ def read(svc, card: str = "") -> dict:
     return {"read": nm is not None, "devices": rows, "card": name, "can": _able(svc, row), "uplink": uplink}
 
 
+def state(svc, card: str) -> str:
+    """NetworkManager's number for what the card does, "" when it does not tell."""
+    return next((r["state"] for r in read(svc, card)["devices"] if r["device"] == card), "")
+
+
 def wifi_card(svc) -> str:
     """The Wi-Fi card of the box's access point; with one card every NetworkManager call names it."""
     return _ap_card(svc, []) if svc.network_supported() else read(svc)["card"]

@@ -2839,7 +2839,26 @@ def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what):
     assert (_on(svc, allow_console=True) if what == "start" else svc.network_connect(uuid=CLUB, apply=True) if stored else
             svc.network_connect(ssid="Club", psk=PSK, apply=True)).ok
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
-    assert not _helper(svc)["ok"] and nm.on == HOME and [c[2] for c in nm.did("up")] == [CLUB if stored else HOTSPOT, HOME]
+    out = _helper(svc)
+    assert not out["ok"] and nm.on == HOME and [c[2] for c in nm.did("up")] == [CLUB if stored else HOTSPOT, HOME]
+    assert "; the box is back on HomeWiFi" in out["error"]
+
+
+@pytest.mark.parametrize("before", ["an IPv4 address", "IPv6 alone, now still joining"])
+def test_the_old_wifi_without_an_address_is_not_called_back(pc, monkeypatch, before):
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.ups, real = "no", ["fails"], nm._answer
+    nm.address = before == "an IPv4 address"
+    _fresh(svc)
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+
+    def answer(args):
+        if args[:3] == ["connection", "up", HOME]:
+            nm.on, nm.address, nm.state = HOME, False, "100 (connected)" if before == "an IPv4 address" else "70 (connecting)"
+            return 0, ""
+        return real(args)
+    monkeypatch.setattr(nm, "_answer", answer)
+    assert "; HomeWiFi could not be joined again" in _helper(svc)["error"]
 
 
 def test_a_network_with_ipv6_alone_that_the_box_never_left_is_not_joined_again(pc, monkeypatch):

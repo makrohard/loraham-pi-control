@@ -685,13 +685,13 @@ def join_again(svc, uuid: str, was: dict) -> str:
     """After a start of the access point, or a join, of `uuid` that failed: `was`, what it ended, is joined again, unless
     NetworkManager did that already. By itself it does so only with Auto-join, and starts an access point that is switched on
     before; it lists `uuid` for some 50 ms after its end. "" (it was on nothing) or what came of it: it is back once it has an
-    IPv4 address."""
+    IPv4 address, or is connected when it had none before (IPv6 alone)."""
     if not was or was["uuid"] == uuid:
         return ""
     on = svc._nm_active(timeout=READ_S, only=was["device"], but=uuid).get("uuid") == was["uuid"]
     act = ap_fallback.with_address(svc, was["device"], time.monotonic() + ap_fallback.SETTLE_S, was["uuid"]) if on or svc._nmcli(
         ["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0 else {}
-    back = act.get("address") and act["uuid"] == was["uuid"]
+    back = act.get("uuid") == was["uuid"] and (act.get("address") or (not was.get("address") and net_devices.state(svc, was["device"]) == "100"))
     name, again = ("its access point", "started") if was["uuid"] == _key(svc) else (was["name"], "joined")
     return f"; the box is back on {name}" if back else f"; {name} could not be {again} again"
 
