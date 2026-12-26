@@ -1063,8 +1063,9 @@ def validate_config(system, conf_path: str) -> tuple:
 def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()) -> tuple:
     """Render the config to the staged path and check it with `nginx -t`: (ok, message, the config's text). A config that
     cannot be written is not ok. The live config is not touched: the caller puts that text in its place with
-    `promote_config`, never the staged file, which every Apply and every verify writes."""
-    from . import runtime_fs
+    `promote_config`, never the staged file, which every Apply and every verify writes. A lock of its own keeps them from
+    writing theirs before nginx has read this one."""
+    from . import reslock, runtime_fs
     staged = paths.under(*NGINX_CONF_STAGED)
     try:
         # nginx makes each `*_temp_path` with a single-level mkdir and writes its pid and logs under the runtime root.
@@ -1074,10 +1075,11 @@ def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()
         # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
         runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
         conf = render_nginx_config(paths, cfg, stack_webs)
-        runtime_fs.atomic_write(paths, staged, conf, mode=0o644)
+        with reslock.operation_lock(paths, "webserver-draft", "webserver-draft", blocking=True):
+            runtime_fs.atomic_write(paths, staged, conf, mode=0o644)
+            ok, msg = validate_config(system, str(staged))
     except (OSError, PathContainmentError) as exc:                  # e.g. a full disk
         return False, f"the nginx config could not be written: {exc}", ""
-    ok, msg = validate_config(system, str(staged))
     return ok, msg, conf
 
 
