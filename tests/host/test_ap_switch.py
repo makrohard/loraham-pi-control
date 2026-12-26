@@ -565,7 +565,7 @@ def test_a_box_with_home_rules_never_gets_a_second_access_point(pc):
     svc, nm, spawned = pc
     _home_box(nm)
     nm.on = HOME
-    svc._net_cap_cache = ("", float("inf"))                                    # a list that failed a moment ago
+    svc._net_cap_cache = ("", float("inf"), "")                                    # a list that failed a moment ago
     nm.mute = {"profiles"}
     res = _on(svc)
     assert not res.ok and "does not list" in res.summary
@@ -696,6 +696,15 @@ def test_the_access_points_address_never_goes_to_a_cable_connection_of_its_name(
     else:
         assert ap_network.follow_subnet(svc) == ""
     assert nm.profiles[CLUB] == cable and nm.profiles[HOTSPOT]["ipv4.addresses"] == "10.43.0.1/24"
+
+
+def test_the_access_point_is_read_while_another_request_forgets_the_list(pc, monkeypatch):
+    """The page's requests share what was read last. Here it is gone again after each look at it."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    last = []
+    monkeypatch.setattr(type(svc), "_net_cap_cache", property(lambda _svc: last.pop() if last else None, lambda _svc, new: last.append(new)), raising=False)
+    assert ap_network.profile(svc) == (CARD, nm.profiles[HOTSPOT]["ipv4.addresses"])
 
 
 def test_a_half_made_access_point_beside_a_cable_connection_of_its_name_is_not_made_anew(pc):

@@ -5,6 +5,8 @@ joined network and whether the card can be an access point."""
 
 from __future__ import annotations
 
+import time
+
 _SYS = "/sys/class/net"
 _USB_DRIVERS = ("rndis_host", "cdc_ether", "ipheth")            # a phone or stick that brings its network over USB
 _UNMANAGED = ("", "0", "10")                                     # NetworkManager's states of a card it leaves alone
@@ -57,6 +59,18 @@ def ap_profile(svc, conns: list) -> dict:
     """The access point's profile among `conns`: the box's own `lhpc-ap`, else the panel's, else {}."""
     wifi = {c["name"]: c for c in conns if c["type"].startswith("802-11-wireless")}
     return wifi.get(svc.AP_PROFILE) or wifi.get(svc.HOTSPOT_PROFILE) or {}
+
+
+def ap_known(svc) -> tuple:
+    """(the name of that profile or "", when it was read, its uuid), also without nmcli. Kept both ways: the profile files are
+    in a root-only directory, so the LIST (unprivileged) is the observable truth."""
+    if not svc._nm_installed():
+        return "", 0.0, ""
+    now, known = time.monotonic(), getattr(svc, "_net_cap_cache", None)         # looked at once: another request can clear it
+    if known is None or now - known[1] >= svc._NET_PROBE_TTL_S:
+        ap = ap_profile(svc, svc._nm_connections())
+        svc._net_cap_cache = known = (ap.get("name", ""), now, ap.get("uuid", ""))
+    return known
 
 
 def ap_starts(svc, conns: list) -> bool:

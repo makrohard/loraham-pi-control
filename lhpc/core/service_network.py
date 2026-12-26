@@ -136,17 +136,8 @@ class NetworkOpsMixin:
         return self._ap_profile() == self.AP_PROFILE
 
     def _ap_profile(self) -> str:
-        """The name of the box's access point profile: `lhpc-ap`, else `lhpc-hotspot`, else "" (also without nmcli).
-        Cached both ways: the profile files are in a root-only directory, so the LIST (unprivileged) is the observable truth."""
-        if not self._nm_installed():
-            return ""
-        now = time.monotonic()
-        cached = getattr(self, "_net_cap_cache", None)
-        if cached is not None and now - cached[1] < self._NET_PROBE_TTL_S:
-            return cached[0]
-        ap = net_devices.ap_profile(self, self._nm_connections())
-        self._net_cap_cache = (ap.get("name", ""), now, ap.get("uuid", ""))
-        return self._net_cap_cache[0]
+        """The name of the box's access point profile: `lhpc-ap`, else `lhpc-hotspot`, else "" (also without nmcli)."""
+        return net_devices.ap_known(self)[0]
 
     def ap_firewall_gap(self) -> dict | None:
         """NM serves the AP profile (`ipv4.method shared`: DHCP + DNS on the box), but the managed firewall drops both:
