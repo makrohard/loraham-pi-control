@@ -2407,7 +2407,7 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
 @pytest.mark.parametrize("case, does, says", [
     ("no address", "down", ap_switch.BACK), ("cannot end it", "down", "the box could not leave that network"),
     ("a new one", "delete", ap_switch.BACK), ("not told", "down", ap_switch.BACK), ("no way back", "down", "; the box is back on lhpc-ap"), ("on another by then", "", ""),
-    ("at the last moment", "", None), ("after another one", "", None)])
+    ("at the last moment", "", None), ("while it is asked", "", None), ("after another one", "", None)])
 def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
     """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
     svc, nm, _ = pc
@@ -2427,7 +2427,9 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
         if argv[1:3] == ["-g", "IP4.ADDRESS"] and not nm.did("down"):
             if case == "not told":
                 return nm._res(8, "")
-            nm.address = case == "after another one" or case == "at the last moment" and clock.monotonic() >= late
+            nm.address = case == "after another one" or case in ("at the last moment", "while it is asked") and clock.monotonic() >= late
+            if case == "while it is asked" and not nm.address:      # this answer comes after the deadline
+                clock.sleep(late - clock.monotonic())
             nm.where[CARD] = HOME if case == "on another by then" else nm.on if case == "after another one" else CLUB
         if argv[-1] == "--active" and case == "after another one":
             nm.where[CARD] = CLUB if clock.monotonic() >= late - 60 else HOME

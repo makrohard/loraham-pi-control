@@ -199,8 +199,9 @@ def with_address(svc, card: str, deadline: float, uuid: str = "") -> dict:
     an address that was seen makes a network good, no answer is asked again until then. NetworkManager calls a network
     with IPv6 alone connected; LHPC opens to IPv4 networks only."""
     while True:
+        last = time.monotonic() >= deadline                     # before the question: an answer can take longer than what is left
         act = svc._nm_active(only=card)
-        if (act.get("address") and uuid in ("", act["uuid"])) or time.monotonic() >= deadline:
+        if (act.get("address") and uuid in ("", act["uuid"])) or last:
             return act
         time.sleep(2.0)
 
