@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.6
+
+How to fix
+
+Upgrading from 0.17.4 or older: do the steps under 0.17.5 below.
+
+Main features
+
+- While `config/local.toml` cannot be read, LHPC starts, saves and installs nothing and names the file; stop, backup,
+  restore, Wi-Fi and its own update go on. Before, it took the defaults, which could open SSH to every address
+- When LHPC finds nothing listening for a console or page for this box only, as with nginx stopped, `lhpc webserver status`
+  and the Webserver panels say so; before, they said *listening on loopback only*
+
 ## 0.17.5
 
 How to fix
