@@ -1342,6 +1342,7 @@ def test_finalize_refuses_malformed_record_shape(tmp_path, monkeypatch):
                 {"allow_console": True, "without_login": ["console", 1]},
                 {"without_login": ["console"]},          # the answer without the tick
                 {"op": "ap", "without_login": ["console"]},
+                {"allow_console": True, "pages": "console"},
                 {"op": "ap", "pwfile": str(tmp_path / "state" / "network-psk-tok1")}):
         rec(**bad)
         assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 1, bad

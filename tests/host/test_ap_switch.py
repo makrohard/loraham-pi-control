@@ -26,6 +26,7 @@ from lhpc.core import (
     ap_switch,
     config,
     net_devices,
+    open_network,
     runtime_fs,
     service_network,
     webserver,
@@ -346,6 +347,24 @@ def test_a_start_that_failed_never_opens_the_console(pc, monkeypatch):
     monkeypatch.setattr(svc, "_network_extend_console", lambda *a, **kw: opened.append(a) or ("applied", "", ""))
     nm.ups = ["fails"]
     assert _on(svc, allow_console=True).ok and not _helper(svc)["ok"] and opened == []
+
+
+@pytest.mark.parametrize("way", ["join", "start now", "on"])
+def test_the_helper_opens_only_what_counted_at_the_tick(pc, monkeypatch, way):
+    """A stack page is opened while it works. The console counts for a join when it is open, for the first access point always."""
+    svc, nm, _ = pc
+    told = {}
+    monkeypatch.setattr(svc, "_network_extend_console", lambda *a, **kw: told.update(kw) or ("applied", "", ""))
+    if way == "join":
+        _console_runs_for(svc, "192.168.1.0/24")
+        res = svc.network_connect(ssid="Club", psk=PSK, allow_console=True, apply=True)
+    else:
+        res = (svc.network_ap_now if way == "start now" else svc.network_ap_on)(ssid="shack-pc", psk=PSK, allow_console=True, apply=True)
+    assert res.ok, res.summary
+    _shared_with(svc, "192.168.1.0/24", page=["192.168.1.0/24"])
+    svc._invalidate_config()
+    assert _helper(svc)["console"] == "applied" and told["pages"] == [""]
+    assert [key for key, *_ in open_network.counted(svc)] == ["", "meshcom"]
 
 
 def test_a_profile_that_stays_behind_is_named(pc, monkeypatch):
