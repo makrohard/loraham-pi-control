@@ -4025,10 +4025,12 @@ def test_the_rank_is_not_lowered_for_a_card_that_comes_late_after_a_restart(two)
     svc, nm, _ = two
     _made(svc, nm)
     nm.profiles[HOTSPOT] |= {RANK: "-999", "connection.interface-name": CARD}
+    nm.where, nm.iw = {CARD: HOTSPOT, STICK: ""}, NOBODY
+    svc._paths.under("state", "network-look.json").unlink()                # nobody was on it, and no look yet
     assert _minute(svc, nm, 10) == [] and nm.profiles[HOTSPOT][RANK] == "999", "a card for each: at once"
     nm.stick = {"state": "10 (unmanaged)"}
     assert _minute(svc, nm, 20) == [] and nm.profiles[HOTSPOT][RANK] == "999"
-    assert _minute(svc, nm, 91) == [] and nm.profiles[HOTSPOT][RANK] == "-999", "it did not come: the network needs the card"
+    assert _minute(svc, nm, 91) == [HOME] and nm.profiles[HOTSPOT][RANK] == "-999", "it did not come: the network needs the card"
 
 
 def test_the_rank_stays_while_networkmanager_does_not_say_who_needs_the_card(pc):

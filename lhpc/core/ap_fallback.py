@@ -93,8 +93,10 @@ def follow(svc, conns: list) -> str:
         off = ap["name"] != svc.AP_PROFILE or _off_in_this_boot(svc)
         return "" if off else arm(svc, ap["uuid"])
     needs = needs_ap_card(svc, conns)
-    if needs is None or ap["priority"] == _rank(needs) or (needs and _uptime(svc) < CARDS_S):
+    if needs is None or ap["priority"] == _rank(needs):
         return ""
+    if needs and _uptime(svc) < CARDS_S:                    # no look either: it would take the access point's card
+        return "a second Wi-Fi card can still be on its way"
     return _modify(svc, ap["uuid"], "connection.autoconnect-priority", _rank(needs))
 
 
