@@ -323,15 +323,19 @@ its own: take it only if its condition fits this machine. Reboot after the last 
 - **Swapfile.** Only if the memory is enough without it (`free -h`). The file and its `/etc/fstab` line go only when the
   swap is off:
   ```bash
-  if ! grep -q '^/var/swap\.lhpc[[:space:]]' /proc/swaps || sudo swapoff /var/swap.lhpc; then
+  if awk '$1 == "/var/swap.lhpc" {on = 1} END {exit (!NR || on)}' /proc/swaps || sudo swapoff /var/swap.lhpc; then
     sudo sed -i '\|^/var/swap\.lhpc[[:space:]]|d' /etc/fstab && sudo rm -f /var/swap.lhpc
   fi
   ```
-- **Wi-Fi power-save.** Only if an install over Wi-Fi turned it off and you want the system's default back. The install
-  wrote the file and set `wifi.powersave` in the Wi-Fi connection it ran over (names: `nmcli connection show`), which
-  counts on its own when the file is gone already:
+- **Wi-Fi power-save.** Only if an install over Wi-Fi turned it off and you want the system's default back. The file, which
+  goes only if it is as the install wrote it:
   ```bash
-  sudo rm -f /etc/NetworkManager/conf.d/wifi-nopowersave.conf
+  f=/etc/NetworkManager/conf.d/wifi-nopowersave.conf
+  printf '[connection]\nwifi.powersave = 2\n' | cmp - "$f" && sudo rm "$f"
+  ```
+  And the setting in the Wi-Fi connection the install ran over (names: `nmcli connection show`), which counts on its own;
+  if you had set a value there yourself, put that in place of `default`:
+  ```bash
   sudo nmcli connection modify "<connection name>" wifi.powersave default
   ```
 - **The system's own nginx.** Only if you run a site of your own with it:
@@ -343,8 +347,8 @@ its own: take it only if its condition fits this machine. Reboot after the last 
   sudo systemctl enable meshtasticd.service
   ```
 <!-- test:undo-bootstrap:end -->
-- **Groups** (`plugdev`, `spi`, `gpio`). Only if the account was not in the group before and nothing else needs it:
-  `sudo gpasswd -d "$USER" <group>`.
+- **Groups** (`plugdev`, `spi`, `gpio`). Only if the account was not in the group before and nothing else needs it, for
+  `spi`, as an example: `sudo gpasswd -d "$USER" spi`.
 - **SPI (Pi only).** Only if nothing else uses SPI: remove the lines `--spi-mode` added to `/boot/firmware/config.txt`
   (`dtparam=spi=on`, with `soft-cs` also `dtoverlay=spi0-0cs`).
 - **Clock packages and the GPS time source:** [Clock](operations.md#clock), "Turning it off".
