@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Manual**: install any commit of an app's repositories: enter it as **Manual Pin** under Repositories and choose the lane
+  **Manual**; an empty field is Known working. In the terminal: `--source manual`, for an app or one part
+- **Install** and **Update** have their lane list beside the button, for an app and each of its parts; the page after it
+  shows the plan of that lane only
+- **Update** takes your own repository address also for an app that is installed already; before, it refused
+- `lhpc update` in the terminal keeps a commit that you make in an app's folder while its question is open; before, the
+  update deleted it
 - An install or update tries a source download again when it breaks off or no data comes for a while; a build does so
   for Graywolf and the Meshtastic web page
 - The installer says when the web console did not start, and what to do, instead of calling it running
@@ -34,8 +41,8 @@
   works when its file is gone already. When only the connection could be changed, it no longer says "UNCHANGED"
 - An update from source cut off while it deletes the old version: the next install, update or build finishes that,
   instead of refusing for every stack until you delete two things by hand
-- The console's **Update** starts on **As installed**, for a stack on a binary on **Binary**; before, Confirm with nothing
-  chosen moved a stack built from source to Binary or, without one, to Known working, or refused when that was older
+- The console's **Update** starts on the lane that is installed; before, Confirm with nothing chosen moved a stack built
+  from source to Binary or, without one, to Known working, or refused when that was older
 - The console's **Update** to a version type older than the installed one (Development to Known working) shows its
   warning, then moves on Confirm; before, it refused with "the checkout changed after the warning you confirmed"
 - `lhpc update` without a name updates only installed apps, and leaves an app installed from its binary on it; before, it
