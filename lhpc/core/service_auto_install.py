@@ -836,7 +836,7 @@ class AutoInstallOpsMixin:
             # No run-wide `--source`: each row takes its own default.
             details.append(f"  host tests: {'on' if tests else 'off'}; "
                            f"TX test: {'ON (real RF!)' if tx else 'off'}; "
-                           f"source: {source or 'per stack (binary where published, else pinned)'}")
+                           f"source: {source or 'per stack (binary where published, else pinned); manual for a stack with a part on that lane'}")
             # The run's dependency gate, shown here so the operator can install what is missing first.
             blocked_any = False
             for st, _comps in scope:
