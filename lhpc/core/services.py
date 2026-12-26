@@ -1292,7 +1292,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if (_r := self._controller_refusal(stack_id)) is not None:
             return _r
         if source == version_pin.LANE and version_pin.is_downloaded(stack_id):      # what `update` does with it
-            return version_pin.install_manual(self, stack_id, apply, on_admit)
+            return version_pin.install_manual(self, stack_id, apply, on_admit, expect_pins)
         if stack_id and self.stack(stack_id) is None:
             return self._unknown_stack(stack_id)
         # ---- CHANNEL dispatch (before any source planning) -------------------------------

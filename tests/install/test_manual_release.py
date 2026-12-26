@@ -618,15 +618,36 @@ def test_a_part_that_another_run_holds_is_named_with_its_retry(box):
     assert _state(box)[0] == (box.known(BOTH[0]), "binary", True)
 
 
+@pytest.mark.parametrize("command", ["update", "install"])
 @pytest.mark.parametrize("part", PARTS)
-def test_the_number_of_a_download_is_part_of_what_is_confirmed(box, part):
-    def confirmed():
-        return manual_pin.confirmation(box.svc.config(), box.svc.stacks(), [version_pin.manifest_part(box.svc, part)])
+def test_a_number_changed_before_the_yes_leaves_a_part_as_it_is(box, monkeypatch, capsys, part, command):
+    assert box.update(part, "binary")
     box.pin(part, OWN)
-    before = confirmed()
-    assert before == confirmed()
+    before = (box.installed(part), box.lane(part))
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: box.pin(part, OTHER) or True)
+    box.fetched.clear()
+    assert cli_main.main([command, part, "--source", "manual"]) != 0
+    out = capsys.readouterr().out
+    assert "changed after the plan you confirmed" in out and f"{part}: {OTHER} (your pin)" in out, out
+    assert box.fetched == [] and (box.installed(part), box.lane(part)) == before
+    monkeypatch.setattr(cli_main, "_confirm", lambda prompt: True)
+    assert cli_main.main([command, part, "--source", "manual"]) == 0 and box.installed(part) == OTHER
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_a_number_changed_behind_the_consoles_plan_leaves_a_part_as_it_is(box, web, csrf, part):
+    assert box.update(part, "binary")
+    box.pin(part, OWN)
+    before = box.installed(part)
+    client = web(service_factory=lambda: box.svc)
+    page = parse(client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": part, "source": "manual"}).get_data(as_text=True))
+    [form] = [f for f in map(page.within, page.find("form")) if f.find("input", name="confirmed")]
+    sent = {i["name"]: i["value"] for i in form.find("input", type="hidden")} | {"source": "manual"}
     box.pin(part, OTHER)
-    assert confirmed() != before
+    box.fetched.clear()
+    answer = client.post("/action", data=sent, follow_redirects=True).get_data(as_text=True)
+    assert "changed after the plan you confirmed" in answer
+    assert box.fetched == [] and box.installed(part) == before and version_pin.in_effect(box.svc._paths) == {}
 
 
 # --- the same through the commands of Meshtastic on its binary ---

@@ -313,32 +313,38 @@ def adopt(svc, comp, lane: str, fetch):
                     lambda act: act.status == "done" or new_source_active(act))
 
 
-def install(svc, cid: str, apply: bool, build) -> ActionResult:
+def install(svc, cid: str, apply: bool, build, expected: str | None = None) -> ActionResult:
     """`lhpc update <cid> --source manual`: `build` runs with the number of the lane in effect. The number is asked for
-    once more, as it was saved some time ago; one that cannot be installed changes nothing."""
+    once more, as it was saved some time ago; one that cannot be installed changes nothing, and neither does another one than
+    the plan had (`expected`, its `pins`)."""
+    from . import manual_pin, update_plan
     from .binary_install import read_journal
-    comp, (number, origin) = manifest_part(svc, cid), wanted(svc, cid)
+    config, comp, (number, origin) = svc.config(), manifest_part(svc, cid), wanted(svc, cid)
+    pins = manual_pin.confirmation(config, manifest_stacks(svc), [comp])
     cmd = f"lhpc update {cid} --source {LANE} --yes"
     if not apply:
-        return ActionResult(True, f"Plan: install {comp.name} {number} ({origin}).", next_commands=[cmd], data={"changes": 1})
-    own = number_of(svc.config(), comp)
+        return ActionResult(True, f"Plan: install {comp.name} {number} ({origin}).", next_commands=[cmd],
+                            data={"changes": 1, "pins": pins})
+    if expected not in (None, pins):
+        return update_plan.pins_refusal("update", cid, cmd.removesuffix(" --yes"), [f"  {cid}: {number} ({origin})"])
+    own = number_of(config, comp)
     why, sha = lookup(svc._system.runner.run, cid, own) if own else ("", "")
     if why and not (cid == TOOL and read_journal(svc._paths)[1] != "absent"):     # a stopped one is undone first, by `build`
         return ActionResult(False, f"{comp.name} was not changed: {why}.", next_commands=[cmd])
     return build_at(svc, cid, {"version": own, "sha256": sha}, build)
 
 
-def install_manual(svc, cid: str, apply: bool, on_admit) -> ActionResult:
+def install_manual(svc, cid: str, apply: bool, on_admit, expected: str | None = None) -> ActionResult:
     """`lhpc install <cid> --source manual`: the same as its update. `on_admit` as in `ControllerService.build`."""
     if cid == WEB:
         from . import web_client
-        return web_client.install(svc, LANE, apply, on_admit)
+        return web_client.install(svc, LANE, apply, on_admit, expected)
     if cid == TOOL:
-        return update_tool(svc, LANE, apply, on_admit)
-    return update_release(svc, cid, LANE, apply, True, on_admit)
+        return update_tool(svc, LANE, apply, on_admit, expected)
+    return update_release(svc, cid, LANE, apply, True, on_admit, expected)
 
 
-def update_release(svc, target: str, source: str, apply: bool, build: bool, on_admit=None) -> ActionResult:
+def update_release(svc, target: str, source: str, apply: bool, build: bool, on_admit=None, expected=None) -> ActionResult:
     """`lhpc update` of an app that is a fetched release and has no checkout (Graywolf): `binary` is the pinned release
     its build fetches, `stable` the one that the upstream check found, `manual` the user's. With `build=False` the caller
     builds: a build that fails there leaves the number in effect, and the app reads "not built"."""
@@ -348,7 +354,7 @@ def update_release(svc, target: str, source: str, apply: bool, build: bool, on_a
     if source == "stable":
         return svc.graywolf_upstream_update(target, apply=apply)
     if source == LANE:
-        return install(svc, target, apply, fetch)
+        return install(svc, target, apply, fetch, expected)
     if source == svc.BINARY_CHANNEL:
         if apply:
             return build_at(svc, target, None, fetch)
@@ -493,7 +499,7 @@ def tool_version(paths) -> str:
                  for d in sorted(site.glob("python3*/site-packages/meshtastic-*.dist-info"))), "")
 
 
-def update_tool(svc, source: str, apply: bool, on_admit=None) -> ActionResult:
+def update_tool(svc, source: str, apply: bool, on_admit=None, expected=None) -> ActionResult:
     """`lhpc update meshtastic-cli`: the tool goes to the user's pin on `manual`, else to Known working. Meshtastic itself,
     installed from Binary or built, stays as it is."""
     from .binary_install import read_journal
@@ -506,7 +512,7 @@ def update_tool(svc, source: str, apply: bool, on_admit=None) -> ActionResult:
     if not svc.is_installed(_CARRIER[TOOL]) and read_journal(svc._paths)[1] == "absent":     # else: undone first, below
         return _no_meshtastic(comp)
     if source == LANE:
-        return install(svc, TOOL, apply, lambda: _reinstall_tool(svc, cmd, on_admit))
+        return install(svc, TOOL, apply, lambda: _reinstall_tool(svc, cmd, on_admit), expected)
     if not apply:
         carrier = manifest_part(svc, _CARRIER[TOOL])
         return ActionResult(True, f"Plan: install {comp.name} {known_working(carrier, TOOL)} (Known working).",

@@ -71,7 +71,7 @@ def test_r4_control_confirm_installs_the_chosen_line(web, csrf, tmp_path, monkey
     """The confirmed POST reaches web_client.install with that line (the install itself: tests of web_client)."""
     calls = []
 
-    def install(svc, selector_="", apply=False):
+    def install(svc, selector_="", apply=False, expected=None):
         calls.append((selector_, apply))
         return ActionResult(True, f"Installed the web client ({selector_}).")
     monkeypatch.setattr(web_client, "install", install)

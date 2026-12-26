@@ -193,7 +193,7 @@ def view(svc) -> dict:
                         for s in SELECTORS]}
 
 
-def install(svc, selector_: str = "", apply: bool = False, on_admit=None) -> ActionResult:
+def install(svc, selector_: str = "", apply: bool = False, on_admit=None, expected: str | None = None) -> ActionResult:
     """Install the web client for `selector_` (empty = the recorded one, `binary` when none):
     `binary` runs the component's build (the manifest pin), `manual` the same build at the user's pin, `stable`/`dev`
     take the newest index-v3 entry of that channel smoked against the installed meshtasticd. Called only from
@@ -209,7 +209,7 @@ def install(svc, selector_: str = "", apply: bool = False, on_admit=None) -> Act
         return ActionResult(False, f"invalid source '{sel}' for '{COMPONENT}' (choose "
                                    f"{', '.join(SELECTORS)})", next_commands=[binary_cmd])
     if sel == version_pin.LANE:
-        return version_pin.install(svc, COMPONENT, apply, lambda: _fetch(svc, on_admit))
+        return version_pin.install(svc, COMPONENT, apply, lambda: _fetch(svc, on_admit), expected)
     daemon = daemon_commit(svc)
     if sel == "binary":
         version = pin(comp)[0]

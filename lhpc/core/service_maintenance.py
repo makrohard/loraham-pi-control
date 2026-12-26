@@ -1357,11 +1357,11 @@ class MaintenanceOpsMixin:
         if (_r := self._controller_refusal(target)) is not None:
             return _r
         if target == web_client.COMPONENT:     # a fetched release by selector
-            return web_client.install(self, source, apply=apply)
+            return web_client.install(self, source, apply=apply, expected=expect_pins)
         if target == version_pin.TOOL:
-            return version_pin.update_tool(self, source, apply)
+            return version_pin.update_tool(self, source, apply, expected=expect_pins)
         if target and self.graywolf_upstream_state(target):
-            return version_pin.update_release(self, target, source, apply, build)
+            return version_pin.update_release(self, target, source, apply, build, expected=expect_pins)
         if (res := binary_extras.channel_update(self, target, source, apply, build, expect_pins)) is not None:
             return res
         all_items = self._with_source(target)
