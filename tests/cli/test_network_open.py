@@ -215,3 +215,21 @@ def test_the_status_says_when_the_saved_settings_are_not_applied(box):
     assert _waits(out, "closed there: LHPC and Graywolf APRS @r1") and "--open" not in out and box.camp() == 2
     box.apply()
     assert f"To open: lhpc network --open {CAMP}" in box.run()[1] and box.camp() == 0
+
+
+@pytest.mark.parametrize("later", [
+    None,
+    {"mode": "local", "access_mode": "auth-everywhere", "allowed_cidrs": []},
+    {"mode": "lan", "access_mode": "no-auth", "allowed_cidrs": [HOME, CAMP]}],
+    ids=["nothing", "the page is local", "the page has no login"])
+def test_open_typed_again_applies_only_what_was_applied_before(box, monkeypatch, later):
+    """An Apply waits for the firewall; what is saved after it waits for an Apply of its own."""
+    gate = ControllerService.firewall_gate_activation
+    box.lists(HOME, CAMP, page=(HOME, CAMP), apply=False)
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": (False, "the firewall waits", ["sudo x"]))
+    assert not box.svc().webserver_apply().ok and box.svc().webserver_apply_pending()
+    monkeypatch.setattr(ControllerService, "firewall_gate_activation", gate)
+    if later:
+        config.save_stackweb_config(box.paths, PAGE, port=8451, **later)
+    rc, out = box.run("--open")
+    assert (rc, box.camp()) == ((1, 0) if later else (0, 2)) and ("Other web server settings are saved" in out) is bool(later)
