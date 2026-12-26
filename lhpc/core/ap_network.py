@@ -345,8 +345,11 @@ def console_refusal(svc, change: str = "") -> ActionResult | None:
         return unread_refusal(what)
     if not change and _name(svc) != svc.AP_PROFILE and act.get("name") != _name(svc):
         return None
+    if (stored := profile(svc)) is None:          # its old address is not known, so what is lost is not
+        return ActionResult(False, f"Cannot {what}: the access point's profile could not be read; try again",
+                            data={"reason": REASON_UNREAD})
     ws, net = svc.config().webserver, ap_subnet.validate(change or effective(svc))
-    old = ipaddress.ip_interface(old_address(svc, (profile(svc) or ("", ""))[1], act))
+    old = ipaddress.ip_interface(old_address(svc, stored[1], act))
     if old.network == net:
         return None
     bind = ws.bind if ws.remote_exposed else "127.0.0.1"

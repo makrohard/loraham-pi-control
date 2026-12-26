@@ -616,6 +616,19 @@ def test_a_changed_range_refuses_only_the_restart_of_a_running_access_point(pc, 
     assert svc.network_ap_now(apply=True, allow_console=tick).ok               # off: the tick decides about the console
 
 
+def test_the_subnet_stays_while_the_access_points_old_one_cannot_be_read(pc):
+    """The console is open on the old subnet only; an address that is not known is not NetworkManager's usual one."""
+    svc, nm, _ = pc
+    _made(svc, nm)
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["10.43.0.0/24"])
+    nm.on, nm.profiles[HOTSPOT]["ipv4.addresses"] = HOME, "10.43.0.1/24"
+    _subnet(svc, "10.43.0.0/24")
+    for nm.mute, says in ((set(), "would not be reachable"), ({"profile"}, "profile could not be read")):
+        res = svc.network_set_ap_cidr("10.42.0.0/24", svc.AP_CIDR_CONFIRM)
+        svc._invalidate_config()
+        assert not res.ok and says in res.summary and svc.config().network.ap_cidr == "10.43.0.0/24"
+
+
 def test_a_box_with_home_rules_never_gets_a_second_access_point(pc):
     svc, nm, spawned = pc
     _home_box(nm)
@@ -2075,8 +2088,8 @@ def test_remove_opens_nothing_that_was_only_saved(pc, monkeypatch):
     assert svc.config().webserver.allowed_cidrs == ("192.168.1.0/24",)
 
 
-@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
-def test_remove_keeps_the_network_open_while_the_cable_is_in_it_too(pc, monkeypatch, on):
+@pytest.mark.parametrize("on, mute", [(True, set()), (False, set()), (False, {"devices"})], ids=["on", "off", "its devices are not told"])
+def test_remove_keeps_the_network_open_while_the_cable_is_in_it_too(pc, monkeypatch, on, mute):
     # Without it the console would close to the devices on the cable, for good.
     svc, nm, _ = pc
     _made(svc, nm)
@@ -2085,6 +2098,7 @@ def test_remove_keeps_the_network_open_while_the_cable_is_in_it_too(pc, monkeypa
     monkeypatch.setattr(svc, "webserver_apply", lambda **kw: pytest.fail("nothing changed for the web pages"))
     assert svc.firewall_configure(ap_enabled=True, ap_interface=CARD, ap_cidr="10.42.0.0/24").ok
     assert svc.network_ap_off(remove=True, apply=True).ok
+    nm.mute = mute
     out, cfg = _helper(svc), svc.config()
     assert out["ok"] and "enp3s0" in out["note"] and HOTSPOT not in nm.profiles
     assert (cfg.webserver.allowed_cidrs, cfg.webserver.remote_exposed) == (("10.42.0.0/24",), True)
