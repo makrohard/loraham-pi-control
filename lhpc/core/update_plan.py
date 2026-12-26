@@ -32,7 +32,9 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
             out.append(f"  {c.id}: {words}{_pin_move(svc, c, rec, commit, label, remote)}{version_pin.on_manual(svc, c)}")
         else:
             out.append(f"  {c.id}: {words}this update fetches the {sel[path]} version from {remote or 'local checkout'}")
-    for c in firmware_pin.with_node(svc, [c for _, c in items if sel[c.source.path] == "manual"]):
+    manual = [c for _, c in items if sel[c.source.path] == "manual"]
+    out += firmware_pin.alone(manual)
+    for c in firmware_pin.with_node(svc, manual):
         out.append(f"  {c.id}: {manual_pin.target(svc.config(), svc.stacks(), c)[1]} from {svc._effective_remote(c)}, fetched by the build")
     return out
 

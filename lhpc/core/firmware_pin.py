@@ -31,6 +31,13 @@ def in_effect(svc, base: tuple) -> tuple[str, str]:
     return "" if pin == source.pin_commit else pin, "" if same else remote
 
 
+def alone(parts) -> list:
+    """The line of a plan that takes the firmware to Manual without the node, which alone decides whether it is built so."""
+    ids = {c.id for c in parts}
+    return [f"  {FIRMWARE} is built with the QEMU node and follows its lane: choose Manual there or at the app"] if (
+        FIRMWARE in ids and NODE not in ids) else []
+
+
 def with_node(svc, parts) -> list:
     """The firmware, when the node is updated without it: the node's build fetches it, so its commit is confirmed too."""
     ids = {c.id for c in parts}

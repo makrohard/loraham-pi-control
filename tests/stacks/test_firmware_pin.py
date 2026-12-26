@@ -145,6 +145,14 @@ def test_an_update_of_the_node_alone_is_confirmed_for_the_firmware_too(box):
     assert plan("pinned")[1] == []                                              # another lane has no pin to confirm
 
 
+@pytest.mark.parametrize("parts, lane, said", [(["meshcom-firmware"], "manual", True), (["meshcom-firmware"], "dev", False),
+                                               (["meshcom-qemu", "meshcom-firmware"], "manual", False)])
+def test_an_update_of_the_firmware_alone_says_that_the_node_decides(box, parts, lane, said):
+    items = [(box.svc.stack("meshcom"), box.svc.stack("meshcom").component(p)) for p in parts]
+    lines = update_plan.details(box.svc, items, dict.fromkeys((c.source.path for _, c in items), lane), {}, {}, {})
+    assert any("choose Manual there or at the app" in line for line in lines) is said, lines
+
+
 def test_the_firmware_updated_with_its_node_is_in_the_plan_once(box):
     box.lane("manual")
     firmware = box.svc.stack("meshcom").component("meshcom-firmware")
