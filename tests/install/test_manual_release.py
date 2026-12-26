@@ -939,3 +939,52 @@ def test_auto_install_builds_graywolf_at_the_users_number(box, monkeypatch, numb
     if number == GONE:
         [row] = [r for r in box.svc.auto_install_status()["stacks"] if r["id"] == "graywolf"]
         assert row["status"] == "fail" and f"no version {GONE}" in row["detail"]
+
+
+# --- a part that fails, and the app itself ---
+
+@pytest.fixture
+def web_fails(box, built, monkeypatch):
+    """The sources of Meshtastic are updated and need a build; the web client's own version does not exist. `web_fails`: the
+    apps that were built."""
+    _pins(box, web=GONE)
+    monkeypatch.setattr(ControllerService, "_update_sources", lambda self, *a, **k: ActionResult(
+        True, "Update applied for 'meshtastic'.", data={"changes": 1, "needs_build": ["meshtastic"]}))
+    monkeypatch.setattr(ControllerService, "_install_sources", lambda self, *a, **k: ActionResult(
+        True, "Install: applied.", next_commands=["lhpc build meshtastic"], data={"changes": 1}))
+    ran = []
+    monkeypatch.setattr(ControllerService, "unbuilt_components", lambda self, sid, *a, **k: [] if ran else [sid])
+    monkeypatch.setattr(ControllerService, "build", lambda self, sid, **k: ran.append(sid) or ActionResult(True, "built"))
+    monkeypatch.setattr(ControllerService, "spawn_web_job",
+                        lambda self, op, target="", **k: ran.append(target) or ("job.log", "started", ""))
+    return ran
+
+
+def test_the_console_builds_the_app_also_when_a_part_beside_it_failed(box, web_fails, web, csrf):
+    client = web(service_factory=lambda: box.svc)
+    client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "meshtastic", "source": "manual", "confirmed": "yes"})
+    assert web_fails == ["meshtastic"]
+    with client.session_transaction() as session:
+        [(kind, text)] = session["_flashes"]
+    assert kind == "warn" and "but meshtastic-web failed" in text and f"no version {GONE}" in text
+
+
+def test_the_switch_from_the_binary_builds_the_app_also_when_a_part_beside_it_failed(box, web_fails, monkeypatch):
+    from lhpc.core import binary_extras
+    monkeypatch.setattr(binary_extras, "switches", lambda svc, target: True)
+    monkeypatch.setattr(manual_pin, "channel", lambda svc, target, lane: lane)
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, sid, **kw: {"warn": [], "block": []})
+    assert not box.update("meshtastic", "manual")
+    assert web_fails == ["meshtastic"] and "but meshtastic-web failed" in box.said and f"no version {GONE}" in box.said
+    assert "lhpc update meshtastic-web --source manual --yes" in box.said
+
+
+def test_each_part_that_failed_names_its_own_next_step(box):
+    _pins(box, web=GONE, tool=GONE)
+    moves = [(part, "manual", GONE) for part in BOTH]
+    res = version_pin.follow_app(box.svc, moves, ActionResult(True, "Installed.", next_commands=["lhpc build meshtastic"]))
+    assert not res.ok and "meshtastic-web and meshtastic-cli failed" in res.summary
+    assert res.next_commands == [*(f"lhpc update {part} --source manual --yes" for part in BOTH), "lhpc build meshtastic"]
+    first = ActionResult(False, "Update failed.", next_commands=["lhpc logs meshtastic"])
+    res = version_pin.follow_app(box.svc, moves[:1], first)
+    assert res.summary == first.summary and "lhpc logs meshtastic" in res.next_commands

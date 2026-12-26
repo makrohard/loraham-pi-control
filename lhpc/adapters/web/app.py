@@ -2772,7 +2772,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # The inline Update's pin refusal is shown on the confirm page itself, with the same
             # ways out (self-update first) as the dry run's — not flattened into a flash.
             return _render_confirm(op, target, source, frm, plan=result)
-        if op == "update" and result.ok and result.data.get("needs_build"):
+        if op == "update" and (result.ok or result.data.get("parts_failed")) and result.data.get("needs_build"):
             # The updated sources need their build before the stack can start: the CLI's update
             # runs it inline, the console as its detached build job (the live output below). A
             # build that cannot start ends the update as the CLI's does when its build fails:
@@ -2784,7 +2784,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     target, [sid, *rest], f"could not start its build ({reason or 'refused'})")
                 flash(f"{res.summary} {' '.join(res.details[:6])}".strip(), "err")
                 return _redirect_for(target, rid)
-            flash(f"{result.summary} Building '{sid}' — watch the live output below.", "ok")
+            why = "".join(f"{ln.strip()} " for ln in result.details if not result.ok and ln.startswith("  [failed] "))
+            flash(f"{result.summary} {why}Building '{sid}' — watch the live output below.", "ok" if result.ok else "warn")
             if rest:
                 flash(update_plan.needs_rebuild(
                     target, rest, "is not built yet (one build job runs at a time)").summary, "warn")

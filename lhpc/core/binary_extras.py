@@ -227,7 +227,7 @@ def _switch(svc, target: str, apply: bool, build: bool, expect_pins: str | None)
     build, as after any update."""
     sid = svc.stack_of(target) or target
     res = svc.install(sid, apply=apply, source="manual", expect_pins=expect_pins)
-    if not (res.ok and apply):
+    if not apply or not (res.ok or res.data.get("parts_failed")):
         return res
     svc.invalidate_snapshot()
     left = [sid] if svc.unbuilt_components(sid) else []

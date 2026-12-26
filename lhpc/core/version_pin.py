@@ -463,7 +463,9 @@ def app_plan(svc, moves: list) -> list:
 def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
     """`res`, the result of an app that was installed or updated, with that of `moves` behind it. A part that is not on the box
     yet gets its number put in effect: the build of its app brings it, and beside a binary it is downloaded here. A pin that
-    the user changed meanwhile is not the confirmed one: that part stays."""
+    the user changed meanwhile is not the confirmed one: that part stays. `parts_failed` names the ones that failed: the app
+    itself is on the box and still gets its build."""
+    failed, retries = [], []
     for cid, lane, number in moves:
         try:
             part = _move(svc, cid, lane) if _target(svc, cid, lane)[0] == number else ActionResult(
@@ -471,11 +473,16 @@ def follow_app(svc, moves: list, res: ActionResult) -> ActionResult:
                 next_commands=[f"lhpc update {cid} --source {lane} --yes"])
         except (reslock.ResourceBusy, OSError, PathContainmentError) as exc:
             part = ActionResult(False, f"not changed: {exc}", next_commands=[f"lhpc update {cid} --source {lane} --yes"])
-        res = dataclasses.replace(
-            res, ok=res.ok and part.ok, details=[*res.details, f"  [{'done' if part.ok else 'failed'}] {cid}: {part.summary}",
-                                                 *part.details],
-            next_commands=res.next_commands if part.ok else [*(() if res.ok else res.next_commands), *part.next_commands])
-    return res
+        res = dataclasses.replace(res, details=[
+            *res.details, f"  [{'done' if part.ok else 'failed'}] {cid}: {part.summary}", *part.details])
+        if not part.ok:
+            failed.append(cid)
+            retries += part.next_commands
+    if not failed:
+        return res
+    return dataclasses.replace(
+        res, ok=False, summary=f"{res.summary.rstrip('.')}, but {' and '.join(failed)} failed." if res.ok else res.summary,
+        next_commands=[*retries, *res.next_commands], data={**res.data, **({"parts_failed": failed} if res.ok else {})})
 
 
 def _move(svc, cid: str, lane: str) -> ActionResult:
