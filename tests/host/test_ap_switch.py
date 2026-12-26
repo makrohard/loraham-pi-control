@@ -4071,7 +4071,7 @@ def test_remove_says_when_its_own_range_stays(pc):
 def test_what_an_older_lhpc_did_last_is_told_by_the_profiles_id(pc, rec, op):
     svc, nm, _ = pc
     _home_box(nm)
-    svc._net_outcome_path().write_text(json.dumps(rec))                        # 0.17.4 and older wrote no "op"
+    svc._net_outcome_path().write_text(json.dumps(rec))                        # 0.17.5 and older wrote no "op"
     assert _fresh(svc)["outcome"].get("op") == op
 
 

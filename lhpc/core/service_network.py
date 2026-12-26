@@ -344,7 +344,7 @@ class NetworkOpsMixin:
         view["hostname"] = socket.gethostname()
         view["outcome"] = out = self._net_outcome()
         if out and "op" not in out and out.get("uuid", "") == net_devices.ap_profile(self, conns).get("uuid"):
-            out["op"] = "ap"                                # LHPC 0.17.4 and older did not write it
+            out["op"] = "ap"                                # LHPC 0.17.5 and older did not write it
         view["scan"] = list(getattr(self, "_net_scan_cache", ((), 0.0))[0]) \
             if now - getattr(self, "_net_scan_cache", ((), 0.0))[1] < 120.0 else []
         view["pending"] = self._net_pending_blocked() is not None
