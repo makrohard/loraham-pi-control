@@ -18,6 +18,7 @@ from .service_base import ActionResult
 
 LAST, BESIDE = "-999", "999"                             # the access point's connection.autoconnect-priority
 LOOK_EVERY_S, UNUSED_S = 600.0, 600.0                    # between two looks, and since a device was last on the access point
+CARDS_S = 90.0                                           # after a start: until then a second Wi-Fi card can still be on its way
 UP_S, SETTLE_S = 45.0, 30.0                              # one try to join; then NetworkManager's own choice, 4 to 5 s when measured
 
 
@@ -90,8 +91,9 @@ def follow(svc, conns: list) -> str:
         off = ap["name"] != svc.AP_PROFILE or _off_in_this_boot(svc)
         return "" if off else arm(svc, ap["uuid"])
     needs = needs_ap_card(svc, conns)
-    return "" if needs is None or ap["priority"] == _rank(needs) else _modify(
-        svc, ap["uuid"], "connection.autoconnect-priority", _rank(needs))
+    if needs is None or ap["priority"] == _rank(needs) or (needs and _uptime(svc) < CARDS_S):
+        return ""
+    return _modify(svc, ap["uuid"], "connection.autoconnect-priority", _rank(needs))
 
 
 def _rank(needs: list | None) -> str:

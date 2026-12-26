@@ -3904,6 +3904,16 @@ def test_the_access_point_gives_way_only_to_a_network_that_needs_its_card(pc, st
     assert svc._network_watch_tick()[0] and nm.did("modify") == [], "nothing is written while nothing changed"
 
 
+def test_the_rank_is_not_lowered_for_a_card_that_comes_late_after_a_restart(two):
+    svc, nm, _ = two
+    _made(svc, nm)
+    nm.profiles[HOTSPOT] |= {RANK: "-999", "connection.interface-name": CARD}
+    assert _minute(svc, nm, 10) == [] and nm.profiles[HOTSPOT][RANK] == "999", "a card for each: at once"
+    nm.stick = {"state": "10 (unmanaged)"}
+    assert _minute(svc, nm, 20) == [] and nm.profiles[HOTSPOT][RANK] == "999"
+    assert _minute(svc, nm, 91) == [] and nm.profiles[HOTSPOT][RANK] == "-999", "it did not come: the network needs the card"
+
+
 def test_the_rank_stays_while_networkmanager_does_not_say_who_needs_the_card(pc):
     svc, nm, _ = pc
     _made(svc, nm)
