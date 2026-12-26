@@ -77,7 +77,8 @@ Backend `spi` is not yet proven on hardware: check with a second node that this 
 - A save of `spi` is refused for an SX127x radio, a start while the stick is not plugged in or not accessible, and on the
   Waveshare HAT with kernel chip selects (its CS is GPIO 21).
 - LHPC looks up a stick's USB address at every start and openHop opens that one. When it is pulled out, the node stops.
-- "this MeshCore build cannot drive a radio itself" in the log: run `lhpc build meshcore` once.
+- "this MeshCore build cannot drive a radio itself" in the log: for a HAT install `python3-spidev` when it is
+  missing (`sudo apt install -y python3-spidev`), then run `lhpc build meshcore` once.
 - "the chip does not answer" in the log: the HAT sits loose, or the [hardware list](daemon.md#the-hardware-list) names another board.
 
 ## Mode

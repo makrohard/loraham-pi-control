@@ -384,7 +384,7 @@ def test_a_build_without_the_radio_packages_says_rebuild(tmp_path, monkeypatch, 
         monkeypatch.setitem(sys.modules, name, type(sys)(name))
     monkeypatch.setitem(sys.modules, package, None)
     assert main([str(_toml(tmp_path, role=role, board=board))]) == 2
-    assert "lhpc build meshcore" in caplog.text and "backend = daemon" in caplog.text
+    assert all(t in caplog.text for t in ("python3-spidev", "lhpc build meshcore", "backend = daemon"))
 
 
 async def test_a_stick_pulled_out_stops_the_program(tmp_path, stick, plugged_in, monkeypatch):

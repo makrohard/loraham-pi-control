@@ -18,8 +18,8 @@ def make_radio(cfg: HostConfig):
             from .direct_radio import make
             return make(cfg)
         except ImportError as exc:
-            raise ConfigError("this MeshCore build cannot drive a radio itself: run lhpc build meshcore, or keep "
-                              f"backend = daemon ({exc})") from exc
+            raise ConfigError("this MeshCore build cannot drive a radio itself: install python3-spidev when it is missing, "
+                              f"run lhpc build meshcore, or keep backend = daemon ({exc})") from exc
     return LoRaHAMRadio(
         data_socket=cfg.data_socket,
         config_socket=cfg.config_socket,
