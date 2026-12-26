@@ -314,7 +314,8 @@ address range. `--ap on` ends no connection. Another action that ends or may end
 only connection the box has now, leaves only ones that the console does not let in, or (without `lhpc-ap`) leaves only a
 Wi-Fi that the box does not join by itself, says so and asks first; `--yes` switches without the question. It goes on in
 the background and leaves the console's settings as they are; only `--ap remove` takes the access point's network out of
-the Allowed CIDRs of the console and the stack pages.
+the Allowed CIDRs of the console and the stack pages, unless another connection of the box is in that network. A wider
+entry stays too.
 `--look` switches the access point off; it is back after about half a minute when no network is in range
 ([more](wifi-access-point.md#the-network-panel)). It asks first only in an SSH session that came in over the access
 point, or when LHPC cannot tell over what it came in.
