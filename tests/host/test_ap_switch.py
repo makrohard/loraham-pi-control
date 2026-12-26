@@ -2934,6 +2934,8 @@ def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(
 
 @pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
 @pytest.mark.parametrize("then, on", [("nothing", HOTSPOT), ("nothing, and it does not start again", ""), ("the access point", HOTSPOT),
+                                      ("the access point, and it does not start again", HOTSPOT),
+                                      ("the access point, without its address by now", HOTSPOT),
                                       ("nothing, and one answer is missing", HOTSPOT), ("Club", CLUB)])
 def test_an_access_point_that_lhpc_is_not_open_to_stays_when_the_old_wifi_is_gone(pc, monkeypatch, made, then, on):
     """`then`: what is on the card after the try for HomeWiFi. Without another start the box would be on nothing."""
@@ -2952,7 +2954,8 @@ def test_an_access_point_that_lhpc_is_not_open_to_stays_when_the_old_wifi_is_gon
     def answer(args):
         if args[:3] == ["connection", "up", HOME]:
             nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes"}
-            nm.on = {"the access point": HOTSPOT, "Club": CLUB}.get(then, "")
+            nm.on = {"the access point": HOTSPOT, "Club": CLUB}.get(then.split(",")[0], "")
+            nm.address = "without" not in then                          # listed for a moment longer; another start gives it one
             tried.append(HOME)
             return 4, ""
         if tried == [HOME] and "missing" in then and args[-1] == "--active":
@@ -2965,7 +2968,7 @@ def test_an_access_point_that_lhpc_is_not_open_to_stays_when_the_old_wifi_is_gon
     out = _helper(svc)
     assert not out["ok"] and "nginx said no" in out["error"] and out["error"].count("; HomeWiFi could not be joined again") == tried.count(HOME) == 1
     assert (nm.on, nm.profiles.get(HOTSPOT, {}).get(AUTO)) == (on, "yes" if on == HOTSPOT else None if made else "no")
-    assert out["error"].endswith(" — the access point stays on") is (on == HOTSPOT)
+    assert out["error"].endswith(" — the access point stays on") is (on == HOTSPOT) and nm.address
 
 
 def _hesitates(svc):

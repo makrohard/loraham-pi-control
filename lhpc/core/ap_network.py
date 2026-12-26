@@ -723,7 +723,8 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
                 outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}{join_again(svc, uuid, before)}"
                 card, before = before["device"], {}                    # tried once: NetworkManager can have chosen another by now
                 there = active(svc, only=card) or {}
-                if there.get("uuid", uuid) == uuid and not _bring_up(svc, uuid, outcome["address"], card):
+                if there.get("uuid", uuid) == uuid and (
+                        there.get("address") == outcome["address"] or not _bring_up(svc, uuid, outcome["address"], card)):
                     up, outcome["error"] = True, f"{outcome['error']} — the access point stays on"
         except Exception as exc:
             up, outcome["ok"], outcome["error"] = False, False, f"the start broke off: {exc}"
