@@ -33,7 +33,7 @@ The `lhpc` docs by task; the top-level README links the install pages. Start wit
 - [Deployment](deployment.md) — the console's systemd units and self-update.
 - [Webserver and mTLS proxy](webserver.md) — the nginx front end and remote access.
 - [SSH tunnel](ssh-tunnel.md) — the console and stack UIs over SSH only.
-- [WiFi access point](wifi-access-point.md) — the Pi as its own WiFi network.
+- [Wi-Fi](wifi-access-point.md) — the Network panel: joining a Wi-Fi, and the box as an access point.
 - [Firewall](firewall.md) — the managed nftables firewall.
 
 ## Stacks

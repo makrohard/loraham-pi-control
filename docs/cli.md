@@ -333,8 +333,8 @@ lhpc network --open      # open what you opened to a network before to the one t
 On a box without an access point, `--ap on` and `--ap start` ask for its name and, unseen, twice for its password; that
 needs a terminal. `--ap on` and `--ap start` say so and ask first when another network of the box has the access point's
 address range. `--ap on` ends no connection. Another action that ends or may end the SSH session it runs in, cuts the
-only connection the box has now, leaves only ones that the console does not let in, or (without `lhpc-ap`) leaves only a
-Wi-Fi that the box does not join by itself, says so and asks first; `--yes` switches without the question. It goes on in
+only connection the box has now, leaves only ones that the console does not let in, or leaves only a Wi-Fi that the box
+does not join by itself (unless `lhpc-ap` is back after a restart), says so and asks first; `--yes` switches without the question. It goes on in
 the background and leaves the console's settings as they are; only `--ap remove` takes the access point's network out of
 the Allowed CIDRs of the console and the stack pages, unless another connection of the box is in that network. A wider
 entry stays too.
@@ -616,7 +616,7 @@ MeshCom, line-JSON on a socket for MeshCore).
 
 ### _network-finalize
 Internal — `lhpc _network-finalize --uuid <uuid> --op-id <token> [--delay <s>]`:
-the Network panel's detached join helper; outcome in `state/network-outcome.json`.
+the detached helper of the Network panel's actions and of `lhpc network`; outcome in `state/network-outcome.json`.
 
 ### _hmac-apply
 Internal — `lhpc _hmac-apply <stack> <enable|disable|renew> <run_id>`: the detached HMAC apply runner.

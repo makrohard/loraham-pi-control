@@ -1,10 +1,10 @@
 # Wi-Fi: access point and client
 
-The box's one Wi-Fi radio is either its **own access point** (NetworkManager profile `lhpc-ap`;
-the box is `10.42.0.1`) or a **client** of your WLAN. The console's **Network** panel switches
-between the two, with the AP as the automatic way home. The AP's subnet is a setting (default
-`10.42.0.0/24`, the box on its first host): the Network panel or [`lhpc network`](cli.md#network), which also shows
-the network devices and switches the access point on and off in a terminal.
+With one Wi-Fi card the box is either its **own access point** (the box is `10.42.0.1`) or a **client** of your WLAN;
+with [two](#two-wi-fi-cards) it can be both. The console's **Network** panel switches between them, with the access point
+as the automatic way home. The AP's subnet is a setting (default `10.42.0.0/24`, the box on its first host): the Network
+panel or [`lhpc network`](cli.md#network), which also shows the network devices and switches the access point on and off
+in a terminal.
 
 ## Contents
 
@@ -21,12 +21,12 @@ the network devices and switches the access point on and off in a terminal.
 On the Lite image, first boot creates `lhpc-ap`: `802-11-wireless.mode ap`, band `bg`,
 `ipv4.method shared` (the box is `10.42.0.1/24` and runs DHCP + DNS for its clients), WPA2-PSK,
 `autoconnect yes`. Its SSID defaults to the hostname's `lhpc-<suffix>`; the passphrase comes with
-the image's first steps. It is the **recovery** network: up after every boot unless a network with
-**Auto-join** is in range, back about a minute after losing a WLAN, and never deletable from the panel. Its rank in
-NetworkManager (`connection.autoconnect-priority`, kept by LHPC) is -999 while a network that joins by itself needs its
-card, so the network wins, and 999 while none does.
+the image's first steps. It is the **recovery** network (*AP fallback* [below](#the-network-panel)), and never
+deletable from the panel. Its rank in NetworkManager (`connection.autoconnect-priority`, kept by LHPC) is -999 while a
+network that joins by itself needs its card, so the network wins, and 999 while none does.
 
-By hand: `sudo nmcli connection up lhpc-ap` / `down lhpc-ap`. Set the Wi-Fi country first
+By hand: `lhpc network --ap start` / `--ap off`. After a plain `nmcli connection down lhpc-ap` LHPC starts it again
+within a few minutes, as its switch is still on. Set the Wi-Fi country first
 (`sudo raspi-config` → *Localisation Options* → *WLAN Country*): an AP does not start without
 one.
 
@@ -87,8 +87,9 @@ actions need `nmcli` and the polkit rule `bootstrap-deps.sh` installs (opt-out
 - **AP fallback.** After a restart the box is its AP again when no network with **Auto-join** is in range. While its
   switch is on, the box is back within about a minute after a lost WLAN or a failed join (wrong password, network
   gone, no IPv4 address), on such a network or as its AP; after **Off** the AP stays away until the next restart, or
-  until **On**: with nothing to join, it is then back within a few minutes. The same when the box joins a WLAN by itself,
-  for example after a restart, and gets no IPv4 address there, if it has no other connection. On a joined network, the console uses the configured scheme and port (default
+  until **On**: with nothing to join, it is then back within a few minutes. When the box joins a WLAN by itself, for
+  example after a restart, and gets no IPv4 address there, its AP is back within a few minutes too, if the box has no
+  other connection. On a joined network, the console uses the configured scheme and port (default
   `https://<hostname>.local:8443`); on the AP, the same (default `https://10.42.0.1:8443`).
 - **Auto-join** (per stored network): the box joins it by itself when it is in range, also after a restart
   (`connection.autoconnect yes`). A join that worked switches it on. Switching it off asks first when the box would have no
@@ -154,7 +155,7 @@ in. A VPN does not count. To get back in, use the box itself: over SSH on a netw
 After **Off**, `lhpc network --ap start` there starts the AP again. `lhpc network --ap off` and `--ap remove` show the same
 warning and ask. When a cable is pulled while the question stands, it comes again with its new warning.
 
-While NetworkManager does not say which Wi-Fi is on, **Start it now**, **Off**, **Remove access point**,
+While NetworkManager does not say which Wi-Fi is on, **Start it now**, **Look now**, **Off**, **Remove access point**,
 **Forget**, **Join**, **Change password** and switching **Auto-join** off do nothing and say so, instead of asking without
 the warning: try again in a minute.
 

@@ -41,10 +41,8 @@
   saying "applied" while nginx kept its old settings, or taking nginx and the console down
 - Webserver, **Apply**: when the certificate for a new address of the box cannot be made, nothing is applied and the
   message says so; before, the console opened to the network with the old certificate
-- Webserver, *Reset to defaults*, no longer says that remote access ended while nginx still has an old port open that no
-  record names
-- Webserver, *Reset to defaults*, on a box without a certificate changes nothing and names the command that makes one;
-  before, the settings in use were lost and nginx refused the new ones
+- Webserver, *Reset to defaults*, changes nothing when the certificate is missing or the disk fails, and says why; it no
+  longer says that remote access ended while nginx still has an old port open
 - The console's port: one that needs root rights, such as 443, is refused with the reason; before, it was saved, nginx
   could not open it, and with LHPC's firewall installed the console could be gone after a restart of the box
 - Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
@@ -62,8 +60,6 @@
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
   list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
-- Webserver, *Reset to defaults*, saves the console and the stack pages in one step: when the disk fails, nothing is
-  changed; before, the console could be closed and a page left open
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
   it was built
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one

@@ -84,7 +84,7 @@ lhpc/
     service_rflog.py       # the RF-log console: switches, clearing, records, decoding
     service_binary_ops.py  # binary install/retire/recover; service_binary_channel.py resolves it
     service_firewall.py    # firewall candidates, apply/verify; service_hmac.py the MeshCom password
-    service_network.py     # Wi-Fi client / AP fallback panel (NetworkManager)
+    service_network.py     # the Network panel: join, forget; ap_switch.py and ap_fallback.py its access point
     service_boot_restore.py  # boot-restore driver
     service_system.py      # host metrics for the dashboard (read-only)
   adapters/
