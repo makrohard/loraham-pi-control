@@ -706,7 +706,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
     (`join_again`); while NetworkManager does not say which one that is, nothing is started. The firewall's AP rules, saved before
     the start, go off with it unless its switch is on; those of `lhpc-ap` (not `own`) stay, it is back after a restart.
     `approved`: the subnet the gate let go on, from the pending record. `opened` opens LHPC to the AP when that was ticked: a start
-    after which it is not open there has failed, too, when it ended a Wi-Fi."""
+    after which it is not open there has failed, too, when it ended a Wi-Fi; when that one is gone, the access point stays."""
     read, was, act, before = profile(svc), was or {}, None, None
     iface, refused = (read or ("", ""))[0], "" if read else "the AP profile could not be read"
     if not refused and (now := _refusal_now(svc, approved)) is not None:
@@ -720,7 +720,11 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
             up = _start(svc, uuid, approved, outcome, pwfile, *read, act, was)
             if up and not opened() and before.get("uuid", uuid) != uuid:
                 up = outcome["ok"] = False
-                outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}"
+                outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}{join_again(svc, uuid, before)}"
+                card, before = before["device"], {}                    # tried once: NetworkManager can have chosen another by now
+                there = active(svc, only=card) or active(svc, only=card) or {}          # one missing answer is asked for again
+                if there.get("uuid", uuid) == uuid and not _bring_up(svc, uuid, outcome["address"], card):
+                    up, outcome["error"] = True, f"{outcome['error']} — the access point stays on"
         except Exception as exc:
             up, outcome["ok"], outcome["error"] = False, False, f"the start broke off: {exc}"
     if up:

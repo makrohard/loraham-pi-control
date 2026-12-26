@@ -63,7 +63,7 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   command is still needed, the join ends like any failed one: LHPC tries to take the box back to what it was on, the Wi-Fi
   or its AP, and the panel says why and what came of it. When it cannot go back, or was on nothing, LHPC frees the card for its
   AP when that is switched on, else the box stays in the new network. A box that was in that network before stays, too.
-  **Start it now** with its tick goes back to the Wi-Fi in the same way.
+  **Start it now** with its tick goes back to the Wi-Fi in the same way; when that Wi-Fi is gone, the AP stays on.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.

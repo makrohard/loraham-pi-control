@@ -2913,6 +2913,57 @@ def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(
     assert stays or (("nginx said no" in out["error"]) and out["error"].endswith("; the box is back on HomeWiFi"))
 
 
+@pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
+@pytest.mark.parametrize("then, on", [("nothing", HOTSPOT), ("nothing, and it does not start again", ""), ("the access point", HOTSPOT),
+                                      ("nothing, and one answer is missing", HOTSPOT), ("Club", CLUB)])
+def test_an_access_point_that_lhpc_is_not_open_to_stays_when_the_old_wifi_is_gone(pc, monkeypatch, made, then, on):
+    """`then`: what is on the card after the try for HomeWiFi. Without another start the box would be on nothing."""
+    svc, nm, _ = pc
+    if not made:
+        _made(svc, nm)
+        nm.profiles[HOTSPOT][AUTO] = "no"
+    nm.profiles[HOME][AUTO], nm.on = "no", HOME
+    nginx_fixture.console_open(svc, "192.168.1.0/24")
+    _fresh(svc)
+    assert (_on(svc, allow_console=True) if made else svc.network_ap_now(apply=True, allow_console=True)).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    nm.ups = ["ok", "fails"] if "not start" in then else []
+    real, tried = nm._answer, []
+
+    def answer(args):
+        if args[:3] == ["connection", "up", HOME]:
+            nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes"}
+            nm.on = {"the access point": HOTSPOT, "Club": CLUB}.get(then, "")
+            tried.append(HOME)
+            return 4, ""
+        if tried == [HOME] and "missing" in then and args[-1] == "--active":
+            tried.append("")
+            return 8, ""
+        return real(args)
+    monkeypatch.setattr(nm, "_answer", answer)
+    if "not start" in then:
+        monkeypatch.setattr(nm, "_by_itself", lambda *_a, **_kw: "")
+    out = _helper(svc)
+    assert not out["ok"] and "nginx said no" in out["error"] and out["error"].count("; HomeWiFi could not be joined again") == tried.count(HOME) == 1
+    assert (nm.on, nm.profiles.get(HOTSPOT, {}).get(AUTO)) == (on, "yes" if on == HOTSPOT else None if made else "no")
+    assert out["error"].endswith(" — the access point stays on") is (on == HOTSPOT)
+
+
+def test_a_box_that_is_back_on_its_wifi_is_not_taken_off_it_when_one_answer_is_missing(pc, monkeypatch):
+    """LHPC is not open to the access point and HomeWiFi is back; NetworkManager does not answer the very next question."""
+    svc, nm, _ = pc
+    nm.profiles[HOME][AUTO], nm.on = "no", HOME
+    nginx_fixture.console_open(svc, "192.168.1.0/24")
+    _fresh(svc)
+    assert _on(svc, allow_console=True).ok
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    real, join_again, missing = nm._answer, ap_network.join_again, []
+    monkeypatch.setattr(ap_network, "join_again", lambda *a: (join_again(*a), missing.append(1))[0])
+    monkeypatch.setattr(nm, "_answer", lambda args: (8, "") if args[-1] == "--active" and missing and missing.pop() else real(args))
+    out = _helper(svc)
+    assert not out["ok"] and out["error"].endswith("; the box is back on HomeWiFi") and nm.on == HOME
+
+
 def test_a_stack_page_that_is_open_to_the_access_point_is_not_taken_for_lhpc(pc, monkeypatch):
     """The console listens on the box alone, and the first start with the tick cannot open it."""
     svc, nm, _ = pc
