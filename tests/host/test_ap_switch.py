@@ -2973,6 +2973,63 @@ def test_the_old_wifi_that_is_still_joining_is_not_called_back(pc, monkeypatch, 
     assert nm.on == HOTSPOT and [c[2] for c in nm.did("up")] == [HOTSPOT, HOME, HOTSPOT]
 
 
+@pytest.mark.parametrize("fails", [False, True], ids=["it gets through", "NetworkManager ends it"])
+@pytest.mark.parametrize("state", [CHECKS, VPN], ids=["checked", "waits for its VPN"])
+@pytest.mark.parametrize("what", ["join, new", "join, stored", "start", "by itself"])
+def test_the_old_wifi_is_back_only_when_networkmanager_is_done_with_it(pc, monkeypatch, what, state, fails):
+    """It has its IPv4 address again, but NetworkManager can still end it: the box must not end on nothing. LHPC calls it back, or
+    NetworkManager itself has it on the card right after the failed join."""
+    svc, nm, _ = pc
+    clock, run, back, stored = ap_network.time, nm.run, [], what == "join, stored"
+    nm.profiles[HOME][AUTO], nm.on, nm.ups = "no", HOME, ["ok" if what == "start" else "fails"]
+    nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if stored else {}
+    nginx_fixture.console_open(svc, "10.9.0.0/24")
+    _fresh(svc)
+    assert (_on(svc, allow_console=True) if what == "start" else
+            svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), apply=True)).ok
+
+    def late(argv, timeout=None, **kw):
+        if argv[1:4] == ["connection", "up", HOTSPOT if what == "by itself" else HOME] and not back:
+            tried = run(argv, timeout, **kw)
+            back.append(clock.monotonic())
+            nm.on, nm.address, nm.state = HOME, True, state
+            return tried if what == "by itself" else CommandResult(returncode=124, stdout="", stderr="")
+        if back and nm.on == HOME and clock.monotonic() >= back[0] + 4:
+            nm.on, nm.state = ("", "30 (disconnected)") if fails else (HOME, "100 (connected)")
+        return run(argv, timeout, **kw)
+    svc._system.runner.run = late
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
+    out = _helper(svc)
+    clock.sleep(5.0)                                # what comes after the helper's end counts, too
+    svc._nm_active()
+    assert not out["ok"] and len(back) == 1 and ("back on HomeWiFi" in out["error"]) is not fails
+    assert nm.on == (HOME if not fails else CLUB if stored else HOTSPOT)
+
+
+@pytest.mark.parametrize("on, ready, again", [(HOME, None, "fails"), (CLUB, 40, "ok")], ids=["HomeWiFi, for good", "another one, for 40 s"])
+def test_a_network_that_waits_long_for_its_vpn_is_not_left_for_the_one_that_failed(pc, on, ready, again):
+    """After a failed join the old Wi-Fi, or one that NetworkManager chose, has its address, and nothing ends it."""
+    svc, nm, _ = pc
+    clock, run, back = ap_network.time, nm.run, []
+    nm.profiles[HOME][AUTO], nm.on, nm.ups = "no", HOME, ["fails", again]
+    nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "yes" if on == CLUB else "no"}
+    _fresh(svc)
+    assert svc.network_connect(ssid="Cafe", psk=PSK, apply=True).ok
+
+    def late(argv, timeout=None, **kw):
+        if argv[1:4] == ["connection", "up", HOME]:
+            back.append(clock.monotonic())
+            nm.on, nm.address, nm.state = on, True, VPN
+            return CommandResult(returncode=124, stdout="", stderr="")
+        if ready and back and clock.monotonic() >= back[0] + ready:
+            nm.state = "100 (connected)"
+        return run(argv, timeout, **kw)
+    svc._system.runner.run = late
+    out = _helper(svc)
+    assert not out["ok"] and ("back on HomeWiFi" in out["error"]) is (on == HOME)
+    assert nm.on == on and len(back) == 1 and [c[2] for c in nm.did("up")] == [HOTSPOT]
+
+
 @pytest.mark.parametrize("how", ["no address", "hangs"], ids=["IPv6 alone", "still joining"])
 def test_a_network_without_an_address_that_the_box_never_left_is_not_joined_again(pc, monkeypatch, how):
     """HomeWiFi's profile is gone: the try for it does not touch the card."""
