@@ -77,10 +77,10 @@ if [ -d "$STAGE/usr/share/nginx/html" ]; then
 	rm -rf "$STAGE" "$WORK/client/output" "$WORK/client/build.tar"
 	mv "$WORK/client" "$STAGE"
 else
-	gunzip -r "$STAGE" 2>/dev/null || true
+	find "$STAGE" -type f -name '*.gz' -exec gunzip {} +
 fi
-if [ -z "$(ls -A "$STAGE")" ]; then
-	echo "ERROR: web client archive extracted to nothing" >&2
+if [ ! -s "$STAGE/index.html" ]; then
+	echo "ERROR: the web client's archive has no start page (index.html)" >&2
 	exit 3
 fi
 

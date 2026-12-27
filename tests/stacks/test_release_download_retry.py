@@ -124,7 +124,9 @@ def test_only_a_pin_that_the_registry_does_not_know_is_fetched_as_the_releases_a
     pin: the older archive in its place would fail the checksum and name the wrong reason."""
     member = io.BytesIO()
     with tarfile.open(fileobj=member, mode="w") as tf:
-        tf.addfile(tarfile.TarInfo("index.html"), io.BytesIO())
+        info = tarfile.TarInfo("index.html")
+        info.size = 2
+        tf.addfile(info, io.BytesIO(b"ok"))
     tar = member.getvalue()
     flaky_server["files"][RELEASE] = tar
     flaky_server["refused"][f"/v2/meshtastic/web/blobs/sha256:{hashlib.sha256(tar).hexdigest()}"] = code

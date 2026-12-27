@@ -3,6 +3,7 @@ edge: reported truthfully with operator commands, enforced in update inclusion a
 uninstall refcounting. LHPC never installs system packages itself."""
 
 
+import gzip
 import re
 
 from lhpc.core import lifecycle as lcmod
@@ -996,6 +997,30 @@ def test_web_client_mismatch_fails_and_keeps_the_old_ui(tmp_path):
     assert r.returncode == 3
     assert "checksum mismatch" in r.stderr
     assert (dest / "index.html").read_text() == "PREVIOUS"            # never half-swapped
+
+
+@pytest.mark.parametrize("files", [
+    {"index.html.gz": gzip.compress(b"new"), "a.js.gz": gzip.compress(b"new" * 99)[:-9]},      # as when the disk is full
+    {"srv/www/index.html": b"new"}, {"index.html": b""}], ids=["a file that does not unpack", "another folder", "empty"])
+def test_a_web_client_that_does_not_come_whole_keeps_the_old_ui(tmp_path, files):
+    """Its checksum is right: the archive itself, or the room to unpack it, is not."""
+    import hashlib
+    import io
+    import tarfile
+    dest, prov = tmp_path / "web", tmp_path / "web.provenance"
+    dest.mkdir()
+    (dest / "index.html").write_text("PREVIOUS")
+    prov.write_text("web_version=2.7.1\n")
+    tar = tmp_path / "web.tar"
+    with tarfile.open(tar, "w") as tf:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    r = _run_web(tmp_path, dest, tar, sha=hashlib.sha256(tar.read_bytes()).hexdigest())
+    assert r.returncode != 0 and "VERIFIED" in r.stdout, r.stderr
+    assert [f.name for f in dest.iterdir()] == ["index.html"] and (dest / "index.html").read_text() == "PREVIOUS"
+    assert prov.read_text() == "web_version=2.7.1\n"
 
 
 def test_web_client_refuses_a_malformed_pin(tmp_path):
