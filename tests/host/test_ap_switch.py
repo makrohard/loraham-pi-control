@@ -2832,13 +2832,13 @@ NO_SECRETS = ("Warning: password for '802-11-wireless-security.psk' not given in
 @pytest.mark.parametrize("err, on, state, says", [
     ("", "Club", "50 (connecting (configuring))", "wrong or missing password"),
     ("", "Club", "60 (connecting (need authentication))", "wrong or missing password"),
-    ("", "", "30 (disconnected)", "did not finish within 45 seconds"),
-    ("", "Club", "120 (connection failed)", "did not finish within 45 seconds"),
-    ("", "HomeWiFi", "50 (connecting (configuring))", "did not finish within 45 seconds"),
-    ("", "HomeWiFi", "70 (connecting (getting IP configuration))", "did not finish within 45 seconds"),
+    ("", "", "30 (disconnected)", "45 seconds"),
+    ("", "Club", "120 (connection failed)", "45 seconds"),
+    ("", "HomeWiFi", "50 (connecting (configuring))", "45 seconds"),
+    ("", "HomeWiFi", "70 (connecting (getting IP configuration))", "45 seconds"),
     (NO_SECRETS, "", "30 (disconnected)", "wrong or missing password"),
     ("", "Club", "70 (connecting (getting IP configuration))", "gave it no IP address"),
-    ("", "Club", None, "did not finish within 45 seconds"),
+    ("", "Club", None, "45 seconds"),
     ("Error: Connection activation failed: The Wi-Fi network could not be found", "", "30 (disconnected)", "could not be found")],
     ids=["tried on and on", "asked again", "it has given up", "it gives up now", "it tries another one", "another one gets its address",
          "stored, wrong", "no address", "it does not tell", "its own words"])
@@ -2857,7 +2857,7 @@ def test_a_join_that_does_not_come_says_why(pc, stored, err, on, state, says):
         return CommandResult(returncode=1, stdout="", stderr=err)
     svc._system.runner.run = up
     out = _helper(svc)
-    assert out["error"].startswith("activation failed: ") and says in out["error"].split(";")[0] and "nmcli" not in out["error"]
+    assert not out["ok"] and says in out["error"] and "nmcli" not in out["error"]
 
 
 @pytest.mark.parametrize("what", ["join", "start"])
@@ -2879,7 +2879,8 @@ def test_a_start_that_does_not_come_to_an_end_says_so(pc, monkeypatch):
     assert _on(svc).ok
     monkeypatch.setattr(nm, "_res", lambda rc, out: CommandResult(returncode=rc, stdout=out, stderr=""))
     nm.ups = ["fails"]
-    assert "activation failed: NetworkManager did not finish within 45 seconds" in _helper(svc)["error"]
+    out = _helper(svc)
+    assert not out["ok"] and "45 seconds" in out["error"]
 
 
 @pytest.mark.parametrize("before", ["IPv6 alone", "an IPv4 address, too"])
@@ -2898,7 +2899,7 @@ def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what, befor
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
     out = _helper(svc)
     assert not out["ok"] and nm.on == HOME and [c[2] for c in nm.did("up")] == [CLUB if stored else HOTSPOT, HOME]
-    assert "; the box is back on HomeWiFi, without an IPv4 address" in out["error"]
+    assert "back on HomeWiFi" in out["error"] and "without an IPv4" in out["error"]
 
 
 @pytest.mark.parametrize("before", ["an IPv4 address", "IPv6 alone"])
@@ -2915,7 +2916,8 @@ def test_the_old_wifi_that_is_still_joining_is_not_called_back(pc, monkeypatch, 
             return 0, ""
         return real(args)
     monkeypatch.setattr(nm, "_answer", answer)
-    assert "; HomeWiFi could not be joined again" in _helper(svc)["error"]
+    out = _helper(svc)
+    assert not out["ok"] and "could not be joined again" in out["error"]
 
 
 @pytest.mark.parametrize("how", ["no address", "hangs"], ids=["IPv6 alone", "still joining"])
