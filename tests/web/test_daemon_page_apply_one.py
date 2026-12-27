@@ -28,7 +28,17 @@ def _refuses(monkeypatch, name):
         b"ERR BUSY\n" if payload.startswith(f"SET {name}".encode()) else real(self, path, payload, *a)))
 
 
+def _on_the_daemon(box, stack):
+    """`stack` runs on r5, through its daemon."""
+    if stack == "meshtastic":                                            # only with that backend
+        radios_fixture.reticulum_backend(box.root, ["r5"], "daemon", sid=stack)
+    if stack in ("chat", "meshcom"):                                     # 433 programs
+        radios_fixture.write(box.root, (radios.Radio("r5", "one", "uputronics", "433", ce="ce1", dp=ROW),))
+    box.on["r5"] = stack
+
+
 def test_it_sends_that_value_alone_and_saves_nothing(box):
+    box.on["r5"] = ""                                                    # no stack adds a line of its own
     text, classes = box.apply_one("SF", box.form(SF="9", CADWAIT="1400"))
     assert box.daemon.sets == [("r5", "SF=9")] and box.row == dict(ROW)
     assert text == "SET SF=9: applied (confirmed)." and "depnote-ok" in classes
@@ -67,14 +77,34 @@ def test_a_power_applied_while_kiss_runs_is_saved_with_kiss(box):
     ("kiss", "POWER", "12", "KISS puts its own POWER back at a frequency switch or reconnect."),
     ("kiss", "CADWAIT", "1400", ""),
     *(("chat", n, LIVE[n], f"Chat puts its own {n} back at its next message.") for n in daemon_params.RADIO_PARAMS[1:-1]),
-    ("chat", "POWER", "12", ""), ("meshcore", "POWER", "12", ""), ("", "SF", "9", "")])
+    ("chat", "POWER", "12", ""), ("meshcore", "CADWAIT", "1400", ""), ("meshtastic", "CADWAIT", "1400", ""),
+    ("meshtastic", "TXMODE", "DIRECT", ""), ("meshcom", "CADWAIT", "1400", ""),
+    ("", "SF", "9", "")])
 def test_it_says_when_the_running_stack_puts_its_own_value_back(box, stack, name, value, line):
-    if stack == "chat":                                                  # a 433 program
-        radios_fixture.write(box.root, (radios.Radio("r5", "one", "uputronics", "433", ce="ce1", dp=ROW),))
-    box.on["r5"] = stack
+    _on_the_daemon(box, stack)
     text, classes = box.apply_one(name, box.form(**{name: value}))
     assert [n.partition("=")[0] for _rid, n in box.daemon.sets] == [name] and "depnote-ok" in classes
-    assert text.partition("(confirmed).")[2].strip() == line
+    assert text.endswith(f"(confirmed). {line}".rstrip())
+
+
+@pytest.mark.parametrize("stack, name, value, keep", [
+    ("meshcore", "POWER", "12", ("apply it here", "Save MeshCore", "restart MeshCore")), ("meshcore", "SF", "9", ()),
+    ("reticulum", "POWER", "12", ("at most 14 dBm", "apply it here", "Save Reticulum", "restart Reticulum")),
+    ("reticulum", "CADWAIT", "1400", ()), ("meshcore", "TXMODE", "DIRECT", ()), ("reticulum", "TXMODE", "DIRECT", ()),
+    ("meshcom", "POWER", "12", ("stop MeshCom", "save it in MeshCom's Settings", "start MeshCom")),
+    ("meshcom", "TXMODE", "DIRECT", ()), ("meshcom", "TXQUEUE", "0", ()),
+    ("meshtastic", "POWER", "12", ("the TX power set in the node", "(0: the highest allowed)", "saved POWER", "region's limit")),
+    ("meshtastic", "SF", "9", ())])
+def test_it_says_when_a_new_connection_puts_the_stacks_value_back_and_how_to_keep_a_power(box, stack, name, value, keep):
+    _on_the_daemon(box, stack)
+    text, classes = box.apply_one(name, box.form(**{name: value}))
+    line = text.partition("(confirmed).")[2]
+    assert box.daemon.sets == [("r5", f"{name}={value}")] and "depnote-ok" in classes
+    assert f"puts its own {name} back" in line and "connects to the radio again" in line
+    assert ("USB replug" in line) == (stack not in ("meshcore", "meshcom"))  # their connection can outlive one
+    at = [line.find(part) for part in keep]
+    assert -1 not in at and at == sorted(at)                             # the steps in their order
+    assert (daemon_params.KEEP_POWER[stack] in line) == bool(keep)
 
 
 def test_a_set_the_daemon_refuses_says_why_and_is_not_marked_as_applied(box, monkeypatch):

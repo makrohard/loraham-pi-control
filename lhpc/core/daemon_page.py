@@ -40,7 +40,7 @@ def add_live(svc, rid: str, page: dict) -> dict:
     """`page` (radio_start.params_view of the daemon) with the live values in its rows, in the spelling of an equal choice,
     saved value or default, and with what runs there and why a button is grey ("" = it is not). A row's `shown`: the value
     the page opens with; `live`: the radio reports it. `daemon`: the radio's daemon as it answered, `live_only`: its rows
-    with the one-value Apply alone."""
+    with the one-value Apply alone, `put_back`: that the stack puts its own POWER back ("" = it does not)."""
     view = daemon_control.read_view(svc._system, rid, stats=False)
     live, stack = live_values(svc._system, rid, view), running_stack(svc, rid)
     for row in page["rows"]:
@@ -55,7 +55,8 @@ def add_live(svc, rid: str, page: dict) -> dict:
         label = daemon_params.LABELS[stack]
         why += f" {label}'s saved values can be changed on {label}'s own page."
     page.update(live=bool(live), running=stack, running_label=daemon_params.LABELS.get(stack, ""), apply_why=why,
-                save_why=why if stack else "", can_apply=not why, daemon=view, live_only=_live_only(view.status))
+                save_why=why if stack else "", can_apply=not why, daemon=view, live_only=_live_only(view.status),
+                put_back=daemon_params.put_back_line(stack, "POWER"))
     return page
 
 

@@ -188,6 +188,13 @@ lhpc meshtastic --listen
   new key (its MAC and node number then follow the bullet above). A peer that stored the old key fails direct
   messages both ways (`PKI_UNKNOWN_PUBKEY`, `NO_CHANNEL`); on the peer, remove the node
   (`meshtastic --remove-node '!<node id>'`); it learns the new key from the next node-info.
+- `max_nodes` (Settings, advanced: **Max nodes**) is how many nodes the node list holds, from the next start on; when it
+  is full, an older one makes room. More than the default 200, for a big event, costs memory, larger writes to the card
+  and a longer list for an app or the web page to load at every connect:
+
+  ```bash
+  lhpc config meshtastic@<rid> max_nodes 500
+  ```
 - The `gpiochip` is not hard-coded in the YAML base: the Pi Zero 2W header is `gpiochip0`; a Pi 5
   puts it on another chip — add a per-pin `gpiochip:` only if your kernel needs it.
 - The web TLS certificate is generated into the writable data dir (`state/<rid>/meshtasticd/ssl`).

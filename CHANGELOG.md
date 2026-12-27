@@ -70,6 +70,8 @@
   the Network panel restarts it there, and tries to go back to the old one if that fails
 - Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm; a start with another one, saved before or set on the radio,
   names it and the limit, instead of a bridge that ends at once
+- Daemon radio parameters: while MeshCore, MeshCom, Reticulum or Meshtastic runs, the page says that the stack puts its own
+  `POWER` back when it connects to the radio again (the last two after a USB replug), and how to keep yours
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware

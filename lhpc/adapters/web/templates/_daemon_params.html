@@ -26,7 +26,7 @@
       {{ kept|join(', ') }}; these show the saved values.{% endif %}{% else %}The saved values; the radio does not
       report its own.{% endif %} <em>Apply</em> (one value) and <em>Apply live</em> (all changes) change the radio at once and
       save nothing; the stack's next start overwrites them; Chat puts <code>FREQ</code> to <code>SYNC</code> back at its next
-      message. <em>Save (global)</em>
+      message.{% if daemon_params.put_back %} {{ daemon_params.put_back }}{% endif %} <em>Save (global)</em>
       stores what you changed or applied on this page for this radio; its stacks take <code>TXMODE</code>, the
       listen-before-talk values and <code>POWER</code> from it unless they have their own. <em>{{ save_stack }}</em> stores the
       shown values as that stack's own. <em>Daemon defaults</em> clears the values saved for the radio and fills in the

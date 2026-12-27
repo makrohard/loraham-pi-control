@@ -53,6 +53,24 @@ def test_a_live_value_is_shown_in_the_forms_spelling(box, live, name, shown):
     assert box.post("/apply", box.form())[0] == "Apply live: Nothing to apply: change a value first."
 
 
+@pytest.mark.parametrize("stack, says", [
+    ("meshcore", ("MeshCore puts its own POWER back", "connects to the radio again", "Save MeshCore")),
+    ("reticulum", ("Reticulum puts its own POWER back", "USB replug", "Save Reticulum")),
+    ("meshtastic", ("Meshtastic puts its own POWER back", "USB replug", "region's limit")),
+    ("meshcom", ("MeshCom puts its own POWER back", "connects to the radio again", "stop MeshCom")),
+    ("kiss", ("KISS puts its own POWER back", "reconnect")), ("voice", ()), ("", ())])
+def test_the_page_says_when_the_stack_that_runs_puts_its_own_power_back(box, stack, says):
+    if stack == "meshtastic":                                            # on the daemon only with that backend
+        radios_fixture.reticulum_backend(box.root, ["r5"], "daemon", sid=stack)
+    if stack in ("meshcom", "voice"):                                    # 433 programs
+        radios_fixture.write(box.root, (radios.Radio("r5", "one", "uputronics", "433", ce="ce1"),))
+    box.on["r5"] = stack
+    doc = parse(box.c.get("/stacks?dp=daemon&radio=r5").get_data(as_text=True))
+    hint = doc.within(doc.by_id("stack-daemon-params-daemon")).find("p", class_="muted")[0].text
+    assert "change the radio at once and save nothing" in hint
+    assert all(part in hint for part in says) and ("puts its own POWER back" in hint) == bool(says)
+
+
 def test_the_page_names_the_rows_that_show_a_saved_value(box):
     def said():
         return " ".join(box.c.get("/stacks?dp=daemon&radio=r5").get_data(as_text=True).split())
