@@ -2530,14 +2530,16 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
     assert "could not be removed: forget it" in out["error"]
 
 
+_AGAIN, _NOT_STARTED, _STUCK = "back on its access point", "access point could not be started again", "could not leave that network"
+
+
 @pytest.mark.parametrize("case, does, says", [
-    ("no address", "", "; the box is back on its access point"), ("it does not come", "down", f"; its access point could not be started again — {ap_switch.BACK}"),
-    ("cannot end it", "down", "; its access point could not be started again — the box could not leave that network"),
-    ("a new one", "delete", "; the box is back on its access point"), ("not told", "", "; the box is back on its access point"), ("off by now", "", "; the box is back on its access point"),
-    ("on another by then", "", "; the box is back on its access point"),
+    ("no address", "", [_AGAIN]), ("it does not come", "down", [_NOT_STARTED, ap_switch.BACK]), ("cannot end it", "down", [_NOT_STARTED, _STUCK]),
+    ("a new one", "delete", [_AGAIN]), ("not told", "", [_AGAIN]), ("off by now", "", [_AGAIN]), ("on another by then", "", [_AGAIN]),
     ("at the last moment", "", None), ("while it is asked", "", None), ("after another one", "", None)])
 def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
-    """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
+    """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: what the
+    message tells of the way back, None = the join worked."""
     svc, nm, _ = pc
     _home_box(nm)
     nm.profiles[CLUB] = {"connection.id": "Club", AUTO: "no"}
@@ -2570,7 +2572,8 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
     assert nm.on == (CLUB if case == "cannot end it" or says is None else HOTSPOT) and out["ok"] is (says is None)
     if says is not None:
-        assert "no IPv4 address" in out["error"] and out["error"].endswith(says)
+        assert "no IPv4 address" in out["error"]
+        assert [part for part in (_AGAIN, "without an IPv4 address", _NOT_STARTED, ap_switch.BACK, _STUCK) if part in out["error"]] == says
 
 
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IPv4 address"), ("later", "")],
