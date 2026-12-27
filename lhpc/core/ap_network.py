@@ -600,14 +600,15 @@ def _set_address(svc, address: str, start: bool = False) -> str:
 
 
 def up(svc, uuid: str, card: str, pwfile: str) -> tuple[int, str]:
-    """Start a profile on the card: nmcli's code and its words, `LATE` when it was cut off. The password file goes with it."""
+    """Start a profile on the card: nmcli's code and its words, `LATE` when it was cut off (the runner's 124). The password file
+    goes with it."""
     try:
         rc, _out, err = svc._nmcli(["connection", "up", uuid, "ifname", card, *(["passwd-file", pwfile] if pwfile else [])],
                                    timeout=UP_S)
     finally:
         if pwfile:                                 # nmcli reads it during `up`
             svc._safe_unlink(Path(pwfile))
-    return rc, err.strip()[:300] or LATE
+    return rc, LATE if rc == 124 else err.strip()[:300] or "NetworkManager gave no reason"
 
 
 def _bring_up(svc, uuid: str, address: str, card: str, pwfile: str = "") -> str:

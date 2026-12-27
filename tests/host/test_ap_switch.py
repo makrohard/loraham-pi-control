@@ -2829,22 +2829,25 @@ NO_SECRETS = ("Warning: password for '802-11-wireless-security.psk' not given in
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["new", "stored"])
-@pytest.mark.parametrize("err, on, state, says", [
-    ("", "Club", "50 (connecting (configuring))", "wrong or missing password"),
-    ("", "Club", "60 (connecting (need authentication))", "wrong or missing password"),
-    ("", "", "30 (disconnected)", "45 seconds"),
-    ("", "Club", "120 (connection failed)", "45 seconds"),
-    ("", "Club", "40 (connecting (prepare))", "45 seconds"),
-    ("", "Club", "80 (connecting (checking IP connectivity))", "45 seconds"),
-    ("", "HomeWiFi", "50 (connecting (configuring))", "45 seconds"),
-    ("", "HomeWiFi", "70 (connecting (getting IP configuration))", "45 seconds"),
-    (NO_SECRETS, "", "30 (disconnected)", "wrong or missing password"),
-    ("", "Club", "70 (connecting (getting IP configuration))", "gave it no IP address"),
-    ("", "Club", None, "45 seconds"),
-    ("Error: Connection activation failed: The Wi-Fi network could not be found", "", "30 (disconnected)", "could not be found")],
+@pytest.mark.parametrize("rc, err, on, state, says", [
+    (124, "", "Club", "50 (connecting (configuring))", "wrong or missing password"),
+    (124, "", "Club", "60 (connecting (need authentication))", "wrong or missing password"),
+    (124, "", "", "30 (disconnected)", "45 seconds"),
+    (124, "", "Club", "120 (connection failed)", "45 seconds"),
+    (124, "", "Club", "40 (connecting (prepare))", "45 seconds"),
+    (124, "", "Club", "80 (connecting (checking IP connectivity))", "45 seconds"),
+    (124, "", "HomeWiFi", "50 (connecting (configuring))", "45 seconds"),
+    (124, "", "HomeWiFi", "70 (connecting (getting IP configuration))", "45 seconds"),
+    (4, NO_SECRETS, "", "30 (disconnected)", "wrong or missing password"),
+    (124, "", "Club", "70 (connecting (getting IP configuration))", "gave it no IP address"),
+    (124, "", "Club", None, "45 seconds"),
+    (4, "", "", "30 (disconnected)", "gave no reason"),
+    (124, "Warning: something", "Club", "50 (connecting (configuring))", "wrong or missing password"),
+    (4, "Error: Connection activation failed: The Wi-Fi network could not be found", "", "30 (disconnected)", "could not be found")],
     ids=["tried on and on", "asked again", "it has given up", "it gives up now", "it has just begun", "its last checks",
-         "it tries another one", "another one gets its address", "stored, wrong", "no address", "it does not tell", "its own words"])
-def test_a_join_that_does_not_come_says_why(pc, stored, err, on, state, says):
+         "it tries another one", "another one gets its address", "stored, wrong", "no address", "it does not tell", "no words",
+         "words, but cut off", "its own words"])
+def test_a_join_that_does_not_come_says_why(pc, stored, rc, err, on, state, says):
     svc, nm, _ = pc
     club, run, tried = CLUB if stored else HOTSPOT, nm.run, []
     nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if stored else {}
@@ -2856,7 +2859,7 @@ def test_a_join_that_does_not_come_says_why(pc, stored, err, on, state, says):
             return run(argv, timeout, **kw)
         tried.append(argv)
         nm.on, nm.state, nm.mute = {"Club": club, "HomeWiFi": HOME, "": ""}[on], state, set() if state else {"devices"}
-        return CommandResult(returncode=1, stdout="", stderr=err)
+        return CommandResult(returncode=rc, stdout="", stderr=err)
     svc._system.runner.run = up
     out = _helper(svc)
     assert not out["ok"] and says in out["error"] and "nmcli" not in out["error"]
@@ -2876,13 +2879,14 @@ def test_the_file_with_the_password_is_gone_right_after_the_try(pc, what):
     assert _helper(svc)["ok"] and len(files) == 1 and later and not any(later)
 
 
-def test_a_start_that_does_not_come_to_an_end_says_so(pc, monkeypatch):
+@pytest.mark.parametrize("code, says", [(124, "45 seconds"), (4, "gave no reason")], ids=["cut off", "no words"])
+def test_a_start_that_fails_without_a_word_says_what_is_known(pc, monkeypatch, code, says):
     svc, nm, _ = pc
     assert _on(svc).ok
-    monkeypatch.setattr(nm, "_res", lambda rc, out: CommandResult(returncode=rc, stdout=out, stderr=""))
+    monkeypatch.setattr(nm, "_res", lambda rc, out: CommandResult(returncode=rc and code, stdout=out, stderr=""))
     nm.ups = ["fails"]
     out = _helper(svc)
-    assert not out["ok"] and "45 seconds" in out["error"]
+    assert not out["ok"] and says in out["error"]
 
 
 @pytest.mark.parametrize("before", ["IPv6 alone", "an IPv4 address, too"])
