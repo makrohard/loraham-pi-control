@@ -3140,7 +3140,8 @@ def test_a_network_without_an_address_does_not_count_as_the_way_back(pc, monkeyp
         return run(argv, timeout, **kw)
     svc._system.runner.run = later
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "nginx said no"))
-    assert not _helper(svc)["ok"] and len(tries) == 1
+    out = _helper(svc)
+    assert not out["ok"] and len(tries) == 1 and ("back on HomeWiFi" in out["error"]) is (nm.on == HOME)
     if then == "it gets one" or (then == "it is connected with IPv6 alone" and listed == HOME):
         assert (nm.on, nm.address) == (listed, then == "it gets one") and not ends
     else:

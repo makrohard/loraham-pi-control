@@ -297,7 +297,7 @@ def undo_join(svc, uuid: str, made: bool, card: str, was: dict) -> str:
     back = way_back(svc, card)
     waits = back == BACK and was.get("uuid") != uuid
     if act and act["uuid"] == was.get("uuid"):
-        return tried + (svc._net_drop_made(uuid) if made else "")
+        return (tried and ap_network.back_on(svc, was, act)) + (svc._net_drop_made(uuid) if made else "")
     if not waits:
         if act == {} and was:
             svc._nmcli(["connection", "up", uuid, "ifname", card], timeout=ap_network.UP_S)

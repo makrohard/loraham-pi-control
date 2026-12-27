@@ -699,10 +699,15 @@ def join_again(svc, uuid: str, was: dict) -> str:
     on = svc._nm_active(timeout=READ_S, only=was["device"], but=uuid).get("uuid") == was["uuid"]
     act = ap_fallback.with_address(svc, was["device"], time.monotonic() + ap_fallback.SETTLE_S, was["uuid"]) if on or svc._nmcli(
         ["connection", "up", was["uuid"], "ifname", was["device"]], timeout=UP_S)[0] == 0 else {}
-    back = act.get("uuid") == was["uuid"] and (act.get("address") or net_devices.state(svc, was["device"]) == "100")
+    if act.get("uuid") == was["uuid"] and (act.get("address") or net_devices.state(svc, was["device"]) == "100"):
+        return back_on(svc, was, act)
     name, again = ("its access point", "started") if was["uuid"] == _key(svc) else (was["name"], "joined")
-    if not back:
-        return f"; {name} could not be {again} again"
+    return f"; {name} could not be {again} again"
+
+
+def back_on(svc, was: dict, act: dict) -> str:
+    """The words for a box that is on `was` again, as `act` shows it; also when it came back only after `join_again`."""
+    name = "its access point" if was["uuid"] == _key(svc) else was["name"]
     return f"; the box is back on {name}" + ("" if act.get("address") else ", without an IPv4 address")
 
 
@@ -748,9 +753,11 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
             up = _start(svc, uuid, approved, outcome, pwfile, *read, act, was)
             if up and not opened() and before.get("uuid", uuid) != uuid:
                 up = outcome["ok"] = False
-                outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}{join_again(svc, uuid, before)}"
-                card = before["device"]
-                there, before = on_card(svc, card, uuid, before) or {}, {}      # once: NetworkManager can have chosen another by now
+                again, card = join_again(svc, uuid, before), before["device"]
+                there = on_card(svc, card, uuid, before) or {}
+                again = back_on(svc, before, there) if there.get("uuid") == before["uuid"] else again
+                outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}{again}"
+                before = {}                                    # joined again once: NetworkManager can have chosen another by now
                 if there.get("uuid", uuid) == uuid and (
                         there.get("address") == outcome["address"] or not _bring_up(svc, uuid, outcome["address"], card)):
                     up, outcome["error"] = True, f"{outcome['error']} — the access point stays on"
