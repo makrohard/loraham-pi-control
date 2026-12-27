@@ -2526,7 +2526,7 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
     assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
     nm.stuck = True
     out = _helper(svc)
-    assert not out["ok"] and ("no IP address" if fault == "no address" else "activation failed") in out["error"]
+    assert not out["ok"] and ("no IPv4 address" if fault == "no address" else "activation failed") in out["error"]
     assert "could not be removed: forget it" in out["error"]
 
 
@@ -2570,10 +2570,10 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
     assert nm.on == (CLUB if case == "cannot end it" or says is None else HOTSPOT) and out["ok"] is (says is None)
     if says is not None:
-        assert out["error"] == f"no IP address received in time{says}"
+        assert out["error"] == f"no IPv4 address received in time{says}"
 
 
-@pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IP address"), ("later", "")],
+@pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IPv4 address"), ("later", "")],
                          ids=["the join fails", "the card changes hands", "joined after a wait"])
 def test_a_join_counts_only_on_the_card_it_was_asked_for(two, monkeypatch, fault, says):
     """Club is asked for on the stick, and NetworkManager puts it on the first card and another network on the stick."""
@@ -2696,7 +2696,7 @@ def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypa
     monkeypatch.setattr(service_network, "time", ap_network.time)
     nm.ups = ["no address"]
     assert svc.network_connect(uuid=HOME, apply=True).ok
-    assert _helper(svc)["error"] == "no IP address received in time" and nm.on == HOME and nm.did("down") == [] and len(nm.did("up")) == 1
+    assert _helper(svc)["error"] == "no IPv4 address received in time" and nm.on == HOME and nm.did("down") == [] and len(nm.did("up")) == 1
 
 
 def _breaks_off(*_a, **_kw):
@@ -2820,7 +2820,7 @@ def test_a_box_whose_old_wifi_is_gone_stays_in_a_network_with_ipv6_alone(pc, sto
     assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), apply=True).ok
     out = _helper(svc)
     assert not out["ok"] and out["error"] == (
-        "no IP address received in time; HomeWiFi could not be joined again — the box stays on that network")
+        "no IPv4 address received in time; HomeWiFi could not be joined again — the box stays on that network")
     assert nm.profiles[nm.on]["connection.id"] == "Club"
 
 
