@@ -54,7 +54,7 @@ def test_network_join_wrong_password_and_back_to_ap(lab, client):
     st, body = client.post("/network/connect", {"ssid": "LabNet"}, csrf_from="/stacks?open=network")
     assert st == 200 and "password" in body.lower()
     refused = _switch(lab, client, "connect", ssid="LabNet", uuid="", psk="wrong-password")
-    assert (refused["ok"], refused["op"]) == (False, "connect") and "Secrets" in refused["error"], refused
+    assert (refused["ok"], refused["op"]) == (False, "connect") and "password" in refused["error"], refused
     # healthy scenario: joining a network the box does not know works, and Back-to-AP returns
     run_lab(lab.env, "scenario", "healthy", check=True)
     joined = _switch(lab, client, "connect", ssid="CoffeeShop", uuid="", psk="right-password")
