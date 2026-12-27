@@ -2570,7 +2570,7 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
     assert nm.on == (CLUB if case == "cannot end it" or says is None else HOTSPOT) and out["ok"] is (says is None)
     if says is not None:
-        assert out["error"] == f"no IPv4 address received in time{says}"
+        assert "no IPv4 address" in out["error"] and out["error"].endswith(says)
 
 
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IPv4 address"), ("later", "")],
@@ -2696,7 +2696,7 @@ def test_a_second_join_of_the_network_the_box_is_on_does_not_end_it(pc, monkeypa
     monkeypatch.setattr(service_network, "time", ap_network.time)
     nm.ups = ["no address"]
     assert svc.network_connect(uuid=HOME, apply=True).ok
-    assert _helper(svc)["error"] == "no IPv4 address received in time" and nm.on == HOME and nm.did("down") == [] and len(nm.did("up")) == 1
+    assert "no IPv4 address" in (said := _helper(svc)["error"]) and "back on" not in said and nm.on == HOME and nm.did("down") == [] and len(nm.did("up")) == 1
 
 
 def _breaks_off(*_a, **_kw):
@@ -2819,8 +2819,7 @@ def test_a_box_whose_old_wifi_is_gone_stays_in_a_network_with_ipv6_alone(pc, sto
     _fresh(svc)
     assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), apply=True).ok
     out = _helper(svc)
-    assert not out["ok"] and out["error"] == (
-        "no IPv4 address received in time; HomeWiFi could not be joined again — the box stays on that network")
+    assert not out["ok"] and all(part in out["error"] for part in ("no IPv4 address", "HomeWiFi could not be joined again", "stays on that network"))
     assert nm.profiles[nm.on]["connection.id"] == "Club"
 
 
@@ -2910,6 +2909,43 @@ def test_a_join_that_is_cut_off_counts_once_the_box_is_connected(pc, monkeypatch
     assert (out["console"] == "applied") is joined and (net in svc.config().webserver.allowed_cidrs) is joined
 
 
+def test_a_join_counts_with_its_address_when_networkmanager_does_not_tell_the_state(pc, monkeypatch):
+    svc, nm, _ = pc
+    real = nm._answer
+    assert svc.network_connect(ssid="Club", psk=PSK, apply=True).ok
+    monkeypatch.setattr(nm, "_answer", lambda args: (4, "") if args[-2:] == ["device", "show"] and nm.on == HOTSPOT else real(args))
+    assert _helper(svc)["ok"] and nm.on == HOTSPOT
+
+
+@pytest.mark.parametrize("state, then, joined", [(VPN, "100 (connected)", True), (VPN, "30 (disconnected)", False), (VPN, VPN, False),
+                                                 (ASKS, "30 (disconnected)", False), ("110 (deactivating)", "30 (disconnected)", False)],
+                         ids=["it gets through", "its VPN fails", "its VPN hangs", "its IPv6 fails", "it is on its way out"])
+def test_the_address_of_a_second_try_counts_only_once_that_one_is_connected(pc, monkeypatch, state, then, joined):
+    """Club is connected with IPv6 alone, then NetworkManager joins it anew: there it has its IPv4 address, but is not connected yet."""
+    svc, nm, _ = pc
+    clock, run, cut = ap_network.time, nm.run, []
+    nm.profiles[HOME][AUTO], nm.on, nm.profiles[CLUB] = "no", HOME, {"connection.id": "Club", AUTO: "no"}
+    nginx_fixture.console_open(svc, "10.9.0.0/24")
+    _fresh(svc)
+    assert svc.network_connect(uuid=CLUB, allow_console=True, apply=True).ok
+
+    def late(argv, timeout=None, **kw):
+        if argv[1:4] == ["connection", "up", CLUB]:
+            cut.append(clock.monotonic())
+            nm.on, nm.address, nm.state = CLUB, False, ASKS
+            return CommandResult(returncode=124, stdout="", stderr="", timed_out=True)
+        if cut and nm.on == CLUB:
+            since = clock.monotonic() - cut[0]
+            nm.address, nm.state = since >= 6, ASKS if since < 2 else "100 (connected)" if since < 6 else state if since < 10 else then
+            nm.on = "" if nm.state[:2] == "30" else CLUB
+        return run(argv, timeout, **kw)
+    svc._system.runner.run = late
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(True, "applied"))
+    out = _helper(svc)
+    assert out["ok"] is joined and len(cut) == 1 and nm.on == (CLUB if joined else HOME) and (joined or "not finished" in out["error"])
+    assert (out["console"] == "applied") is joined and ("192.168.9.0/24" in svc.config().webserver.allowed_cidrs) is joined
+
+
 @pytest.mark.parametrize("what", ["join", "start"])
 def test_the_file_with_the_password_is_gone_right_after_the_try(pc, what):
     svc, nm, _ = pc
@@ -2974,7 +3010,7 @@ def test_the_old_wifi_that_is_still_joining_is_not_called_back(pc, monkeypatch, 
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["it gets through", "NetworkManager ends it"])
-@pytest.mark.parametrize("state", [CHECKS, VPN], ids=["checked", "waits for its VPN"])
+@pytest.mark.parametrize("state", [ASKS, CHECKS, VPN, ""], ids=["asks for IPv6", "checked", "waits for its VPN", "ends right after its address is read"])
 @pytest.mark.parametrize("what", ["join, new", "join, stored", "start", "by itself"])
 def test_the_old_wifi_is_back_only_when_networkmanager_is_done_with_it(pc, monkeypatch, what, state, fails):
     """It has its IPv4 address again, but NetworkManager can still end it: the box must not end on nothing. LHPC calls it back, or
@@ -2992,9 +3028,9 @@ def test_the_old_wifi_is_back_only_when_networkmanager_is_done_with_it(pc, monke
         if argv[1:4] == ["connection", "up", HOTSPOT if what == "by itself" else HOME] and not back:
             tried = run(argv, timeout, **kw)
             back.append(clock.monotonic())
-            nm.on, nm.address, nm.state = HOME, True, state
+            nm.on, nm.address, nm.state = HOME, True, state or VPN
             return tried if what == "by itself" else CommandResult(returncode=124, stdout="", stderr="")
-        if back and nm.on == HOME and clock.monotonic() >= back[0] + 4:
+        if back and nm.on == HOME and (clock.monotonic() >= back[0] + 4 or (not state and argv[-2:] == ["device", "show"])):
             nm.on, nm.state = ("", "30 (disconnected)") if fails else (HOME, "100 (connected)")
         return run(argv, timeout, **kw)
     svc._system.runner.run = late
@@ -3006,9 +3042,13 @@ def test_the_old_wifi_is_back_only_when_networkmanager_is_done_with_it(pc, monke
     assert nm.on == (HOME if not fails else CLUB if stored else HOTSPOT)
 
 
-@pytest.mark.parametrize("on, ready, again", [(HOME, None, "fails"), (CLUB, 40, "ok")], ids=["HomeWiFi, for good", "another one, for 40 s"])
-def test_a_network_that_waits_long_for_its_vpn_is_not_left_for_the_one_that_failed(pc, on, ready, again):
-    """After a failed join the old Wi-Fi, or one that NetworkManager chose, has its address, and nothing ends it."""
+@pytest.mark.parametrize("on, state, ready, again", [(HOME, VPN, None, "fails"), (HOME, CHECKS, None, "fails"), (HOME, ASKS, None, "fails"),
+                                                     (HOME, "", None, "fails"), (CLUB, VPN, 40, "ok"), (HOME, "110 (deactivating)", None, "ok")],
+                         ids=["HomeWiFi, for good", "HomeWiFi, checked for good", "HomeWiFi, asks for IPv6 for good", "HomeWiFi, no answer",
+                              "another one, for 40 s", "HomeWiFi, on its way out"])
+def test_a_network_that_waits_long_for_its_vpn_is_not_left_for_the_one_that_failed(pc, on, state, ready, again):
+    """After a failed join the old Wi-Fi, or one that NetworkManager chose, has its address, and nothing ends it. One that NetworkManager is
+    just ending is left."""
     svc, nm, _ = pc
     clock, run, back = ap_network.time, nm.run, []
     nm.profiles[HOME][AUTO], nm.on, nm.ups = "no", HOME, ["fails", again]
@@ -3019,15 +3059,40 @@ def test_a_network_that_waits_long_for_its_vpn_is_not_left_for_the_one_that_fail
     def late(argv, timeout=None, **kw):
         if argv[1:4] == ["connection", "up", HOME]:
             back.append(clock.monotonic())
-            nm.on, nm.address, nm.state = on, True, VPN
+            nm.on, nm.address, nm.state = on, True, state
             return CommandResult(returncode=124, stdout="", stderr="")
         if ready and back and clock.monotonic() >= back[0] + ready:
             nm.state = "100 (connected)"
         return run(argv, timeout, **kw)
     svc._system.runner.run = late
     out = _helper(svc)
-    assert not out["ok"] and ("back on HomeWiFi" in out["error"]) is (on == HOME)
-    assert nm.on == on and len(back) == 1 and [c[2] for c in nm.did("up")] == [HOTSPOT]
+    left = state[:3] == "110"
+    assert not out["ok"] and ("back on HomeWiFi" in out["error"]) is (on == HOME and not left)
+    assert nm.on == (HOTSPOT if left else on) and len(back) == 1 and [c[2] for c in nm.did("up")] == [HOTSPOT] * (1 + left)
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["it gets through", "NetworkManager ends it"])
+@pytest.mark.parametrize("state", [CHECKS, VPN], ids=["checked", "waits for its VPN"])
+def test_after_a_failed_start_the_words_wait_until_networkmanager_is_done_with_the_old_wifi(pc, state, fails):
+    """NetworkManager is on its way back to HomeWiFi by itself when LHPC looks: it has its address, but its last checks still run."""
+    svc, nm, _ = pc
+    clock, run, back = ap_network.time, nm.run, []
+    nm.on, nm.ups = HOME, ["fails"]
+    _fresh(svc)
+    assert _on(svc).ok
+
+    def late(argv, timeout=None, **kw):
+        if argv[1:4] == ["connection", "up", HOTSPOT] and not back:
+            tried = run(argv, timeout, **kw)
+            back.append(clock.monotonic())
+            nm.on, nm.address, nm.state = HOME, True, state
+            return tried
+        if back and nm.on == HOME and clock.monotonic() >= back[0] + 1:
+            nm.on, nm.state = ("", "30 (disconnected)") if fails else (HOME, "100 (connected)")
+        return run(argv, timeout, **kw)
+    svc._system.runner.run = late
+    out = _helper(svc)
+    assert not out["ok"] and len(back) == 1 and ("back on HomeWiFi" in out["error"]) is not fails, out["error"]
 
 
 @pytest.mark.parametrize("how", ["no address", "hangs"], ids=["IPv6 alone", "still joining"])

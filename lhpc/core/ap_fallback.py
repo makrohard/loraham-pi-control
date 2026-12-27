@@ -200,12 +200,14 @@ def _try(svc, uuid: str, card: str) -> str:
 
 
 def with_address(svc, card: str, deadline: float, uuid: str = "") -> dict:
-    """`_nm_active` of the card once it has an IPv4 address (in the network `uuid`), else as it is after the deadline: only
-    an address that was seen makes a network good, no answer is asked again until then. NetworkManager calls a network
-    with IPv6 alone connected; LHPC opens to IPv4 networks only."""
+    """`_nm_active` of the card once it is connected with an IPv4 address (in the network `uuid`), else as it is after the
+    deadline, without an address that does not count: until 100 NetworkManager can still end the network, and every join has its
+    address a moment before. It calls a network with IPv6 alone connected, too; LHPC opens to IPv4 networks only."""
     while True:
         last = time.monotonic() >= deadline                     # before the question: an answer can take longer than what is left
         act = svc._nm_active(only=card)
+        if act.get("address") and net_devices.state(svc, card) not in ("100", ""):
+            act["address"] = ""
         if (act.get("address") and uuid in ("", act["uuid"])) or last:
             return act
         time.sleep(2.0)

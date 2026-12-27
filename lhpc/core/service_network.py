@@ -650,7 +650,7 @@ class NetworkOpsMixin:
             act = ap_fallback.with_address(self, card, deadline, uuid)
             addr = act["address"] if act.get("uuid") == uuid else ""
             if not addr:
-                outcome["error"] = f"no IPv4 address received in time{ap_switch.undo_join(self, uuid, made, card, was)}"
+                outcome["error"] = f"no IPv4 address received in time, or the connection was not finished{ap_switch.undo_join(self, uuid, made, card, was)}"
                 return 1
             outcome["ok"] = True
             outcome["address"] = addr

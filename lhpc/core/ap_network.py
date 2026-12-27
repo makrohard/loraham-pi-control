@@ -710,20 +710,22 @@ def back_on(svc, was: dict, act: dict) -> str:
     return f"; the box is back on {name}" + ("" if act.get("address") else ", without an IPv4 address")
 
 
-def is_in(svc, act: dict, was: dict) -> bool:
-    """Whether the box is in the network of `act`: with an IPv4 address there, unless NetworkManager is still at its last checks or
-    waits for its VPN (80, 90), as it can end it then. The old one, `was`, also counts with IPv6 alone, once it is connected."""
+def is_in(svc, act: dict, was: dict, last: bool = False) -> bool:
+    """Whether the box is in the network of `act`: connected (100, or no answer) with an IPv4 address, as NetworkManager can end it
+    before; the `last` time one that is still connecting counts, too. The old one, `was`, also with IPv6 alone, once connected."""
     state = net_devices.state(svc, act["device"])
-    return state not in ("80", "90") if act.get("address") else act["uuid"] == was.get("uuid") and state == "100"
+    if not act.get("address"):
+        return act["uuid"] == was.get("uuid") and state == "100"
+    return state in ("100", "", *(("70", "80", "90") if last else ()))
 
 
 def on_card(svc, card: str, uuid: str, was: dict) -> dict | None:
     """`active` of the card after a failed way back. A network other than `uuid`, the old one or NetworkManager's own choice, can
-    still be joining: it counts by `is_in`, or with its IPv4 address when the time is over; {} when it has none then."""
+    still be joining: it counts by `is_in`, {} when it does not in time."""
     deadline = time.monotonic() + ap_fallback.SETTLE_S
-    while (act := active(svc, only=card)) and act["uuid"] != uuid and not is_in(svc, act, was):
-        if time.monotonic() >= deadline:
-            return act if act.get("address") else {}
+    while (act := active(svc, only=card)) and act["uuid"] != uuid and not is_in(svc, act, was, last := time.monotonic() >= deadline):
+        if last:
+            return {}
         time.sleep(2.0)
     return act
 
