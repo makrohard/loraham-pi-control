@@ -46,10 +46,11 @@ meshtasticd reboots about 7 s after the GPS mode and node identity writes; the s
 over and the API port accepts again, so start reports ready after it.
 The web port is derived, not settable: 9443 on r1 ([per radio](../cli.md#stack)); it serves HTTPS only.
 In the web client choose **Get started** → **Wi-Fi (HTTP)** on the first visit, later **Add connection** → **HTTP**, and
-enter the address with its port as Home shows it. Turn **Use HTTPS** on: the client may start with it off, and then its
-test says "Reachable", but it never connects. The page behind LHPC's [web server](../webserver.md#stack-web-ui-proxies) keeps
-your messages and drafts, on https, in the browser that you use; another browser starts without them. meshtasticd's own page
-on 9443 keeps none, and a reload of an address such as `/messages` is an error page there.
+enter the address with its port, **Use HTTPS** on or off, as Home says. The client may start with it off: for an address
+on https its test then says "Reachable", but it never connects. The page behind LHPC's
+[web server](../webserver.md#stack-web-ui-proxies) keeps your messages and drafts, on https, in the browser that you use;
+another browser starts without them. meshtasticd's own page on 9443 keeps none, and a reload of an address such as
+`/messages` is an error page there.
 
 A hand edit of the generated YAML is lost at the next start; change a setting with
 `lhpc config meshtastic@<rid> <param> <value>` or the stack's Settings (effective at the next start).
