@@ -131,12 +131,14 @@ No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
 ### Gates that still fetch at test time
 
 These gates reach the network while they run, so a third-party outage can redden a release its
-diff did not cause. (The Pyodide boot gate's own `micropip`/`packaging` come from `demo/vendor/`
-via `packageCacheDir`; acquisition steps in CI, testlab and Pages are retried.) Left open:
+diff did not cause. (The Pyodide boot gate reads its Pyodide packages from `demo/vendor/` via
+`packageCacheDir`: `micropip` and `packaging` are committed there, a step before the gate fetches the
+others from jsDelivr; acquisition steps in CI, testlab and Pages are retried.) Left open:
 
-- **The demo's dependency closure.** `micropip.install()` resolves the lhpc wheel's `flask`,
-  `werkzeug` and `waitress` from PyPI and `cryptography` with its dependencies from jsDelivr. The
-  gate is not retried, so a failure stays visible; the deployed demo uses the same CDN at run time.
+- **The demo's dependency closure.** In the boot gate `micropip.install()` resolves the lhpc wheel's
+  `flask`, `werkzeug` and `waitress` from PyPI; the browser gate loads Pyodide and its packages live, as
+  the deployed demo does. The gates are not retried, so a failure stays visible. A Pyodide package that
+  LHPC newly needs turns the boot gate red until `pages.yml` names it in the fetch step.
 - **The testlab acceptance lane's Graywolf and MeshCore steps.** Their clones read the mirrors; the
   Graywolf release download and MeshCore's Python packages come live. A step that failed on a
   transfer is repeated ([testlab](testlab.md#running-the-verification-lanes)).

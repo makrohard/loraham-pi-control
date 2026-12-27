@@ -49,7 +49,8 @@ Live daemon tuning is the whitelisted CONF-socket path ([stacks/daemon.md](stack
 Some test gates still reach the network while they run
 ([maintenance](maintenance.md#gates-that-still-fetch-at-test-time)). Closing them:
 
-- **The demo's dependency closure:** vendoring about a dozen wheels, several the exact
-  `cp312 pyodide_2024_0_wasm32` files in `pyodide-lock.json`, re-pinned with every Pyodide move.
+- **The demo's dependency closure:** for the boot gate, fetching the pure-Python wheels it takes from
+  PyPI (Flask, Werkzeug, Waitress, Blinker, ItsDangerous) before it, too; for the browser gate, serving
+  Pyodide and its packages from the bundle.
 - **The testlab acceptance lane's Graywolf and MeshCore steps:** acquiring the Graywolf `.deb` and
   MeshCore's wheels before the lane, as the `slow-build` job does for its timed builds.
