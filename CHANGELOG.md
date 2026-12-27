@@ -44,6 +44,7 @@
 - An address typed with `http://` leads to `https://` instead of an nginx error page
 - Meshtastic's web page behind LHPC's web server opens again after a reload and, on https and in a browser that can store
   them, keeps your messages and drafts; before, a reload ended on an error page, and both were gone
+- Graywolf's **Terminal** connects behind LHPC's web server; before, its connection was refused there
 - A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
   is sent instead of refused
 - A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
