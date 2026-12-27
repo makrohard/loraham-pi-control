@@ -7,10 +7,14 @@ caught it, because a workflow's shell is never parsed until the runner runs it.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import subprocess
+import sys
 import textwrap
+from collections import Counter
 
 import pytest
 import yaml
@@ -401,3 +405,80 @@ def test_a_hit_in_a_stacks_version_list_warns_and_is_never_red(tmp_path):
     assert "not checked" in silent and "not checked" in broken
     calls = (tmp_path / "calls").read_text().split()    # only a missing answer is asked for again
     assert calls == [f"lhpc/data/{n}-constraints.txt" for n in ("a-clean", "b-hit", "c-silent", "c-silent", "c-silent", "d-broken")]
+
+
+# --- pages.yml: the boot gate's Pyodide packages are fetched and retried before the gate, which runs once ------------
+
+_FAKE_NPM = """#!/bin/bash
+[ "$1" = install ] || exit 0
+mkdir -p node_modules/pyodide && cp "$FAKE/lock.json" node_modules/pyodide/pyodide-lock.json
+"""
+_FAKE_CURL = """#!/bin/bash
+# writes "good" into -o's file; for the file $BAD the first $TIMES times: $FAULT = "drop" (fails) or "other" (writes something else)
+while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
+echo "$1" >> "$FAKE/calls"
+if [ "${1##*/}" = "$BAD" ] && [ "$(grep -cxF "$1" "$FAKE/calls")" -le "$TIMES" ]; then
+  [ "$FAULT" = drop ] && { echo "curl: (56) Recv failure" >&2; exit 56; }
+  echo other > "$out"; exit 0
+fi
+printf good > "$out"
+"""
+_PYODIDE = {"cryptography": ["openssl", "cffi"], "cffi": ["pycparser"], "jinja2": ["markupsafe"], "click": [], "openssl": [], "pycparser": [],
+            "markupsafe": [], "micropip": ["packaging"], "packaging": [], "numpy": []}      # name -> depends; numpy: nothing asks for it
+
+
+def _step_that(runs: str) -> str:
+    """The script of pages.yml's one step that runs this command."""
+    steps = [s["run"] for job in yaml.safe_load(next(w for w in WORKFLOWS if w.name == "pages.yml").read_text())["jobs"].values()
+             for s in job["steps"] if runs in s.get("run", "")]
+    assert len(steps) == 1, steps
+    return steps[0]
+
+
+def _pages_step(tmp_path, runs: str, programs: dict, **env):
+    """The step's own script in a small demo folder, with these programs first on the PATH."""
+    demo, fake = tmp_path / "demo", tmp_path / "bin"
+    for folder in (fake, demo / "vendor", demo / "web" / "wheels"):
+        folder.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "calls").touch()
+    (demo / "tools").symlink_to(repo_paths.REPO / "demo" / "tools")
+    (demo / "web" / "wheels" / "loraham_pi_control-0-py3-none-any.whl").touch()
+    for program, text in {"python": f'#!/bin/bash\nexec "{sys.executable}" "$@"\n', **programs}.items():
+        (fake / program).write_text(text)
+        (fake / program).chmod(0o755)
+    return subprocess.run(["bash", "-e", "-c", _step_that(runs)], cwd=demo, capture_output=True, text=True, check=False, env={
+        "PATH": f"{fake}:/usr/bin:/bin", "FAKE": str(tmp_path), "RUNNER_TEMP": str(tmp_path), "GITHUB_WORKSPACE": str(repo_paths.REPO),
+        "RETRY_DELAY": "0", **env})
+
+
+@pytest.mark.parametrize("fault, times, asked, green", [
+    ("drop", 0, 1, True), ("there", 0, 1, True), ("drop", 1, 2, True), ("other", 1, 2, True), ("drop", 9, 3, False), ("other", 9, 3, False)],
+    ids=["all come", "a wrong one is there already", "one comes at the second try", "one comes whole at the second try", "one never comes", "one is never the right file"])
+def test_the_boot_gates_packages_are_fetched_again_and_a_missing_one_is_red(tmp_path, fault, times, asked, green):
+    """Each file is asked for once, with those it depends on; only the one that did not come is asked for again."""
+    good = hashlib.sha256(b"good").hexdigest()
+    (tmp_path / "lock.json").write_text(json.dumps({"info": {"version": "9.9"}, "packages": {
+        name: {"file_name": f"{name}.whl", "sha256": good, "depends": depends} for name, depends in _PYODIDE.items()}}))
+    vendor = tmp_path / "demo" / "vendor"
+    vendor.mkdir(parents=True)
+    if fault == "there":
+        (vendor / "cffi.whl").write_text("other")
+    r = _pages_step(tmp_path, "install --no-save pyodide@", {"npm": _FAKE_NPM, "curl": _FAKE_CURL, "node": "#!/bin/bash\n"},
+                    BAD="cffi.whl", TIMES=str(times), FAULT=fault)
+    wanted = {f"{name}.whl" for name in _PYODIDE if name != "numpy"}
+    assert (r.returncode == 0) is green, r.stderr
+    assert Counter((tmp_path / "calls").read_text().split()) == {
+        f"https://cdn.jsdelivr.net/pyodide/v9.9/full/{name}": asked if name == "cffi.whl" else 1 for name in wanted}
+    assert {f.name: f.read_text() for f in vendor.iterdir()} == dict.fromkeys(wanted if green else wanted - {"cffi.whl"}, "good")
+    assert green or "cffi.whl" in r.stdout
+
+
+@pytest.mark.parametrize("log, status, green", [
+    ("Loaded click", 0, True), ("Didn't find package cryptography-1.whl locally, attempting to load from the CDN", 0, False),
+    ("Didn't find package micropip-1.whl locally, attempting to load from the CDN", 0, False), ("FATAL", 1, False)],
+    ids=["all from the folder", "a package from the CDN", "micropip from the CDN", "the gate fails"])
+def test_the_boot_gate_runs_once_and_takes_no_package_from_the_cdn(tmp_path, log, status, green):
+    r = _pages_step(tmp_path, "node tests/boot.mjs", {
+        "npm": "#!/bin/bash\n", "node": f'#!/bin/bash\necho "$*" >> "$FAKE/calls"\necho "{log}"\nexit {status}\n'})
+    assert (r.returncode == 0) is green, r.stderr
+    assert log in r.stdout and (tmp_path / "calls").read_text().split() == ["tests/boot.mjs"]

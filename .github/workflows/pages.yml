@@ -44,26 +44,33 @@ jobs:
       - name: Assemble the bundle (both wheels + lhpc static + manifest)
         run: PYTHON=python demo/tools/assemble.sh
 
+      - name: Fetch the boot gate's Pyodide packages
+        working-directory: demo
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          npm init -y >/dev/null 2>&1
+          retry 3 npm install --no-save pyodide@0.26.2 >/dev/null 2>&1
+          # Pyodide looks into demo/vendor/ before it asks jsDelivr, and only prints it when a download
+          # fails. The packages named here bring those they depend on. micropip and packaging are committed
+          # there: one that does not match the lock file is fetched like the others, for this run only.
+          retry 3 python tools/fetch_packages.py node_modules/pyodide/pyodide-lock.json vendor \
+            micropip cryptography jinja2 click
+
       - name: Gate — headless Pyodide boot + lifecycle test
         working-directory: demo
         run: |
           # pipefail: the exit status of the gate must survive the `| tee` below. Without it the
           # step took the 0 of tee, and a probe that FAILED (FATAL in the log) still passed.
           set -o pipefail
-          . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
-          npm init -y >/dev/null 2>&1
-          retry 3 npm install --no-save pyodide@0.26.2 >/dev/null 2>&1
           # The gate itself is NOT retried: a boot that fails once and passes twice is a defect
-          # we want to see. Its output is captured only to assert where micropip came from.
+          # we want to see. Its output is captured only to assert where the packages came from.
           LHPC_WHEEL="$(ls "$PWD"/web/wheels/loraham_pi_control-*.whl)" \
-            DEMO_DIR="$PWD" node tests/boot.mjs 2>&1 | tee /tmp/boot.log
-          # The npm pyodide package ships no wheels, so an uncached micropip is fetched from
-          # jsDelivr WHILE the gate runs — that fetch failed once and reddened a release whose
-          # diff touched no file under demo/. demo/vendor/ holds those two wheels; this asserts
-          # they were used. It is a cache-fallback check, NOT a proof that the boot is offline:
-          # micropip.install still resolves flask/werkzeug/waitress from PyPI (see backlog).
-          if grep -qE "Didn't find package (micropip|packaging)" /tmp/boot.log; then
-            echo "::error::demo/vendor/ did not serve micropip/packaging — the gate fell back to the CDN"
+            DEMO_DIR="$PWD" node tests/boot.mjs 2>&1 | tee "$RUNNER_TEMP/boot.log"
+          # A package that is not in demo/vendor/ is fetched from jsDelivr WHILE the gate runs, and one
+          # dropped download turns it red. This is NOT a proof that the boot is offline: micropip.install
+          # still resolves flask, werkzeug and waitress from PyPI.
+          if grep "Didn't find package" "$RUNNER_TEMP/boot.log"; then
+            echo "::error::not in demo/vendor/: name the package in the step that fetches them"
             exit 1
           fi
 
