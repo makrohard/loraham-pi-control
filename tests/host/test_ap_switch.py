@@ -2839,13 +2839,14 @@ NO_SECRETS = ("Warning: password for '802-11-wireless-security.psk' not given in
     (124, "", "HomeWiFi", "50 (connecting (configuring))", "45 seconds"),
     (124, "", "HomeWiFi", "70 (connecting (getting IP configuration))", "45 seconds"),
     (4, NO_SECRETS, "", "30 (disconnected)", "wrong or missing password"),
-    (124, "", "Club", "70 (connecting (getting IP configuration))", "gave it no IP address"),
+    (124, "", "Club", "70 (connecting (getting IP configuration))", "not finished in time"),
+    (124, "", "Club", "90 (connecting (starting secondary connections))", "not finished in time"),
     (124, "", "Club", None, "45 seconds"),
     (4, "", "", "30 (disconnected)", "gave no reason"),
     (124, "Warning: something", "Club", "50 (connecting (configuring))", "wrong or missing password"),
     (4, "Error: Connection activation failed: The Wi-Fi network could not be found", "", "30 (disconnected)", "could not be found")],
     ids=["tried on and on", "asked again", "it has given up", "it gives up now", "it has just begun", "it is on another one",
-         "it tries another one", "another one gets its address", "stored, wrong", "no address", "it does not tell", "no words",
+         "it tries another one", "another one gets its address", "stored, wrong", "no address", "its VPN hangs", "it does not tell", "no words",
          "words, but cut off", "its own words"])
 def test_a_join_that_does_not_come_says_why(pc, stored, rc, err, on, state, says):
     svc, nm, _ = pc
@@ -2865,15 +2866,24 @@ def test_a_join_that_does_not_come_says_why(pc, stored, rc, err, on, state, says
     assert not out["ok"] and says in out["error"] and "nmcli" not in out["error"]
 
 
-@pytest.mark.parametrize("state, joined", [("100 (connected)", True), ("90 (connecting (starting secondary connections))", True),
-                                           ("80 (connecting (checking IP connectivity))", True),
-                                           ("70 (connecting (getting IP configuration))", False), ("50 (connecting (configuring))", False)])
-@pytest.mark.parametrize("stored", [False, True], ids=["new", "stored"])
+ASKS, VPN = "70 (connecting (getting IP configuration))", "90 (connecting (starting secondary connections))"
+CHECKS, PASSWORD = "80 (connecting (checking IP connectivity))", "60 (connecting (need authentication))"
+
+
+@pytest.mark.parametrize("state, ready, gives_up, joined", [
+    ("100 (connected)", 0, None, "new, stored"), (CHECKS, 1, None, "new, stored"), (CHECKS, None, 4, ""),
+    (VPN, 1, None, "new, stored"), (VPN, None, 4, ""), (VPN, None, None, ""), (ASKS, 1, None, "new, stored"),
+    (ASKS, 29, None, "new, stored"), (ASKS, 31, None, ""), (ASKS, None, 4, ""), (ASKS, None, None, ""),
+    ("50 (connecting (configuring))", 2, None, "stored"), (PASSWORD, 2, None, "stored")],
+    ids=["it is in", "checked for 1 s", "its checks fail", "VPN after 1 s", "its VPN fails", "its VPN hangs",
+         "address after 1 s", "address after 29 s", "address after 31 s", "NetworkManager gives up", "never an address", "not let in yet", "asked for the password"])
+@pytest.mark.parametrize("stored", ["new", "stored"])
 @pytest.mark.parametrize("home", [True, False], ids=["from HomeWiFi", "from nothing"])
-def test_a_join_that_is_cut_off_counts_when_the_box_has_just_got_in(pc, monkeypatch, home, stored, state, joined):
-    """nmcli's 45 seconds are over, but the card has its address: the network, its profile and the tick stay."""
+def test_a_join_that_is_cut_off_counts_once_the_box_is_connected(pc, monkeypatch, home, stored, state, ready, gives_up, joined):
+    """Counted from the end of nmcli's 45 seconds. A new network that has not let the box in is not waited for: that can be a wrong password."""
     svc, nm, _ = pc
-    club, run, cut = CLUB if stored else HOTSPOT, nm.run, []
+    clock, run, cut, joined, stored = ap_network.time, nm.run, [], stored in joined, stored == "stored"
+    club = CLUB if stored else HOTSPOT
     nm.profiles[HOME][AUTO], nm.on = "no", HOME if home else ""
     nm.profiles |= {CLUB: {"connection.id": "Club", AUTO: "no"}} if stored else {}
     nginx_fixture.console_open(svc, "10.9.0.0/24")
@@ -2881,42 +2891,12 @@ def test_a_join_that_is_cut_off_counts_when_the_box_has_just_got_in(pc, monkeypa
     assert svc.network_connect(**({"uuid": CLUB} if stored else {"ssid": "Club", "psk": PSK}), allow_console=True, apply=True).ok
 
     def late(argv, timeout=None, **kw):
-        if argv[1:4] != ["connection", "up", club]:
-            return run(argv, timeout, **kw)
-        cut.append(argv)
-        nm.on, nm.address, nm.state = club, joined, state
-        return CommandResult(returncode=124, stdout="", stderr="", timed_out=True)
-    svc._system.runner.run = late
-    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(True, "applied"))
-    out = _helper(svc)
-    assert out["ok"] is joined and len(cut) == 1 and (club in nm.profiles) is (joined or stored)
-    assert nm.on == (club if joined else HOME if home else club if stored else "")
-    net = "192.168.9.0/24" if stored else "192.168.1.0/24"
-    assert (out["console"] == "applied") is joined and (net in svc.config().webserver.allowed_cidrs) is joined
-
-
-@pytest.mark.parametrize("state, address, gives_up, joined", [
-    ("70 (connecting (getting IP configuration))", 1, None, True), ("70 (connecting (getting IP configuration))", 10, None, True),
-    ("70 (connecting (getting IP configuration))", None, 4, False), ("70 (connecting (getting IP configuration))", None, None, False),
-    ("50 (connecting (configuring))", 2, None, False), ("60 (connecting (need authentication))", 2, None, False)],
-    ids=["address after 1 s", "address after 10 s", "NetworkManager gives up", "never an address", "not let in yet", "asked for the password"])
-@pytest.mark.parametrize("home", [True, False], ids=["from HomeWiFi", "from nothing"])
-def test_a_new_network_that_let_the_box_in_gets_some_more_time_for_the_address(pc, monkeypatch, home, state, address, gives_up, joined):
-    """Counted from the end of nmcli's 45 seconds. What can be a wrong password is not waited for."""
-    svc, nm, _ = pc
-    clock, run, cut = ap_network.time, nm.run, []
-    nm.profiles[HOME][AUTO], nm.on = "no", HOME if home else ""
-    nginx_fixture.console_open(svc, "10.9.0.0/24")
-    _fresh(svc)
-    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=True, apply=True).ok
-
-    def late(argv, timeout=None, **kw):
-        if argv[1:4] == ["connection", "up", HOTSPOT]:
+        if argv[1:4] == ["connection", "up", club]:
             cut.append(clock.monotonic())
-            nm.on, nm.address, nm.state = HOTSPOT, False, state
+            nm.on, nm.address, nm.state = club, state[:2] in ("80", "90"), state
             return CommandResult(returncode=124, stdout="", stderr="", timed_out=True)
-        since = clock.monotonic() - cut[0] if cut and nm.on == HOTSPOT else -1
-        if address is not None and since >= address:
+        since = clock.monotonic() - cut[0] if cut and nm.on == club else -1
+        if ready is not None and since >= ready:
             nm.address, nm.state = True, "100 (connected)"
         elif gives_up is not None and since >= gives_up:
             nm.on, nm.state = "", "30 (disconnected)"
@@ -2924,9 +2904,10 @@ def test_a_new_network_that_let_the_box_in_gets_some_more_time_for_the_address(p
     svc._system.runner.run = late
     monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(True, "applied"))
     out = _helper(svc)
-    assert out["ok"] is joined and len(cut) == 1 and (HOTSPOT in nm.profiles) is joined
-    assert nm.on == (HOTSPOT if joined else HOME if home else "")
-    assert (out["console"] == "applied") is joined and ("192.168.1.0/24" in svc.config().webserver.allowed_cidrs) is joined
+    assert out["ok"] is joined and len(cut) == 1 and (club in nm.profiles) is (joined or stored)
+    assert nm.on == (club if joined else HOME if home else club if stored and not gives_up else "")
+    net = "192.168.9.0/24" if stored else "192.168.1.0/24"
+    assert (out["console"] == "applied") is joined and (net in svc.config().webserver.allowed_cidrs) is joined
 
 
 @pytest.mark.parametrize("what", ["join", "start"])
