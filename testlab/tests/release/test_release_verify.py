@@ -585,7 +585,9 @@ def _web_client_is_the_pinned_one(env) -> Path:
         f"the installed web client hashes {got.get('web_sha256')}, the manifest pins {want_sha}")
     web = Path(dest.replace("{runtime}", env["LHPC_RUNTIME_ROOT"]))
     named, missing = files_named_in(web)
-    assert named and not missing, f"the installed web client asks for files that it does not have: {missing or 'names none'}"
+    # both kinds: a client that names one of them in another way would pass here without that file
+    assert {Path(n).suffix for n in named} == {".wasm", ".woff2"}, f"the check does not see both kinds of files any more: {named}"
+    assert not missing, f"the installed web client asks for files that it does not have: {missing}"
     return web
 
 
