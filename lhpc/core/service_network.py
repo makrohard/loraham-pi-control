@@ -643,8 +643,8 @@ class NetworkOpsMixin:
                 return 1
             rc, err = ap_network.up(self, uuid, card, pwfile)
             why = rc != 0 and ap_switch.why_not_in(self, uuid, card, err)
-            # After a failed try NetworkManager chooses by itself: it can join this network, when it is a stored one, after all.
-            if why and (made or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
+            # NetworkManager goes on by itself after a failed try: it can still join a stored network, or a new one that waits for its address.
+            if why and ((made and why != ap_switch.NO_ADDRESS) or not (ap_fallback.settled_on(self, card) and self._nm_active(only=card).get("uuid") == uuid)):
                 outcome["error"] = f"activation failed: {why}{ap_switch.undo_join(self, uuid, made, card, was)}"
                 return 1
             act = ap_fallback.with_address(self, card, deadline, uuid)
