@@ -9,6 +9,7 @@ import json
 
 import pytest
 import stores_fixture
+from htmlq import parse
 
 from lhpc.core import binary_install as bi
 from lhpc.core import stackupdates, version_pin
@@ -375,15 +376,20 @@ def test_other_files_of_the_pinned_version_are_an_update_until_the_command_bring
     version, sha = wc.pin(wc.component(svc))
     _binary_client(svc, version, sha="1" * 64)
     page = web(service_factory=lambda: svc)
+
+    def row():
+        doc = parse(page.get("/stacks/meshtastic/body").get_data(as_text=True))
+        shown = doc.within(doc.by_id("webclient-line"))
+        return shown.find("span", class_="pill")[0].text, len(shown.find("span", **{"data-state": "behind"}))
     assert f"web client {version} (binary, behind; the pin has other files of this version)" in wc.status(svc)
-    assert "other files than the pin's" in page.get("/stacks?open=meshtastic").get_data(as_text=True)
+    assert row() == (version, 1)
     assert _source_check(svc, monkeypatch, capsys, *target)["data"]["stacks_behind"] == ["meshtastic-web"]
 
     assert _cli(svc, monkeypatch, "update", "meshtastic-web", "--yes") == 0
     assert wc.read_provenance(svc._paths)["web_sha256"] == sha
     assert f"web client {version} (binary, current)" in wc.status(svc)
     assert _source_check(svc, monkeypatch, capsys, *target)["data"]["stacks_behind"] == []
-    assert "other files than the pin's" not in page.get("/stacks?open=meshtastic").get_data(as_text=True)
+    assert row() == (version, 0)
 
 
 def test_a_check_of_the_client_alone_does_not_date_the_sources_check(tmp_path, monkeypatch, binary_receipt, capsys):

@@ -570,8 +570,9 @@ def test_only_meshtastics_page_asks_for_the_start_page_and_after_the_login_check
     ("/map/13.40/52.52/14", "/index.html"), ("/settings/", "/index.html"), ("/apiary", "/index.html"),
     ("/index.html", None), ("/index-B6pdVxfq.js", None), ("/sqlite3-DGXXSD5r.wasm", None),
     ("/i18n/locales/en/common.json", None), ("/api/v1/toradio", None), ("/api/v1/fromradio", None)])
-def test_an_address_of_the_page_gets_the_start_page_and_a_file_or_the_api_does_not(address, asked):
-    _, rule, start, flag = webserver._START_PAGE.rstrip(";\n").split()
+def test_an_address_of_the_page_gets_the_start_page_and_a_file_or_the_api_does_not(tmp_path, address, asked):
+    [line] = [ln for ln in _shipped_blocks(tmp_path)["meshtastic@r1"].splitlines() if "rewrite " in ln]
+    _, rule, start, flag = line.rstrip(";").split()
     assert (start if re.search(rule, address) else None, flag) == (asked, "break")
 
 
@@ -598,7 +599,8 @@ def test_only_meshtastics_page_is_isolated_on_every_answer(tmp_path):
 def test_a_page_on_plain_http_gets_no_isolation_headers(tmp_path):
     page = webserver.StackWebProxy(cfgmod.StackWebConfig(stack_id="x", mode="local", port=8450, scheme="http"),
                                    "127.0.0.1:9443", "https", isolated=True)
-    assert "Cross-Origin-" not in webserver.render_nginx_config(Paths(runtime_root=tmp_path), cfgmod.WebserverConfig(), [page])
+    conf = webserver.render_nginx_config(Paths(runtime_root=tmp_path), cfgmod.WebserverConfig(), [page])
+    assert "listen 127.0.0.1:8450;" in conf and "Cross-Origin-" not in conf
 
 
 # --- the per-radio Webserver submenu (PLAN-UI-v5 K2, U3) ------------------------------------------------------------
