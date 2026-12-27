@@ -2834,14 +2834,16 @@ NO_SECRETS = ("Warning: password for '802-11-wireless-security.psk' not given in
     ("", "Club", "60 (connecting (need authentication))", "wrong or missing password"),
     ("", "", "30 (disconnected)", "45 seconds"),
     ("", "Club", "120 (connection failed)", "45 seconds"),
+    ("", "Club", "40 (connecting (prepare))", "45 seconds"),
+    ("", "Club", "80 (connecting (checking IP connectivity))", "45 seconds"),
     ("", "HomeWiFi", "50 (connecting (configuring))", "45 seconds"),
     ("", "HomeWiFi", "70 (connecting (getting IP configuration))", "45 seconds"),
     (NO_SECRETS, "", "30 (disconnected)", "wrong or missing password"),
     ("", "Club", "70 (connecting (getting IP configuration))", "gave it no IP address"),
     ("", "Club", None, "45 seconds"),
     ("Error: Connection activation failed: The Wi-Fi network could not be found", "", "30 (disconnected)", "could not be found")],
-    ids=["tried on and on", "asked again", "it has given up", "it gives up now", "it tries another one", "another one gets its address",
-         "stored, wrong", "no address", "it does not tell", "its own words"])
+    ids=["tried on and on", "asked again", "it has given up", "it gives up now", "it has just begun", "its last checks",
+         "it tries another one", "another one gets its address", "stored, wrong", "no address", "it does not tell", "its own words"])
 def test_a_join_that_does_not_come_says_why(pc, stored, err, on, state, says):
     svc, nm, _ = pc
     club, run, tried = CLUB if stored else HOTSPOT, nm.run, []

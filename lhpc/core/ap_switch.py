@@ -272,9 +272,9 @@ def why_not_in(svc, uuid: str, card: str, err: str) -> str:
     state = net_devices.state(svc, card) if err == ap_network.LATE else ""
     if state and svc._nm_active(only=card).get("uuid") != uuid:
         return err
-    if state in ("70", "80", "90", "100"):
+    if state == "70":
         return "the network let the box in, but gave it no IP address in time"
-    if state in ("40", "50", "60") or "Secrets were required" in err:
+    if state in ("50", "60") or "Secrets were required" in err:
         return "the network did not let the box in: wrong or missing password, or too far away"
     return err
 
