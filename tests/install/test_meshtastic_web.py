@@ -378,7 +378,9 @@ def test_other_files_of_the_pinned_version_are_an_update_until_the_command_bring
     page = web(service_factory=lambda: svc)
 
     def row():
-        doc = parse(page.get("/stacks/meshtastic/body").get_data(as_text=True))
+        answer = page.get("/stacks/meshtastic/body")
+        assert answer.status_code == 200
+        doc = parse(answer.get_data(as_text=True))
         shown = doc.within(doc.by_id("webclient-line"))
         return shown.find("span", class_="pill")[0].text, len(shown.find("span", **{"data-state": "behind"}))
     assert f"web client {version} (binary, behind; the pin has other files of this version)" in wc.status(svc)
