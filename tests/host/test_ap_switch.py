@@ -2910,6 +2910,7 @@ def test_the_old_wifi_with_ipv6_alone_is_a_way_back(pc, monkeypatch, what, befor
 
 @pytest.mark.parametrize("before", ["an IPv4 address", "IPv6 alone"])
 def test_the_old_wifi_that_is_still_joining_is_not_called_back(pc, monkeypatch, before):
+    """What it had before does not matter: it is given up after the wait, and the network of the join is tried once more."""
     svc, nm, _ = pc
     nm.profiles[HOME][AUTO], nm.ups, real = "no", ["fails"], nm._answer
     nm.address = before == "an IPv4 address"
@@ -2924,6 +2925,7 @@ def test_the_old_wifi_that_is_still_joining_is_not_called_back(pc, monkeypatch, 
     monkeypatch.setattr(nm, "_answer", answer)
     out = _helper(svc)
     assert not out["ok"] and "could not be joined again" in out["error"]
+    assert nm.on == HOTSPOT and [c[2] for c in nm.did("up")] == [HOTSPOT, HOME, HOTSPOT]
 
 
 @pytest.mark.parametrize("how", ["no address", "hangs"], ids=["IPv6 alone", "still joining"])
