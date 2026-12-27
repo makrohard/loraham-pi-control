@@ -104,11 +104,11 @@ def _web_layer(run, number: str) -> tuple[str, str]:
         if code != "200":
             return "" if code == "404" else code, ""                # half an answer: the version is there
         steps = [h["created_by"] for h in json.loads(body)["history"] if not h.get("empty_layer")]
-        found = [layer["digest"] for step, layer in zip(steps, image["layers"], strict=True)
+        found = [layer["digest"].removeprefix("sha256:") for step, layer in zip(steps, image["layers"], strict=True)
                  if re.match(r"ADD \S*/web/dist \.(\s|$)", step)]
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         found = []
-    return "200", found[0].removeprefix("sha256:") if len(found) == 1 else ""
+    return "200", found[0] if len(found) == 1 else ""
 
 
 def lookup(run, cid: str, number: str) -> tuple[str, str]:

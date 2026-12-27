@@ -52,6 +52,8 @@ ANSWERS = {
     **_container("3.0.3", config="404"),
     **_container("3.0.4", config="503"),
     **_container("3.0.5", [("ADD alpine.tar.gz / # buildkit", "a"), (CLIENT, "c")], lost=1),
+    **{url: (code, body.replace(f'"sha256:{"a" * 64}"', "null"))              # a layer without its sha256
+       for url, (code, body) in _container("3.0.6", [(CLIENT, "a")]).items()},
     REGISTRY.format("manifests/v2.8.1"): ("403", "denied"),
     REGISTRY.format("manifests/v2.8.0"): ("200", "<html>"),
     DEB.format("0.14.12"): ("200", f"{'a' * 64}  graywolf_0.14.12_amd64.deb\r\n{'b' * 64} *graywolf_0.14.12_arm64.deb\n"),
@@ -161,6 +163,7 @@ def test_no_answer_saves_nothing(box, stack, part, number):
     ("meshtastic", "meshtastic-web", "3.0.1", "no usable answer"),
     ("meshtastic", "meshtastic-web", "3.0.2", "no usable answer"),
     ("meshtastic", "meshtastic-web", "3.0.5", "no usable answer"),
+    ("meshtastic", "meshtastic-web", "3.0.6", "no usable answer"),
     ("meshtastic", "meshtastic-web", "3.0.3", "could not be asked"),      # never GitHub's incomplete archive instead
     ("meshtastic", "meshtastic-web", "3.0.4", "HTTP 503"),
     ("graywolf", "graywolf", "0.9.0", "no package for this box"),
