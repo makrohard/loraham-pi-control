@@ -287,7 +287,7 @@ class DaemonParamsMixin:
                 details=[note, "It does not transmit by itself."],
                 next_commands=[f"lhpc daemon {rid} --set {key}={value} --yes"],
                 data={"changes": 1, "confirmable": confirmable})
-        ok, confirmed, detail = daemon_control.apply_set(self._system, rid, key, value)
+        ok, confirmed, detail = daemon_page.set_one(self, band, rid, key, value)
         # Truthful outcome: only a read-back-confirmed SET is "applied"; an unconfirmable
         # radio param that was accepted is "SENT (unconfirmed)", never "applied".
         if not ok:
@@ -436,14 +436,11 @@ class DaemonParamsMixin:
                 applied, failed, confirmed, unconfirmed = [], [], [], []
                 details = [f"{n}: takes effect at the next start of {holder}" if persisted else daemon_page.power_line(holder)
                            for n in at_start]
-                for key, val in applies.items():
-                    ok, conf, detail = self._apply_daemon_param(b, key, val, rid)
+                for keys, (ok, conf, detail) in daemon_page.set_all(self, b, rid, applies):
+                    (applied if ok else failed).extend(keys)
                     if ok:
-                        applied.append(key)
-                        (confirmed if conf else unconfirmed).append(key)
-                    else:
-                        failed.append(key)
-                    details.append(f"{key}={val}: {detail}")
+                        (confirmed if conf else unconfirmed).extend(keys)
+                    details.append(" ".join(f"{n}={applies[n]}" for n in keys) + f": {detail}")
         except reslock.ResourceBusy as busy:
             return ActionResult(False, f"radio {rid} is busy ({busy}); try again",
                                 data={"band": b, "busy": True, "persisted": persisted})

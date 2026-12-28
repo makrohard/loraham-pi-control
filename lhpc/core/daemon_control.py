@@ -200,9 +200,9 @@ _INT_RE = re.compile(r"[+-]?[0-9]+")  # ASCII decimal only — int() also takes 
 def _query(system: System, band: str, command: bytes, prefix: str) -> dict[str, str]:
     """Read one bounded status line from the daemon CONF socket and parse it with
     `parse_conf_reply` — a hostile/garbled daemon socket can never make us parse an
-    unbounded reply or hang."""
-    return parse_conf_reply(
-        system.unix.request(conf_socket(system, band), command, _READ_TIMEOUT, _MAX), prefix)
+    unbounded reply or hang. A reply without its line end is a cut one: {}."""
+    raw = system.unix.request(conf_socket(system, band), command, _READ_TIMEOUT, _MAX)
+    return parse_conf_reply(raw, prefix) if b"\n" in raw else {}
 
 
 def parse_conf_reply(raw: bytes, prefix: str) -> dict[str, str]:
@@ -594,8 +594,9 @@ def _ack(raw: bytes) -> tuple[str, str]:
     return ("INVALID" if line else ""), ""
 
 
-def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bool, str]:
-    """Apply one validated SET to the CONF socket, read its ack, and CONFIRM via read-back.
+def apply_set(system: System, band: str, key: str, value: str, more: dict | None = None) -> tuple[bool, bool, str]:
+    """Apply one validated SET to the CONF socket, read its ack, and CONFIRM via read-back. `more`: {PARAM: value} of
+    further radio params in the same line, after `key`; the read-back then compares them all.
 
     The daemon answers every command line with exactly one "OK" or "ERR <WHY>", but does not
     ECHO every radio param back in GET STATUS/CHANNEL. So: send the SET and read that one reply
@@ -612,29 +613,32 @@ def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bo
     No read-back follows anything but an OK: a GET could show a value that was already there.
     A timeout or transport error does not prove the SET went out, so it is never called "sent".
     A caller must NEVER present a (True, False, …) result as 'applied' — only 'sent'."""
-    err = validate_set(key, value)
+    line = {key: value, **(more or {})}
+    err = next((e for n, v in line.items() if (e := validate_set(n, v))), None)
     if err:
         return False, False, err
     if not _valid_key(band):
         return False, False, NO_SOCKET if band == "" else f"invalid band {band!r}"
-    key, value = key.upper(), canonical_value(key, value).upper()   # the validated token, canonical
+    line = {n.upper(): canonical_value(n, v).upper() for n, v in line.items()}   # the validated tokens, canonical
+    key, value = key.upper(), line[key.upper()]
+    sent = _pairs(line)
     sock = conf_socket(system, band)                     # band already validated above
     try:
-        ack, why = _ack(system.unix.request(sock, f"SET {key}={value}\n".encode(), _READ_TIMEOUT,
+        ack, why = _ack(system.unix.request(sock, f"SET {sent}\n".encode(), _READ_TIMEOUT,
                                             _MAX))
     except TimeoutError:                          # before OSError: a timeout is "no ack", not an error
         ack, why = "", ""
     except OSError as exc:
-        return False, False, f"{key}={value}: SET not confirmed — {type(exc).__name__}: {exc}"
+        return False, False, f"{sent}: SET not confirmed — {type(exc).__name__}: {exc}"
     if ack == "ERR":
-        return False, False, f"{key}={value} refused by the daemon ({f'ERR {why}'.strip()})"
+        return False, False, f"{sent} refused by the daemon ({f'ERR {why}'.strip()})"
     if ack == "INVALID":                          # a line that is neither OK nor ERR
-        return False, False, f"{key}={value}: SET unconfirmed — invalid reply (no valid OK)"
+        return False, False, f"{sent}: SET unconfirmed — invalid reply (no valid OK)"
     if ack != "OK":                               # timeout or empty
-        return False, False, (f"{key}={value}: SET unconfirmed — no valid OK within "
+        return False, False, (f"{sent}: SET unconfirmed — no valid OK within "
                               f"{_READ_TIMEOUT:g} s")
-    if key in _RADIO_VERIFY:
-        return _confirm_radio(system, band, key, value)
+    if more or key in _RADIO_VERIFY:
+        return _confirm_radio(system, band, line)
     if key not in _VERIFY:
         return True, False, (f"{key}={value} sent (OK), but the daemon does not report it back "
                              "— check the daemon log")
@@ -653,28 +657,34 @@ def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bo
     return False, False, f"NOT applied — daemon reports {field}={got} (expected {value})"
 
 
-def _confirm_radio(system: System, band: str, key: str, value: str) -> tuple[bool, bool, str]:
-    """The read-back of an OK'd radio-param SET (`apply_set`). A daemon before 1.5.0 (no `RADIOERR=` in STATUS)
-    is never asked: SENT but UNCONFIRMED, as before. On 1.5.0 `read_radio` decides, and only a complete reply
+def _pairs(values: dict) -> str:
+    return " ".join(f"{n}={v}" for n, v in values.items())
+
+
+def _confirm_radio(system: System, band: str, line: dict) -> tuple[bool, bool, str]:
+    """The read-back of an OK'd SET of the radio params `line` (`apply_set`). A daemon before 1.5.0 (no `RADIOERR=` in STATUS)
+    is never asked: SENT but UNCONFIRMED, as is one whose STATUS does not come. On 1.5.0 `read_radio` decides, and only a complete reply
     with `RADIO=READY` in it can confirm (it keeps the values while UNPLUGGED/FAILED)."""
     try:
         status = _query(system, band, b"GET STATUS\n", "STATUS")
     except OSError:
         status = {}
+    if not status:
+        return True, False, f"{_pairs(line)} sent (OK), but the read-back is unavailable (no complete GET STATUS reply)"
     if "RADIOERR" not in status:
-        return True, False, (f"{key}={value} sent (OK), but this daemon (before 1.5.0) does not report "
+        return True, False, (f"{_pairs(line)} sent (OK), but this daemon (before 1.5.0) does not report "
                              "it back — check the daemon log")
     radio = read_radio(system, band, status)
     if not radio:
-        return True, False, (f"{key}={value} sent (OK), but the read-back is unavailable "
+        return True, False, (f"{_pairs(line)} sent (OK), but the read-back is unavailable "
                              "(no complete GET RADIO reply)")
     if radio["RADIO"].upper() != "READY":
-        return True, False, (f"{key}={value} sent (OK), current application not confirmed "
+        return True, False, (f"{_pairs(line)} sent (OK), current application not confirmed "
                              f"(RADIO={radio['RADIO']})")
-    got = radio[key]
-    if comparable(got) == comparable(value):
-        return True, True, f"{key}={value} confirmed by the daemon (RADIO {key}={got})"
-    return False, False, f"NOT applied — daemon reports {key}={got} (expected {value})"
+    off = {n: v for n, v in line.items() if comparable(radio[n]) != comparable(v)}
+    if not off:
+        return True, True, f"{_pairs(line)} confirmed by the daemon (RADIO {_pairs({n: radio[n] for n in line})})"
+    return False, False, "NOT applied — daemon reports " + ", ".join(f"{n}={radio[n]} (expected {v})" for n, v in off.items())
 
 
 def allowed_settings() -> dict:

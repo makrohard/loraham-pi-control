@@ -553,16 +553,19 @@ class DemoService(ControllerService):
                                  self._radio_sets.get(rid))
 
     def _radio_set(self, rid: str, payload: bytes) -> None:
-        """A radio param SET (`SET KEY=VALUE`) radio `rid`'s daemon acked: kept in the daemon's print form
+        """The radio params of a SET (`SET KEY=VALUE ...`) radio `rid`'s daemon acked: kept in the daemon's print form
         (daemon_sim.printed); a value the daemon would refuse is not kept, so the read-back says NOT applied, and a
         daemon that is down keeps nothing."""
         from . import daemon_sim
         if not self._radio_up(rid):
             return
-        key, _, value = payload.decode(errors="replace")[4:].strip().partition("=")
-        v = daemon_sim.printed(key, value)
-        if v is not None:
-            self._radio_sets.setdefault(rid, {})[key] = v
+        for token in payload.decode(errors="replace")[4:].split():
+            key, _, value = token.partition("=")
+            v = daemon_sim.printed(key, value)
+            if key == "MODE" and v:                           # it puts the radio on the daemon's own values
+                self._radio_sets[rid] = {}
+            if v is not None:
+                self._radio_sets.setdefault(rid, {})[key] = v
 
     def daemon_view(self, band: str, rid: str = "", *, stats: bool = True):  # the core's signature
         from lhpc.core.daemon_control import DaemonView

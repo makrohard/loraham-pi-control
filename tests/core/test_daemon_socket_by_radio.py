@@ -42,8 +42,7 @@ class RidDaemon(FakeSystem):
         line = payload.decode("ascii").strip()
         if line.startswith("SET "):
             self.sent.append((path, payload))
-            k, _, v = line[4:].partition("=")
-            st[k] = v
+            st.update(value.split("=") for value in line[4:].split())
             return b"OK\n"
         if line == "GET STATUS":
             return ("STATUS " + " ".join(f"{k}={v}" for k, v in st.items()) + "\n").encode()

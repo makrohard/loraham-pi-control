@@ -5,7 +5,7 @@ import tomllib
 
 import pytest
 import radios_fixture
-from daemon_page_fixture import LIVE, PATH, Box, LiveDaemon, page, runs
+from daemon_page_fixture import FSK, LIVE, PATH, Box, LiveDaemon, page, runs
 from htmlq import parse
 
 from lhpc.core import commands, radio_start, radios, reticulum_members
@@ -123,7 +123,7 @@ def test_two_saves_after_each_other_keep_both_values(box):
     assert b.row == {"CADWAIT": "1400", "CADRSSI": "-80"}
 
 
-@pytest.mark.parametrize("action, row, sets", [("", {"MODE": "FSK"}, []), ("/apply", {}, [("r5", "MODE=FSK")])])
+@pytest.mark.parametrize("action, row, sets", [("", {"MODE": "FSK"}, []), ("/apply", {}, [("r5", "MODE=FSK POWER=14 FREQ=869.618")])])
 def test_save_global_and_apply_live_take_fsk(box, action, row, sets):
     b = box("meshcore")
     b.post(action, b.form(MODE="FSK"))
@@ -572,3 +572,53 @@ def test_every_button_returns_to_the_pages_own_address(box, button, filled):
     b.url = r.headers["Location"]
     fields = b.reload()                                               # and the page there carries on what the button did
     assert (fields["dp_CADWAIT"], fields.get("applied_CADWAIT")) == filled
+
+
+# ---- Apply live of MODE: the values typed with it go in its SET, in the place of the ones in effect ----
+
+@pytest.mark.parametrize("typed, sets", [
+    ({"MODE": "FSK", "POWER": "3"}, ["MODE=FSK POWER=3 FREQ=869.618"]),
+    ({"MODE": "FSK", "PREAMBLE": "64", "SYNC": "0x37"}, ["MODE=FSK POWER=5 FREQ=869.618 PREAMBLE=64 SYNC=0X37"]),
+    ({"MODE": "FSK", "FREQ": "869.8", "CADWAIT": "1400"}, ["MODE=FSK POWER=5 FREQ=869.8", "CADWAIT=1400"])])
+def test_apply_live_of_mode_sends_the_typed_values_with_it(box, typed, sets):
+    b = box("meshcore", POWER="5")
+    text, classes = b.post("/apply", b.form(**typed))
+    assert [line for _rid, line in b.daemon.sets] == sets and b.row == {}
+    assert f"applied {len(typed)}/{len(typed)}" in text and f"({len(typed)} confirmed" in text and "depnote-ok" in classes
+
+
+def test_apply_live_back_to_lora_sends_the_typed_lora_values_with_it(box):
+    b = box("meshcore", **{**FSK, "POWER": "5"})
+    text, _classes = b.post("/apply", b.form(MODE="LORA", SF="9"))
+    assert b.daemon.sets == [("r5", "MODE=LORA POWER=5 FREQ=869.525 SF=9")] and b.live["SF"] == "9" and "applied 2/2" in text
+
+
+def test_apply_live_of_mode_with_a_refused_power_leaves_the_radio_as_it_was(box):
+    b = box("meshcore", POWER="5")
+    b.daemon.refuses = "POWER"
+    text, classes = b.post("/apply", b.form(MODE="FSK", POWER="3"))
+    assert "FAILED to apply any of 2" in text and "MODE=FSK POWER=3: " in text and "ERR BUSY" in text and "depnote-warn" in classes
+    assert b.daemon.sets == [] and (b.live["MODE"], b.live["POWER"]) == ("LORA", "5")
+
+
+def test_apply_live_after_a_refused_mode_sends_no_other_radio_value(box):
+    b = box("meshcore", POWER="5")
+    b.daemon.refuses = "MODE"
+    text, classes = b.post("/apply", b.form(MODE="FSK", POWER="3", SF="9", CADWAIT="1400"))
+    assert [line for _rid, line in b.daemon.sets] == ["CADWAIT=1400"] and (b.live["SF"], b.live["POWER"]) == ("8", "5")
+    assert "PARTIAL: applied 1/4, 3 FAILED" in text and "SF=9: not sent" in text and "depnote-warn" in classes
+
+
+def test_apply_live_after_a_mode_that_is_not_confirmed_sends_the_others(box):
+    b = box("meshcore", POWER="5")
+    form = b.form(MODE="FSK", SF="9", CADWAIT="1400")
+    b.daemon.silent = {"GET RADIO": 3}                                   # the page's, MODE's, and this one: after its SET
+    text, _classes = b.post("/apply", form)
+    assert [line for _rid, line in b.daemon.sets] == ["MODE=FSK POWER=5 FREQ=869.618", "SF=9", "CADWAIT=1400"]
+    assert "read-back is unavailable" in text and "SF=9: not sent" not in text
+
+
+def test_apply_live_says_that_fsk_does_not_take_a_lora_value(box):
+    b = box("meshcore", POWER="5")
+    text, _classes = b.post("/apply", b.form(MODE="FSK", POWER="3", SF="9"))
+    assert "PARTIAL: applied 2/3, 1 FAILED" in text and "daemon reports SF=-" in text

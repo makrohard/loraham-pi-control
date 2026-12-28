@@ -144,8 +144,8 @@ def test_apply_for_a_radio_without_a_band_uses_the_radios_band(tmp_path):
     fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r3.sock": STATUS.format("r3").encode()})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     svc.apply_daemon_params("daemon", rid="r3")
-    freq = [p.partition(b"=")[2] for _path, p in fake.sent if p.partition(b"=")[0] == b"SET FREQ"]
-    assert {path for path, _p in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and freq and b"433" not in freq[0]
+    freq = [value for _path, value in radios_fixture.sent_values(fake) if value.startswith("FREQ=")]
+    assert {path for path, _p in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and freq and "433" not in freq[0]
 
 
 @pytest.mark.parametrize("stack_id", ["meshcore", "reticulum"])

@@ -180,7 +180,7 @@ def test_g1_k8e_4_an_apply_reaches_r3s_running_daemon_only(tmp_path, monkeypatch
     assert cli.main(["config", "daemon@r3", "--daemon-param", "SF=9"]) == 0
     fake.sent.clear()
     cli.main(["config", "daemon@r3", "--apply-daemon"])
-    assert {p for p, _b in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and (("/fake/state/loraham/loraconf-r3.sock", b"SET SF=9\n") in fake.sent)
+    assert {p for p, _b in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and ("/fake/state/loraham/loraconf-r3.sock", "SF=9") in radios_fixture.sent_values(fake)
 
 
 def test_a_cli_edit_of_an_unsaved_spi_meshtastic_stores_no_backend_until_the_backend_is_set(tmp_path, monkeypatch,

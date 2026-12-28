@@ -7,6 +7,8 @@ from . import daemon_control, daemon_params, radio_start, reslock
 from .service_base import ActionResult
 
 comparable = daemon_control.comparable
+_KEPT = ("POWER", "FREQ")                   # the radio rows a change of MODE keeps, POWER first: it stands when a later step fails
+_ROWS = {"LORA": ("POWER", *daemon_params.RADIO_PARAMS[1:-1]), "FSK": (*_KEPT, "PREAMBLE", "SYNC")}    # those each MODE has
 STALE = "page-out-of-date"                  # data["reason"] of a form whose page is out of date
 STACK_ALONE = ("reset", "apply one")        # the actions that compare the stack the page showed, not its values
 NOTHING = {"apply": "Nothing to apply: change a value first.",
@@ -21,6 +23,63 @@ def live_values(system, rid: str, view) -> dict:
         return {}
     now = {n: (radio if n in daemon_params.RADIO_PARAMS else view.status).get(n, "") for n in daemon_params.ALL_PARAMS}
     return {n: v for n, v in now.items() if v not in ("", "-", "?")}
+
+
+def _taken(mode: str, values: dict) -> dict:
+    """The `values` that go in the SET of `mode`, in the order of the line: those that MODE has."""
+    return {n: values[n] for n in _ROWS.get(mode.strip().upper(), ()) if n in values}
+
+
+def _set_mode(svc, band: str, rid: str, mode: str, typed: dict) -> tuple:
+    """A SET of MODE on radio `rid`: (ok, confirmed, detail). MODE puts the radio on the daemon's start values, also when it
+    stays the same. So the ones in effect go in the same SET, with the `typed` ones in their place: all of them when MODE
+    stays the same, POWER and FREQ alone when it changes, as the others mean something else then. MODE is not sent when one of
+    them is not known (in FSK PREAMBLE and SYNC may have no value), or when the radio may not have that POWER. A daemon
+    before 1.5.0 reports none and gets MODE and `typed`."""
+    view = daemon_control.read_view(svc._system, rid, stats=False)
+    if not view.ready:
+        return False, False, f"not sent: radio {rid} is not READY ({view.radio_state or view.error})"
+    live = live_values(svc._system, rid, view)
+    keep = _ROWS.get(live.get("MODE"), ()) if live.get("MODE") == mode.strip().upper() else _KEPT
+    needed = {"MODE", *(_KEPT if live.get("MODE") == "FSK" else keep)}
+    if "RADIOERR" in view.status and not live.keys() >= needed:
+        return False, False, (f"not sent: {rid} did not report its radio values, and MODE alone would put it on the daemon's "
+                              "start values. Try again.")
+    line = _taken(mode, {n: v for n, v in live.items() if n in keep} | typed)
+    if "POWER" in line and (err := svc._live_power_error(band, line["POWER"], view.status, rid)):
+        return False, False, f"not sent: {err}"
+    return daemon_control.apply_set(svc._system, rid, "MODE", mode, line)
+
+
+def set_one(svc, band: str, rid: str, name: str, value: str) -> tuple:
+    """One live SET on radio `rid`, from the terminal or the Apply beside a row: (ok, confirmed, detail). It holds what Apply
+    live holds, for a MODE from the reading to the answer: a second one meanwhile is refused as busy."""
+    target = svc.DAEMON_STACK_ID
+    try:
+        with svc._keys_guard("apply", target, [f"lifecycle.{target}", "claim." + radio_start.claim_key(svc._paths, rid)]):
+            if name.upper() == "MODE":
+                return _set_mode(svc, band, rid, value, {})
+            return daemon_control.apply_set(svc._system, rid, name, value)
+    except reslock.ResourceBusy as busy:
+        return False, False, f"not sent: radio {rid} is busy ({busy}); try again"
+    except reslock.LockOpenError as exc:                    # a full or read-only disk
+        return False, False, f"not sent to radio {rid} ({exc})"
+
+
+def set_all(svc, band: str, rid: str, values: dict):
+    """Apply live of `values` on radio `rid`: ([PARAM, ...], (ok, confirmed, detail)) of each SET. MODE's has the radio rows
+    of `values` that go with it, each other SET one value. After a MODE that failed the radio rows left are not sent: LoRa
+    ones typed beside FSK, which a radio that is still in LoRa would take."""
+    line, failed = _taken(values["MODE"], values) if "MODE" in values else {}, False
+    for name, value in values.items():
+        if name == "MODE":
+            answer = _set_mode(svc, band, rid, value, line)
+            failed = not answer[0]
+            yield [name, *line], answer
+        elif failed and name in daemon_params.RADIO_PARAMS and name not in line:
+            yield [name], (False, False, f"not sent, because MODE={values['MODE']} failed")
+        elif name not in line:
+            yield [name], svc._apply_daemon_param(band, name, value, rid)
 
 
 def running_stack(svc, rid: str) -> str:

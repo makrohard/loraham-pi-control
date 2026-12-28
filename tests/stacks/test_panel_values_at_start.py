@@ -464,7 +464,7 @@ def test_apply_live_leaves_the_rows_a_stack_puts_back_to_its_next_start(box, mon
     monkeypatch.setattr(radio_start, "radio_clients", lambda svc, rid, stack: ([], True))                  # it runs
     assert b.save(FREQ="433.900", CADWAIT="900").ok
     res = b.svc.apply_daemon_params(sid, rid="r1")
-    sent = {line.split()[1].split(b"=")[0].decode() for _path, line in b.fake.sent if line.startswith(b"SET ")}
+    sent = {value.partition("=")[0] for _path, value in radios_fixture.sent_values(b.fake)}
     assert "CADWAIT" in sent and not sent & held
     assert set(res.data["at_start"]) == held and f"FREQ: takes effect at the next start of {sid}@r1" in res.details
     assert {n for n, r in b.rows().items() if r["at_start"]} == held

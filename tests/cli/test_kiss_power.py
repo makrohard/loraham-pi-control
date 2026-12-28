@@ -7,7 +7,7 @@ import dataclasses
 
 import pytest
 import radios_fixture
-from radios_fixture import R1
+from radios_fixture import R1, sent_values
 
 from lhpc.core import commands, radio_start, radios
 from lhpc.core import config as cfgmod
@@ -99,8 +99,8 @@ def test_apply_live_leaves_kisss_power_to_its_next_start(tmp_path, monkeypatch, 
     monkeypatch.setattr(radio_start, "radio_clients", lambda svc, rid, sid: ([], True))      # the instance runs
     cfgmod.save_stack_config(svc._paths, stack, {"dp_POWER": "11"}, inst=Instance("r1"))
     res = svc.apply_daemon_params(stack, rid="r1")
-    power_sets = [line for _p, line in fake.sent if line.startswith(b"SET POWER")]
-    assert power_sets == ([b"SET POWER=11\n"] if sent else []), (power_sets, res.summary)    # G2: exactly one, or none
+    power_sets = [value for _p, value in sent_values(fake) if value.startswith("POWER=")]
+    assert power_sets == (["POWER=11"] if sent else []), (power_sets, res.summary)    # G2: exactly one, or none
     assert ("POWER" in res.data["applied"]) is sent
     if not sent:
         assert "POWER" in res.data["at_start"]
@@ -153,8 +153,8 @@ def test_the_daemons_apply_leaves_power_to_a_running_kiss_s_next_start(tmp_path,
     monkeypatch.setattr(radio_start, "radio_clients", lambda svc, rid, sid: ([client], False))   # another stack runs
     assert svc.save_daemon_params("daemon", {"POWER": "11"}, rid="r1").ok
     res = svc.apply_daemon_params("daemon", rid="r1")
-    power_sets = [line for _p, line in fake.sent if line.startswith(b"SET POWER")]
-    assert power_sets == ([b"SET POWER=11\n"] if sent else []), (power_sets, res.summary)    # G2: exactly one, or none
+    power_sets = [value for _p, value in sent_values(fake) if value.startswith("POWER=")]
+    assert power_sets == (["POWER=11"] if sent else []), (power_sets, res.summary)    # G2: exactly one, or none
     assert ("POWER" in res.data["applied"]) is sent and (res.data["at_start"] == ([] if sent else ["POWER"]))
     if not sent:
         assert "POWER: takes effect at the next start of kiss@r1" in res.details, res.details

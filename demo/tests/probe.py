@@ -293,8 +293,19 @@ try:
         _ok, _conf, _det = _dc.apply_set(svc._system, "r1", _k, _set)
         assert (_ok, _conf) == (True, True) and c.get("/api/daemon/r1?radio=1").get_json()["radio"][_k] == _shown, (_k, _det)
     assert _dc.read_view(svc._system, "r1").status["FREQ"] == "433.9", "STATUS reports the SET FREQ too"
+    _r = svc.daemon_set("r1", "MODE", "LORA", apply=True)                  # MODE carries the values in effect in its SET
+    assert _r.ok and _r.data["confirmed"] and "POWER=10 FREQ=433.9 " in _r.details[0], ("SET MODE", _r.summary, _r.details)
     assert _u.request("/fake/state/loraham/loraconf-r1.sock", b"SET SF=x\n", 1.0, 64) == b"OK\n" \
         and _dc.read_radio(svc._system, "r1", _v.status)["SF"] == "12", "a value the daemon would refuse is not kept"
+    assert _dc.apply_set(svc._system, "r1", "MODE", "LORA", {"POWER": "3", "SF": "9"})[:2] == (True, True), "a SET of three values"
+    _r = svc.daemon_set("r1", "MODE", "FSK", apply=True)
+    _rad = _dc.read_radio(svc._system, "r1", _v.status)
+    assert _r.ok and _r.data["confirmed"] and [_rad[k] for k in ("MODE", "POWER", "SF", "SYNC")] == ["FSK", "3", "-", "-"], \
+        ("MODE=FSK", _r.details, _rad)
+    _pre, _sf = (_dc.apply_set(svc._system, "r1", *_kv) for _kv in (("PREAMBLE", "32"), ("SF", "9")))
+    assert _pre[1] and not _sf[0], ("FSK takes PREAMBLE, not SF", _pre, _sf)
+    _r = svc.daemon_set("r1", "MODE", "FSK", apply=True)
+    assert _r.ok and "PREAMBLE=32" in _r.details[0], ("MODE=FSK again keeps PREAMBLE", _r.details)
     svc._radio_sets.clear()
     R["get_radio"] = "1.5.0 STATUS RADIOERR, GET RADIO 11 fields, SETs confirmed by RADIO, 868 down answers none"
     _badge = lambda: _re.search(r'id="rd-badge-r1"[^>]*>([^<]*)<', c.get("/").get_data(as_text=True)).group(1)  # noqa: E731

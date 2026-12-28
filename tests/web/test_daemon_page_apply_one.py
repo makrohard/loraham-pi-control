@@ -1,11 +1,15 @@
 """The Apply beside each row of the daemon's "Daemon radio parameters" page: that row's value goes to the radio at once, nothing
 is saved, and the result says what the daemon answered. Through the console's routes, against a daemon that keeps its values."""
+import errno
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 import radios_fixture
-from daemon_page_fixture import LIVE, PATH, Box, LiveDaemon, page, runs
+from daemon_page_fixture import FSK, LIVE, PATH, Box, LiveDaemon, page, runs
 from htmlq import parse
 
-from lhpc.core import daemon_params, radios
+from lhpc.adapters.cli import main as cli
+from lhpc.core import daemon_params, radio_start, radios, reslock, runtime_fs
 from lhpc.core.paths import Paths
 from lhpc.core.services import ControllerService
 
@@ -28,6 +32,10 @@ def _refuses(monkeypatch, name):
         b"ERR BUSY\n" if payload.startswith(f"SET {name}".encode()) else real(self, path, payload, *a)))
 
 
+def _terminal(box):
+    return ControllerService(system=box.daemon.system, paths=Paths(runtime_root=box.root))
+
+
 def _on_the_daemon(box, stack):
     """`stack` runs on r5, through its daemon."""
     if stack == "meshtastic":                                            # only with that backend
@@ -47,6 +55,93 @@ def test_it_sends_that_value_alone_and_saves_nothing(box):
 def test_a_value_that_was_not_changed_is_sent_too(box):
     box.apply_one("SF", box.form())
     assert box.daemon.sets == [("r5", "SF=8")]
+
+
+# ---- MODE puts the radio on the daemon's start values: the ones in effect go in the same SET ----
+
+LORA = "MODE=LORA POWER=5 FREQ=869.618 SF=8 BW=62.5 CR=8 CRC=1 LDRO=0 PREAMBLE=16 SYNC=0X12"
+
+
+def _mode(box, value, **now):
+    """The Apply beside MODE with `now` on the radio: its text and classes, and the SETs the daemon took."""
+    box.live.update({"POWER": "5", **now})
+    text, classes = box.apply_one("MODE", box.form(MODE=value))
+    return text, classes, [line for _rid, line in box.daemon.sets]
+
+
+IN_FSK = {**FSK, "POWER": "5", "FREQ": "869.618"}                        # its PREAMBLE and SYNC were never set
+
+
+@pytest.mark.parametrize("was, line", [
+    pytest.param({}, LORA, id="LORA to LORA"),
+    pytest.param({}, "MODE=FSK POWER=5 FREQ=869.618", id="LORA to FSK"),
+    pytest.param(IN_FSK, "MODE=LORA POWER=5 FREQ=869.618", id="FSK to LORA"),
+    pytest.param({**IN_FSK, "PREAMBLE": "64", "SYNC": "0x37"}, "MODE=LORA POWER=5 FREQ=869.618", id="FSK to LORA, all set"),
+    pytest.param(IN_FSK, "MODE=FSK POWER=5 FREQ=869.618", id="FSK to FSK"),
+    pytest.param({**IN_FSK, "PREAMBLE": "64", "SYNC": "0x37"}, "MODE=FSK POWER=5 FREQ=869.618 PREAMBLE=64 SYNC=0X37",
+                 id="FSK to FSK, all set")])
+def test_the_values_a_mode_takes_along(box, was, line):
+    """All the radio reports when MODE stays the same; when it changes the others are not there, or mean something else."""
+    text, classes, sets = _mode(box, line[5:9].strip(), **was)
+    assert sets == [line] and "applied (confirmed)" in text and "depnote-ok" in classes
+    sent = dict(pair.split("=") for pair in line.split())
+    assert {n: box.live[n].upper() for n in sent} == sent
+
+
+def test_the_terminal_keeps_them_after_a_mode_in_small_letters(box, monkeypatch):
+    box.live["POWER"] = "5"
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **kw: _terminal(box))
+    assert cli.main(["daemon", "r5", "--set", "mode=lora", "--yes"]) == 0
+    assert box.daemon.sets == [("r5", LORA)]
+
+
+def test_a_mode_the_daemon_refuses_changes_nothing(box):
+    box.daemon.refuses = "MODE"
+    text, classes, sets = _mode(box, "FSK")
+    assert "MODE=FSK: FAILED" in text and "ERR BUSY" in text and "depnote-warn" in classes
+    assert sets == [] and (box.live["MODE"], box.live["POWER"]) == ("LORA", "5")
+
+
+@pytest.mark.parametrize("silent", ["GET STATUS", "GET RADIO"])
+def test_mode_is_not_sent_when_the_radio_does_not_report_its_values(box, silent):
+    """One missed answer is enough, also when the next one comes: MODE alone would put POWER on 10."""
+    box.live["POWER"], box.daemon.silent = "5", {silent: 1}
+    res = _terminal(box).daemon_set("r5", "MODE", "LORA", apply=True)
+    assert not res.ok and "not sent" in res.details[0] and "r5" in res.details[0] and box.daemon.sets == []
+
+
+def test_mode_is_not_sent_on_a_status_that_is_cut_off(box):
+    box.live["POWER"], box.daemon.cut = "5", " RADIOERR"                 # what is left reads like that of a daemon before 1.5.0
+    res = _terminal(box).daemon_set("r5", "MODE", "LORA", apply=True)
+    assert not res.ok and "not sent" in res.details[0] and box.daemon.sets == [] and box.live["POWER"] == "5"
+
+
+@pytest.mark.parametrize("live", [{"POWER": "?"}, {"SF": "-"}, {"MODE": "?"}])
+def test_mode_is_not_sent_when_one_of_the_values_is_missing(box, live):
+    _text, classes, sets = _mode(box, "LORA", **live)
+    assert sets == [] and "depnote-warn" in classes
+
+
+def test_a_daemon_before_1_5_0_gets_the_mode_alone(box):
+    box.daemon.reports = False                                           # it reports no radio values
+    assert _mode(box, "LORA")[2] == ["MODE=LORA"]
+
+
+def test_mode_without_a_read_back_is_sent_but_not_confirmed(box):
+    box.live["POWER"], box.daemon.silent = "5", {"GET RADIO": 2}         # the one after the SET
+    res = _terminal(box).daemon_set("r5", "MODE", "LORA", apply=True)
+    assert res.data["confirmed"] is False and "SENT (unconfirmed)" in res.summary and box.live["POWER"] == "5"
+
+
+def test_mode_does_not_send_a_power_the_radio_may_no_longer_have(box):
+    box.daemon.more = "CHIPFAMILY=SX127X HIGHPOWER=1 "                   # started with the permission, which is saved off since
+    text, classes, sets = _mode(box, "LORA", POWER="20")
+    assert "not sent" in text and "POWER=20" in text and "permission" in text and "depnote-warn" in classes and sets == []
+
+
+def test_mode_is_not_sent_when_a_value_to_keep_is_one_lhpc_does_not_send(box):
+    text, classes, sets = _mode(box, "FSK", **{**IN_FSK, "SYNC": "0x2DD4"})    # two bytes, set by a program of its own
+    assert "SYNC must be in" in text and "depnote-warn" in classes and sets == [] and box.live["SYNC"] == "0x2DD4"
 
 
 def test_what_it_applied_is_saved_by_the_next_save(box):
@@ -154,6 +249,40 @@ def test_it_holds_the_radios_claim_until_the_daemon_has_answered(box, monkeypatc
     monkeypatch.setattr(ControllerService, "daemon_set", daemon_set)
     box.apply_one("SF", box.form(SF="9"))
     assert "lifecycle.daemon" in held and any(k.startswith("claim.") for k in held)
+
+
+def test_the_terminals_set_holds_them_until_the_answer_too(box, monkeypatch):
+    """A second SET meanwhile is refused, and so is a start, which takes the radio's claim."""
+    real, keys, meanwhile = LiveDaemon.request, ("lifecycle.daemon", "claim." + radio_start.claim_key(_terminal(box)._paths, "r5")), []
+
+    def free(svc, key):
+        try:
+            with svc._keys_guard("start", "kiss", [key]):
+                return True
+        except reslock.ResourceBusy:
+            return False
+
+    def request(self, path, payload, *a):
+        answer = real(self, path, payload, *a)
+        if payload == b"SET SF=9\n":
+            svc = _terminal(box)
+            svc._SELF_LOCK_WAIT_S = 0.2
+            with ThreadPoolExecutor(1) as other:
+                meanwhile.extend(other.submit(free, svc, key).result() for key in keys)
+                meanwhile.append(other.submit(svc.daemon_set, "r5", "POWER", "3", apply=True).result())
+        return answer
+    monkeypatch.setattr(LiveDaemon, "request", request)
+    assert _terminal(box).daemon_set("r5", "SF", "9", apply=True).ok
+    *unheld, second = meanwhile
+    assert unheld == [False, False] and not second.ok and "busy" in second.details[0] and box.daemon.sets == [("r5", "SF=9")]
+
+
+def test_the_terminal_says_so_when_the_disk_refuses_the_lock(box, monkeypatch):
+    def read_only(*_a, **_k):
+        raise OSError(errno.EROFS, "Read-only file system")
+    monkeypatch.setattr(runtime_fs, "open_lock", read_only)
+    res = _terminal(box).daemon_set("r5", "SF", "9", apply=True)
+    assert not res.ok and "not sent" in res.details[0] and "Read-only file system" in res.details[0] and box.daemon.sets == []
 
 
 # ---- the three settings without a saved value ----

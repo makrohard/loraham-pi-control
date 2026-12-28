@@ -17,31 +17,49 @@ LIVE = {"TXMODE": "MANAGED", "TXQUEUE": "1", "CADMONITOR": "0", "CADRSSI": "-90"
         "CADTXAFTERTIMEOUT": "0", "MODE": "LORA", "FREQ": "869.618", "SF": "8", "BW": "62.5", "CR": "8", "PREAMBLE": "16",
         "SYNC": "0x12", "CRC": "1", "LDRO": "0", "POWER": "14",
         "TXRESULT": "0", "GETRSSI": "0", "CADPOLL": "50"}
+# The values a SET of MODE puts an 868 radio on (the daemon's daemon_band.cpp); in FSK all but
+# FREQ and POWER have none at first. PREAMBLE and SYNC can be set there, a SET of LORA_ONLY gets OK and changes nothing.
+LORA_ONLY = ("SF", "BW", "CR", "CRC", "LDRO")
+START = {"MODE": "LORA", "FREQ": "869.525", "SF": "11", "BW": "250.0", "CR": "5", "PREAMBLE": "16", "SYNC": "0x2B", "CRC": "1",
+         "LDRO": "AUTO", "POWER": "10"}
+FSK = {**START, **dict.fromkeys((*LORA_ONLY, "PREAMBLE", "SYNC"), "-"), "MODE": "FSK"}
 
 
 @dataclasses.dataclass
 class LiveDaemon(FakeSystem):
-    """`radios`: {rid: {PARAM: value}} of daemon 1.5.0; a SET changes them and is recorded in `sets` as (rid, "PARAM=value").
+    """`radios`: {rid: {PARAM: value}} of daemon 1.5.0; a SET changes them and is recorded in `sets` as (rid, "PARAM=value ...").
     `state`: the RADIO field, `radio_state` that of `GET RADIO` when it differs. `reports` False: a daemon before 1.5.0, which has no `GET RADIO`."""
     radios: dict = dataclasses.field(default_factory=dict)
     sets: list = dataclasses.field(default_factory=list)
     state: str = "READY"
     radio_state: str = ""
     reports: bool = True
+    refuses: str = ""                       # a SET with this PARAM is refused
+    silent: dict = dataclasses.field(default_factory=dict)       # {request: which one of it, from now, gets no answer}
+    more: str = ""                          # further fields of STATUS
+    cut: str = ""                           # STATUS ends before this text, without its line end
 
     def request(self, path, payload, timeout, max_bytes):
         rid, line = path.rpartition("-")[2].removesuffix(".sock"), payload.decode().strip()
         live = self.radios.get(rid)
         if live is None:
             raise ConnectionRefusedError(path)
+        self.silent[line] = self.silent.get(line, 0) - 1
+        if self.silent[line] == 0:
+            raise TimeoutError(line)
         if line.startswith("SET "):
-            name, _, value = line[4:].partition("=")
-            live[name] = value
+            sent = dict(token.split("=") for token in line[4:].split())
+            if self.refuses in sent:
+                return b"ERR BUSY\n"
+            if "MODE" in sent:                                   # before the others of the line
+                live.update(START if sent["MODE"] == "LORA" else FSK)
+            live.update({n: v for n, v in sent.items() if live["MODE"] == "LORA" or n not in LORA_ONLY})
             self.sets.append((rid, line[4:]))
             return b"OK\n"
         if line == "GET STATUS":
             extra = " RADIOERR=0" if self.reports else ""
-            return f"STATUS ID={rid} BOUND=- RADIO={self.state}{extra} {_fields(live, STATUS)}\n".encode()
+            status = f"STATUS ID={rid} BOUND=- RADIO={self.state}{extra} {self.more}{_fields(live, STATUS)}\n"
+            return (status[:status.index(self.cut)] if self.cut else status).encode()
         if line == "GET RADIO" and self.reports:
             return f"RADIO RADIO={self.radio_state or self.state} {_fields(live, RADIO)}\n".encode()
         if line == "GET CHANNEL NOSCAN":

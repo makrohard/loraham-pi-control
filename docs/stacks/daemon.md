@@ -206,7 +206,10 @@ SET landed: a SET the daemon answers `ERR` (or does not answer) fails with its r
 a daemon before 1.5.0 accepted with `OK` are echoed by no `GET`, so they report *sent*, not confirmed. An app
 stack's apply is refused, naming the stack, on a radio another running stack uses; the radio's
 claim is held from that check to the last SET, so a start cannot take the radio in between. `MODE=FSK`
-switches LoRa off and breaks every stack.
+switches LoRa off and breaks every stack. A SET of `MODE` puts the radio on the daemon's start values (`POWER` 10), so
+LHPC sends the values in effect in the same SET: all the radio reports when the mode stays the same, `POWER` and `FREQ`
+alone when it changes. It does not send `MODE` while the radio does not report them (a daemon before 1.5.0 never does, and
+gets `MODE` without them), and after a `MODE` that failed it sends no other radio value.
 
 ## Position (GPS)
 

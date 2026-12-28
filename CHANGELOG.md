@@ -72,6 +72,8 @@
   names it and the limit, instead of a bridge that ends at once
 - A radio daemon started again while a stack still runs on its radio gets the settings of that stack; before, it got its
   own, which could move the stack off its frequency
+- With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`, the same `MODE` again on all
+  values it reports, or is not sent; before, it put the radio on the daemon's start values, `POWER` 10
 - Daemon radio parameters: while MeshCore, MeshCom, Reticulum or Meshtastic runs, the page says that the stack puts its own
   `POWER` back when it connects to the radio again (the last two after a USB replug), and how to keep yours
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer

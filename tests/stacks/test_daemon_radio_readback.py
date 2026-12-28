@@ -93,6 +93,14 @@ def test_a_daemon_before_1_5_0_stays_sent_but_unconfirmed_and_is_never_asked_get
     assert b"GET RADIO\n" not in d.sent
 
 
+@pytest.mark.parametrize("status", [b"", _ST15[:-1]], ids=["none", "cut"])
+def test_a_status_that_does_not_come_whole_says_nothing_about_the_daemons_version(status):
+    sys, d = _system(status=status)
+    ok, confirmed, detail = dc.apply_set(sys, "433", "FREQ", "433.175")
+    assert (ok, confirmed) == (True, False) and "unavailable" in detail and "1.5.0" not in detail, detail
+    assert b"GET RADIO\n" not in d.sent
+
+
 @pytest.mark.parametrize("key,sent,reported", [
     ("FREQ", "433.175", "433.9"),       # L1: int(float()) made both 433
     ("BW", "7.8", "7"),                 # L1: and both 7
@@ -113,6 +121,19 @@ def test_each_radio_key_confirms_in_its_canonical_form(key, sent, reported):
     sys, _d = _system(radio=_radio(**{key: reported}))
     ok, confirmed, detail = dc.apply_set(sys, "433", key, sent)
     assert (ok, confirmed) == (True, True), detail
+
+
+@pytest.mark.parametrize("reported, ok", [("5", True), ("10", False)])
+def test_a_set_of_several_values_is_one_line_and_confirmed_by_all_of_them(reported, ok):
+    sys, d = _system(radio=_radio(POWER=reported))
+    got, confirmed, detail = dc.apply_set(sys, "433", "MODE", "lora", {"POWER": "5", "SYNC": "0x12"})
+    assert d.sent[0] == b"SET MODE=LORA POWER=5 SYNC=0X12\n" and (got, confirmed) == (ok, ok)
+    assert ok or ("POWER=10 (expected 5)" in detail and "SYNC" not in detail)
+
+
+def test_a_set_of_several_values_with_one_out_of_range_is_not_sent():
+    sys, d = _system()
+    assert dc.apply_set(sys, "433", "MODE", "LORA", {"SF": "13"})[0] is False and d.sent == []
 
 
 def test_a_read_back_cut_inside_its_last_field_never_confirms():

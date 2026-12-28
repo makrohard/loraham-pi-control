@@ -6,6 +6,7 @@ page and `lhpc hardware`, and the stacks' own config files. Replaces the A34 mod
 import dataclasses
 
 import pytest
+from radios_fixture import sent_values
 
 from lhpc.core import commands, radio_models, radios
 from lhpc.core import config as cfgmod
@@ -30,9 +31,8 @@ class _Daemon(FakeSystem):
             raise ConnectionRefusedError(f"no daemon on {path}")
         st, line = self.serve[path], payload.decode("ascii").strip()
         if line.startswith("SET "):
-            self.sent.append((path, line))
-            k, _, v = line[4:].partition("=")
-            st[k] = v
+            self.sent.append((path, payload))
+            st.update(value.split("=") for value in line[4:].split())
             return b"OK\n"
         if line == "GET STATUS":
             return ("STATUS " + " ".join(f"{k}={v}" for k, v in st.items()) + "\n").encode()
@@ -85,7 +85,7 @@ def test_a_meshstick_starts_at_14_and_its_apply_sends_14(tmp_path):
     svc, fake = _svc(tmp_path)
     assert _power_row(svc, "daemon", "r5")["default"] == "14"
     res = svc.apply_daemon_params("daemon", rid="r5")
-    assert ("/fake/state/loraham/loraconf-r5.sock", "SET POWER=14") in fake.sent, (fake.sent, res.summary)
+    assert ("/fake/state/loraham/loraconf-r5.sock", "POWER=14") in sent_values(fake), (fake.sent, res.summary)
 
 
 @pytest.mark.parametrize("stack", ["daemon", "chat", "kiss", "voice", "meshcom"])
@@ -132,7 +132,7 @@ def test_a_stored_power_above_the_default_is_sent_as_stored_and_named_nowhere(tm
     assert radios.load(svc._paths).kind == radios.VALID
     assert not any("POWER" in n for n in page_notes()) and cli_power_lines() == []
     res = svc.apply_daemon_params("daemon", rid="r4")
-    assert ("/fake/state/loraham/loraconf-r4.sock", "SET POWER=17") in fake.sent, (fake.sent, res.summary)
+    assert ("/fake/state/loraham/loraconf-r4.sock", "POWER=17") in sent_values(fake), (fake.sent, res.summary)
 
 
 def test_a_stacks_own_power_file_default_follows_its_radio(tmp_path):
@@ -189,10 +189,10 @@ def test_the_meshstick_takes_22_only_with_its_high_power_switch(tmp_path):
     assert radios.load(svc._paths).kind == radios.VALID                              # the list keeps the 22
     fake.serve["/fake/state/loraham/loraconf-r5.sock"]["HIGHPOWER"] = "0"                          # still the old daemon
     res = svc.apply_daemon_params("daemon", rid="r5")
-    assert ("/fake/state/loraham/loraconf-r5.sock", "SET POWER=22") not in fake.sent, fake.sent
+    assert ("/fake/state/loraham/loraconf-r5.sock", "POWER=22") not in sent_values(fake), fake.sent
     fake.serve["/fake/state/loraham/loraconf-r5.sock"]["HIGHPOWER"] = "1"                          # restarted with the flag
     res = svc.apply_daemon_params("daemon", rid="r5")
-    assert ("/fake/state/loraham/loraconf-r5.sock", "SET POWER=22") in fake.sent, (fake.sent, res.summary, res.details)
+    assert ("/fake/state/loraham/loraconf-r5.sock", "POWER=22") in sent_values(fake), (fake.sent, res.summary, res.details)
     res = svc.save_daemon_params("daemon", {"POWER": "21"}, rid="r4")                # no other SX1262
     assert not res.ok and "POWER must be in [0, 20]" in res.summary, res.summary
     assert svc.high_power_state("868", rid="r4")["switch"] is False

@@ -51,16 +51,18 @@ def status(band: str, rid: str = "", chipfamily: str = "", sets: dict | None = N
     return out
 
 
-RADIO_KEYS = ("FREQ", "SF", "BW", "CR", "PREAMBLE", "SYNC", "CRC", "LDRO", "POWER")
+RADIO_KEYS = ("MODE", "FREQ", "SF", "BW", "CR", "PREAMBLE", "SYNC", "CRC", "LDRO", "POWER")
 
 
 def radio(band: str, sets: dict | None = None) -> dict:
-    """`GET RADIO` as a 1.5.0 daemon answers it, in its field order: the health, LoRa mode and
-    the nine radio params in effect, each the last acked SET (`sets`, in the daemon's print form) else the band
-    default."""
-    d = {"FREQ": "433.775" if band == "433" else "868.1", "SF": "12", "BW": "125.0", "CR": "5", "PREAMBLE": "8",
+    """`GET RADIO` as a 1.5.0 daemon answers it, in its field order: the health and the ten radio params in effect,
+    each the last acked SET (`sets`, in the daemon's print form) else the band default; in FSK "-" for
+    LoRa's own, and for PREAMBLE and SYNC until they are set there."""
+    d = {"MODE": "LORA", "FREQ": "433.775" if band == "433" else "868.1", "SF": "12", "BW": "125.0", "CR": "5", "PREAMBLE": "8",
          "SYNC": "0x12", "CRC": "1", "LDRO": "1" if band == "433" else "AUTO", "POWER": "17", **(sets or {})}
-    return {"RADIO": "READY", "MODE": "LORA", **{k: d[k] for k in RADIO_KEYS}}
+    if d["MODE"] == "FSK":
+        d.update({"PREAMBLE": "-", "SYNC": "-", **sets, **dict.fromkeys(("SF", "BW", "CR", "CRC", "LDRO"), "-")})
+    return {"RADIO": "READY", **{k: d[k] for k in RADIO_KEYS}}
 
 
 def _decimal(v: str) -> str:
@@ -80,7 +82,7 @@ def printed(key: str, value: str) -> str | None:
             return _decimal(value)
         if key == "SYNC":
             return f"0x{int(value, 16 if value[:2].lower() == '0x' else 10):02X}"
-        if key == "LDRO":
+        if key == "LDRO" or (key == "MODE" and value in ("LORA", "FSK")):
             return value.upper()
         return str(int(value)) if key in RADIO_KEYS else None
     except ValueError:

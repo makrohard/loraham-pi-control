@@ -15,6 +15,11 @@ def write(root, rows=RADIOS):
     (root / "config" / "radios.toml").write_text(radios.render(tuple(rows)))
 
 
+def sent_values(fake) -> list:
+    """[(CONF socket path, "PARAM=value")] of the SETs in `fake.sent`, in order: one SET can carry several values."""
+    return [(path, value) for path, line in fake.sent if line.startswith(b"SET ") for value in line.decode().split()[1:]]
+
+
 def udev_rule_root(root) -> str:
     """An etc root under `root` holding the current USB udev rule (what the USB host setup installs), for a
     System's `etc_root`: the rule read through the service, never the host's /etc."""
