@@ -40,7 +40,7 @@ def ensure(tmp_path, monkeypatch):
                         ("_source_present", lambda self, comp: True),
                         ("install_blocker", lambda self, comp: None),
                         ("is_built", lambda self, comp: True),
-                        ("_apply_stack_daemon_params", lambda self, sid, b, rid="": ([], True, ""))):
+                        ("_apply_stack_daemon_params", lambda self, sid, b, rid="", running=False: ([], True, ""))):
         monkeypatch.setattr(ControllerService, name, value)
     monkeypatch.setattr(radio_start, "_daemon_procs", lambda svc: [])                 # no daemon process holds a radio
 

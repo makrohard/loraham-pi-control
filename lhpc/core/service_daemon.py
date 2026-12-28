@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from . import daemon_control, known_bands, radio_start, radios
+from . import daemon_control, daemon_params, known_bands, radio_start, radios
 from . import resources as resources_mod
 from .model import UP_STATES, ResourceMode
 
@@ -163,28 +163,28 @@ class DaemonOpsMixin:
                 if not radio_start.ensure_radio(self, life, stack, comp, u, lab[u], lines,
                                                 requested_target=requested_target, start_scope=start_scope):
                     failed.add(u)
-        # The stack's daemon params, for each radio that is ready now.
+        # The daemon params, for each radio that is ready now: this start's stack's, or those of the one that runs there.
         for u in units:
             b = u[0]
             if u in not_ready or u in claimed_down or u in failed:
                 continue                      # reported above
+            sid, (others, own) = start_sid, radio_start.radio_clients(self, u[1], start_sid)
             if u not in absent:               # it ran before this start
                 lines.append(f"  [ok] daemon already serving {lab[u]}")
-                # Another running stack on this radio keeps the daemon config it needs. A radio started above gets this
-                # start's params.
-                others, own = radio_start.radio_clients(self, u[1], start_sid)
+                # Another running stack on this radio keeps the daemon config it needs.
                 if others:
-                    lines.append(f"  [keep] {b} in use by {', '.join(others)} — daemon "
-                                 f"config left unchanged")
+                    lines.append(f"  [keep] {b} in use by {', '.join(others)} — daemon config left unchanged")
                     continue
                 # The same for this stack's own running components: an app sets its radio params when it connects (the same
-                # values again, or its own), so a set here could move the radio off the app's frequency until it
-                # connects again.
+                # values again, or its own), so a set here could move the radio off the app's frequency.
                 if own:
-                    lines.append(f"  [keep] {b} already served for '{start_sid}' — daemon "
-                                 f"config left unchanged")
+                    lines.append(f"  [keep] {b} already served for '{start_sid}' — daemon config left unchanged")
                     continue
-            plines, tx_ok, pgate = self._apply_stack_daemon_params(start_sid, b, u[1])
+            elif clients := [d for d in others if daemon_params.is_client(d.partition("@")[0])]:
+                sid, keeps = daemon_params.running_client(clients, start_sid)
+                lines.append(f"  [keep] {b}{keeps}")
+                own = True
+            plines, tx_ok, pgate = self._apply_stack_daemon_params(sid, b, u[1], own)
             lines.extend(plines)
             if pgate:
                 gate = gate or pgate            # the stack's config refuses, not the daemon: no failure here

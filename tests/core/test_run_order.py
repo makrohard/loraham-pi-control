@@ -662,10 +662,10 @@ def test_daemon_restart_does_not_reconfigure_band_in_use(tmp_path):
     import os
     b = tmp_path / "src" / "loraham-daemon" / "loraham_daemon" / "loraham_daemon"
     b.parent.mkdir(parents=True); b.write_text("#!/bin/sh\nsleep .1\n"); os.chmod(b, 0o755)
-    svc = ControllerService(system=FakeSystem(
+    fake = FakeSystem(
         cmdlines_data={100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["loraham_voice"]},
-        unix_replies={"/fake/state/loraham/loraconf-r1.sock": _RDY6}).system,
-        paths=Paths(runtime_root=tmp_path))
+        unix_replies={"/fake/state/loraham/loraconf-r1.sock": _RDY6})
+    svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     launch_band_fixture.set_launch_band(svc, "voice", "433")
     for rid in ("r1", "r2"):                              # the SAVED daemon params (Settings): each radio's row
         assert svc.save_daemon_params("daemon", {"MODE": "FSK"}, rid=rid).ok
@@ -673,6 +673,7 @@ def test_daemon_restart_does_not_reconfigure_band_in_use(tmp_path):
     text = "\n".join(res.details)
     assert "[keep] 433 in use by voice" in text          # 433 left untouched
     assert "daemon already serving 433" in text
+    assert not [v for p, v in fake.sent if p.endswith("loraconf-r1.sock") and b"SET " in v]
 
 
 @pytest.mark.needs_session

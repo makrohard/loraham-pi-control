@@ -62,12 +62,29 @@ APP_APPLIED = frozenset({"meshtastic"})
 # The TX power ceiling Meshtastic's bridge takes (loraham-meshtastic-bridge radio.py check_max_power): with another one it
 # does not start. Its panel offers these, or less where the radio allows less (`power_limits`).
 BRIDGE_POWER = {"meshtastic": (1, 17)}
+# The apps that do not send their radio values when they connect to a daemon started anew: Chat sends some at its next
+# message, never its POWER, Voice sends them at its own start.
+SILENT = frozenset({"chat", "voice"})
 
 
-def start_sets(stack_id: str, applies: dict) -> dict:
+def start_sets(stack_id: str, applies: dict, running: bool = False) -> dict:
     """The params of `applies` (its `_daemon_param_applies`) LHPC SETs at the start of `stack_id`: all of them, but for
-    an APP_APPLIED stack TXMODE and the LBT rows only (its bridge SETs the radio rows; POWER is its ceiling)."""
-    return applies if stack_id not in APP_APPLIED else {n: v for n, v in applies.items() if n in LBT_PARAMS}
+    an APP_APPLIED stack TXMODE and the LBT rows only (its bridge SETs the radio rows; POWER is its ceiling).
+    `running`: the stack runs, and its daemon was started anew. It gets the radio rows from the app then, but for a
+    SILENT one: a SET of LHPC could come after the app's and replace what the app sent."""
+    if stack_id in APP_APPLIED or (running and stack_id not in SILENT):
+        return {n: v for n, v in applies.items() if n in LBT_PARAMS}
+    return applies
+
+
+def running_client(clients: list, stack_id: str) -> tuple:
+    """(stack, what the start of `stack_id` says) of a daemon started anew under the running `clients` of its band: the one
+    known to be on its radio (`voice@r2`). A client without its radio may be on another one, so with none or more than one
+    known it stays `stack_id`: the daemon, as a stack is refused beside such a client ("must be stopped first")."""
+    sure = [d for d in clients if "@" in d]
+    if len(sure) == 1:
+        return sure[0].partition("@")[0], f" in use by {sure[0]} — daemon started with its settings"
+    return stack_id, f": no radio values sent, as {', '.join(clients)} may use it — restart the stack"
 
 
 def put_back_line(stack_id: str, name: str) -> str:

@@ -318,15 +318,15 @@ class DaemonParamsMixin:
                 out[name] = eff
         return out
 
-    def _apply_stack_daemon_params(self, stack_id: str, band: str, rid: str = "") -> tuple[list, bool, str]:
-        """Apply the stack's SAVED daemon params to a READY band, once. Returns (lines, tx_ok,
-        gate): TXMODE is gating (the app needs its mode); radio params (sent-unconfirmed) and CAD
+    def _apply_stack_daemon_params(self, stack_id: str, band: str, rid: str = "", running: bool = False) -> tuple[list, bool, str]:
+        """Apply the stack's SAVED daemon params to a READY band, once (`running`: daemon_params.start_sets). Returns
+        (lines, tx_ok, gate): TXMODE is gating (the app needs its mode); radio params (sent-unconfirmed) and CAD
         tuning are non-gating. `gate` names a refusal that is about THIS stack's configuration,
         not the daemon (the high-power permission): the daemon is fine and untouched, the stack
         is not started — so the caller must not report the daemon as failed."""
         from . import daemon_params
         lines, tx_ok = [], True
-        applies = daemon_params.start_sets(stack_id, self._daemon_param_applies(stack_id, rid))
+        applies = daemon_params.start_sets(stack_id, self._daemon_param_applies(stack_id, rid), running)
         # Preflight a POWER of 20 or more (SX127x 20, the Meshstick's 21-22) BEFORE the batch: a permission mismatch
         # is known from the daemon's own STATUS without touching the radio, and refusing here avoids a half-retuned
         # daemon. This one failure is START-GATING — the whole point of the high-power switch is explicit

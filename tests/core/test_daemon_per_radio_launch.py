@@ -5,9 +5,10 @@ are captured at Lifecycle.start (each one's `id` parameter names its radio); a R
 answers READY."""
 from __future__ import annotations
 
+import pytest
 import radios_fixture
 
-from lhpc.core import instances, radio_daemon, radio_start, radios
+from lhpc.core import daemon_params, instances, radio_daemon, radio_start, radios
 from lhpc.core.lifecycle import Lifecycle, StartLaunch
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -139,3 +140,105 @@ def test_a_daemon_start_for_a_radio_not_on_the_band_launches_nothing(tmp_path, m
     svc, launches = _box(tmp_path, monkeypatch)
     res = svc.start("daemon", apply=True, band="433", inst=radio_start.daemon_inst("r3"))
     assert launches == [] and res.summary == "Refusing to start: daemon@r3: r3 is not in the hardware list", res.summary
+
+
+# ---- a daemon started anew under a running stack ----
+
+ROW = {"FREQ": "433.5", "SF": "12", "POWER": "17", "CADWAIT": "700"}                 # the radio's own values
+
+
+class _Daemon(dict):
+    """The answers of a daemon that starts with TXMODE=DIRECT and takes each SET TXMODE in `sent`."""
+
+    def __init__(self, answers, sent):
+        super().__init__(answers)
+        self.sent = sent
+
+    def get(self, path, default=None):
+        mode = [b"SET TXMODE=DIRECT", *(v.strip() for _p, v in self.sent if b"SET TXMODE=" in v)][-1]
+        return super().get(path, default).replace(b"TXMODE=MANAGED", mode[4:])
+
+
+def _started_under(tmp_path, monkeypatch, running, start="daemon", unnamed=(), second=""):
+    """The daemon of r1 died, `running` ("" = nothing) still runs on it, and `start` is started: the start's result and the
+    {name: value} LHPC sent to the new daemon. The stack has a CADWAIT and a POWER of its own saved. `unnamed`: the argv of a
+    process that no instance claims, so its radio is not known. `second`: one more stack that runs on r1."""
+    svc, launches = _box(tmp_path, monkeypatch)
+    band = "868" if running in ("meshcore", "meshtastic", "reticulum") else "433"
+    row = tuple({**ROW, "FREQ": f"{band}.5"}.items())
+    radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", band, ce="ce0", dp=row),))
+    monkeypatch.setattr(ControllerService, "radio_bands", lambda self: [band])
+    if running in ("meshtastic", "reticulum"):
+        radios_fixture.reticulum_backend(tmp_path, ["r1"], "daemon", sid=running)
+    if unnamed:
+        svc.fake.cmdlines_data[555] = list(unnamed)
+    if daemon_params.is_client(running):
+        assert svc.save_daemon_params(running, {"CADWAIT": "900", "POWER": "9"}, rid="r1").ok
+    monkeypatch.setattr(instances, "instance_runs", lambda svc, c, i, band: i.rid == "r1" and svc.stack_of(c.id) in {running, second} - {""})
+
+    def comes_up(self, stack, comp, params=None, band="", **kw):
+        launches.append(comp.id)
+        svc.fake.unix_replies = _Daemon(_ready("r1"), svc.fake.sent)
+        return StartLaunch(True, "", "launched")
+    monkeypatch.setattr(Lifecycle, "start", comes_up)
+    res = svc.start(start, apply=True, inst=radio_start.daemon_inst("r1"))
+    assert launches[0] == DAEMON and (res.ok or start != "daemon"), res.details
+    return res, dict(v.decode().strip().removeprefix("SET ").split("=") for _p, v in svc.fake.sent if v.startswith(b"SET "))
+
+
+@pytest.mark.parametrize("running", ["meshcore", "meshcom", "kiss", "meshtastic"])
+def test_a_stack_that_sends_its_radio_values_itself_gets_its_other_settings_alone(tmp_path, monkeypatch, running):
+    """Its app connects within seconds; a radio value of LHPC after that would move the radio off the stack's frequency."""
+    res, sent = _started_under(tmp_path, monkeypatch, running)
+    assert sent["CADWAIT"] == "900" and sent["TXMODE"] == "MANAGED"
+    assert not set(sent) & set(daemon_params.RADIO_PARAMS), sent
+    assert any("[keep]" in line and f"in use by {running}" in line for line in res.details), res.details
+
+
+def test_reticulum_sends_all_its_settings_itself(tmp_path, monkeypatch):
+    res, sent = _started_under(tmp_path, monkeypatch, "reticulum")
+    assert sent == {}
+    assert any("[keep]" in line and "in use by reticulum" in line for line in res.details), res.details
+
+
+@pytest.mark.parametrize("running", ["chat", "voice"])
+def test_a_stack_that_does_not_gets_all_its_settings(tmp_path, monkeypatch, running):
+    _res, sent = _started_under(tmp_path, monkeypatch, running)
+    assert sent["CADWAIT"] == "900" and sent["POWER"] == "9"
+    assert set(daemon_params.RADIO_PARAMS) <= set(sent), sent
+
+
+@pytest.mark.parametrize("running, unnamed, all_rows", [("kiss", "loraham_voice", False), ("voice", "loraham-kiss-tnc", True)])
+def test_the_stack_named_with_the_radio_counts_not_one_that_may_be_on_another(tmp_path, monkeypatch, running, unnamed, all_rows):
+    res, sent = _started_under(tmp_path, monkeypatch, running, unnamed=[unnamed])
+    assert any("[keep]" in line and f"in use by {running}@r1" in line for line in res.details), res.details
+    assert sent["CADWAIT"] == "900" and (sent.get("POWER") == "9") == all_rows
+    assert bool(set(sent) & set(daemon_params.RADIO_PARAMS)) == all_rows, sent
+
+
+def test_a_stack_whose_radio_is_not_known_gets_no_radio_values(tmp_path, monkeypatch):
+    res, sent = _started_under(tmp_path, monkeypatch, "", unnamed=["loraham_voice"])
+    assert sent["CADWAIT"] == ROW["CADWAIT"] and not set(sent) & set(daemon_params.RADIO_PARAMS), sent
+    assert any("no radio values sent" in line and "voice" in line and "restart" in line for line in res.details), res.details
+
+
+def test_two_stacks_known_to_be_on_the_radio_get_no_radio_values(tmp_path, monkeypatch):
+    res, sent = _started_under(tmp_path, monkeypatch, "kiss", second="voice")
+    assert sent["CADWAIT"] == ROW["CADWAIT"] and not set(sent) & set(daemon_params.RADIO_PARAMS), sent
+    assert any("no radio values sent" in line and "kiss@r1" in line and "voice@r1" in line for line in res.details), res.details
+
+
+def test_a_start_of_the_running_stack_itself_leaves_its_radio_values_alone_too(tmp_path, monkeypatch):
+    _res, sent = _started_under(tmp_path, monkeypatch, "kiss", start="kiss")
+    assert sent["CADWAIT"] == "900" and not set(sent) & set(daemon_params.RADIO_PARAMS), sent
+
+
+def test_graywolf_has_no_settings_so_the_start_of_kiss_sends_those_of_kiss(tmp_path, monkeypatch):
+    _res, sent = _started_under(tmp_path, monkeypatch, "graywolf", start="kiss")
+    assert set(daemon_params.RADIO_PARAMS) <= set(sent), sent
+
+
+def test_without_a_running_stack_the_daemon_gets_its_radios_own_values(tmp_path, monkeypatch):
+    res, sent = _started_under(tmp_path, monkeypatch, "")
+    assert {n: sent[n] for n in ROW} == ROW
+    assert not any("[keep]" in line for line in res.details), res.details

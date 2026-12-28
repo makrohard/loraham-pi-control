@@ -140,6 +140,10 @@ What a stack's own program or node sets is greyed in the panel and never saved: 
 `CRC`, `LDRO`, `PREAMBLE` and `SYNC`. Every other row is the operator's and counts from the stack's start: LHPC sends it
 to the daemon, and writes the radio values the stack takes into its config file or start command. KISS sends its radio rows again at every reconnect and frequency switch,
 Chat its `FREQ` at every message, so on their own panel these take effect at the next start.
+A daemon started again while a stack still runs on its radio gets that stack's `TXMODE` and listen-before-talk rows; the
+radio rows come from the stack itself when it connects (Reticulum: all rows). Chat's and Voice's come from LHPC, and
+neither connects again until it is restarted. When LHPC cannot tell on which radio of the band a stack runs, it sends no
+radio rows and says so.
 `FREQ` of KISS and Chat is both directions; a different TX frequency is set on the Config page. MeshCore's preset, also
 there, gives the panel's starting values; a value saved on the panel wins over it.
 Reticulum's rows are all operator-owned and Save-only: its interface sends the values it started with at every
