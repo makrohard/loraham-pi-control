@@ -28,6 +28,7 @@ import logging
 import math
 import os
 import re
+import socket
 import stat
 import struct
 from collections import deque
@@ -141,6 +142,12 @@ def resolve_socket_path(configured: str) -> str:
     return configured
 
 
+def _peer_pid(writer: asyncio.StreamWriter) -> int:
+    """The process at the other end of a Unix socket."""
+    peer = writer.get_extra_info("socket").getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+    return struct.unpack("3i", peer)[0]
+
+
 def managed_tx_worst_case_s(cadwait_ms: int, cadpoll_ms: int, cad_symbols: int,
                             sf: int, bw_hz: float) -> float:
     """Longest time (s) the daemon's MANAGED mode holds a frame on a busy channel.
@@ -215,8 +222,10 @@ class LoRaHAMRadio(_LoRaRadioBase):
         self._noise_poll_interval = noise_poll_interval
 
         self._validate_config()
-        # Built once: every (re)connect sends the configured values, not those followed since.
+        # The radio values a daemon gets that has not taken them yet: the configured ones, later those set live since.
         self._config_command = self._format_config_command()
+        # The pid of the daemon that took them; None: the one connected now did not, and runs on those of its own start.
+        self._daemon_pid: int | None = None
 
         # The RF log is opened before the daemon link: a path that cannot be
         # opened fails startup, like every other LoRaHAM writer. Empty = off.
@@ -541,32 +550,36 @@ class LoRaHAMRadio(_LoRaRadioBase):
         """Take over the radio values of a `RADIO …` reply: a change made on LHPC's Daemon radio page reaches
         openHop's airtime numbers and the values its nodes show.
 
-        They describe the chip only with RADIO=READY in the same reply. A reply in FSK, with a field missing or
-        with one that does not parse changes nothing.
+        They describe the chip only with RADIO=READY in the same reply. A reply with a field missing or with one that
+        does not parse changes nothing. In FSK FREQ and POWER alone are taken over.
         """
         if not line.startswith("RADIO "):
             return
         fields = self._parse_key_value_fields(line)
-        if fields.get("RADIO") != "READY" or fields.get("MODE") != "LORA":
+        if fields.get("RADIO") != "READY":
+            return
+        if self._daemon_pid is None:          # it has not taken the values yet (radio not ready, or busy): again,
+            self._request_reconnect()         # and the ones it started with are not taken over
             return
         try:
-            live = {
-                "frequency": round(float(fields["FREQ"]) * 1_000_000),
-                "bandwidth": round(float(fields["BW"]) * 1000),
-                "spreading_factor": int(fields["SF"]),
-                "coding_rate": int(fields["CR"]),
-                "preamble_length": int(fields["PREAMBLE"]),
-                "syncword": int(fields["SYNC"], 16),
-                "crc": _LIVE_FLAG[fields["CRC"]],
-                "ldro": None if fields["LDRO"] == "AUTO" else _LIVE_FLAG[fields["LDRO"]],
-                "txpower": int(fields["POWER"]),
-            }
+            live = {"frequency": round(float(fields["FREQ"]) * 1_000_000), "txpower": int(fields["POWER"])}
+            if fields["MODE"] != "FSK":           # there the others have no value, PREAMBLE and SYNC one for FSK
+                live |= {
+                    "bandwidth": round(float(fields["BW"]) * 1000),
+                    "spreading_factor": int(fields["SF"]),
+                    "coding_rate": int(fields["CR"]),
+                    "preamble_length": int(fields["PREAMBLE"]),
+                    "syncword": int(fields["SYNC"], 16),
+                    "crc": _LIVE_FLAG[fields["CRC"]],
+                    "ldro": None if fields["LDRO"] == "AUTO" else _LIVE_FLAG[fields["LDRO"]],
+                }
         except (KeyError, ValueError):
             return
         if all(getattr(self, name) == value for name, value in live.items()):
             return
         for name, value in live.items():
             setattr(self, name, value)
+        self._config_command = self._format_config_command()
         logger.info("The daemon's radio values changed: %s", line)
         if self.on_radio_change is not None:
             try:
@@ -662,15 +675,17 @@ class LoRaHAMRadio(_LoRaRadioBase):
             self.config_socket, "config"
         )
 
-        if self.apply_config:
-            await self._send_config()
+        # The daemon that took the radio values has them still, also after a USB replug, or newer ones set live.
+        pid = _peer_pid(self._config_writer)
+        if pid != self._daemon_pid:
+            self._daemon_pid = pid if not self.apply_config or await self._send_config() else None
         if self.enable_tx:
             # Delegate LBT to the daemon and ask for a per-TX result frame.
             await self._write_config_command("SET TXMODE=MANAGED\n")
             await self._write_config_command("SET TXRESULT=1\n")
 
         tx_ready = await self._handshake_status()
-        self._set_link_state(True, tx_ready if self.enable_tx else False)
+        self._set_link_state(True, tx_ready and self._daemon_pid is not None)
         logger.info("LoRaHAM daemon sockets connected (tx_ready=%s)", self._tx_ready)
 
     @staticmethod
@@ -691,9 +706,27 @@ class LoRaHAMRadio(_LoRaRadioBase):
             f"POWER={self.txpower}\n"
         )
 
-    async def _send_config(self) -> None:
+    async def _send_config(self) -> bool:
+        """Send the radio values; whether the daemon took them."""
         logger.info("Applying LoRaHAM radio config: %s", self._config_command.strip())
         await self._write_config_command(self._config_command)
+        try:
+            answer = await asyncio.wait_for(self._config_answer(), timeout=self.connect_timeout)
+        except (TimeoutError, asyncio.TimeoutError):
+            answer = "no answer"
+        if answer != "OK":
+            logger.warning("The daemon did not take the radio values (%s); TX inhibited", answer)
+        return answer == "OK"
+
+    async def _config_answer(self) -> str:
+        """The daemon's `OK` or `ERR <why>` to the command just sent."""
+        while True:
+            line = await self._config_reader.readline()
+            if not line:
+                raise ConnectionError("LoRaHAM config socket closed before the answer to the radio values")
+            answer = line.decode(errors="replace").strip()
+            if answer == "OK" or answer.startswith("ERR"):
+                return answer
 
     async def _write_config_command(self, command: str) -> None:
         writer = self._config_writer
@@ -721,33 +754,21 @@ class LoRaHAMRadio(_LoRaRadioBase):
     async def _handshake_status(self) -> bool:
         """One-shot connect handshake: `GET STATUS`, cache CADWAIT/CADPOLL/CADSYM, verify TX gates.
 
-        Returns whether TX is ready. RX-only clients never gate on this.
+        Returns whether TX is ready. A daemon that sends no status is connected to again, also without TX: whether it
+        reports its radio is not known, and a value set live there would never be read.
         """
-        try:
-            await self._write_config_command("GET STATUS\n")
-        except Exception as exc:
-            logger.warning("Unable to request LoRaHAM status: %s", exc)
-            return False
-
+        await self._write_config_command("GET STATUS\n")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.connect_timeout
         buffer = bytearray()
 
         while True:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                logger.warning(
-                    "No CADWAIT in daemon status; TX %s",
-                    "inhibited" if self.enable_tx else "n/a",
-                )
-                return False
             try:
                 data = await asyncio.wait_for(
-                    self._config_reader.read(256), timeout=remaining
+                    self._config_reader.read(256), timeout=deadline - loop.time()
                 )
-            except (TimeoutError, asyncio.TimeoutError):
-                logger.warning("No daemon status reply; TX inhibited")
-                return False
+            except (TimeoutError, asyncio.TimeoutError) as exc:
+                raise ConnectionError("No daemon status reply") from exc
             if not data:
                 raise ConnectionError("LoRaHAM config socket closed during status handshake")
 

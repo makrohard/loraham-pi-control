@@ -74,13 +74,14 @@ async def test_rx_only_mode_skips_tx_setup(daemon):
     await r.aclose()
 
 
-async def test_tx_inhibited_without_status_reply(tmp_path):
+@pytest.mark.parametrize("enable_tx", [True, False])
+async def test_a_daemon_without_status_reply_is_connected_to_again(tmp_path, enable_tx):
     d = FakeLoRaHAMDaemon(tmp_path, tx=True, respond_to_status=False)
     await d.start()
-    r = make_radio(d, connect_timeout=0.3)
+    r = make_radio(d, connect_timeout=0.3, enable_tx=enable_tx)
     r.begin()
-    assert await wait_for(lambda: r.connected)
-    assert not r.tx_ready
+    assert await wait_for(lambda: d.config_commands.count("GET STATUS") > 1)
+    assert not r.connected and not r.tx_ready
     assert await r.send(b"data") is None
     assert d.tx_packets == []
     await r.aclose()

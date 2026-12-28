@@ -175,10 +175,13 @@ Set them in the **Daemon radio parameters** panel of each stack's Settings (*Sav
 *Apply* pushes live, *Reset* restores defaults) or with the CLI (`<stack>` may be `daemon`). The daemon's own
 panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *Apply live* sends what you changed, the
 *Apply* beside a value that one (`TXRESULT`, `GETRSSI` and `CADPOLL` have this button alone); both send at once and save nothing.
-While they run, MeshCore, MeshCom, Reticulum and Meshtastic put their own radio values back, `POWER` too, when they connect to
-the radio again, the last two after every USB replug. To keep a `POWER`, save it in the stack's own Settings and restart the
-stack (Reticulum: at most 14 dBm; MeshCom: stop it before you save). Meshtastic's `POWER` is the TX power set in the node
-(0: the highest allowed), at most the saved `POWER` and the region's limit.
+While they run, MeshCom, Reticulum and Meshtastic put their own radio values back, `POWER` too, when they connect to the
+radio again, the last two after every USB replug. MeshCore puts `TXMODE` and `TXRESULT` back; the radio values set here
+stay until it is started again. A daemon that had to start anew gets the last ones MeshCore read while the radio was
+READY: it reads every 5 s, from daemon 1.5.0 on, in FSK `POWER` and `FREQ` alone. To keep a `POWER`, save it in the
+stack's own Settings and restart the stack (Reticulum: at most 14 dBm; MeshCom: stop it before you save). Meshtastic's
+`POWER` is the TX power set in the node (0: the highest allowed), at most the saved `POWER` and the region's limit. Below
+the radio's minimum it does not transmit and sends no `POWER`.
 *Save (global)* stores what you changed or applied there as that radio's
 `dp_<PARAM>` in its row of `config/radios.toml` ([the list file](#the-list-file)), as
 `lhpc config daemon@r3 --daemon-param …` does for r3. The button beside it names the stack that runs there (*Save KISS*) and

@@ -74,8 +74,10 @@
   own, which could move the stack off its frequency
 - With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`, the same `MODE` again on all
   values it reports, or is not sent; before, it put the radio on the daemon's start values, `POWER` 10
-- Daemon radio parameters: while MeshCore, MeshCom, Reticulum or Meshtastic runs, the page says that the stack puts its own
-  `POWER` back when it connects to the radio again (the last two after a USB replug), and how to keep yours
+- Daemon radio parameters: while MeshCom, Reticulum or Meshtastic runs, the page says that the stack puts its own `POWER`
+  back when it connects to the radio again (the last two after a USB replug), and how to keep yours
+- MeshCore no longer puts the radio values of its start back when it connects to the radio again: those set live, `POWER`
+  too, stay. A daemon started anew gets the last ones it read while the radio was READY
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
@@ -107,6 +109,12 @@ From 0.17.4 or older: also do the steps under 0.17.5 below.
 
 Meshtastic's web page: once LHPC itself is updated, run `lhpc update meshtastic-web --yes` once. It fetches the missing
 files; until then messages are still lost at a reload.
+
+For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
+
+```bash
+lhpc build meshcore --yes
+```
 
 So that **Scan for networks** finds networks that are new, and when the Network panel says "Not authorized" (a Desktop or
 PC image made before this release): run this once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its

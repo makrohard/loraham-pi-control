@@ -95,6 +95,9 @@ class FakeLoRaHAMDaemon:
         # The radio values in effect, as GET RADIO reports them (daemon 1.5.0, whose STATUS has RADIOERR=); a SET
         # changes them. None = an older daemon.
         self.live = None
+        # Every SET is answered with OK, one with radio values while the radio is not READY with ERR RADIO_NOT_READY. This
+        # answers the next one with radio values instead, which then changes nothing ("" = not at all).
+        self.refusal = None
 
         self.data_server = None
         self.config_server = None
@@ -277,8 +280,16 @@ class FakeLoRaHAMDaemon:
                         await self._send_config_line(self._channel_line())
                     elif command == "GET RADIO" and self.live is not None:
                         await self._send_config_line(self._radio_line())
-                    elif command.startswith("SET MODE=") and self.live is not None:
-                        self.live = dict(t.split("=") for t in command.split()[2:])
+                    elif command.startswith("SET MODE="):
+                        answer, self.refusal = self.refusal, None
+                        if answer is None:
+                            answer = "OK" if self.radio == "READY" else "ERR RADIO_NOT_READY"
+                        if answer == "OK" and self.live is not None:
+                            self.live = dict(t.split("=") for t in command.split()[2:])
+                        if answer:                         # after a line of the RSSI stream, as with GETRSSI=1
+                            await self._send_config_line(f"RSSI=-87.50\n{answer}\n")
+                    elif command.startswith("SET "):
+                        await self._send_config_line("OK\n")
         finally:
             if self.config_writer is writer:
                 self.config_writer = None

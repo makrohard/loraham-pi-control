@@ -35,22 +35,23 @@ TX_KEY = {"kiss": "tx_freq", "chat": "file_tx_freq"}
 # The rows an app puts back to its start values (KISS: every frequency switch or reconnect; Chat: every message): on the
 # app's own page they take effect at its next start (Apply live leaves them out), on the daemon's page POWER alone.
 AT_START = {"kiss": RADIO_PARAMS, "chat": ("FREQ",)}
-# {stack: (the rows it puts back while it runs, when)}. At every connect to the daemon MeshCore's radio driver and
-# Reticulum's interface send the values they started with, MeshCom's and Meshtastic's bridges the node's present settings;
-# Reticulum and Meshtastic also whenever the radio is READY again.
+# {stack: (the rows it puts back while it runs, when)}. At every connect to the daemon Reticulum's interface sends the
+# values it started with, MeshCom's and Meshtastic's bridges the node's present settings; Reticulum and Meshtastic also
+# whenever the radio is READY again. MeshCore's radio driver sends its radio values only to a daemon that has not taken
+# them yet, TXMODE and TXRESULT at every connect.
 _CONNECTS, _REPLUG = "when it connects to the radio again", ", for example after a USB replug"
 PUT_BACK = {"kiss": (RADIO_PARAMS, "at a frequency switch or reconnect"),
             "chat": (("FREQ", *APP_SETS["chat"]), "at its next message"),
             "meshcom": ((*RADIO_PARAMS, "TXMODE", "TXQUEUE"), _CONNECTS),
-            "meshcore": ((*RADIO_PARAMS, "TXMODE"), _CONNECTS), "reticulum": (ALL_PARAMS, _CONNECTS + _REPLUG),
+            "meshcore": (("TXMODE", "TXRESULT"), _CONNECTS), "reticulum": (ALL_PARAMS, _CONNECTS + _REPLUG),
             "meshtastic": (RADIO_PARAMS, _CONNECTS + _REPLUG)}
 # How a POWER set live is kept there; for Meshtastic, which one counts.
 KEEP_POWER = {"meshcom": "To keep a POWER, stop MeshCom, save it in MeshCom's Settings, then start MeshCom.",
-              "meshcore": "To keep a POWER, apply it here, press Save MeshCore, then restart MeshCore.",
               "reticulum": "To keep a POWER, at most 14 dBm, apply it here, press Save Reticulum, "
                            "then restart Reticulum.",
               "meshtastic": "Meshtastic's POWER is the TX power set in the node (0: the highest allowed), at most the "
-                            "saved POWER and the region's limit."}
+                            "saved POWER and the region's limit; below the radio's minimum it does not transmit "
+                            "and sends no POWER."}
 # Reticulum on the daemon: its interface is the one runtime applier — it sends the
 # panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row is
 # operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.

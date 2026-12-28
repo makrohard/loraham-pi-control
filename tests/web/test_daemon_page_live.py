@@ -54,11 +54,10 @@ def test_a_live_value_is_shown_in_the_forms_spelling(box, live, name, shown):
 
 
 @pytest.mark.parametrize("stack, says", [
-    ("meshcore", ("MeshCore puts its own POWER back", "connects to the radio again", "Save MeshCore")),
     ("reticulum", ("Reticulum puts its own POWER back", "USB replug", "Save Reticulum")),
     ("meshtastic", ("Meshtastic puts its own POWER back", "USB replug", "region's limit")),
     ("meshcom", ("MeshCom puts its own POWER back", "connects to the radio again", "stop MeshCom")),
-    ("kiss", ("KISS puts its own POWER back", "reconnect")), ("voice", ()), ("", ())])
+    ("kiss", ("KISS puts its own POWER back", "reconnect")), ("meshcore", ()), ("voice", ()), ("", ())])
 def test_the_page_says_when_the_stack_that_runs_puts_its_own_power_back(box, stack, says):
     if stack == "meshtastic":                                            # on the daemon only with that backend
         radios_fixture.reticulum_backend(box.root, ["r5"], "daemon", sid=stack)
