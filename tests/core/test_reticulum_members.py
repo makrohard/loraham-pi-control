@@ -1547,14 +1547,16 @@ def test_a_stop_that_releases_a_daemon_takes_no_other_radios_key_late(box, monke
     assert taken == [("reticulum", f"claim.loraham.radio.{k}") for k in held], taken
 
 
-def test_a_radio_connected_while_the_nodes_stop_reads_its_members_is_disconnected_with_the_rest(box, monkeypatch):
-    # Guard: the stop makes its list of locks, then a Connect of r4 runs to its end, then the stop takes its locks. With them held
-    # a save of r4's settings takes r4's key and waits for the node lock, the stop for r4's key to release its daemon: the save
-    # gives up, the stop goes on.
+@pytest.mark.parametrize("gives_up", ["save", "stop"])
+def test_a_radio_connected_while_the_nodes_stop_reads_its_members_is_disconnected_with_the_rest(box, monkeypatch, gives_up):
+    # Guard: the stop makes its list of locks, then a Connect of r4 runs to its end, then the stop takes its locks. With them
+    # held a save of r4's settings takes r4's key and waits for the node lock. The stop ends the node and r4's membership,
+    # then waits for r4's key to release its daemon. The save gives up: the stop goes on. The stop gives up: it says so, and
+    # r4's daemon stays up.
     _owner_up(box)
     monkeypatch.setattr(ControllerService, "daemon_view", lambda self, b, rid="": types.SimpleNamespace(reachable=True))
     saver, r4 = copy.copy(box.svc), instances.copy_of(box.svc, "reticulum", "r4")[0]
-    saver._SELF_LOCK_WAIT_S = 0.2                                       # the save began to wait first, so its time ends first
+    (saver if gives_up == "save" else box.svc)._SELF_LOCK_WAIT_S = 0.2  # the other one waits its 5 s
     keys, members, acquire = ControllerService._lifecycle_lock_keys, _rm.owner_members, ControllerService._acquire_key
     joined, saved, waits, asked = [], [], threading.Event(), threading.Event()
 
@@ -1585,6 +1587,8 @@ def test_a_radio_connected_while_the_nodes_stop_reads_its_members_is_disconnecte
     with ThreadPoolExecutor(1) as other:
         res = _stop(box, "r2")
     assert [k for k in joined[0] if ".radio." in k] == ["claim.loraham.radio.868", "claim.loraham.radio.r2"], joined   # not r4's
-    assert "saved, not reloaded" in saved[0].result()[0], saved[0].result()
-    assert res.ok and "  [stopped daemon] daemon@r4 868: no other stack needs it" in res.details, res.details
+    stopped = gives_up == "save"
+    assert ("saved, not reloaded" in saved[0].result()[0]) == stopped, saved[0].result()
+    told = f"[{'stopped' if stopped else 'unverified'} daemon] daemon@r4 868:"
+    assert res.ok == stopped and [d for d in res.details if told in d], (res.summary, res.details)
     assert (_member(box, "r4"), _intent(box, "r4")) == ([], "")
