@@ -5,7 +5,7 @@ confirmed-vs-sent distinction (never claim "applied" for an unconfirmable radio 
 import pytest
 
 from lhpc.core import daemon_control as dc
-from lhpc.core import known_bands
+from lhpc.core import daemon_params, known_bands
 from lhpc.core.services import ControllerService
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -118,6 +118,12 @@ def test_only_power_is_family_dependent():
     # that omits the family silently changes behaviour for a key nobody meant to make chip-specific.
     for key in ("CADRSSI", "CADWAIT", "CADIDLE", "CADPOLL", "SF", "CR", "PREAMBLE"):
         assert dc.int_range(key, "sx127x") == dc.int_range(key, "sx1262") == dc.int_range(key)
+
+
+def test_preamble_has_the_daemons_whole_range_in_the_check_and_on_its_page():
+    assert [dc.validate_set("PREAMBLE", v) is None for v in ("5", "6", "65535", "65536")] == [False, True, True, False]
+    row = next(r for r in daemon_params.stack_view("daemon", "868") if r["name"] == "PREAMBLE")
+    assert row["num"] == {"min": "6", "max": "65535"}
 
 
 def test_power_range_matches_the_daemons_own_policy():

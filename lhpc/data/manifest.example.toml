@@ -3704,17 +3704,7 @@ max = 17
 label = "TX power dBm — 868 SRD allows 25 mW (14 dBm)"
 # The daemon backend's other radio values: from the radio's Daemon radio parameters panel (`from_panel`
 # also on the five above: on the daemon backend their value is the panel's, the Config page drops them). Left out
-# on spi and when blank: `preamble` only when saved there (else the driver derives the RNode preamble for the SF/BW).
-[[stack.component.config_file.param]]
-name = "preamble"
-key = "preamble"
-from_panel = "PREAMBLE"
-section = "interfaces/LoRa"
-kind = "str"
-default = ""
-hidden = true
-omit_if_empty = true
-label = "PREAMBLE (from the daemon panel)"
+# on spi and when blank. No `preamble`: the driver derives it (from SF and BW with RNode framing, else 8).
 [[stack.component.config_file.param]]
 name = "syncword"
 key = "syncword"
@@ -3816,8 +3806,7 @@ hidden = true
 omit_if_empty = true
 label = "CADTXAFTERTIMEOUT (from the daemon panel)"
 # RNode air framing (driver `rnode_framing`): the RNode firmware's one header byte per frame,
-# packets split at 254 bytes, and the RNode preamble for the SF/BW — the driver derives that
-# preamble itself unless the daemon panel saved one (`preamble` above).
+# packets split at 254 bytes, and the RNode preamble for the SF/BW, which the driver derives itself.
 [[stack.component.config_file.param]]
 name = "rnode_framing"
 key = "rnode_framing"

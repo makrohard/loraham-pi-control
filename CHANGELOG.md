@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Breaking release!
+
+- Reticulum's `PREAMBLE` follows SF and BW, so it hears RNodes again after a change of them; before, *Save Reticulum* kept
+  the old one
 - Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
   point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
@@ -103,6 +107,10 @@
   stored stack passwords have the same eye, and their copy button is always called "copy"
 - The hint in the password field before joining a Wi-Fi is no longer cut off
 
+What breaks
+
+- Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it.
+
 How to fix
 
 Upgrading from 0.17.6 or older:
@@ -111,6 +119,13 @@ From 0.17.4 or older: also do the steps under 0.17.5 below.
 
 Meshtastic's web page: once LHPC itself is updated, run `lhpc update meshtastic-web --yes` once. It fetches the missing
 files; until then messages are still lost at a reload.
+
+If you use Reticulum: once LHPC itself is updated, restart it once on the radio you started it on, or restart the box. Its
+joined radios connect again by themselves. Until then it keeps the old `PREAMBLE`:
+
+```bash
+lhpc stack restart reticulum@<radio> --yes
+```
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
 

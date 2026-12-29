@@ -307,6 +307,8 @@ try:
     _r = svc.daemon_set("r1", "MODE", "FSK", apply=True)
     assert _r.ok and "PREAMBLE=32" in _r.details[0], ("MODE=FSK again keeps PREAMBLE", _r.details)
     svc._radio_sets.clear()
+    _pre = next(r for r in svc.daemon_params_view("reticulum", rid="r2")["rows"] if r["name"] == "PREAMBLE")
+    assert (_pre["value"], _pre["app_owned"]) == ("18", True), ("Reticulum's own PREAMBLE", _pre)
     R["get_radio"] = "1.5.0 STATUS RADIOERR, GET RADIO 11 fields, SETs confirmed by RADIO, 868 down answers none"
     _badge = lambda: _re.search(r'id="rd-badge-r1"[^>]*>([^<]*)<', c.get("/").get_data(as_text=True)).group(1)  # noqa: E731
     assert _badge() == "daemon READY", _badge()                                # the Home card

@@ -230,10 +230,8 @@ def reset(svc, target: str, rid: str, shown: dict) -> ActionResult:
                             "to the radio.", data=res.data)
     label, rows = daemon_params.LABELS[target], radio_start.params_view(svc, target, rid)["rows"]
     lines = [f"POWER: {r['value']} dBm, the value saved for {rid}." for r in rows if r["name"] == "POWER" and r["value"] != r["default"]]
-    for left, why in (([r["name"] for r in rows if r["app_owned"]], f"{daemon_params.setter(target)} sets"),
-                      ([r["name"] for r in rows if not (r["app_owned"] or r["value"])], f"{label} has no default for")):
-        if left:
-            lines.append(f"{', '.join(left)}: not changed here, {why} {'them' if left[1:] else 'it'}.")
+    if left := [r["name"] for r in rows if r["app_owned"]]:
+        lines.append(f"{', '.join(left)}: not changed here, {daemon_params.setter(target)} sets {'them' if left[1:] else 'it'}.")
     return ActionResult(True, f"{label}'s saved values for {rid} are its defaults again. The fields show what {label} starts with; "
                         "nothing was sent to the radio.", details=lines, data=res.data)
 

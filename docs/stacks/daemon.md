@@ -135,22 +135,23 @@ switch on but the running daemon lacking the permission, the stack start is refu
 The start reads `POWER` back: its line says `confirmed by the daemon`, or `sent` when the daemon accepted the SET but its
 read-back could not confirm it (an older daemon, no complete read-back, or the radio not READY).
 
-What a stack's own program or node sets is greyed in the panel and never saved: MeshCom's and Meshtastic's radio rows but
-`POWER`, MeshCom's `TXMODE` and `TXQUEUE`, MeshCore's `MODE` and `TXMODE`, KISS's `MODE`, and Chat's `SF`, `BW`, `CR`,
-`CRC`, `LDRO`, `PREAMBLE` and `SYNC`. Every other row is the operator's and counts from the stack's start: LHPC sends it
-to the daemon, and writes the radio values the stack takes into its config file or start command. KISS sends its radio rows again at every reconnect and frequency switch,
-Chat its `FREQ` at every message, so on their own panel these take effect at the next start.
+What a stack's own program or node sets is greyed in the panel and never saved: MeshCom's and Meshtastic's radio rows
+but `POWER`, MeshCom's `TXMODE` and `TXQUEUE`, MeshCore's `MODE` and `TXMODE`, KISS's `MODE`, Reticulum's `PREAMBLE`,
+and Chat's `SF`, `BW`, `CR`, `CRC`, `LDRO`, `PREAMBLE` and `SYNC`. Every other row is the operator's and counts from the
+stack's start: LHPC sends it to the daemon, and writes the radio values the stack takes into its config file or start
+command. KISS sends its radio rows again at every reconnect and frequency switch, Chat its `FREQ` at every message, so
+on their own panel these take effect at the next start.
 A daemon started again while a stack still runs on its radio gets that stack's `TXMODE` and listen-before-talk rows; the
 radio rows come from the stack itself when it connects (Reticulum: all rows). Chat's and Voice's come from LHPC, and
 neither connects again until it is restarted. When LHPC cannot tell on which radio of the band a stack runs, it sends no
 radio rows and says so.
 `FREQ` of KISS and Chat is both directions; a different TX frequency is set on the Config page. MeshCore's preset, also
 there, gives the panel's starting values; a value saved on the panel wins over it.
-Reticulum's rows are all operator-owned and Save-only: its interface sends the values it started with at every
-(re)connect (no LHPC `SET`, no *Apply*); its panel inherits the radio row's `POWER` alone, at most the band
-value (14 dBm on 868), and none of the row's other values. While the node runs, *Save*
-checks the section first; a joined radio reloads it, the node's own radio is marked restart required. Its `PREAMBLE`
-takes 6–512 symbols (its interface's range); Save refuses a larger one.
+Reticulum's rows but `PREAMBLE` are operator-owned and Save-only: its interface sends the values it started
+with at every (re)connect (no LHPC `SET`, no *Apply*); its panel inherits the radio row's `POWER` alone, at most the
+band value (14 dBm on 868), and none of the row's other values. While the node runs, *Save* checks the section first; a
+joined radio reloads it, the node's own radio is marked restart required. Its interface calculates `PREAMBLE` from `SF`
+and `BW` ([RNode framing](reticulum.md), else 8).
 Meshtastic's radio rows (`backend = daemon`) are its bridge's: it sets them from Meshtastic's region and preset (and
 again after a daemon reconnect), so LHPC sends only `TXMODE` and the LBT rows, once at the start (no *Apply*); its
 `POWER` is the bridge's TX power ceiling, from the bridge's next start: 1–17 dBm (2–17 on an SX127x). Save refuses
@@ -192,7 +193,7 @@ report only when you changed or applied it, `FREQ` not while the stack has two d
 it left out. *Daemon defaults* clears the radio's saved values and fills in the daemon's defaults. *Stack defaults* does what
 *Reset to defaults* on the running stack's own panel does, without a reload of a joined Reticulum radio, and fills in what that
 stack starts with; the result names the radio's saved `POWER` when it differs from the stack's default, and the values it
-does not fill in: those the stack sets itself and those it has no default for. Both send nothing. Without live values (no
+does not fill in, as the stack sets them itself. Both send nothing. Without live values (no
 daemon, one before 1.5.0, a radio that is not ready) the panel shows the saved ones; *Apply live* is then grey, and both
 *Save* buttons too while a stack runs there; the *Apply* beside a value works while the daemon answers. A client stack's panel
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`config/stacks/chat@r3.toml`), which chat@r3's start uses. *Save* changes

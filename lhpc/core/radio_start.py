@@ -21,6 +21,7 @@ from . import (
     radio_models,
     radios,
     restart_required,
+    reticulum_interfaces,
     reticulum_members,
     rflog,
     runtime_fs,
@@ -971,8 +972,7 @@ def _panel_rows(svc, sid: str, rid: str, band: str, dp=None) -> list:
 def panel_section(svc, sid: str, rid: str, dp=None, raw: bool = False) -> tuple:
     """({section key: value}, "") of instance `<sid>@<rid>` for its config file, from its panel's rows (`_panel_rows`),
     or ({}, why) when it has no panel there. `dp`: a set not saved yet instead of its own. `raw`: FREQ and BW as shown.
-    A Reticulum POWER below the interface's floor is refused and not raised, which would send above the radio's POWER. A
-    Reticulum PREAMBLE outside the interface's range is refused too."""
+    A Reticulum POWER below the interface's floor is refused and not raised, which would send above the radio's POWER."""
     _sid, _is_daemon, band, why = dp_target(svc, sid, rid)
     if why:
         return {}, why
@@ -980,10 +980,6 @@ def panel_section(svc, sid: str, rid: str, dp=None, raw: bool = False) -> tuple:
     if sid in daemon_params.SAVE_ONLY and section.get("txpower") and int(section["txpower"]) < floor:
         return {}, (f"{rid}'s POWER {section['txpower']} dBm is below Reticulum's minimum {floor} dBm — set POWER "
                     f"{floor} or more on the radio or on Reticulum's panel")
-    lo, hi = daemon_params.RETICULUM_PREAMBLE
-    if sid in daemon_params.SAVE_ONLY and section.get("preamble") and not int(lo) <= int(section["preamble"]) <= int(hi):
-        return {}, (f"Reticulum's PREAMBLE {section['preamble']} symbols on {rid} is outside {lo}–{hi} — set PREAMBLE "
-                    f"{lo}–{hi} on Reticulum's panel")
     return section, ""
 
 
@@ -1006,6 +1002,19 @@ def _save_only_gate(svc, sid: str, rid: str, edits: dict) -> tuple[str, list, bo
     return why, changed, owner
 
 
+def _shown_rows(svc, sid: str, rid: str, band: str) -> list:
+    """`_panel_rows` as the panel shows them: Reticulum's PREAMBLE with the value its next start uses. That value is for
+    display alone: the interface calculates its own, so its section gets none."""
+    rows = _panel_rows(svc, sid, rid, band)
+    if sid in daemon_params.SAVE_ONLY:
+        now = {r["name"]: r["value"] for r in rows}
+        framing = reticulum_interfaces.enabled(svc._resolved_param_value(
+            sid, "file", reticulum_interfaces.NODE_ID, reticulum_interfaces.RNODE_FRAMING, inst=commands.Instance(rid)))
+        own = daemon_params.reticulum_preamble(now["SF"], now["BW"], framing)
+        next(r for r in rows if r["name"] == "PREAMBLE").update(value=own, default=own, desc=daemon_params.RETICULUM_PREAMBLE_DESC)
+    return rows
+
+
 def params_view(svc, target: str, rid: str) -> dict:
     """The daemon settings panel of `target` on radio `rid`: the radio's row, or a client stack's `panel_dp`, over the
     defaults. {} when `dp_target` refuses."""
@@ -1019,7 +1028,7 @@ def params_view(svc, target: str, rid: str) -> dict:
             "app_applied": app_applied, "can_apply": not (save_only or app_applied)
             and (is_daemon or _apply_open(radio_clients(svc, rid, sid))), "radios": choose,
             "high_power": svc.high_power_state(band, daemon_control.read_view(svc._system, rid), rid),
-            "rows": _panel_rows(svc, sid, rid, band),
+            "rows": _shown_rows(svc, sid, rid, band),
             "setter": daemon_params.setter(sid) if sid in daemon_params.APP_SETS else ""}
 
 
@@ -1113,6 +1122,7 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
         if tx and "FREQ" in edits:
             new[tx] = edits["FREQ"]
         new |= {_own_row(svc, sid, k)[1]: "" for k in list(new) if k in own.values() or k == tx}
+        new |= {f"dp_{n}": "" for n in daemon_params.APP_SETS.get(sid, ())}      # stored before the row was the stack's own
         cfgmod.update_stack_config(svc._paths, sid, new, inst=commands.Instance(rid))
     except (OSError, cfgmod.ConfigError, PathContainmentError) as exc:
         return ActionResult(False, f"could not save the daemon settings of {sid}@{rid}: {exc}")

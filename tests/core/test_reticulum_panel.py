@@ -2,7 +2,7 @@
 "Daemon radio parameters" panel holds all its radio values, starting from Reticulum's profile; the panel and the
 rendered `[[LoRa <rid>]]` section are one function (the instance's own set over the radio row's POWER, at most the
 band cap, over the profile; no other row of the radio's);
-every row is operator-owned and Save-only (the interface sends the section at every (re)connect, LHPC sends nothing).
+every row but PREAMBLE is operator-owned and Save-only (the interface sends the section at every (re)connect, LHPC sends nothing).
 The Config page keeps frequency/SF/BW/CR/power for `backend = spi` only. Box H: r1 loraham 433, r2 loraham 868 (SPI),
 r3 CH341-RFM98 433 and r4 PineDio 868 (USB)."""
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import re
 
+import pytest
 import radios_fixture
 
 from lhpc.adapters.cli import main as cli
@@ -38,9 +39,9 @@ def _rows(svc, rid, stack="reticulum"):
     return {r["name"]: r for r in view["rows"]}
 
 
-def _section(tmp_path, svc, rid):
-    """{key: value} of `[[LoRa <rid>]]` as the node's file renders it."""
-    inst = instances.copy_of(svc, "reticulum", rid)[0]
+def _section(tmp_path, svc, rid, owner=""):
+    """{key: value} of `[[LoRa <rid>]]` as the node's file renders it (`owner`: of the node `rid` is joined to)."""
+    inst = instances.copy_of(svc, "reticulum", owner or rid)[0]
     svc.write_config_files("rns", inst.band, inst=inst)
     lines = [ln.strip() for ln in (tmp_path / "state" / "reticulum" / "config").read_text().splitlines()]
     out = {}
@@ -65,14 +66,14 @@ def test_the_panel_shows_on_a_daemon_radio_and_not_on_spi(tmp_path):
     assert "backend spi" in svc.save_daemon_params("reticulum", {"CADIDLE": "60"}, rid="r2").summary
 
 
-def test_the_panel_starts_from_reticulums_profile_every_row_editable_and_at_reconnect(tmp_path):
+def test_the_panel_starts_from_reticulums_profile_every_row_but_preamble_editable_and_at_reconnect(tmp_path):
     svc = _svc(tmp_path)
     rows = _rows(svc, "r2")
     assert {n: rows[n]["value"] for n in ("FREQ", "SF", "BW", "CR", "POWER", "CADIDLE", "TXQUEUE", "PREAMBLE")} == {
         "FREQ": "868.500", "SF": "8", "BW": "125.0", "CR": "5", "POWER": "14", "CADIDLE": "50", "TXQUEUE": "1",
-        "PREAMBLE": ""}
+        "PREAMBLE": "18"}
     assert svc.daemon_params_view("reticulum", rid="r1") == {}             # r1 is 433: Reticulum runs on 868 only
-    assert not any(r["app_owned"] for r in rows.values()) and all(r["at_start"] for r in rows.values())
+    assert [n for n, r in rows.items() if r["app_owned"]] == ["PREAMBLE"] and all(r["at_start"] for r in rows.values())
     assert rows["MODE"]["choices"] == ["LORA"]
     assert (daemon_params.default_value("reticulum", "868", "CADIDLE"),
             daemon_params.default_value("kiss", "868", "CADIDLE")) == ("50", "250")
@@ -89,14 +90,14 @@ def test_a_radio_row_cadidle_reaches_neither_reticulums_panel_nor_its_section(tm
 def test_the_rendered_section_equals_the_saved_panel_values(tmp_path):
     svc = _svc(tmp_path)
     saved = {"FREQ": "869.4", "BW": "250.0", "SF": "9", "CR": "6", "POWER": "10", "SYNC": "0x34", "TXQUEUE": "0",
-             "CADIDLE": "80", "PREAMBLE": "24", "TXMODE": "DIRECT", "CADTXAFTERTIMEOUT": "1"}
+             "CADIDLE": "80", "TXMODE": "DIRECT", "CADTXAFTERTIMEOUT": "1"}
     assert svc.save_daemon_params("reticulum", saved, rid="r2").ok
     sec = _section(tmp_path, svc, "r2")
     # red-before (82730d2d): the save is refused (no daemon parameters) and the section has the Config defaults
     assert {k: sec.get(k) for k in ("frequency", "bandwidth", "spreadingfactor", "codingrate", "txpower", "syncword",
-                                    "txqueue", "cadidle", "preamble", "txmode", "cadtxaftertimeout")} == {
+                                    "txqueue", "cadidle", "txmode", "cadtxaftertimeout")} == {
         "frequency": "869400000", "bandwidth": "250000", "spreadingfactor": "9", "codingrate": "6", "txpower": "10",
-        "syncword": "0x34", "txqueue": "0", "cadidle": "80", "preamble": "24", "txmode": "DIRECT",
+        "syncword": "0x34", "txqueue": "0", "cadidle": "80", "txmode": "DIRECT",
         "cadtxaftertimeout": "1"}
 
 
@@ -234,19 +235,71 @@ def test_a_power_below_reticulums_floor_is_refused_never_raised(tmp_path):
     assert not res.ok and "r4's POWER 1 dBm is below Reticulum's minimum 2 dBm" in res.summary
 
 
-def test_a_preamble_over_reticulums_512_is_refused_and_its_input_stops_at_512(tmp_path):
-    why = "Reticulum's PREAMBLE 513 symbols on r4 is outside 6–512 — set PREAMBLE 6–512 on Reticulum's panel"
+# ---- PREAMBLE: the interface calculates it, LHPC shows it and saves none ----------------------------------------------
+
+def _store(tmp_path, rid, **values):
+    """Settings of Reticulum's instance on `rid` as an earlier release left them in its file."""
+    path = tmp_path / "config" / "stacks" / f"reticulum@{rid}.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f'{k} = "{v}"\n' for k, v in values.items()))
+    return path
+
+
+@pytest.mark.parametrize("framing", ["yes", "no"])
+@pytest.mark.parametrize("rid, owner", [("r2", "r2"), ("r4", "r4"), ("r2", "r4")], ids=["spi-board", "usb", "joined"])
+def test_a_stored_preamble_no_longer_reaches_the_nodes_file(tmp_path, rid, owner, framing):
+    member = {"member_of": owner} if rid != owner else {}
+    _store(tmp_path, rid, dp_PREAMBLE="18", dp_SF="7", file_rnode_framing=framing, **member)
+    svc, node = _svc(tmp_path), tmp_path / "state" / "reticulum" / "config"
+    assert _section(tmp_path, svc, rid, owner)["spreadingfactor"] == "7"
+    # the file as the last start of an earlier release wrote it
+    old = node.read_text().replace(f"[[LoRa {rid}]]\n", f"[[LoRa {rid}]]\n    preamble = 18\n")
+    assert "preamble = 18" in old
+    node.chmod(0o600)
+    node.write_text(old)
+    sec = _section(tmp_path, svc, rid, owner)
+    # red-before: "18", the RNode value of SF 8, at SF 7 where RNodes send 24
+    assert "preamble" not in sec and (sec["spreadingfactor"], sec["rnode_framing"]) == ("7", framing)
+
+
+def test_a_stored_preamble_the_interface_would_refuse_no_longer_stops_the_start(tmp_path):
+    _store(tmp_path, "r4", dp_PREAMBLE="513")
+    section, why = radio_start.panel_section(_svc(tmp_path), "reticulum", "r4")
+    assert why == "" and section["spreadingfactor"] == "8" and "preamble" not in section        # red-before: refused
+
+
+@pytest.mark.parametrize("sf, bw, framing, symbols", [
+    ("8", "125.0", "yes", "18"), ("7", "125.0", "yes", "24"), ("7", "250.0", "yes", "47"), ("7", "500.0", "yes", "94"),
+    ("12", "62.5", "yes", "18"), ("7", "500.0", "no", "8")])
+def test_the_greyed_preamble_row_shows_what_the_interface_calculates(tmp_path, sf, bw, framing, symbols):
+    _store(tmp_path, "r4", dp_PREAMBLE="40", dp_SF=sf, dp_BW=bw, file_rnode_framing=framing)
+    row = _rows(_svc(tmp_path), "r4")["PREAMBLE"]
+    # the RNode firmware's numbers, as loraham-rns-interface's README names them (18, 24 and 94)
+    assert (row["value"], row["default"], row["app_owned"]) == (symbols, symbols, True)          # red-before: 40, editable
+    assert "RNode framing" in row["desc"]
+
+
+def test_a_preamble_is_not_saved_and_the_terminal_says_why(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     svc = _svc(tmp_path)
-    assert _rows(svc, "r4")["PREAMBLE"]["num"] == {"min": "6", "max": "512"}         # red-before: max 65535
-    daemon_rows = {r["name"]: r for r in daemon_params.stack_view("daemon", "868")}
-    assert daemon_rows["PREAMBLE"]["num"]["max"] == "65535"                          # the daemon's own range stays
-    res = svc.save_daemon_params("reticulum", {"PREAMBLE": "513"}, rid="r4")
-    # red-before: the Save passed (the daemon's range) and the node's start failed inside the interface
-    assert not res.ok and why in res.summary and "PREAMBLE" not in radio_start.instance_dp(svc, "reticulum", "r4")
-    assert svc.save_daemon_params("reticulum", {"PREAMBLE": "512"}, rid="r4").ok
-    assert radio_start.panel_section(svc, "reticulum", "r4")[0]["preamble"] == "512"
-    (tmp_path / "config" / "stacks" / "reticulum@r4.toml").write_text('dp_PREAMBLE = "513"\n')   # saved before the fix
-    assert radio_start.panel_section(_svc(tmp_path), "reticulum", "r4") == ({}, why)
+    alone = svc.save_daemon_params("reticulum", {"PREAMBLE": "30"}, rid="r4")
+    says_why = re.compile(r"PREAMBLE\b.*not saved.*Reticulum")
+    assert not alone.ok and says_why.search(alone.summary)                                      # red-before: saved
+    beside = svc.save_daemon_params("reticulum", {"PREAMBLE": "30", "SF": "9"}, rid="r4")
+    assert beside.ok and says_why.search(beside.summary)
+    assert radio_start.instance_dp(svc, "reticulum", "r4") == {"SF": "9"}
+    assert cli.main(["config", "reticulum@r4", "--daemon-param", "PREAMBLE=30"]) == 1
+    assert says_why.search(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("act", ["save", "reset"])
+def test_a_save_and_a_reset_remove_a_stored_preamble(tmp_path, act):
+    path = _store(tmp_path, "r4", dp_PREAMBLE="18", dp_CADWAIT="700")
+    svc = _svc(tmp_path)
+    res = (svc.save_daemon_params("reticulum", {"CADWAIT": "900"}, rid="r4") if act == "save"
+           else svc.reset_daemon_params("reticulum", rid="r4"))
+    # it would count again for a release that reads it, or with the row given back
+    assert res.ok and "PREAMBLE" not in path.read_text()
 
 
 def test_an_owner_radio_below_the_floor_fails_the_nodes_render_so_its_start_is_blocked(tmp_path):

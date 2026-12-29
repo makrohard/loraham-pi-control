@@ -1,6 +1,7 @@
 """The daemon's "Daemon radio parameters" page stores what the operator asks for: Save (global) what was changed or applied on
 the page, for the radio; Save <stack> the shown values as the running stack's own; Daemon defaults clears the radio's values,
 Stack defaults the running stack's, and each fills in the defaults. Through the console's routes, against a daemon that keeps its values."""
+import re
 import tomllib
 
 import pytest
@@ -368,6 +369,17 @@ def test_save_reticulum_refuses_fsk(box):
     assert b.card("reticulum")["CADWAIT"] == "1500"
 
 
+@pytest.mark.parametrize("live, framing", [("18", "yes"), ("24", "no")], ids=["framing-on", "switched-off-not-restarted"])
+def test_save_reticulum_stores_no_preamble(box, live, framing):
+    b = box("reticulum", FREQ="868.500", BW="125.0", PREAMBLE=live)
+    radios_fixture.reticulum_backend(b.root, ["r5"], "daemon")
+    b.put("reticulum", file_rnode_framing=framing)
+    text = b.save_stack("reticulum", b.form(CADWAIT="1400"))
+    # red-before: the radio's present PREAMBLE is stored as if it had been typed, and beats the calculation from then on
+    assert "dp_PREAMBLE" not in b.stored("reticulum") and b.stored("reticulum")["dp_CADWAIT"] == "1400"
+    assert re.search(r"PREAMBLE\b.*not saved.*Reticulum", text)
+
+
 def test_save_reticulum_on_the_daemons_page_reloads_nothing(box, monkeypatch):
     b = box("reticulum", FREQ="868.500")
     radios_fixture.reticulum_backend(b.root, ["r5"], "daemon")
@@ -478,7 +490,7 @@ STACKS = [("kiss", "r1", {"dp_CADWAIT": "700", "dp_SF": "7", "rx_freq": "433.800
           ("meshcore", "r5", {"dp_CADWAIT": "700", "dp_SF": "9"}, "MODE, TXMODE: not changed here, MeshCore sets them."),
           ("meshtastic", "r5", {"dp_CADWAIT": "700"},
            "MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC: not changed here, Meshtastic's node sets them."),
-          ("reticulum", "r5", {"dp_CADWAIT": "700", "dp_SF": "9"}, "PREAMBLE: not changed here, Reticulum has no default for it.")]
+          ("reticulum", "r5", {"dp_CADWAIT": "700", "dp_SF": "9"}, "PREAMBLE: not changed here, Reticulum sets it.")]
 
 
 @pytest.mark.parametrize("stack, rid, own, left", STACKS, ids=[s[0] for s in STACKS])
@@ -504,7 +516,7 @@ def test_stack_defaults_gives_the_running_stack_its_defaults_back(box, stack, ri
     label = b.svc().daemon_params_view("daemon", rid=rid)["running_label"]
     assert "depnote-ok" in classes and label in text and rid in text and "nothing was sent" in text and "POWER:" not in text
     if left:
-        assert left.partition(":")[0] + ":" in text and ("no default" if stack == "reticulum" else "sets") in text
+        assert left.partition(":")[0] + ":" in text and "sets" in text
     assert text.count("not changed here") == bool(left)
     names, fields = left.partition(":")[0].split(", "), b.again()
     assert {n: fields[f"dp_{n}"] for n in card} == {n: fields[f"shown_{n}"] if n in names else v for n, v in card.items()}

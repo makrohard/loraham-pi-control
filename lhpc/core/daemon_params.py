@@ -11,6 +11,7 @@ validated by `daemon_control` before any apply.
 
 from __future__ import annotations
 
+import math
 import re
 from decimal import Decimal
 
@@ -22,10 +23,11 @@ LBT_PARAMS = ("TXMODE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CADWAIT", "CADIDLE"
 ALL_PARAMS = RADIO_PARAMS + LBT_PARAMS
 
 # What a stack's own program or node sets itself (MeshCom: its firmware and bridge; Meshtastic: its node's preset; Chat:
-# the values fixed in its source). Such a row is shown, greyed and read-only; a save leaves it out.
+# the values fixed in its source; Reticulum: its interface, `reticulum_preamble`). Such a row is shown, greyed and
+# read-only; a save leaves it out and clears one stored earlier.
 _NODE = RADIO_PARAMS[:-1]
 APP_SETS = {"meshcom": (*_NODE, "TXMODE", "TXQUEUE"), "meshtastic": _NODE, "meshcore": ("MODE", "TXMODE"), "kiss": ("MODE",),
-            "chat": _NODE[2:]}
+            "chat": _NODE[2:], "reticulum": ("PREAMBLE",)}
 # Where a stack's own config already holds such a row: that key is its one store, the panel shows and saves it.
 OWN_KEYS = {"kiss": {"FREQ": "rx_freq"}, "chat": {"FREQ": "file_rx_freq"},
             "meshcore": {"FREQ": "file_frequency", "POWER": "file_txpower"},
@@ -53,8 +55,8 @@ KEEP_POWER = {"meshcom": "To keep a POWER, stop MeshCom, save it in MeshCom's Se
                             "saved POWER and the region's limit; below the radio's minimum it does not transmit "
                             "and sends no POWER."}
 # Reticulum on the daemon: its interface is the one runtime applier — it sends the
-# panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row is
-# operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.
+# panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row but PREAMBLE
+# (APP_SETS) is operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.
 SAVE_ONLY = frozenset({"reticulum"})
 # Meshtastic on the daemon: its bridge is the one runtime applier of the radio rows (SET + read-back, from meshtasticd's
 # preset), so LHPC applies only TXMODE and the LBT rows at start, never the radio rows, and there is no Apply
@@ -248,8 +250,8 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
         "433": {"FREQ": "433.875"},
         "868": {"FREQ": "869.525"},
     },
-    # The Reticulum profile. No PREAMBLE: without a saved one the interface derives it (the RNode preamble for the
-    # SF/BW with RNode framing, else 8). POWER = the band cap. 868 only: Reticulum runs on 868 only.
+    # The Reticulum profile. No PREAMBLE: the interface derives it (`reticulum_preamble`). POWER = the band cap. 868 only:
+    # Reticulum runs on 868 only.
     "reticulum": {
         "*": {"MODE": "LORA", "TXMODE": "MANAGED", "SF": "8", "BW": "125.0", "CR": "5", "CRC": "1", "LDRO": "AUTO",
               "SYNC": "0x12", "TXQUEUE": "1", "CADIDLE": "50", "CADTXAFTERTIMEOUT": "0"},
@@ -265,9 +267,6 @@ MESHCORE_PRESETS = {"eu_uk_narrow": {},
 # The lowest txpower Reticulum's interface accepts (loraham-rns-interface section.py MIN_TXPOWER): a rendered POWER
 # below it is refused, never raised.
 RETICULUM_MIN_POWER = 2
-# The preamble range Reticulum's interface accepts (loraham-rns-interface section.py / interface.py), narrower than
-# the daemon's 6-65535: its panel shows it, and a rendered PREAMBLE outside it is refused.
-RETICULUM_PREAMBLE = ("6", "512")
 
 # Stacks that talk to the daemon (get a panel). The `daemon` stack itself is handled per-radio
 # (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum) has its panel on `daemon` only.
@@ -296,6 +295,16 @@ def own_value(stack_id: str, name: str, value: str, store: bool = False) -> str:
 def setter(stack_id: str) -> str:
     """Who sets `stack_id`'s greyed rows (APP_SETS), as its panel and a refused save name it."""
     return LABELS[stack_id] + ("'s node" if stack_id in ("meshcom", "meshtastic") else "")
+
+
+RETICULUM_PREAMBLE_DESC = "Preamble length, symbols: from SF and BW with RNode framing, else 8."
+
+
+def reticulum_preamble(sf: str, bw: str, framing: bool) -> str:
+    """The PREAMBLE Reticulum's interface uses for SF and BW (kHz): with RNode framing the RNode firmware's, 24 ms in symbols
+    and at least 18 (loraham-rns-interface framing.py `rnode_preamble`; for SF 7-12 and BW up to 500 kHz CR changes
+    nothing), else 8. For the panel and a live SET: at its start the interface calculates its own."""
+    return str(max(18, math.ceil(24 * float(bw) / 2 ** int(sf)))) if framing else "8"
 
 
 def is_client(stack_id: str) -> bool:
@@ -331,8 +340,6 @@ def stack_view(stack_id: str, band: str, overrides: dict[str, str] | None = None
         for name in names:
             dv = default_value(stack_id, band, name, power_default)
             num = numeric_range(name, family, high_power, power_top)
-            if name == "PREAMBLE" and stack_id in SAVE_ONLY:
-                num = RETICULUM_PREAMBLE
             desc, limits = PARAM_DESC.get(name, ""), power_limits(stack_id, family) if name == "POWER" else None
             if limits:
                 num = (str(limits[0]), str(limits[1]))
