@@ -1320,11 +1320,11 @@ def mark_ceiling_restart(svc, rid: str, sids, apply, params=("dp_POWER",)) -> st
 
 def radio_dependents(svc, band: str, inst=None):
     """The running clients that a stop of `band`'s daemons leaves without a daemon, as `<stack>@<rid>`: on radio
-    `inst.rid`, else on each enabled radio of the band. A dependent that no instance accounts for has its bare id. None
-    when the list has no enabled radio of the band, or `inst.rid` is not one of them."""
-    rows = {r.id for r in radios.load(svc._paths).radios if r.enabled and r.band == band}
-    rids = {inst.rid} if inst is not None and inst.rid else rows
-    if not rows or not rids <= rows:
+    `inst.rid`, whether the hardware list names it or not, else on each enabled radio of the band. A dependent that no
+    instance accounts for has its bare id. None without a radio when the list has no enabled one of the band."""
+    rids = {inst.rid} if inst is not None and inst.rid else {
+        r.id for r in radios.load(svc._paths).radios if r.enabled and r.band == band}
+    if not rids:
         return None
     daemon_sid = svc.stack_of(svc.DAEMON_ID) or "daemon"
     table = svc._system.procfs.cmdlines()
@@ -1341,7 +1341,8 @@ def radio_dependents(svc, band: str, inst=None):
     for stk in (instances.stack_as(svc, s, instances.live) for s in svc.stacks()):
         if stk.id == daemon_sid or not any(svc.DAEMON_ID in c.depends_on for c in stk.components):
             continue
-        insts = commands.stack_instances(stk, svc._paths)
+        insts = [commands.Instance(r) for r in sorted({i.rid for i in commands.stack_instances(stk, svc._paths)} | {
+            r for s, r, _c, _p in procs if s == stk.id}, key=commands.rid_number)]
         if instances.fixed_ports_only(stk):      # the one node: its owner and each member on the daemon,
             own, cfg = instances.recorded_radio(svc._paths, stk.id, rids), svc.stack(stk.id)          # members first
             insts = tuple(commands.Instance(r) for r in sorted({i.rid for i in insts} | instances.recorded(svc, stk.id),

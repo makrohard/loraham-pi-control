@@ -7,6 +7,7 @@ component's Lifecycle.stop is asked; the Lifecycle level runs the real filter on
 import itertools
 
 import pytest
+import radios_fixture
 from radios_fixture import R1, R2_868, R3, kiss_on as _kiss_on
 
 from lhpc.adapters.cli import main as cli
@@ -15,6 +16,7 @@ from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.outcomes import CompResult, Outcome
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
+from lhpc.core.radios import Radio
 
 @pytest.fixture
 def stops(monkeypatch):
@@ -129,7 +131,6 @@ def _running_with_record(tmp_path, rows, rid):
     import subprocess
     import sys
 
-    import radios_fixture
     from lhpc.core.services import ControllerService
     p = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True)
     radios_fixture.write(tmp_path, rows)
@@ -147,7 +148,6 @@ A433 = (__import__("lhpc.core.radios", fromlist=["Radio"]).Radio("r1", "a", "upu
 def test_g1_b1_a_running_copy_stays_the_copy_when_its_bands_first_radio_is_disabled(box, stops, tmp_path):
     import dataclasses
 
-    import radios_fixture
     run = box(A433)
     p = _running_with_record(tmp_path, A433, "r3")                               # kiss@r3 runs
     try:
@@ -160,7 +160,6 @@ def test_g1_b1_a_running_copy_stays_the_copy_when_its_bands_first_radio_is_disab
 
 
 def test_g1_b1_a_running_instance_keeps_its_radio_when_a_lower_radio_joins_its_band(box, stops, tmp_path):
-    import radios_fixture
     run = box(A433[1:])
     p = _running_with_record(tmp_path, A433[1:], "r3")                           # kiss@r3 runs, 433's only radio
     try:
@@ -177,7 +176,6 @@ def test_g1_b1_re_a_running_instance_on_a_disabled_radio_stops_but_never_starts(
     # refused naming the disabled radio; its stop still reaches the running kiss@r3.
     import dataclasses
 
-    import radios_fixture
     run = box(A433[1:])
     p = _running_with_record(tmp_path, A433[1:], "r3")
     try:
@@ -205,3 +203,25 @@ def test_g1_b1_re_records_coming_and_going_never_widen_an_instances_stop(box, st
     run("stop", "kiss@r1")
     rids = [kw.get("rid") for cid, kw in stops if cid in ("loraham-kiss-serial", "loraham-kiss-tnc")]
     assert rids == ["r1", "r1"], stops
+
+
+# ---- a radio that the hardware list no longer has on the band while its stack runs ---------------------------------
+TWO_868 = tuple(Radio(r, r, "uputronics", "868", ce=ce) for r, ce in (("r2", "ce0"), ("r3", "ce1")))    # boards for both bands
+
+
+@pytest.mark.parametrize("how", radios_fixture.OUT_OF_LIST, ids=lambda h: h or "listed")
+@pytest.mark.parametrize("target", ["daemon@r3", "kiss@r3"])
+def test_a_stop_on_a_radio_ends_nothing_on_the_bands_other_radio(box, tmp_path, monkeypatch, target, how):
+    # kiss@r2 and kiss@r3 run, each on its radio's daemon, both 868. A stack's stop releases its daemon.
+    run = box(TWO_868)
+    spawned = []
+    try:
+        procs = radios_fixture.live(cli.ControllerService(), monkeypatch, spawned, "daemon@r2", "daemon@r3", "kiss@r2", "kiss@r3")
+        radios_fixture.out_of_list(tmp_path, TWO_868, "r3", how)
+        rc, out, _ = run("stop", target)
+        assert [n for n, p in procs.items() if p.poll() is None] == ["daemon@r2", "kiss@r2"], out
+        assert rc == 0 and ("[stopped dependent] kiss@r3" in out) == (target == "daemon@r3"), out
+    finally:
+        for p in spawned:
+            p.kill()
+            p.wait(timeout=5)

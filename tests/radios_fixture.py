@@ -4,6 +4,7 @@ shape of a 0.13.x dual-band box after the conversion."""
 from __future__ import annotations
 
 from lhpc.core import radios
+from lhpc.core.paths import Paths
 
 RADIOS = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"))
 RID = {"433": "r1", "868": "r2"}
@@ -104,3 +105,36 @@ def live_records(monkeypatch, pids):
     live = set(pids)
     monkeypatch.setattr(Lifecycle, "verify_owned",
                         lambda self, rec: (True, "verified") if rec.get("pid") in live else (False, "process gone"))
+
+
+def live(svc, monkeypatch, spawned, *names) -> dict:
+    """{name: process} of a real process for each `<stack>@<rid>` of `names`, recorded as its launch on 868. A daemon counts
+    as running while its process lives. Each goes into `spawned` as it starts, for the caller to end."""
+    import subprocess
+
+    from lhpc.core import radio_start
+    from lhpc.core.radio_daemon import DaemonProc
+    procs = {}
+    for name in names:
+        p = procs[name] = subprocess.Popen(["sleep", "120"], start_new_session=True)      # wallclock: ended by the test; never paces
+        spawned.append(p)
+        sid, _, rid = name.partition("@")
+        stk = svc.stack(sid)
+        assert svc._lifecycle().record_launch(stk, stk.component(stk.main), p.pid, band="868", extra={"rid": rid})
+    monkeypatch.setattr(radio_start, "_daemon_procs", lambda _svc: [
+        DaemonProc(p.pid, "id", rid=n.partition("@")[2], band="868") for n, p in procs.items() if n.startswith("daemon@") and p.poll() is None])
+    return procs
+
+
+def out_of_list(root, rows, rid, how):
+    """Take `rid` out of the 868 radios of the hardware list `rows` as a hand edit does: "disabled", "on 433", "removed", or
+    "not valid" (the file is no TOML any more, so it names no radio). "" leaves it in."""
+    import dataclasses
+    edit = {"disabled": {"enabled": False}, "on 433": {"band": "433"}}.get(how, {})
+    write(root, [dataclasses.replace(r, **edit) if r.id == rid else r for r in rows if r.id != rid or how != "removed"])
+    if how == "not valid":
+        (root / "config" / "radios.toml").write_text("nonsense = [")
+    assert (radios.load(Paths(runtime_root=root)).kind == radios.VALID) == (how != "not valid")
+
+
+OUT_OF_LIST = ["", "disabled", "on 433", "removed", "not valid"]
