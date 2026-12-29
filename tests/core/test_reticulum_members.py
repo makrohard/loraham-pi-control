@@ -6,6 +6,7 @@ member's saved settings are checked first and reloaded live. The node's RPC is a
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import json
 import re
@@ -1538,28 +1539,52 @@ def test_a_stop_that_releases_a_daemon_takes_no_other_radios_key_late(box, monke
     taken, real = [], ControllerService._acquire_key
 
     def acquire(self, stack, k, op, target):
-        taken.append((target, k.rpartition(".")[2])) if ".radio." in k else None
+        taken.append((target, k)) if ".radio." in k else None
         return real(self, stack, k, op, target)
     monkeypatch.setattr(ControllerService, "_acquire_key", acquire)
     res = _stop(box, on)
     assert res.ok and any("[stopped daemon]" in d for d in res.details), res.details                 # it did release one
-    assert taken == [("reticulum", k) for k in held], taken
+    assert taken == [("reticulum", f"claim.loraham.radio.{k}") for k in held], taken
 
 
 def test_a_radio_connected_while_the_nodes_stop_reads_its_members_is_disconnected_with_the_rest(box, monkeypatch):
-    # Guard: the stop makes its list of locks, then a Connect of r4 runs to its end, then the stop takes its locks.
+    # Guard: the stop makes its list of locks, then a Connect of r4 runs to its end, then the stop takes its locks. With them held
+    # a save of r4's settings takes r4's key and waits for the node lock, the stop for r4's key to release its daemon: the save
+    # gives up, the stop goes on.
     _owner_up(box)
     monkeypatch.setattr(ControllerService, "daemon_view", lambda self, b, rid="": types.SimpleNamespace(reachable=True))
-    real, joined = ControllerService._lifecycle_lock_keys, []
+    saver, r4 = copy.copy(box.svc), instances.copy_of(box.svc, "reticulum", "r4")[0]
+    saver._SELF_LOCK_WAIT_S = 0.2                                       # the save began to wait first, so its time ends first
+    keys, members, acquire = ControllerService._lifecycle_lock_keys, _rm.owner_members, ControllerService._acquire_key
+    joined, saved, waits, asked = [], [], threading.Event(), threading.Event()
 
-    def keys(self, op, target, *a, **k):
-        out = real(self, op, target, *a, **k)
+    def listed(self, op, target, *a, **k):
+        out = keys(self, op, target, *a, **k)
         if target == "reticulum" and not joined:
             joined.append(out)
             _daemon_member(box)
         return out
-    monkeypatch.setattr(ControllerService, "_lifecycle_lock_keys", keys)
-    res = _stop(box, "r2")
-    assert not [k for k in joined[0] if k.endswith(".r4")], joined                             # it did come in between
+
+    def read(svc, rid):
+        out = members(svc, rid)
+        if joined and not saved:
+            saved.append(other.submit(_rm.after_save, saver, "reticulum", r4))
+            assert waits.wait(10)
+        return out
+
+    def take(self, stack, k, op, target):
+        if (op, k) == ("reload", _rm.NODE_LOCK):                        # the save has r4's key by now
+            waits.set()
+            assert asked.wait(10)
+        elif (op, k) == ("stop", "claim.loraham.radio.r4"):
+            asked.set()
+        return acquire(self, stack, k, op, target)
+    monkeypatch.setattr(ControllerService, "_lifecycle_lock_keys", listed)
+    monkeypatch.setattr(ControllerService, "_acquire_key", take)
+    monkeypatch.setattr(_rm, "owner_members", read)
+    with ThreadPoolExecutor(1) as other:
+        res = _stop(box, "r2")
+    assert [k for k in joined[0] if ".radio." in k] == ["claim.loraham.radio.868", "claim.loraham.radio.r2"], joined   # not r4's
+    assert "saved, not reloaded" in saved[0].result()[0], saved[0].result()
     assert res.ok and "  [stopped daemon] daemon@r4 868: no other stack needs it" in res.details, res.details
     assert (_member(box, "r4"), _intent(box, "r4")) == ([], "")
