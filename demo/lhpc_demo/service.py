@@ -248,6 +248,15 @@ class DemoService(ControllerService):
         d = self._d(sid)
         d["running"], d["opt"] = False, []
 
+    def _mark_started(self, sid, band) -> None:
+        """A start or restart of stack `sid` went through: it runs, and values set live before are gone from its radio.
+        Reticulum's node file is written with it, as on a box: a live SF or BW looks there for the RNode framing the node runs
+        with (daemon_page.preamble_follows)."""
+        self._d(sid)["running"] = True
+        self._radio_sets.pop(radio_start.key_for(self._paths, band), None)
+        if sid == "reticulum":
+            self.write_config_files("rns", band)
+
     def _opt_running(self, sid, cid) -> bool:
         """Optional part `cid` of stack `sid` runs: started on its own (Run) while its stack runs."""
         d, comp = self._d(sid), self.stack(sid).component(cid) if self.stack(sid) else None
@@ -1128,7 +1137,7 @@ class DemoService(ControllerService):
             # so e.g. starting meshcom stops a running graywolf on 433 first.
             for o in owners:
                 self._mark_stopped(o)
-            d["running"] = True
+            self._mark_started(sid, band)
         note = ""
         if started_deps:
             note += f" (also started {', '.join(started_deps)})"
@@ -1245,7 +1254,7 @@ class DemoService(ControllerService):
         if apply:
             for o in self._band_owners(sid, band):
                 self._mark_stopped(o)
-            d["running"] = True
+            self._mark_started(sid, band)
         note = (f" (also started {', '.join(pending)})" if (apply and pending)
                 else (f" (will also start {', '.join(pending)})" if pending else ""))
         if apply:

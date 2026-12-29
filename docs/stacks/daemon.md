@@ -178,6 +178,8 @@ panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *A
 *Apply* beside a value that one (`TXRESULT`, `GETRSSI` and `CADPOLL` have this button alone); both send at once and save nothing.
 A live value can be refused as busy while a stack starts or stops on that radio, or while Reticulum connects, reloads or
 disconnects it: send it again.
+While Reticulum runs with RNode framing, `SF` and `BW` set live, here or with `lhpc daemon <rid> --set`, take the `PREAMBLE`
+for them along in the same `SET`, if the radio reports its `SF` and `BW`; a `PREAMBLE` you apply together with them stands.
 While they run, MeshCom, Reticulum and Meshtastic put their own radio values back, `POWER` too, when they connect to the
 radio again, the last two after every USB replug. MeshCore puts `TXMODE` and `TXRESULT` back; the radio values set here
 stay until it is started again. A daemon that had to start anew gets the last ones MeshCore read while the radio was

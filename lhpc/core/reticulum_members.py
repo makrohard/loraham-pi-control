@@ -132,6 +132,15 @@ def _has_block(svc, rid: str) -> bool:
     return path.exists() and bool(reticulum_node.section_text(path.read_text(), rid))
 
 
+def framed(svc, rid: str) -> bool:
+    """Whether the running node uses RNode framing on `rid`, as its file says: a start, a join and a reload write it, while
+    the saved switch can be one that waits for the restart. After a `reload` that ends "not verified" the interface can
+    differ from the file until the node starts again."""
+    path = _node_file(svc)
+    block = reticulum_node.section_text(path.read_text(), rid) if path.exists() else ""
+    return bool(re.search(r"^\s*rnode_framing = yes\s*$", block, re.MULTILINE))
+
+
 def _write_block(svc, rid: str, block: str) -> None:
     path = _node_file(svc)
     runtime_fs.atomic_write(svc._paths, path, reticulum_node.replace_section(path.read_text(), rid, block), 0o400)

@@ -9,7 +9,19 @@ from daemon_page_fixture import FSK, LIVE, PATH, Box, LiveDaemon, page, runs
 from htmlq import parse
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import daemon_params, radio_start, radios, reslock, runtime_fs
+from lhpc.core import (
+    commands,
+    daemon_control,
+    daemon_page,
+    daemon_params,
+    instances,
+    radio_start,
+    radios,
+    reslock,
+    reticulum_members,
+    runtime_fs,
+)
+from lhpc.core import config as cfgmod
 from lhpc.core.paths import Paths
 from lhpc.core.services import ControllerService
 
@@ -338,3 +350,187 @@ def test_apply_live_names_each_value_on_its_own_line_under_a_warning(box, monkey
     lines = [li.text for li in doc.within(banner).find("li")]
     assert banner.has_class("depnote-warn") and "Apply live: PARTIAL: applied 1/2, 1 FAILED" in doc.within(banner).text
     assert len(lines) == 2 and sum("CADWAIT=500" in x and "ERR BUSY" in x for x in lines) == 1
+
+
+# ---- Reticulum with RNode framing: a live SF or BW takes its PREAMBLE along ----
+
+def _reticulum(box, runs, saved="", **live):
+    """Reticulum runs on r5 with RNode framing `runs` (yes, no), as its node's file has it since the start; `saved`: the
+    switch saved after that. `live`: values the radio uses, over SF 8, BW 125 and PREAMBLE 18."""
+    box.on["r5"] = "reticulum"
+    box.live.update({"FREQ": "868.500", "SF": "8", "BW": "125.0", "CR": "5", "PREAMBLE": "18", **live})
+    radios_fixture.reticulum_backend(box.root, ["r5"], "daemon")
+
+    def switch(value):
+        cfgmod.update_stack_config(Paths(runtime_root=box.root), "reticulum", {"file_rnode_framing": value},
+                                   inst=commands.Instance("r5"))
+    switch(runs)
+    svc = _terminal(box)
+    inst = instances.copy_of(svc, "reticulum", "r5")[0]
+    assert [w.status for w in svc.write_config_files("rns", inst.band, inst=inst)] == ["written"]
+    switch(saved or runs)
+
+
+def _live(box, way, name, value):
+    """What the user reads after a live SET of one value: from Apply live, from the Apply beside the row, in the terminal."""
+    if way == "terminal":
+        res = _terminal(box).daemon_set("r5", name.lower(), value, apply=True)       # typed small, as a user may
+        return " ".join([res.summary, *res.details])
+    fields = box.form(**{name: value})
+    return (box.apply_one(name, fields) if way == "row" else box.post("/apply", fields))[0]
+
+
+@pytest.mark.parametrize("name, value, symbols", [("SF", "7", "24"), ("BW", "500.0", "47"), ("BW", "62.5", "18")])
+@pytest.mark.parametrize("way", ["page", "row", "terminal"])
+def test_a_live_sf_or_bw_takes_the_rnode_preamble_along(box, way, name, value, symbols):
+    _reticulum(box, "yes")
+    text = _live(box, way, name, value)
+    # red-before: SF=7 alone; the radio stayed on 18 symbols, and heard hardly anything of RNodes that send 24
+    assert box.daemon.sets == [("r5", f"{name}={value} PREAMBLE={symbols}")] and box.live["PREAMBLE"] == symbols
+    assert f"{name}={value} PREAMBLE={symbols}" in text
+
+
+def test_sf_and_bw_together_each_take_the_preamble_right_for_that_moment(box):
+    _reticulum(box, "yes")
+    box.post("/apply", box.form(SF="7", BW="250.0"))
+    assert box.daemon.sets == [("r5", "SF=7 PREAMBLE=24"), ("r5", "BW=250.0 PREAMBLE=47")]
+
+
+@pytest.mark.parametrize("runs, saved, sent", [("yes", "no", "SF=7 PREAMBLE=24"), ("no", "yes", "SF=7"), ("no", "no", "SF=7")])
+def test_the_framing_the_node_runs_with_counts_and_not_a_switch_saved_since(box, runs, saved, sent):
+    _reticulum(box, runs, saved)
+    asked = _terminal(box).daemon_set("r5", "SF", "7").summary
+    _live(box, "terminal", "SF", "7")
+    assert box.daemon.sets == [("r5", sent)] and ("PREAMBLE" in asked) == ("PREAMBLE" in sent)
+
+
+@pytest.mark.parametrize("mine, other, first, sent", [("yes", "no", "r9", "SF=7 PREAMBLE=24"), ("no", "yes", "r5", "SF=7")])
+def test_with_two_radios_on_the_node_the_framing_of_the_set_one_counts(box, mine, other, first, sent):
+    _reticulum(box, mine)
+    node = box.root / "state" / "reticulum" / "config"
+    head, name, r5 = node.read_text().partition("[[LoRa r5]]")
+    r5 = f"{name}{r5}\n"
+    r9 = r5.replace("r5", "r9").replace(f"rnode_framing = {mine}", f"rnode_framing = {other}")
+    assert f"rnode_framing = {other}" in r9
+    node.chmod(0o600)
+    node.write_text(head + (r9 + r5 if first == "r9" else r5 + r9))     # the owner's section first, then the joined radio's
+    _live(box, "terminal", "SF", "7")
+    assert box.daemon.sets == [("r5", sent)]
+
+
+def test_the_terminal_asks_without_a_number_and_only_where_a_preamble_goes_along(box):
+    _reticulum(box, "yes")
+    asked = {n: _terminal(box).daemon_set("r5", n, v).summary for n, v in (("SF", "7"), ("bw", "250.0"), ("CR", "6"), ("FREQ", "868.1"))}
+    assert [n for n, text in asked.items() if "PREAMBLE" in text] == ["SF", "bw"]
+    assert "24" not in asked["SF"] and box.daemon.sets == []            # the radio can change before the yes
+
+
+def _joined(box, monkeypatch, reload, framing="yes", **live):
+    """r5 is a radio joined to the running node; a Save of its settings reloads it there (`reload`) under the locks of LHPC."""
+    _reticulum(box, framing, **live)
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.2)
+    monkeypatch.setattr(reticulum_members, "member_record", lambda svc, rid: {"member_of": "r9"})
+    monkeypatch.setattr(reticulum_members, "reload", lambda svc, rid: reload())
+
+
+def _sf_7_with_a_save_right_after(box, monkeypatch, way, module, name, **typed):
+    """SF 7 set live, on the page with the values `typed` beside it, and a Save of the joined r5 at the moment the function
+    `name` of `module` has answered for the first time; what the Save says."""
+    real, said, fields = getattr(module, name), [], box.form(SF="7", **typed)
+
+    def answer(*a):
+        got = real(*a)
+        if not said:
+            with ThreadPoolExecutor(1) as other:
+                said.extend(other.submit(reticulum_members.after_save, _terminal(box), "reticulum", commands.Instance("r5")).result())
+        return got
+    monkeypatch.setattr(module, name, answer)
+    if way == "terminal":
+        _terminal(box).daemon_set("r5", "SF", "7", apply=True)
+    else:
+        box.apply_one("SF", fields) if way == "row" else box.post("/apply", fields)
+    monkeypatch.setattr(module, name, real)
+    return said
+
+
+@pytest.mark.parametrize("way", ["page", "row", "terminal"])
+def test_no_reload_changes_bw_between_the_reading_and_the_set(box, monkeypatch, way):
+    _joined(box, monkeypatch, lambda: box.live.update(BW="250.0") or "")
+    said = _sf_7_with_a_save_right_after(box, monkeypatch, way, daemon_params, "reticulum_preamble")
+    # without the radio's lock in the reload: BW 250 with the 24 symbols of BW 125, where 47 are needed
+    assert [box.live[n] for n in ("SF", "BW", "PREAMBLE")] == ["7", "125.0", "24"]
+    assert len(said) == 1 and "not reloaded" in said[0] and "busy" in said[0]
+
+
+@pytest.mark.parametrize("way", ["page", "row", "terminal"])
+def test_no_reload_turns_the_framing_on_between_the_look_and_the_set(box, monkeypatch, way):
+    _joined(box, monkeypatch, lambda: _reticulum(box, "yes") or "", framing="no", PREAMBLE="8")
+    said = _sf_7_with_a_save_right_after(box, monkeypatch, way, reticulum_members, "framed")
+    # without the radio's lock in the reload: the radio runs with framing, on SF 7 and the 18 symbols of SF 8
+    assert (box.live["SF"], box.live["PREAMBLE"], reticulum_members.framed(_terminal(box), "r5")) == ("7", "8", False)
+    assert len(said) == 1 and "not reloaded" in said[0] and "busy" in said[0]
+
+
+def test_no_reload_comes_between_sf_and_a_preamble_typed_with_it(box, monkeypatch):
+    _joined(box, monkeypatch, lambda: box.live.update(BW="250.0") or "")
+    said = _sf_7_with_a_save_right_after(box, monkeypatch, "page", daemon_control, "apply_set", PREAMBLE="24")
+    assert box.daemon.sets == [("r5", "SF=7"), ("r5", "PREAMBLE=24")]
+    # without the radio's lock in the reload: BW 250 with the 24 symbols that were typed for BW 125
+    assert box.live["BW"] == "125.0" and len(said) == 1 and "not reloaded" in said[0] and "busy" in said[0]
+
+
+@pytest.mark.parametrize("way", ["page", "row", "terminal"])
+def test_a_live_set_during_a_reload_is_refused_as_busy(box, monkeypatch, way):
+    said = []
+
+    def reload():
+        with ThreadPoolExecutor(1) as other:
+            said.append(other.submit(_live, box, way, "SF", "7").result())
+        return ""
+    _joined(box, monkeypatch, reload)
+    reticulum_members.after_save(_terminal(box), "reticulum", commands.Instance("r5"))
+    assert len(said) == 1 and "busy" in said[0] and "try again" in said[0] and box.daemon.sets == []
+
+
+def test_apply_live_during_a_reload_is_refused_as_a_whole(box, monkeypatch):
+    said = []
+
+    def reload():
+        with ThreadPoolExecutor(1) as other:
+            said.append(other.submit(box.post, "/apply", box.form(SF="7", CADWAIT="700")).result()[0])
+        return ""
+    _joined(box, monkeypatch, reload)
+    reticulum_members.after_save(_terminal(box), "reticulum", commands.Instance("r5"))
+    assert box.daemon.sets == [] and len(said) == 1 and "busy" in said[0]
+
+
+def test_a_typed_preamble_stands_in_any_order(box):
+    _reticulum(box, "yes")
+    box.post("/apply", box.form(SF="7", PREAMBLE="40"))
+    assert box.daemon.sets == [("r5", "SF=7"), ("r5", "PREAMBLE=40")]
+    box.daemon.sets.clear()
+    list(daemon_page.set_all(_terminal(box), "868", "r5", {"PREAMBLE": "50", "SF": "8"}))
+    assert box.daemon.sets == [("r5", "PREAMBLE=50"), ("r5", "SF=8")] and box.live["PREAMBLE"] == "50"
+
+
+@pytest.mark.parametrize("case", ["another stack", "FSK", "an old daemon", "no file"])
+def test_sf_goes_alone_where_no_preamble_can_be_told(box, case):
+    _reticulum(box, "yes")
+    if case == "another stack":
+        box.on["r5"] = "meshcore"                                       # the node's file still names r5
+    elif case == "FSK":
+        box.live.update(FSK)
+    elif case == "an old daemon":
+        box.daemon.reports = False
+    else:
+        (box.root / "state" / "reticulum" / "config").unlink()
+    asked = _terminal(box).daemon_set("r5", "SF", "7").summary
+    _live(box, "terminal", "SF", "7")
+    assert box.daemon.sets == [("r5", "SF=7")] and ("PREAMBLE" in asked) == (case in ("FSK", "an old daemon"))
+
+
+def test_a_refused_sf_leaves_the_preamble(box):
+    _reticulum(box, "yes")
+    box.daemon.refuses = "SF"
+    text = _live(box, "terminal", "SF", "7")
+    assert "FAILED" in text and (box.live["SF"], box.live["PREAMBLE"]) == ("8", "18")

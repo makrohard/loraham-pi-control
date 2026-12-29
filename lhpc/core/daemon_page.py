@@ -3,7 +3,7 @@ on only as the operator saw it: the form carries the stack and the values the pa
 under the radio's claim (Reset and the one-value Apply: the stack alone). A client stack's card and the CLI do not come here."""
 from __future__ import annotations
 
-from . import daemon_control, daemon_params, radio_start, reslock
+from . import daemon_control, daemon_params, radio_start, reslock, reticulum_members
 from .service_base import ActionResult
 
 comparable = daemon_control.comparable
@@ -51,25 +51,51 @@ def _set_mode(svc, band: str, rid: str, mode: str, typed: dict) -> tuple:
     return daemon_control.apply_set(svc._system, rid, "MODE", mode, line)
 
 
+def preamble_follows(svc, rid: str, name: str) -> bool:
+    """Whether a live SET of `name` on radio `rid` takes a PREAMBLE along: SF or BW while Reticulum runs there with RNode
+    framing. With one that is too short now the radio would miss most of what RNodes send, until Reticulum connects to it
+    again."""
+    return name.upper() in ("SF", "BW") and running_stack(svc, rid) == "reticulum" and reticulum_members.framed(svc, rid)
+
+
+def along_note(svc, rid: str, name: str) -> str:
+    """What the terminal's question says of `_along`: without a number, as the radio can change before the yes."""
+    return ", and the PREAMBLE for it if the radio reports its SF and BW" if preamble_follows(svc, rid, name) else ""
+
+
+def _along(svc, rid: str, name: str, value: str) -> dict:
+    """{"PREAMBLE": symbols} for the SET of `name`, with the radio's present value of the other one of SF and BW; {} when none
+    goes along or the radio reports no LoRa values."""
+    if not preamble_follows(svc, rid, name):
+        return {}
+    now = live_values(svc._system, rid, daemon_control.read_view(svc._system, rid, stats=False)) | {name.upper(): value}
+    return {"PREAMBLE": daemon_params.reticulum_preamble(now["SF"], now["BW"], True)} if now.keys() >= {"SF", "BW"} else {}
+
+
 def set_one(svc, band: str, rid: str, name: str, value: str) -> tuple:
-    """One live SET on radio `rid`, from the terminal or the Apply beside a row: (ok, confirmed, detail). It holds what Apply
-    live holds, for a MODE from the reading to the answer: a second one meanwhile is refused as busy."""
-    target = svc.DAEMON_STACK_ID
+    """One live SET on radio `rid`, from the terminal or the Apply beside a row: (ok, confirmed, detail, the "PARAM=value" it
+    was for, with what went `_along`). It holds what Apply live holds, from the reading to the answer: a second one meanwhile
+    waits or is refused as busy."""
+    target, line = svc.DAEMON_STACK_ID, {name.upper(): value.upper()}
     try:
         with svc._keys_guard("apply", target, [f"lifecycle.{target}", "claim." + radio_start.claim_key(svc._paths, rid)]):
             if name.upper() == "MODE":
-                return _set_mode(svc, band, rid, value, {})
-            return daemon_control.apply_set(svc._system, rid, name, value)
+                answer = _set_mode(svc, band, rid, value, {})
+            else:
+                line |= (along := _along(svc, rid, name, value))
+                answer = daemon_control.apply_set(svc._system, rid, name, value, along)
     except reslock.ResourceBusy as busy:
-        return False, False, f"not sent: radio {rid} is busy ({busy}); try again"
+        answer = False, False, f"not sent: radio {rid} is busy ({busy}); try again"
     except reslock.LockOpenError as exc:                    # a full or read-only disk
-        return False, False, f"not sent to radio {rid} ({exc})"
+        answer = False, False, f"not sent to radio {rid} ({exc})"
+    return *answer, " ".join(f"{n}={v}" for n, v in line.items())
 
 
 def set_all(svc, band: str, rid: str, values: dict):
-    """Apply live of `values` on radio `rid`: ([PARAM, ...], (ok, confirmed, detail)) of each SET. MODE's has the radio rows
-    of `values` that go with it, each other SET one value. After a MODE that failed the radio rows left are not sent: LoRa
-    ones typed beside FSK, which a radio that is still in LoRa would take."""
+    """Apply live of `values` on radio `rid`: ([PARAM, ...], (ok, confirmed, detail)) of each SET, with the names from
+    `values` alone. MODE's has the radio rows of `values` that go with it, SF's and BW's the PREAMBLE that goes `_along` when
+    `values` has none, each other SET one value. After a MODE that failed the radio rows left are not sent: LoRa ones typed
+    beside FSK, which a radio that is still in LoRa would take."""
     line, failed = _taken(values["MODE"], values) if "MODE" in values else {}, False
     for name, value in values.items():
         if name == "MODE":
@@ -79,7 +105,9 @@ def set_all(svc, band: str, rid: str, values: dict):
         elif failed and name in daemon_params.RADIO_PARAMS and name not in line:
             yield [name], (False, False, f"not sent, because MODE={values['MODE']} failed")
         elif name not in line:
-            yield [name], svc._apply_daemon_param(band, name, value, rid)
+            along = {} if "PREAMBLE" in values else _along(svc, rid, name, value)
+            yield [name], (daemon_control.apply_set(svc._system, rid, name, value, along) if along
+                           else svc._apply_daemon_param(band, name, value, rid))
 
 
 def running_stack(svc, rid: str) -> str:

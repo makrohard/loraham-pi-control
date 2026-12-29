@@ -370,6 +370,21 @@ try:
                                                                            _rb("r1"), _rb("r2"))
     _action(op="restart", target="daemon@r1", confirmed="yes", **{"from": "dash"})
     assert (_rb("r1"), _rb("r2")) == ("daemon READY", "daemon READY"), "Restart daemon (r1): r1 up again"
+    # A live SF takes the PREAMBLE along by the framing the running node's file names: a start and a restart write it.
+    from lhpc.core import commands as _commands
+    from lhpc.core import config as _config
+    _r2 = lambda k: _dc.read_radio(svc._system, "r2", _dc.read_view(svc._system, "r2").status)[k]          # noqa: E731
+    for _op, _framing, _set in (("start", "yes", "SF=7 PREAMBLE=24"), ("restart", "no", "SF=7")):
+        assert _dc.apply_set(svc._system, "r2", "POWER", "5")[:2] == (True, True) and _r2("POWER") == "5"
+        _config.update_stack_config(svc.paths, "reticulum", {"file_rnode_framing": _framing}, inst=_commands.Instance("r2"))
+        assert getattr(svc, _op)("reticulum", apply=True).ok and _r2("POWER") == "17", ("it ends what was set live", _op)
+        _asked, _r = (svc.daemon_set("r2", "SF", "7", apply=_yes) for _yes in (False, True))
+        _symbols = _r2("PREAMBLE")
+        assert ("PREAMBLE" in _asked.summary) == (_framing == "yes") and _r.ok and _r.data["confirmed"] \
+            and f"SET {_set}: applied (confirmed)" in _r.summary and _symbols == ("24" if _framing == "yes" else "8"), \
+            ("a live SF while Reticulum runs", _op, _asked.summary, _r.summary, _symbols)
+    _config.update_stack_config(svc.paths, "reticulum", {"file_rnode_framing": ""}, inst=_commands.Instance("r2"))
+    R["rnode_preamble"] = "Reticulum's live SF: with PREAMBLE after a start with framing, alone after a restart without"
     # a refused start keeps the band its stack had (the band is committed only after its dependencies hold)
     svc.seed_all_installed()
     assert svc.start("graywolf", apply=True, band="433").ok and svc.stop("graywolf", apply=True).ok

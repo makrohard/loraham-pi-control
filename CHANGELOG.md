@@ -4,8 +4,8 @@
 
 Breaking release!
 
-- Reticulum's `PREAMBLE` follows SF and BW, so it hears RNodes again after a change of them; before, *Save Reticulum* kept
-  the old one
+- Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes again after a change of them;
+  before, *Save Reticulum* kept the old one
 - Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
   point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets

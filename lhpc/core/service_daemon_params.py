@@ -283,11 +283,11 @@ class DaemonParamsMixin:
                     "daemon gets it SENT but NOT confirmed.")
             return ActionResult(
                 True,
-                f"Will apply SET {key.upper()}={value.upper()} to the daemon of {rid} ({band} MHz, live).",
+                f"Will apply SET {key.upper()}={value.upper()} to the daemon of {rid} ({band} MHz, live){daemon_page.along_note(self, rid, key)}.",
                 details=[note, "It does not transmit by itself."],
                 next_commands=[f"lhpc daemon {rid} --set {key}={value} --yes"],
                 data={"changes": 1, "confirmable": confirmable})
-        ok, confirmed, detail = daemon_page.set_one(self, band, rid, key, value)
+        ok, confirmed, detail, sent = daemon_page.set_one(self, band, rid, key, value)
         # Truthful outcome: only a read-back-confirmed SET is "applied"; an unconfirmable
         # radio param that was accepted is "SENT (unconfirmed)", never "applied".
         if not ok:
@@ -296,7 +296,7 @@ class DaemonParamsMixin:
             verb = "applied (confirmed)"
         else:
             verb = "SENT (unconfirmed)"
-        return ActionResult(ok, f"SET {key.upper()}={value.upper()}: {verb}.",
+        return ActionResult(ok, f"SET {sent}: {verb}.",
                             details=[detail], next_commands=[f"lhpc daemon {rid}"],
                             data={"confirmed": confirmed})
 
