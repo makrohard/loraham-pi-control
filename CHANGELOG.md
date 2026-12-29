@@ -78,6 +78,8 @@
   back when it connects to the radio again (the last two after a USB replug), and how to keep yours
 - MeshCore no longer puts the radio values of its start back when it connects to the radio again: those set live, `POWER`
   too, stay. A daemon started anew gets the last ones it read while the radio was READY
+- With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
+  once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware

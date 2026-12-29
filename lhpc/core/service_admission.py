@@ -8,7 +8,7 @@ import os
 import time
 from contextlib import contextmanager
 
-from . import instances, known_bands
+from . import commands, instances, known_bands
 from .model import ResourceMode
 from .service_base import AdmissionRefused, SourceTxnBlocked
 
@@ -179,8 +179,8 @@ class AdmissionOpsMixin:
         # key for it would invent a conflict with every daemon client on the same band.
         serves_daemon = any(c.id == self.DAEMON_ID for _, c in order)
         from . import radio_start  # each band's radio by its id
-        for b in self._operation_bands(target, band, radio, op):
-            keys.add(radio_start.claim_key(self._paths, b))
+        for b in self._operation_bands(target, band, radio, op):      # and the radios whose key a live SET holds
+            keys |= {radio_start.claim_key(self._paths, k) for k in (b, *instances.start_rids(self, self.stack_of(target) or target, inst))}
             if serves_daemon:
                 keys.add(radio_start.claim_key(self._paths, b, "loraham.daemon-socket."))
         # The GPS receiver is a DYNAMIC exclusive claim: which device (if any) a stack opens
@@ -230,14 +230,14 @@ class AdmissionOpsMixin:
                 if holder:
                     add(holder, False, "", "", "", instances.running_insts(self, h := self.stack_of(holder) or holder) or instances.saved_insts(self, h))
         if cascade and op in ("stop", "restart"):      # a restart's stop leg cascades too
-            # A PER-BAND daemon stop cascades only to the band(s) its stop leg takes down (dual-band
-            # collateral included) — the same scope `_stop_impl` gives `stop_dependents`.
+            # As `_stop_impl`: a PER-BAND daemon stop cascades only to the bands its stop leg takes down (dual-band
+            # collateral too), one radio's claims to what runs there (an unclaimed process's own stop takes its keys).
             sid = self.stack_of(target) or target
             stk = self.stack(sid)
             per_band = (stk is not None and stk.main == self.DAEMON_ID and known_bands.is_known(band))
-            stopped = self._operation_bands(target, band, "", "stop") if per_band else None
+            stopped, rid = (self._operation_bands(target, band, "", "stop"), commands.own_rid(inst)) if per_band else (None, "")
             for dep in self._dependents_of(target, stopped):
-                add(dep, False, band if per_band else "", "", "stop", [i for i in (instances.running_insts(self, dep) or instances.saved_insts(self, dep)) if not stopped or i is None or i.band in stopped])
+                add(dep, False, band if per_band else "", "", "stop", [i for i in (instances.running_insts(self, dep) or instances.saved_insts(self, dep)) if i is None or ((not stopped or i.band in stopped) and rid in ("", i.rid))])
         return sorted(keys, key=reslock.canonical_key)
 
     def _held_counts(self) -> dict:

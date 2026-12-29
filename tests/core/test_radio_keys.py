@@ -38,6 +38,13 @@ def test_a_bands_claim_and_lock_keys_name_its_one_radio(tmp_path, rows, band, na
     assert radio_start.claim_key(svc._paths, band) == f"loraham.radio.{name}"
 
 
+def test_a_start_on_a_band_of_two_radios_takes_the_bands_key_and_its_radios(tmp_path):
+    # the band's: two starts on the band run one after the other; its radio's: the one a live SET on that radio holds
+    svc = _svc(tmp_path, TWO_868)
+    keys = svc._operation_resource_keys("kiss", "868", "", "start", inst=commands.Instance("r2", band="868"))
+    assert [k for k in keys if k.rsplit(".", 1)[0] == "loraham.radio"] == ["loraham.radio.868", "loraham.radio.r2"]
+
+
 def test_w4_1_two_radios_on_one_band_refuse_the_client_naming_both(tmp_path, monkeypatch):
     # B4-D39: a direct user on r1 and a client starting on 868 — the start is not addressed by radio id yet,
     # so the band's two radios are named and the start is refused, nothing launched.

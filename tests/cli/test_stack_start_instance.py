@@ -5,12 +5,15 @@ An instance is told apart by its process spec's instance token (kiss-tnc: `--dat
 by its ownership records' rid, the matcher kill.py uses. The CLI runs on a FakeSystem service over a temporary
 runtime root: the daemon's CONF socket answers READY, the launch is recorded (Lifecycle.start), and a component's
 readiness port is a declared listener."""
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from radios_fixture import R1, R2, R2_868, R3
 from radios_fixture import kiss_on as _kiss_on
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import commands, radio_start
+from lhpc.core import commands, daemon_control, radio_start
+from lhpc.core.lifecycle import Lifecycle
 
 
 def test_a_listed_instance_starts_on_its_radio_as_its_slot(box):
@@ -617,3 +620,47 @@ def test_the_restart_plan_on_a_build_without_transparent_radio_is_refused_with_t
     svc = cli.ControllerService()
     plan = svc.restart("meshtastic", inst=instances.copy_of(svc, "meshtastic", "r3")[0])
     assert (plan.ok, plan.summary) == (False, f"Refusing to restart: meshtastic@r3: {REFUSED}"), (plan.summary, plan.details)
+
+
+@pytest.mark.parametrize("on_868", [(R3,), (R2_868, R3)], ids=["one-radio", "two-radios"])
+@pytest.mark.parametrize("op, step", [("start", "start"), ("restart", "stop"), ("stop", "stop")])
+def test_a_live_set_is_refused_while_a_stack_starts_or_stops_on_that_radio(box, monkeypatch, tmp_path, on_868, op, step):
+    # From a second terminal, in the middle of the launch or of the stop. The band's other radio is free meanwhile. One radio on
+    # the band is the control: its key and the band's are the same.
+    run = box((R1, *on_868), procs={} if op == "start" else {4100: _kiss_on("r3", tmp_path)}, ports=(8267,))
+    svc = cli.ControllerService()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    real, said = getattr(Lifecycle, step), {}
+
+    def going_on(self, *a, **k):
+        if not said:
+            with ThreadPoolExecutor(1) as other:
+                said.update({r.id: other.submit(svc.daemon_set, r.id, "CADWAIT", "700", apply=True).result().details[0] for r in on_868})
+        return real(self, *a, **k)
+    monkeypatch.setattr(Lifecycle, step, going_on)
+    run(op, "kiss@r3")
+    assert "radio r3 is busy" in said["r3"] and f"{op} on 'kiss" in said["r3"], said
+    said["r3"] = svc.daemon_set("r3", "CADWAIT", "700", apply=True).details[0]                   # and r3 after it
+    assert all("sent, but" in d for d in said.values()), said                         # this box's daemon does not echo it
+
+
+@pytest.mark.parametrize("rows", [(R1, R3), (R1, R2_868, R3)], ids=["one-radio", "two-radios"])
+@pytest.mark.parametrize("live, start", [("set", "kiss@r3"), ("apply", "daemon@r3")])
+def test_a_start_is_refused_while_a_live_set_waits_for_the_daemon(box, monkeypatch, tmp_path, rows, live, start):
+    # A SET of the daemon page or the terminal, and Apply live of the KISS that runs there. One radio on the band is the control.
+    run = box(rows, procs={4100: _kiss_on("r3", tmp_path)} if live == "apply" else {}, ports=(8267,))
+    svc = cli.ControllerService()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    asked, meanwhile = [], []
+
+    def answer(_system, rid, *_a):
+        asked.append(rid)
+        if len(asked) == 1:                                                  # a start that goes through sends its own
+            with ThreadPoolExecutor(1) as other:
+                meanwhile.append(other.submit(run, "start", start).result())
+        return True, True, ""
+    monkeypatch.setattr(daemon_control, "apply_set", answer)
+    res = svc.daemon_set("r3", "CADWAIT", "700", apply=True) if live == "set" else svc.apply_daemon_params("kiss", rid="r3")
+    assert meanwhile, res
+    rc, out, launches = meanwhile[0]
+    assert rc == 1 and "'claim.loraham.radio.r3' is busy: apply on" in out and launches == [], out

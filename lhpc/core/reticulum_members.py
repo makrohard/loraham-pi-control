@@ -320,17 +320,18 @@ def reload(svc, rid: str) -> str:
 
 
 def after_save(svc, target: str, inst) -> list[str]:
-    """The detail lines of a saved member's live reload (none when it is no live member), under the node lock: a busy node
-    leaves it saved, not reloaded."""
+    """The detail lines of a saved member's live reload (none when it is no live member), under the node lock and its radio's
+    claim, which a live SET there holds: while one is held it stays saved, not reloaded."""
+    from . import radio_start
     from .reslock import ResourceBusy
     rid = commands.own_rid(inst)
     if svc.stack_of(target) != STACK_ID or not rid or member_record(svc, rid) is None:
         return []
     try:
-        with svc._keys_guard("reload", STACK_ID, [NODE_LOCK]):
+        with svc._keys_guard("reload", STACK_ID, [NODE_LOCK, "claim." + radio_start.claim_key(svc._paths, rid)]):
             why = reload(svc, rid)
     except ResourceBusy:
-        return [f"  [member] {rid}: saved, not reloaded (the node is busy) — it applies at its next connect"]
+        return [f"  [member] {rid}: saved, not reloaded (the node or this radio is busy) — it applies at its next connect"]
     return [f"  [member] {rid}: " + (why or "reloaded live (no restart)")]
 
 

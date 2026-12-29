@@ -5,7 +5,9 @@ import re
 
 import pytest
 
+import radios_fixture
 from htmlq import parse
+from lhpc.core import radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -558,36 +560,30 @@ def test_g1_k8d_n2_apply_is_offered_only_while_the_instance_runs_alone_on_its_ra
     assert svc.daemon_params_view("kiss", rid="r1")["can_apply"] is True
 
 
-def test_app_apply_holds_the_band_claim_against_a_competing_start(tmp_path, monkeypatch):
-    # The conflict check and every SET run under `claim.loraham.radio.<rid>`: a start that tries to
-    # take the radio right after the check is refused while the apply holds it — the apply never
-    # retunes a radio that start would then use.
+@pytest.mark.parametrize("more", [(), (radios.Radio("r3", "stick", "ch341-rfm98pw-433", "433", usb_serial="DIY43301"),)],
+                         ids=["one-radio", "two-radios"])
+def test_a_start_is_refused_from_the_check_of_an_apply_on(tmp_path, monkeypatch, more):
+    # The conflict check and every SET run under the radio's claim: a start that takes the radio right after the check is
+    # refused, so the apply never retunes a radio that start would then use. One radio on the band is the control.
     import threading
 
-    from lhpc.core import radio_start, reslock
+    from lhpc.core import radio_start
     svc = _two_stacks(tmp_path)
-    refused = []
-
-    def start():
-        try:
-            with reslock.operation_lock(svc._paths, "claim.loraham.radio.r1", "start", "meshcore"):
-                pass
-        except reslock.ResourceBusy:
-            refused.append("meshcore")
-    real = radio_start.radio_clients
-    calls = []
+    radios_fixture.write(tmp_path, (*radios_fixture.RADIOS, *more))
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.0)
+    real, calls, started = radio_start.radio_clients, [], []
 
     def used(s, rid, sid):
         out = real(s, rid, sid)
         calls.append(rid)
         if len(calls) == 2:                     # the re-check under the claim
-            t = threading.Thread(target=start)
+            t = threading.Thread(target=lambda: started.append(svc.start("daemon", apply=True, inst=radio_start.daemon_inst("r1"))))
             t.start()
             t.join()
         return out
     monkeypatch.setattr(radio_start, "radio_clients", used)
     assert svc.apply_daemon_params("meshcom", rid="r1").data.get("attempted")
-    assert refused == ["meshcore"]
+    assert [r.ok for r in started] == [False] and "is busy: apply on 'meshcom'" in started[0].summary, started
 
 
 def test_meshtastic_panel_on_a_daemon_radio_has_no_apply_live(web, tmp_path):

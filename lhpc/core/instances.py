@@ -406,6 +406,13 @@ def node_members(svc, sid: str, owner: str) -> tuple:
                  if r != owner and member_of(svc, sid, r) == owner)
 
 
+def start_rids(svc, sid: str, inst) -> list:
+    """The radios a start of `<sid>@<rid>` puts to use: its own and, for the owner of a node, those of its members (on the
+    owner's band: a node runs on one); none without a radio."""
+    rid = commands.own_rid(inst)
+    return [rid, *(m.rid for m in node_members(svc, sid, rid))] if rid else []
+
+
 def radios_of(stack, paths, disabled: str = "") -> tuple:
     """The radios a stack has an instance on: every enabled radio of its bands (any radio for a stack without bands),
     in rid order. `disabled`: a disabled radio counted as enabled."""

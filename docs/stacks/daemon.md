@@ -175,6 +175,8 @@ Set them in the **Daemon radio parameters** panel of each stack's Settings (*Sav
 *Apply* pushes live, *Reset* restores defaults) or with the CLI (`<stack>` may be `daemon`). The daemon's own
 panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *Apply live* sends what you changed, the
 *Apply* beside a value that one (`TXRESULT`, `GETRSSI` and `CADPOLL` have this button alone); both send at once and save nothing.
+A live value can be refused as busy while a stack starts or stops on that radio, or while Reticulum connects, reloads or
+disconnects it: send it again.
 While they run, MeshCom, Reticulum and Meshtastic put their own radio values back, `POWER` too, when they connect to the
 radio again, the last two after every USB replug. MeshCore puts `TXMODE` and `TXRESULT` back; the radio values set here
 stay until it is started again. A daemon that had to start anew gets the last ones MeshCore read while the radio was

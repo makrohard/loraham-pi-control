@@ -12,13 +12,15 @@ import re
 import os
 import subprocess
 import threading
+import types
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import radios_fixture
 from seams import seed_framing_driver
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import commands, instances, kill, radios
+from lhpc.core import commands, daemon_control, instances, kill, radios
 from lhpc.core import config as cfgmod
 from lhpc.core import reticulum_members as _rm
 from lhpc.core.assets import asset_path
@@ -557,7 +559,7 @@ def test_a_live_members_save_leaves_the_node_alone_while_a_start_or_stop_runs(bo
     before = config.stat().st_ino
     with _another_operation(box, monkeypatch, op, rid):
         res = box.svc.save_config("reticulum", {"file_frequency": "434000000"}, inst=r1)
-        assert res.ok and "[member] r1: saved, not reloaded (the node is busy)" in "\n".join(res.details)
+        assert res.ok and re.search(r"\[member\] r1: saved, not reloaded .*busy", "\n".join(res.details)), res.details
         assert config.stat().st_ino == before and not [c for c in box.node.calls[calls:] if c[0] == "reload_interface"]
     res = box.svc.save_config("reticulum", {"file_frequency": "434100000"}, inst=r1)
     assert res.ok and ("reload_interface", "LoRa r1") in box.node.calls[calls:], res.details
@@ -595,6 +597,60 @@ def test_a_section_left_in_the_nodes_config_joins_or_goes_with_the_next_step(box
         assert res.ok, res.summary + "\n".join(res.details)
     assert _sections(box) == ["[[LoRa r2]]"] + ["[[LoRa r1]]"] * joined
     assert (len(_member(box, "r1")), _intent(box, "r1")) == (joined, "r2" if joined else "")
+
+
+def _node_takes_r4(box, how):
+    """What brings r4's saved values to the running node: a Connect, the node's restart with r4 saved as its member, and a save
+    of r4's settings while it is connected."""
+    r2, r4 = (instances.copy_of(box.svc, "reticulum", r)[0] for r in ("r2", "r4"))
+    _owner_up(box)
+    if how != "connect":
+        assert _rm.save_join(box.svc, "reticulum", r4)[0]
+    if how == "save":
+        assert _rm.attach(box.svc, "r2", "r4") == ""
+    return {"connect": lambda: cli.main(["stack", "start", "reticulum@r4", "--join", "--yes"]),
+            "node restart": lambda: box.svc.restart("reticulum", apply=True, inst=r2),
+            "save": lambda: box.svc.save_config("reticulum", {"file_frequency": "869000000"}, inst=r4)}[how]
+
+
+def _r4_calls(box):
+    return [c for c in box.node.calls if c[0] in ("attach_interface", "reload_interface") and c[1] == "LoRa r4"]
+
+
+@pytest.mark.parametrize("how, step", [("connect", "attach"), ("node restart", "attach"), ("save", "reload")])
+def test_a_live_set_is_refused_while_the_node_takes_the_radios_values(box, monkeypatch, how, step):
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.0)
+    monkeypatch.setattr(ControllerService, "_ensure_daemon", lambda self, *a, **k: ([], True, ""))      # r4's daemon runs
+    act, real, said = _node_takes_r4(box, how), getattr(_rm, step), []
+
+    def taken(*a, **k):
+        with ThreadPoolExecutor(1) as other:
+            said.append(other.submit(box.svc.daemon_set, "r4", "SF", "9", apply=True).result().details[0])
+        return real(*a, **k)
+    monkeypatch.setattr(_rm, step, taken)
+    before = _r4_calls(box)
+    act()
+    assert len(said) == 1 and "radio r4 is busy" in said[0], said
+    assert _r4_calls(box) != before                                                           # it did go to the node
+
+
+@pytest.mark.parametrize("how", ["connect", "node restart", "save"])
+def test_the_node_does_not_take_the_radios_values_while_a_live_set_waits(box, monkeypatch, capsys, how):
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.0)
+    monkeypatch.setattr(ControllerService, "_ensure_daemon", lambda self, *a, **k: ([], True, ""))
+    act, meanwhile = _node_takes_r4(box, how), []
+    before = _r4_calls(box)
+
+    def answer(*_a, **_k):
+        with ThreadPoolExecutor(1) as other:
+            res = other.submit(act).result()
+        said = "".join(capsys.readouterr()) if how == "connect" else "\n".join([res.summary, *res.details])
+        assert "busy" in said, said
+        meanwhile.append(_r4_calls(box))
+        return True, True, ""
+    monkeypatch.setattr(daemon_control, "apply_set", answer)
+    assert box.svc.daemon_set("r4", "SF", "9", apply=True).ok
+    assert meanwhile == [before]
 
 
 @pytest.mark.parametrize("joins, lock", [(True, "held until the restart ends"), (True, "held for longer"),
@@ -1470,3 +1526,40 @@ def test_listed_matches_the_whole_interface_name(box, names, rids):
     box.node._rpc = lambda call, name="": CommandResult(0, json.dumps({"interfaces": [{"name": n, "status": True}
                                                                                       for n in names]}), "")
     assert _rm.listed(box.svc) == rids
+
+
+@pytest.mark.parametrize("on, held", [("r4", ["868", "r4"]), ("r2", ["868", "r1", "r2", "r4"])], ids=["disconnect", "node stop"])
+def test_a_stop_that_releases_a_daemon_takes_no_other_radios_key_late(box, monkeypatch, on, held):
+    # A key taken late, under the node lock, can wait for a save of that radio's settings, which waits for the node lock.
+    _owner_up(box)
+    assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
+    _daemon_member(box)
+    monkeypatch.setattr(ControllerService, "daemon_view", lambda self, b, rid="": types.SimpleNamespace(reachable=True))
+    taken, real = [], ControllerService._acquire_key
+
+    def acquire(self, stack, k, op, target):
+        taken.append((target, k.rpartition(".")[2])) if ".radio." in k else None
+        return real(self, stack, k, op, target)
+    monkeypatch.setattr(ControllerService, "_acquire_key", acquire)
+    res = _stop(box, on)
+    assert res.ok and any("[stopped daemon]" in d for d in res.details), res.details                 # it did release one
+    assert taken == [("reticulum", k) for k in held], taken
+
+
+def test_a_radio_connected_while_the_nodes_stop_reads_its_members_is_disconnected_with_the_rest(box, monkeypatch):
+    # Guard: the stop makes its list of locks, then a Connect of r4 runs to its end, then the stop takes its locks.
+    _owner_up(box)
+    monkeypatch.setattr(ControllerService, "daemon_view", lambda self, b, rid="": types.SimpleNamespace(reachable=True))
+    real, joined = ControllerService._lifecycle_lock_keys, []
+
+    def keys(self, op, target, *a, **k):
+        out = real(self, op, target, *a, **k)
+        if target == "reticulum" and not joined:
+            joined.append(out)
+            _daemon_member(box)
+        return out
+    monkeypatch.setattr(ControllerService, "_lifecycle_lock_keys", keys)
+    res = _stop(box, "r2")
+    assert not [k for k in joined[0] if k.endswith(".r4")], joined                             # it did come in between
+    assert res.ok and "  [stopped daemon] daemon@r4 868: no other stack needs it" in res.details, res.details
+    assert (_member(box, "r4"), _intent(box, "r4")) == ([], "")
