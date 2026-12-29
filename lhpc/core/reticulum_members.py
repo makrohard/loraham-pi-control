@@ -260,9 +260,9 @@ def end_node(svc, owner: str, intents: bool = True) -> None:
         life._remove_record(rec)
     if not intents:
         return
-    for r in instances.radios.load(svc._paths).radios:          # every radio, not only the ones eligible now
-        if r.id != owner and instances.member_of(svc, STACK_ID, r.id) == owner:
-            update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=commands.Instance(r.id))
+    for inst in instances.stored_insts(svc, STACK_ID):          # every radio with saved settings, in the hardware list or not
+        if inst.rid != owner and instances.member_of(svc, STACK_ID, inst.rid) == owner:
+            update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=inst)
     svc._invalidate_config()
 
 

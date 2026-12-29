@@ -89,8 +89,7 @@ class StopOpsMixin:
         out = []
         for m in members:
             mi = radio_start.daemon_inst(m)
-            mb = instances.radio_band(self, sid, mi)[0]
-            dsid, rel = self._daemon_bands_to_release(stk, sid, {mb} if mb else set(), mi, exclude=exclude)
+            dsid, rel = self._daemon_bands_to_release(stk, sid, set(instances.stack_bands(stk)), mi, exclude=exclude)
             if rel:
                 out.append((m, dsid, rel))
         return out

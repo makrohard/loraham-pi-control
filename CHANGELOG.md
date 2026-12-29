@@ -85,7 +85,7 @@ Breaking release!
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends
-  the same as with the radio listed
+  the same as with the radio listed; a stop of Reticulum's node also ends a joined radio's daemon nothing else needs
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware

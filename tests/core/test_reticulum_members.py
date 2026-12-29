@@ -1451,6 +1451,36 @@ def test_the_owners_stop_keeps_a_member_daemon_only_while_a_stack_on_that_radio_
     assert res.ok and released == want, (res.details, released)
 
 
+@pytest.mark.parametrize("how", radios_fixture.OUT_OF_LIST, ids=lambda h: h or "listed")
+@pytest.mark.parametrize("on", ["r2", "r1"], ids=["node stop", "disconnect"])
+def test_a_stop_ends_the_daemon_of_its_member_and_nothing_on_another_radio(box, monkeypatch, on, how):
+    # r1 joined on its daemon; kiss@r4 runs on r4's daemon, 868 too. The hardware list may no longer have r1 there.
+    radios_fixture.reticulum_backend(box.root, ["r1"], "daemon")
+    _owner_up(box)
+    _daemon_member(box, "r1")
+    procs = radios_fixture.live(box.svc, monkeypatch, box.spawned, "daemon@r1", "daemon@r4", "kiss@r4")
+    radios_fixture.out_of_list(box.root, (*SPI868, PINE), "r1", how)
+    named = "daemon@r1 868" if on == "r2" else "daemon 868"
+    plan = _stop(box, on, apply=False)
+    assert plan.ok and f"[also stops] {named} MHz" in "\n".join(plan.details), plan.details
+    res = _stop(box, on)
+    assert res.ok and f"[stopped daemon] {named}:" in "\n".join(res.details), res.details
+    assert [n for n, p in procs.items() if p.poll() is None] == ["daemon@r4", "kiss@r4"]
+    assert (_member(box, "r1"), _intent(box, "r1")) == ([], "")
+
+
+@pytest.mark.parametrize("how", radios_fixture.OUT_OF_LIST, ids=lambda h: h or "listed")
+def test_the_nodes_stop_ends_its_own_saved_memberships_and_no_other_nodes(box, how):
+    # r1's Connect is saved, but r1 is no member of the running node: its stick was out at the node's start, say.
+    # r4's Connect is saved for a node on r1.
+    _owner_up(box)
+    _rm._save_intent(box.svc, "r1", "r2")
+    _rm._save_intent(box.svc, "r4", "r1")
+    radios_fixture.out_of_list(box.root, (*SPI868, PINE), "r1", how)
+    assert (_intent(box, "r1"), _intent(box, "r4")) == ("r2", "r1")
+    assert _stop(box, "r2").ok and (_intent(box, "r1"), _intent(box, "r4")) == ("", "r1")
+
+
 def test_the_owners_stop_releases_nothing_for_an_spi_member(box, monkeypatch):
     # a member on its own radio's driver (no daemon) has no daemon to release
     _owner_up(box)
