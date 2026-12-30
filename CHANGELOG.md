@@ -135,8 +135,9 @@ lhpc stack restart reticulum@<radio> --yes
 
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
 data to `~/meshchat-before`, then builds MeshChat. If `~/meshchat-before` is there from an earlier upgrade, rename it
-first. Until the build, MeshChat keeps the LXMF it has, and a message that needs a stamp with a cost above 20 fails (a
-propagation node with LXMF 1.3.2 asks for 22.5 by default):
+first. With LHPC in another folder than `~/loraham-pi-control`, change that path here and below. Until the build,
+MeshChat keeps the LXMF it has, and a message that needs a stamp with a cost above 20 fails (a propagation node with
+LXMF 1.3.2 asks for 22.5 by default):
 
 ```bash
 mkdir -m 700 ~/meshchat-before &&
@@ -169,7 +170,8 @@ mv -T ~/loraham-pi-control/state/meshchat ~/meshchat-after &&
 mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
 ```
 
-If `~/meshchat-after` is there already, rename it and run this again.
+If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. Else, if `~/meshchat-after` is there
+already, rename it and run this again.
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
 
