@@ -1169,8 +1169,9 @@ def test_a_rebuild_at_the_new_inputs_reads_built_again(tmp_path, manifest_with_m
     assert svc.is_built(comp) is True
 
 
-def test_a_moved_sbapp_pin_makes_a_built_sideband_read_not_built(tmp_path, manifest_with_moved_input):
-    """Sideband installs sbapp from PyPI at a pinned version, a value no source sha carries. Before
+@pytest.mark.parametrize("package", ["sbapp", "pillow", "urllib3"])
+def test_a_moved_package_pin_makes_a_built_sideband_read_not_built(tmp_path, manifest_with_moved_input, package):
+    """Sideband installs each from PyPI at a pinned version, a value no source sha carries. Before
     the pin was recorded, a bump left every built box saying Sideband was current while it ran the
     old version; a rebuild at the new pin must read built again."""
     from lhpc.core.lifecycle import BUILD_MARKER_TEXT
@@ -1189,12 +1190,12 @@ def test_a_moved_sbapp_pin_makes_a_built_sideband_read_not_built(tmp_path, manif
     mark_built(built, sideband(built))
     assert built.is_built(sideband(_svc(tmp_path))) is True, "the baseline must read built"
     moved = tmp_path / "moved-manifest.toml"
-    moved.write_text(manifest_with_moved_input("sideband", "sbapp", "9.9.9")[0])
+    moved.write_text(manifest_with_moved_input("sideband", package, "9.9.9")[0])
     svc = ControllerService(manifest_path=moved,
                             system=FakeSystem(commands=readable_heads(tmp_path)).system,
                             paths=Paths(runtime_root=tmp_path))
     comp = sideband(svc)
-    assert ("sbapp", "9.9.9") in comp.build_inputs
+    assert (package, "9.9.9") in comp.build_inputs
     assert svc.is_built(comp) is False
     mark_built(svc, comp)
     assert svc.is_built(comp) is True

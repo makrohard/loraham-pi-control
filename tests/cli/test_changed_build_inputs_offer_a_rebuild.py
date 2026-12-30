@@ -169,6 +169,18 @@ def test_on_the_binary_a_part_that_is_not_started_offers_no_build(box, web, tmp_
     assert "Rebuild available" not in web().get("/stacks/meshtastic/body").get_data(as_text=True)
 
 
+def test_a_sideband_built_before_its_libraries_were_named_offers_a_rebuild(box, web, tmp_path, monkeypatch):
+    """Such a box has the libraries of its build day, or Debian's. LHPC's update alone builds nothing: the page says it."""
+    box((R1, R2_868))
+    monkeypatch.setattr(ControllerService, "gui_unavailable_components", lambda self, stack: ())   # a desktop
+    svc = _built(tmp_path, monkeypatch, "reticulum", "")
+    assert "Rebuild available" not in web().get("/stacks/reticulum/body").get_data(as_text=True)
+    recorded = svc.build_inputs_path(svc.stack("reticulum").component("sideband"))
+    recorded.write_text("".join(ln for ln in recorded.read_text().splitlines(True) if ln.startswith(("asset ", "input sbapp "))))
+    body = web().get("/stacks/reticulum/body").get_data(as_text=True)
+    assert "Rebuild available" in body and "sideband starts as built" in body, body[:300]
+
+
 def test_a_binary_receipt_failure_offers_install_not_build(box, web, tmp_path, monkeypatch, binary_receipt):
     """G1-UPD-U8-CODE N2: `lhpc build` is refused on the binary channel, so a refusal by the receipt
     (here a recorded file gone) links to the Install section as an install, never "Build"."""

@@ -406,6 +406,16 @@ def test_sideband_records_the_sbapp_pin_its_steps_install():
     assert "`sbapp`" in docs and not re.search(r"sbapp\W+\d", docs), "the stack page repeats a Sideband version"
 
 
+@pytest.mark.parametrize("library", ["pillow", "urllib3"])
+def test_sideband_names_the_libraries_it_installs_beside_sbapp(library):
+    """sbapp is content with old ones, so pip keeps those of an earlier build or of Debian, which the venv
+    sees. The step that resolves sbapp's packages names one exact version, recorded as a build input."""
+    resolving = next(argv for st in _comp("sideband").build_steps for argv in [st.get("argv", [])]
+                     if any(a.startswith("sbapp==") for a in argv) and "--no-deps" not in argv)
+    named = [a for a in resolving if a.lower().startswith(library)]
+    assert named == [f"{library}==" + dict(_comp("sideband").build_inputs).get(library, "")], named
+
+
 def test_the_sideband_install_announce_heads_the_step_that_installs_sideband():
     """The build log names a step by its announce: on a later short step, the long install ran under the wrong name."""
     steps = _comp("sideband").build_steps

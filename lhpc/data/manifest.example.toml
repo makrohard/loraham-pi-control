@@ -4233,10 +4233,12 @@ venv_packages = ["rns", "lxmf"]
 start_order = 3
 readiness = "process"
 build_marker = ".venv/.lhpc-build-complete"
-# The sbapp pin both pip steps install (below): recorded beside `bin`, so a bump makes an
+# The pins the pip steps install (below; sbapp stands in both): recorded beside `bin`, so a bump makes an
 # already-built Sideband read "Rebuild available" instead of current on the old version.
 build_inputs = [
   { name = "sbapp", value = "2.3.2", command = "pip", token = "sbapp=={value}" },
+  { name = "pillow", value = "13.0.0", command = "pip", token = "pillow=={value}" },
+  { name = "urllib3", value = "2.8.1", command = "pip", token = "urllib3=={value}" },
 ]
 bin = ".venv/bin/sideband"
 # Launched through `loraham-rns-client`: pointed at the OWNER's config (which it must
@@ -4289,7 +4291,9 @@ announce = "[install] Reticulum from the node's wheel into {source}/.venv"
 # installed artefact deterministic. The version is PyPI's sbapp release, not the number in the
 # pinned checkout's sbapp/main.py. Both sbapp steps name the same version
 # (tests/stacks/test_reticulum_stack.py).
-argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "sbapp==2.3.2"]
+# Pillow and urllib3 are named too: sbapp and requests take old ones as well, so pip would keep those of an
+# earlier build, or Debian's python3-pil and python3-urllib3, which the venv sees (--system-site-packages).
+argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "pillow==13.0.0", "urllib3==2.8.1", "sbapp==2.3.2"]
 announce = "[install] Sideband (sbapp) into {source}/.venv — pulls Kivy/numpy/pillow, ~800 MB; progress: watch {source}/.venv/lib grow"
 
 [[stack.component.build_steps]]

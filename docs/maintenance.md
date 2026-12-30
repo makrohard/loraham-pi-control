@@ -423,9 +423,9 @@ its move changes only that step, republishes nothing, and a box on `binary` read
   build step that consumes it (`command = "pip"`) and the argv token it fills
   (`token = "meshtastic=={value}"`); the loader requires that token in that command's steps and
   every other copy of the requirement there to carry the same value, so moving one without the
-  other fails to load. Sideband records its `sbapp` pin the same way (two pip steps, one value). The values are recorded in a sidecar file
-  beside the built artifact, so a built box offers a rebuild and still starts (binary channel:
-  reinstall the artifact).
+  other fails to load. Sideband records its `sbapp` pin the same way (two pip steps, one value), and its Pillow and urllib3 pins.
+  The values are recorded in a sidecar file beside the built artifact, so a built box offers a rebuild and still starts
+  (binary channel: reinstall the artifact).
 
 **Packaged assets in build steps are build inputs too.** Every `{asset}/…` token in a component's
 `build_steps` is recorded in the same sidecar as `asset <rel> <sha256>`, so an lhpc update that
