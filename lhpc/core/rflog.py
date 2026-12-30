@@ -14,9 +14,10 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import commands, runtime_fs, utcstamp
+from . import commands, config, runtime_fs, utcstamp
 from .config import ConfigError
 from .paths import PathContainmentError
+from .service_base import ActionResult
 
 RF_LOG_PARAM = "rf_log"
 RADIO_FILE = "rf-daemon.log"
@@ -384,6 +385,17 @@ def all_jobs(entries, paths) -> tuple:
     """(jobs, unreadable): the registered jobs of `entries` and the radios' own on disk (`radio_jobs`)."""
     radio, unreadable = radio_jobs(paths)
     return [job for e in entries for _band, job in e.jobs] + radio, unreadable
+
+
+def save_all(svc, owners, v: str) -> list:
+    """[(owner, result)] of the switch saved on every instance of each (owner, key). A config lock that is held is waited
+    for once, not again by each save."""
+    try:
+        with config.config_lock(svc.paths):
+            pass
+    except (config.ConfigLockBusy, PathContainmentError) as exc:
+        return [(owner, ActionResult(False, str(exc))) for owner, _key in owners]
+    return [(owner, svc._rflog_save(owner, key, v)) for owner, key in owners]
 
 
 def switcher(svc, job: str, rid: str = "") -> dict:

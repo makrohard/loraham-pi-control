@@ -109,19 +109,19 @@ class RestartMarkerMixin:
         what is saved" — the global identity setter AND ordinary config/identity saves.
         Running main -> its running band. Otherwise a stack whose GUI fallback is what runs
         HERE and whose interactive marker is presented -> that marker's band."""
-        if fresh:
-            # Authoritative recheck UNDER the transaction lock: drop any snapshot this same
-            # operation cached before it acquired the lock (a stack can go live while the save
-            # waits for the exclusive lock).
-            self.build_snapshot(fresh=True)
         st = self.stack(stack_id)
         main = st.main_component if st is not None else None
         rid = getattr(inst, "rid", "")
+        own = bool(rid and main is not None and main.process is not None)     # its processes are asked now, no snapshot
+        if fresh and not own:
+            # Authoritative recheck UNDER the transaction lock: drop any snapshot this same operation cached before it
+            # acquired the lock (a stack can go live while the save waits for the exclusive lock).
+            self.build_snapshot(fresh=True)
         # An instance's save asks about THAT instance: its own process or record, else (below) its own
         # presented command / GUI fallback marker
         if (_instances.instance_runs(self, main, inst, inst.band)
-                or (self.stack_running(stack_id) and _instances.unclaimed(self, main))      # fail-safe: maybe this one
-                if rid and main is not None and main.process is not None else self.stack_running(stack_id)):
+                or _instances.unclaimed(self, main)                                          # fail-safe: maybe this one
+                if own else self.stack_running(stack_id)):
             return True, (inst.band if rid else self._effective_band(stack_id, ""))
         # An INTERACTIVE main whose command has been prepared and presented is a live consumer too:
         # the operator can still run it, and it carries the identity that was generated FOR it.

@@ -1276,9 +1276,11 @@ def unclaimed_pids(svc, comp, table=None, procs=None) -> list:
     """The pids of `unclaimed`: a process of the spec no instance's record or token claims, an older argv included."""
     from .probes.process import matches
     table = svc._system.procfs.cmdlines() if table is None else table
+    pids = [p for p, a in table.items() if matches(comp.process, a, None)]
+    if not pids:
+        return []
     procs = instance_processes(svc, table) if procs is None else procs
-    claimed = {p for _s, _r, c, p in procs if c == comp.id}
-    return sorted(p for p, a in table.items() if p not in claimed and matches(comp.process, a, None))
+    return sorted(set(pids) - {p for _s, _r, c, p in procs if c == comp.id})
 
 
 def orphan_note(svc, comp, inst, own_pid=None) -> str:

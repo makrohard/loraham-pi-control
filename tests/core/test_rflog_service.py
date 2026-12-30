@@ -6,13 +6,14 @@ authorized by the registry, never by a file name."""
 from __future__ import annotations
 
 import os
+import threading
 
 import pytest
 
 from lhpc.core import config as cfgmod
-from lhpc.core import rflog
+from lhpc.core import instances, rflog
 from lhpc.core.commands import Instance
-from lhpc.core.paths import Paths
+from lhpc.core.paths import PathContainmentError, Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
@@ -28,7 +29,6 @@ def _store(svc, sid, rid=""):
 
 def _live(monkeypatch, svc, sid, rid):
     # the instance `sid@rid` runs (its own process; K6: a save of an instance asks about that instance)
-    from lhpc.core import instances
     real = instances.instance_runs
     monkeypatch.setattr(instances, "instance_runs",
                         lambda s, c, i, b="": (getattr(i, "rid", "") == rid and s.stack_of(c.id) == sid) or (
@@ -209,7 +209,6 @@ def test_set_rflog_all_without_a_hardware_list_saves_nothing_and_says_so(tmp_pat
 
 def test_set_rflog_all_writes_every_owner_once_and_marks_each_running_one(tmp_path, monkeypatch):
     # K6 (DEC-W384k): every owner once per instance (its own file), one result line per owner
-    from lhpc.core import instances
     from lhpc.core.commands import stack_instances
     svc = _svc(tmp_path)
     _live(monkeypatch, svc, "kiss", "r2")
@@ -227,6 +226,66 @@ def test_set_rflog_all_writes_every_owner_once_and_marks_each_running_one(tmp_pa
     assert svc.restart_required("kiss@r1") is None and svc.restart_required("daemon") is None   # not running
     bad = svc.set_rflog_all("maybe")
     assert not bad.ok and bad.data["reason"] == "invalid-choice" and saved == every
+
+
+def test_set_rflog_all_never_looks_at_the_whole_box_and_holds_no_lock_over_its_saves(tmp_path, monkeypatch):
+    """Each save took a fresh look at the box, nine for one click. After a save of Reticulum the node may be asked, up to
+    20 s for each call: the config lock is free then, too."""
+    from lhpc.core import reticulum_members
+    from lhpc.core.status import StatusProber
+    svc = _svc(tmp_path)
+    looks, held, after = [], [], []
+    look, save, node = StatusProber.assess_stacks, ControllerService.save_config_bundle, reticulum_members.after_save
+    monkeypatch.setattr(StatusProber, "assess_stacks", lambda self, *a, **k: looks.append(1) or look(self, *a, **k))
+
+    def free(was, self):
+        with cfgmod.config_lock(svc.paths, 0):                        # another command gets it here
+            was.append(self._holds_config_exclusive())
+    monkeypatch.setattr(ControllerService, "save_config_bundle", lambda self, *a, **k: free(held, self) or save(self, *a, **k))
+    monkeypatch.setattr(reticulum_members, "after_save",
+                        lambda s, target, inst: (free(after, s) if target == "reticulum" else None) or node(s, target, inst))
+    assert svc.set_rflog_all("off").ok
+    assert looks == [] and len(held) > 1 and after and not any(held + after)
+
+
+@pytest.mark.parametrize("before, after, by_hand", [(False, True, False), (True, False, False), (False, True, True)],
+                         ids=["starts", "stops", "is started by hand"])
+def test_a_stack_that_starts_or_stops_during_the_saves_gets_the_marker_it_needs(tmp_path, monkeypatch, before, after, by_hand):
+    """KISS on r2 changes right before its own save, which asks the processes themselves. One that was started by hand names
+    no radio: it may be of any, so both get the marker."""
+    svc = _svc(tmp_path)
+    runs = {"now": before}
+
+    def seen(comp):
+        return runs["now"] and comp.id == "loraham-kiss-tnc"
+    monkeypatch.setattr(instances, "instance_runs", lambda s, c, i, b="": seen(c) and i.rid == "r2" and not by_hand)
+    monkeypatch.setattr(instances, "unclaimed", lambda s, c, *_a: seen(c) and by_hand)
+    real = ControllerService._rflog_save
+
+    def save(self, owner, key, v):
+        if owner == "kiss":
+            runs["now"] = after
+        return real(self, owner, key, v)
+    monkeypatch.setattr(ControllerService, "_rflog_save", save)
+    assert svc.set_rflog_all("off").ok
+    assert (svc.restart_required("kiss@r2") is not None) is after
+    assert (svc.restart_required("kiss@r1") is not None) is by_hand
+
+
+@pytest.mark.parametrize("fault", [cfgmod.ConfigLockBusy("config is busy"), PathContainmentError("outside the runtime folder")],
+                         ids=["busy", "outside"])
+def test_set_rflog_all_waits_once_for_a_config_lock_it_does_not_get_saves_nothing_and_names_why(tmp_path, monkeypatch, fault):
+    svc = _svc(tmp_path)
+    asked = []
+
+    def refused(*_a, **_k):
+        asked.append(1)
+        raise fault
+    monkeypatch.setattr(cfgmod, "config_lock", refused)
+    monkeypatch.setattr(ControllerService, "save_config_bundle", lambda *_a, **_k: pytest.fail("a save waits again"))
+    res = svc.set_rflog_all("off")
+    assert not res.ok and asked == [1] and f"kiss: {fault}" in res.details and len(res.details) > 1
+    assert svc.rflog_logging_state() == "on" and not list(tmp_path.glob("config/stacks/*.toml"))
 
 
 @pytest.mark.slow
@@ -376,7 +435,6 @@ def test_concurrent_native_rolls_keep_the_retained_segment(tmp_path):
     """Two controller processes (or workers) can both pass the size pre-check. Without one lock
     and a re-check under it, the second copies the just-truncated live file over `.1` and the
     5 MB of history are gone. Two racing rollers must leave `.1` holding the tail."""
-    import threading
     svc = _svc(tmp_path)
     p = _logs(tmp_path, "rf-meshtastic.log")
     with open(p, "wb") as f:
@@ -402,7 +460,6 @@ def test_clear_and_roll_share_the_lock(tmp_path, monkeypatch):
     """Clear must never interleave with a roll: with the lock held by a roll in flight, the
     Clear waits and finds the rolled state — it empties the live file and removes `.1`."""
     import fcntl
-    import threading
     from lhpc.core import runtime_fs
     svc = _svc(tmp_path)
     p = _logs(tmp_path, "rf-meshcore.log", "a\n")

@@ -199,7 +199,7 @@ class RflogOpsMixin:
             return ActionResult(False, "RF log: the switch is 'on' or 'off'.",
                                 data={"reason": "invalid-choice"})
         owners = dict.fromkeys((e.owner, e.key) for e in self._rflog_entries())
-        results = [(owner, self._rflog_save(owner, key, v)) for owner, key in owners]
+        results = _rflog.save_all(self, owners, v)
         ok = any(r.ok for _o, r in results) and all(r.ok or r.data.get("reason") == "no-radio" for _o, r in results)   # without a radio: skipped
         return ActionResult(ok, f"RF logging {v} on every stack." if ok
                             else "RF logging: not every stack was saved.",
