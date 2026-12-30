@@ -1253,7 +1253,8 @@ def _node(version=None):
 
 @pytest.mark.parametrize("stamp_for, announced, rounds", [
     ("a contact", [b"name", 16], 3000), ("a contact", [b"name", 16, [1]], 3000), ("a contact", None, 3000),
-    ("a contact", [b"name", 16, [1], 15.5], 0),
+    ("a contact", [b"name", 16, [1], 15.5], 0), ("a contact", [b"name", 16.0, [1], 16.0], 0),
+    ("a contact", [b"name", 16.0, [1]], 0),
     ("a node", _node("1.2.1"), 1000), ("a node", _node("1.3.0"), 1000),
     ("a node", _node(), 1000), ("a node", _node("a build"), 1000), ("a node", None, 1000),
     ("a node", _node("1.3.1"), 0), ("a node", _node("1.3.2"), 0), ("a node", _node("1.10.0"), 0),

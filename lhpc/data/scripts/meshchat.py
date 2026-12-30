@@ -41,12 +41,13 @@ def router_init(router, *args, **kwargs):
 
 
 def takes_new_stamps(destination_hash):
-    """What the last announce shows: a node's its LXMF version, a contact's has a fourth part since 1.3.0. (With 1.3.0 and
-    a Reticulum before 1.6.2 a contact takes only the older form; its announce does not tell its Reticulum.)"""
+    """What the last announce shows. A node's names its LXMF version. A contact's has a fourth part from 1.3.0 on; the next
+    form that 1.3.2 has ready has three parts and the cost with decimals (8.0), where 1.2.1 has a whole number. (With 1.3.0
+    and a Reticulum before 1.6.2 a contact takes only the older form; its announce does not tell its Reticulum.)"""
     try:
         announced = msgpack.unpackb(RNS.Identity.recall_app_data(destination_hash))
         if len(announced) < 7:
-            return len(announced) > 3
+            return len(announced) > 3 or type(announced[1]) is float
         return tuple(int(n) for n in announced[6][0].split(".")) >= (1, 3, 1)
     except Exception:
         return False
