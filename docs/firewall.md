@@ -164,8 +164,9 @@ or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
 | `anywhere` | every IPv4 and IPv6 address |
 | CIDRs | a comma list, such as `192.168.1.0/24,2001:db8::/32` |
 
-**SSH is a row**: `SSH`, tcp 22 from anywhere, on. Once the list is written, the rules follow the row, not
-sshd: after you move sshd to another port, change the row.
+**SSH is a row** like the others: `SSH`, tcp 22 from anywhere, on. To limit who can log in, put `home` or the CIDRs of
+your own networks in its `From` (secure-default mode). Once the list is written, the rules follow the row, not sshd:
+after you move sshd to another port, change the row.
 
 A change after which the rows let less in over SSH than before is not saved until you confirm it: a row,
 switching on, the mode or the recommended settings. Off and compatibility mode count as everyone let in. LHPC looks

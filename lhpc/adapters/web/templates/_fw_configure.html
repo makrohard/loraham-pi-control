@@ -45,7 +45,8 @@
             </table>
             <datalist id="fw-from"><option value="home"><option value="anywhere"></datalist>
             <p class="muted">From: <code>home</code> = private networks (LAN, access point, VPN), <code>anywhere</code> = every
-              network, or CIDRs like <code>192.168.1.0/24</code>, comma separated.</p>
+              network, or CIDRs like <code>192.168.1.0/24</code>, comma separated. SSH is a row like the others: put
+              <code>home</code> or the CIDRs of your own networks in its From to limit who can log in (recommended mode).</p>
             </div>
             {% for name, group in (('Running', firewall_view.groups.running), ('Stopped', firewall_view.groups.stopped)) %}
             {% call(row) fw_group('configure', name, group, quiet=firewall_view.enabled and firewall_view.status.live_ok) %}

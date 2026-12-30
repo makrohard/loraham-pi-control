@@ -178,6 +178,9 @@ def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path,
            if el.text.startswith(("SSH", "Waev", "Outpost", "Old"))]
     assert red == ["Outpost open to anywhere", f"Outpost tcp/8010 ({source})"]    # status chip + Policy pill; SSH not
     assert doc.find("input", type="checkbox", name="confirm_close_ssh")
+    # beside the table: SSH's From can be limited like any other row's
+    hints = [p.text for p in doc.within(doc.by_id("fw-form")).find("p", class_="muted") if "SSH" in p.text and "From" in p.text]
+    assert len(hints) == 1 and all(word in hints[0] for word in ("home", "CIDRs", "log in", "recommended mode")), hints
 
 
 def _firewall(body):
