@@ -76,6 +76,8 @@ Breaking release!
   the Network panel restarts it there, and tries to go back to the old one if that fails
 - Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm; a start with another one, saved before or set on the radio,
   names it and the limit, instead of a bridge that ends at once
+- Meshtastic on the daemon sends again once you take back a LoRa setting that its bridge refuses, such as another region;
+  before, it sent nothing until its bridge was started again
 - A radio daemon started again while a stack still runs on its radio gets the settings of that stack; before, it got its
   own, which could move the stack off its frequency
 - With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`, the same `MODE` again on all
@@ -144,6 +146,12 @@ From 0.17.4 or older: also do the steps under 0.17.5 below.
 
 Meshtastic's web page: once LHPC itself is updated, run `lhpc update meshtastic-web --yes` once. It fetches the missing
 files; until then messages are still lost at a reload.
+
+If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtastic, run this once, then start it:
+
+```bash
+lhpc update meshtastic --yes
+```
 
 If you use Reticulum: once LHPC itself is updated, restart it once on the radio you started it on, or restart the box. Its
 joined radios connect again by themselves. Until then it keeps the old `PREAMBLE`:
