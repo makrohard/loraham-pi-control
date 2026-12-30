@@ -212,6 +212,7 @@ Main features
 - An update on Known working or Latest stable leaves a Meshtastic from source that is at that version where it is;
   before, it fetched and built it again each time
 - MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
+- MeshCom's firmware is at v4.41a.12.24, its emulator files at their newest
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
 - Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,
