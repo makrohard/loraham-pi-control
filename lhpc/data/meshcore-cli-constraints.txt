@@ -1,6 +1,6 @@
 # meshcore-cli dependency constraints — the RESOLVED closure of `pip install .` for meshcore-cli
-# d99ad1b (v1.6.18, needs meshcore >= 2.3.24), frozen (`pip freeze`, minus pip/setuptools and
-# meshcore-cli itself) from a clean venv on 2026-12-19 (Python 3.11 and 3.13, aarch64 and x86_64;
+# ab6a305 (v1.6.19, needs meshcore >= 2.3.24), frozen (`pip freeze`, minus pip/setuptools and
+# meshcore-cli itself) from a clean venv on 2026-12-30 (Python 3.11 and 3.13, aarch64 and x86_64;
 # typing_extensions is the 3.11-only extra). Pins EVERY package so a new upstream release cannot
 # change what the build installs, complementing the source pin_commit. dbus-fast is held at the same
 # version as meshcore-webui-constraints.txt, so one cached wheel serves both venvs; a second clean
@@ -15,7 +15,7 @@ ifaddr==0.2.0
 meshcore==2.3.25
 prompt_toolkit==3.0.53
 pycayennelpp==2.4.0
-pycryptodome==4.8.0
+pycryptodome==4.8.1
 pyserial==3.5
 pyserial-asyncio-fast==0.16
 requests==2.34.2
