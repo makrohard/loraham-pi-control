@@ -257,9 +257,12 @@ is the next line, read only when row 4 runs. Stdin is then closed.
   on a T-Deck with a firmware before v4.41a.12.24 its `RX-LoRa2` line; the tracker's `[LoRa Rx]`) with the nonce in
   its text, never a console echo. Row 1 reads box H's MeshCom node the same way: its `rx.pkt via=rf2` line in the
   node's UART log, with `--setinfo` on for the row and its off journalled before the on. Before that it compares the
-  box node's firmware with the pin of the LHPC the kit runs from and ends the leg when they differ: another firmware
-  prints another line. The box node does not receive a peer that is still on the unset call XX0XXX (it logs `rx.drop
-  why=unconfigured`). Each direction also needs its frame in the box's RF log (TX `outcome=ok` out, RX in).
+  box node's firmware with the pin of the LHPC the kit runs from and ends the leg when they differ: its reading of
+  that line is checked for the pinned firmware only. A binary package counts with the commit it was built from, a
+  source build with its firmware checkout; `needs-rebuild` on the emulator's or the firmware's line of
+  `lhpc status --versions` ends the leg too. The box node does not receive a peer that is still on the unset call
+  XX0XXX (it logs `rx.drop why=unconfigured`). Each direction also needs its frame in the box's RF log (TX
+  `outcome=ok` out, RX in).
 
 ## Running it
 

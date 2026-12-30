@@ -447,10 +447,13 @@ for _ in range(24):
 print("NOT-ACKED"); sys.exit(3)'
 # this start's section of the MeshCom start log (after its last 'node image:' line): wait for the provisioning check to end
 PROVWAIT='f={RT}/logs/start-meshcom-qemu-%s.log; [ -s "$f" ] || { echo NO-START-LOG; exit 3; }; for i in $(seq 1 120); do s=$(awk '"'"'/^\\[run\\] node image:/ {b=""} {b = b $0 ORS} END {printf "%%s", b}'"'"' "$f") || { echo LOG-READ-FAILED; exit 3; }; case "$s" in *"[run] node image:"*) ;; *) echo NO-START-SECTION; exit 3;; esac; case "$s" in *"provisioning the node"*) ;; *) echo NO-PROVISIONING; exit 0;; esac; case "$s" in *"provisioning verified"*) echo VERIFIED $i; exit 0;; *"provisioning FAILED"*) echo PROVISIONING-FAILED; exit 3;; esac; sleep 5; done; echo STILL-VERIFYING; exit 3'
-# the box node's firmware against the pin in the kit's own manifest (KITPIN), the firmware whose receive line the judge knows:
-# on a binary install the commit the package was built from (`lhpc status --versions`, line `meshcom-firmware`); a source
-# install has no built_from there, so the firmware checkout the emulator builds from is read. Prints both; rc 3 unless equal.
-MCFWPIN='v=$({LH} status --versions) || { echo VERSIONS-FAILED; exit 3; }; n=$(printf "%s\n" "$v" | sed -nE "s/^ *meshcom-firmware .* built_from=([0-9a-f]{12})( .*)?$/\1/p"); [ -n "$n" ] || n=$(git -C {RT}/src/meshcom-qemu-raspi/.work/MeshCom-Firmware rev-parse HEAD 2>/dev/null | cut -c1-12); echo "MCOM-FW node=${n:--} pin=KITPIN"; [ -n "$n" ] && [ "$n" = "KITPIN" ] || exit 3'
+# the box node's firmware against the pin in the kit's own manifest (KITPIN), the firmware the judge's reading of the receive
+# line is checked for. Read from one `lhpc status --versions` answer, lines `meshcom-qemu` and `meshcom-firmware`: a binary
+# package (`binary@`) counts with the commit it names (`built_from=`); a source build (`pin=` and `tag=`) with its firmware
+# checkout, which the build itself moves; `needs-rebuild` on either line (LHPC's word for a checkout without a finished
+# build) ends the leg. Prints node, pin and the case; rc 3 unless the two are equal, also with no firmware line or a
+# package that names no commit.
+MCFWPIN='v=$({LH} status --versions) || { echo VERSIONS-FAILED; exit 3; }; l=$(printf "%s\n" "$v" | grep -E "^ *meshcom-(qemu|firmware) "); f=$(printf "%s\n" "$l" | grep -E "^ *meshcom-firmware "); n=; case "$l" in *needs-rebuild*) w="needs-rebuild";; *) case "$f" in *" binary@"*) w="binary package"; n=$(printf "%s\n" "$f" | sed -nE "s/^ *meshcom-firmware .* built_from=([0-9a-f]{12})( .*)?$/\1/p");; *" pin="*" tag="*) w="source build"; n=$(git -C {RT}/src/meshcom-qemu-raspi/.work/MeshCom-Firmware rev-parse HEAD 2>/dev/null | cut -c1-12);; *) w="no firmware line";; esac;; esac; n=${n:--}; echo "MCOM-FW node=$n pin=KITPIN ($w)"; [ "$n" = "KITPIN" ] || exit 3'
 kitpin() { sed -n '/^ *id = "meshcom-firmware"/,/^ *pin_commit = /s/^ *pin_commit = "\([0-9a-f]\{12\}\).*/\1/p' "$REPO/lhpc/data/manifest.example.toml"; }
 # ONE MeshCom console attempt, run on the box from stdin (argv: text port): banner, '::<text>' + LF, stay until the node echoes
 # it; prints markers only, never console text. rc 0 = echoed, 4 = no banner, 3 = no echo. The runner calls it at most 3 times.
@@ -1979,11 +1982,15 @@ selfcheck() {
     && printf '%s\n' '#!/bin/sh' "[ \"\$*\" = \"-C $d/src/meshcom-qemu-raspi/.work/MeshCom-Firmware rev-parse HEAD\" ] && [ -n \"\$FWHEAD\" ] && echo \"\$FWHEAD\"" > "$d/git" && chmod +x "$d/lhpc" "$d/git" \
     && fw() { local want=$1 out; out=$(PATH="$d:$PATH" FWV=$2 FWHEAD=${3:-} FWRC=${4:-0} bash -c "$T"); [ $? = "$want" ] && [ "$out" = "$5" ]; } \
     && O=$'  meshcom-qemu             up to date        binary@012345678 built_from=aaaaaaaaaaaa pin=aaaaaaaaaaaa\n  meshcom-firmware         up to date        ' && H=${P}aaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-    && fw 0 "${O}binary@012345678 built_from=$P pin=$P" "" 0 "MCOM-FW node=$P pin=$P" \
-    && fw 3 "${O}binary@012345678 built_from=2d81b305d9de pin=2d81b305d9de" "$H" 0 "MCOM-FW node=2d81b305d9de pin=$P" \
-    && fw 0 "${O}pin=$P tag=v1" "$H" 0 "MCOM-FW node=$P pin=$P" \
-    && fw 3 "${O}pin=$P tag=v1 needs-rebuild" 2d81b305d9deb5a622622c026133b196317507f1 0 "MCOM-FW node=2d81b305d9de pin=$P" \
-    && fw 3 "${O}pin=$P tag=v1" "" 0 "MCOM-FW node=- pin=$P" \
+    && fw 0 "${O}binary@012345678 built_from=$P pin=$P" "" 0 "MCOM-FW node=$P pin=$P (binary package)" \
+    && fw 3 "${O}binary@012345678 built_from=bbbbbbbbbbbb pin=bbbbbbbbbbbb" "$H" 0 "MCOM-FW node=bbbbbbbbbbbb pin=$P (binary package)" \
+    && fw 0 "${O}pin=$P tag=v1" "$H" 0 "MCOM-FW node=$P pin=$P (source build)" \
+    && fw 3 "${O}pin=$P tag=v1" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 0 "MCOM-FW node=bbbbbbbbbbbb pin=$P (source build)" \
+    && fw 3 "${O}pin=$P tag=v1" "" 0 "MCOM-FW node=- pin=$P (source build)" \
+    && fw 3 "${O}pin=$P tag=v1 needs-rebuild" "$H" 0 "MCOM-FW node=- pin=$P (needs-rebuild)" \
+    && fw 3 "${O}binary@012345678 built_from=- pin=$P" "$H" 0 "MCOM-FW node=- pin=$P (binary package)" \
+    && fw 3 "${O/ pin=aaaaaaaaaaaa/ pin=aaaaaaaaaaaa needs-rebuild}pin=$P tag=v1" "$H" 0 "MCOM-FW node=- pin=$P (needs-rebuild)" \
+    && fw 3 "${O%$'\n'*}" "$H" 0 "MCOM-FW node=- pin=$P (no firmware line)" \
     && fw 3 "${O}binary@012345678 built_from=$P pin=$P" "" 1 "VERSIONS-FAILED" \
     ) || sc rx-mcom-app-judge "the firmware-against-pin check"
   scok rx-mcom-app-judge
