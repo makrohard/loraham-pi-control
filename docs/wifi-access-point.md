@@ -247,5 +247,8 @@ browse to `https://10.42.0.1:8443` and present the certificate.
 - **Passphrase rejected**: WPA2 needs 8 or more characters.
 - **Phone joins but the page does not load**: the console is not exposed to the AP subnet, or
   the managed firewall lacks the AP rules.
+- **Phone joins, but neither the page nor SSH answers**: without a cable the box may have no internet, and the phone may
+  then use its mobile data instead of the Wi-Fi. Switch on flight mode, then only Wi-Fi, and stay connected when the phone
+  says that there is no internet.
 - **Lost the SSH session while joining or switching**: expected; reconnect on the new network,
   or use Ethernet.
