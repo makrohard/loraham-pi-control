@@ -133,17 +133,23 @@ joined radios connect again by themselves. Until then it keeps the old `PREAMBLE
 lhpc stack restart reticulum@<radio> --yes
 ```
 
-If you use MeshChat: once LHPC itself is updated, run this once, then stop and start MeshChat. Until then it keeps the LXMF
-it has, and a message that needs a stamp with a cost above 20 fails (a propagation node with LXMF 1.3.2 asks for 22.5):
+If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. The first command
+copies MeshChat's data to `~/meshchat-before`, the second builds MeshChat. Until then it keeps the LXMF it has, and a
+message that needs a stamp with a cost above 20 fails (a propagation node with LXMF 1.3.2 asks for 22.5):
 
 ```bash
+cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before &&
 lhpc build meshchat --yes
 ```
 
-Back on an older LHPC, run the same command there before you start MeshChat, or its settings do not load. The older
-LXMF does not see what the newer one stored: tickets, lists of received messages, most stamp costs, and most messages
-that MeshChat's own propagation node took in. Until a contact announces again, a message to it can read "delivered"
-though the contact dropped it.
+Back on an older LHPC, run `lhpc build meshchat --yes` there before you start MeshChat, or its settings do not load.
+The older LXMF does not see what the newer one stored: tickets, lists of received messages, most stamp costs, and most
+messages that MeshChat's own propagation node took in. Until a contact announces again, a message to it can read
+"delivered" though the contact dropped it.
+
+The copy is for the case that MeshChat does not work with its data there. Then stop MeshChat, move
+`~/loraham-pi-control/state/meshchat` away and put the copy in its place. Messages and contacts that came after the
+copy are not in it.
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
 
