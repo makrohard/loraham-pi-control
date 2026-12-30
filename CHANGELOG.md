@@ -133,23 +133,38 @@ joined radios connect again by themselves. Until then it keeps the old `PREAMBLE
 lhpc stack restart reticulum@<radio> --yes
 ```
 
-If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. The first command
-copies MeshChat's data to `~/meshchat-before`, the second builds MeshChat. Until then it keeps the LXMF it has, and a
-message that needs a stamp with a cost above 20 fails (a propagation node with LXMF 1.3.2 asks for 22.5):
+If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
+data to `~/meshchat-before`, then builds MeshChat. Until then it keeps the LXMF it has, and a message that needs a stamp
+with a cost above 20 fails (a propagation node with LXMF 1.3.2 asks for 22.5 by default):
 
 ```bash
-cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before &&
+mkdir -m 700 ~/meshchat-before &&
+cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before/ &&
 lhpc build meshchat --yes
 ```
 
-Back on an older LHPC, run `lhpc build meshchat --yes` there before you start MeshChat, or its settings do not load.
+If the copy fails, for example because the disk is full, make room, remove `~/meshchat-before` and run all of it again.
+If only the build fails, the copy is good: run only the last line again.
+
+Back on an older LHPC, stop MeshChat, run this there, then start it; without it, its settings do not load:
+
+```bash
+lhpc build meshchat --yes
+```
+
 The older LXMF does not see what the newer one stored: tickets, lists of received messages, most stamp costs, and most
 messages that MeshChat's own propagation node took in. Until a contact announces again, a message to it can read
 "delivered" though the contact dropped it.
 
-The copy is for the case that MeshChat does not work with its data there. Then stop MeshChat, move
-`~/loraham-pi-control/state/meshchat` away and put the copy in its place. Messages and contacts that came after the
-copy are not in it.
+The copy is for the case that MeshChat does not work with its data there. Then stop MeshChat, run this once, then start
+it. Messages and contacts that came after the copy are not in it; what MeshChat had until then stays in
+`~/meshchat-after`:
+
+```bash
+ls -d ~/meshchat-before/meshchat &&
+mv -T ~/loraham-pi-control/state/meshchat ~/meshchat-after &&
+mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
+```
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
 
