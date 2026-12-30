@@ -786,7 +786,8 @@ def cleanup(p, evd):
     for f in ("pids", "wpid"):
         for x in ((evd / f).read_text().split() if (evd / f).exists() else ()):
             if alive(int(x)):
-                os.kill(int(x), 9)
+                with contextlib.suppress(ProcessLookupError):     # it may end between the check and the kill
+                    os.kill(int(x), 9)
 
 
 def alive(pid):
