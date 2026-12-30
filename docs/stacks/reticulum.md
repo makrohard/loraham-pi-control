@@ -156,8 +156,17 @@ MeshChat's own frontend build. A pin move that changes `src/frontend`, another s
 `package.json`, `package-lock.json` or a build configuration replaces `lhpc/data/meshchat-dist` with the
 new `public/`. The backend is installed from `meshchat-constraints.txt`, an exact closure re-checked at
 each bump. Its `rns` is the node's wheel (below); its `lxmf` is MeshChat's own pin in its own venv,
-re-checked against the node's shared instance at each bump. It stays below 1.3.0: with a newer one
-MeshChat cannot load its settings while its own propagation node is off.
+re-checked against the node's shared instance at each bump.
+
+MeshChat starts through LHPC's `lhpc/data/scripts/meshchat.py`, which changes two things in LXMF and then runs MeshChat's
+own `meshchat.py`; the source stays unchanged. MeshChat's settings load with LXMF 1.3.0 and newer. And a message to a
+contact, or through a propagation node, that asks for a stamp cost above 26 fails at once: each step up doubles the work.
+For the same reason MeshChat's own propagation node, if on, does not sync with a node that asks for more. That node asks
+its senders for 22.5, LXMF's default, which is much work for a sender with LXMF 1.2.1.
+
+LXMF before 1.3.1 does not take the stamps that LXMF 1.3.2 makes. A contact with such a version that insists on stamps
+drops the message, though MeshChat shows it as delivered; a propagation node with one refuses it, and MeshChat shows it as
+rejected.
 
 **Versions.** lxmd, nomadnet, Sideband and MeshChat install RNS from the `src/reticulum` checkout, so they run
 the node's Reticulum; a moved pin marks them for a rebuild. They install the wheel the node
@@ -165,9 +174,10 @@ builds from its checkout, and their own installs (and the node's later one) are 
 file (a pip configuration may still move where pip installs; the build then fails at the step after
 its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take
 the LXMF version pip resolves under the node's RNS constraint, and lxmd runs the `src/lxmf` checkout.
-MeshChat installs its own pinned LXMF from `meshchat-constraints.txt`.
+MeshChat installs its own pinned LXMF from `meshchat-constraints.txt`. That LXMF needs Reticulum 1.6.2 or newer; with an
+older one as the node's Manual Pin, MeshChat's build stops.
 `lhpc status --versions` shows each client's `rns`/`lxmf` and names a package they run in more than one
-version. For `lxmf` that is expected: MeshChat's is held back, the others are newer.
+version. For `lxmf` that can happen: nomadnet and Sideband take the newest that fits at each build.
 
 **Your own Sideband version.** Sideband's Manual Pin is the version number of its program on PyPI (`sbapp`), not a commit.
 On the lane `manual` an update looks that version up, and the build that follows installs it; pip checks the download

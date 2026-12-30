@@ -58,6 +58,9 @@ CASES = [
      [OWN, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8788"]),
     ("meshchat", "meshchat", "reticulum",
      [PY, "-m", "pytest", "-q", "tests/test_meshchat.py"],
+     [".venv/bin/python", "/v/lhpc/data/scripts/meshchat.py", "--headless", "--host", "127.0.0.1", "--port", "8790"]),
+    ("meshchat-started-before-an-update", "meshchat", "reticulum",       # its own file, as LHPC started it before
+     [PY, "-m", "pyflakes", "meshchat.py"],
      [".venv/bin/python", "meshchat.py", "--headless", "--host", "127.0.0.1", "--port", "8790"]),
 ]
 IDS = [c[0] for c in CASES]

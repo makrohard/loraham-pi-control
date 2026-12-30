@@ -14,11 +14,15 @@ These pin the properties an audit flagged as load-bearing:
 """
 
 import json
+import os
 import re
+import runpy
 import shlex
 import stat
 import subprocess
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import radios_fixture
@@ -1163,14 +1167,95 @@ def test_meshchat_state_survives_a_reinstall():
     assert "{runtime}/state/meshchat" in _run_line(m)
 
 
-def test_meshchat_gets_an_lxmf_that_its_settings_work_with():
-    """MeshChat reads the address of its own propagation node for its settings, also while that
-    node is off (the default). From 1.3.0 on LXMF has none then, and MeshChat answers its settings
-    with an error. The lxmd pin is free to move on."""
+class _Lxmf:
+    """What scripts/meshchat.py touches of LXMF and RNS: the router with its own propagation node, off at first as with
+    LXMF 1.3.0 and newer or there at once as before (`node`), and the maker of stamps."""
+    def __init__(self, node=None):
+        made = self.made = []
+        log = self.log = []
+
+        class Router:
+            def __init__(self, identity):
+                self.identity, self.propagation_destination = identity, node
+
+            def enable_propagation(self):
+                if not self.propagation_destination:
+                    self.propagation_destination = "a node of LXMF's own"
+
+        def generate_stamp(message_id, stamp_cost, expand_rounds=0):
+            made.append((message_id, stamp_cost, expand_rounds))
+            return b"stamp", 30
+
+        def address(identity, *name):
+            assert name == ("lxmf", "propagation")
+            return {"my identity": b"\xab\xcd"}[identity]
+        self.modules = {
+            "LXMF": SimpleNamespace(LXMRouter=Router, LXStamper=SimpleNamespace(generate_stamp=generate_stamp)),
+            "RNS": SimpleNamespace(LOG_ERROR=1, prettyhexrep=bytes.hex, log=lambda text, level: log.append(text),
+                                   Destination=SimpleNamespace(hash=address))}
+
+
+def _meshchat_start(monkeypatch, lxmf):
+    """LXMF as MeshChat finds it: scripts/meshchat.py loaded, MeshChat itself not run."""
     from lhpc.core.assets import asset_path
-    lines = asset_path("meshchat-constraints.txt").read_text().splitlines()
-    [lxmf] = [ln.split("==", 1)[1] for ln in lines if ln.startswith("lxmf==")]
-    assert tuple(int(n) for n in lxmf.split(".")) < (1, 3), lxmf
+    for name, module in lxmf.modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    runpy.run_path(str(asset_path("scripts/meshchat.py")), run_name="loaded")
+    return lxmf.modules["LXMF"]
+
+
+def test_meshchats_settings_find_its_propagation_nodes_address_also_while_it_is_off(monkeypatch):
+    """MeshChat reads `router.propagation_destination.hexhash` for its settings, also while the node is off (the
+    default). LXMF 1.3.0 and newer have none then; they make one when it goes on, unless they find one."""
+    router = _meshchat_start(monkeypatch, _Lxmf()).LXMRouter(identity="my identity")
+    assert router.propagation_destination.hexhash == "abcd"
+    router.enable_propagation()
+    assert router.propagation_destination == "a node of LXMF's own"
+
+
+def test_an_lxmf_that_always_has_its_node_keeps_it(monkeypatch):
+    """After an update of LHPC MeshChat has the LXMF of its last build until its next one."""
+    node = SimpleNamespace(hexhash="ef")
+    assert _meshchat_start(monkeypatch, _Lxmf(node)).LXMRouter("my identity").propagation_destination is node
+
+
+@pytest.mark.parametrize("cost, worked_for", [
+    (0, True), (8, True), (8.0, True), (22.5, True), (26, True),
+    (26.5, False), (27, False), (300, False), (-1, False), (float("nan"), False), (float("inf"), False),
+    ("8", False), (None, False), (True, False), ([8], False)])
+def test_meshchat_works_for_no_stamp_cost_above_its_limit(monkeypatch, cost, worked_for):
+    """Each step up in cost doubles the work for a stamp. LXMF gets a cost within the limit unchanged; any other gets
+    "no stamp" at once, which LXMF turns into a failed message."""
+    lxmf = _Lxmf()
+    answer = _meshchat_start(monkeypatch, lxmf).LXStamper.generate_stamp(b"\x01", cost, expand_rounds=7)
+    if worked_for:
+        assert answer == (b"stamp", 30) and lxmf.made == [(b"\x01", cost, 7)] and lxmf.log == []
+    else:
+        assert answer == (None, 0) and lxmf.made == []
+        assert len(lxmf.log) == 1 and str(cost) in lxmf.log[0] and "01" in lxmf.log[0]
+
+
+def test_the_start_file_runs_meshchats_own_file_with_its_options(tmp_path):
+    """The run line's program and options, in MeshChat's folder: MeshChat's own meshchat.py runs as the main program of
+    the same process, imports its own modules, not those beside LHPC's file, and gets its options."""
+    argv = commands.expand_argv(_comp("meshchat").run_argv, _comp("meshchat"), Config(), Config().operator, "/rt",
+                                str(tmp_path), None)
+    start = argv[argv.index("--") + 1:]
+    assert start[0] == ".venv/bin/python" and Path(start[1]).parent.name == "scripts" and start[2] == "--headless"
+    libs = tmp_path / "libs"                               # as in MeshChat's venv; its own modules are in its folder only
+    libs.mkdir()
+    (libs / "LXMF.py").write_text("class LXMRouter: pass\nclass LXStamper: generate_stamp = 'as it was'\n")
+    (libs / "RNS.py").write_text("")
+    (tmp_path / "own.py").write_text("")
+    (tmp_path / "meshchat.py").write_text(
+        "import json, os, sys, LXMF, own\n"
+        "print(json.dumps([__name__, __file__, sys.argv, own.__file__, os.getppid(), str(LXMF.LXStamper.generate_stamp)]))\n")
+    out = subprocess.run([sys.executable, *start[1:]], cwd=tmp_path, env={"PYTHONPATH": str(libs)},
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    name, file, options, own, parent, stamps = json.loads(out.stdout)
+    assert (name, file, own) == ("__main__", str(tmp_path / "meshchat.py"), str(tmp_path / "own.py"))
+    assert options[1:] == start[2:] and parent == os.getpid() and "as it was" not in stamps
 
 
 # ---- the Internet interface and transport ---------------------------------

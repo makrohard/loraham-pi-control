@@ -4,6 +4,7 @@ base, dev after step D (0af1d413), token for token, with the named exceptions an
 - a daemon client carries its radio's `--data-socket` / `--conf-socket` (r1's, stage L5);
 - K4b (no slots): an instance's own paths sit under `<rid>/` on r1 too (K4B_PATHS, each base token named).
 - Sideband starts through LHPC's sideband-start.py (LAUNCHER).
+- MeshChat starts through LHPC's scripts/meshchat.py, which runs MeshChat's own (in K4B_PATHS, named).
 - RADIO-POWER 3b: the KISS TNC's `--config` is its instance's file (in K4B_PATHS, named).
 - the KISS TNC gets no `--kiss-host` by default: an empty "Bind host" follows the allow-list (DROPPED).
 
@@ -66,6 +67,7 @@ K4B_PATHS = {
                          "loraham_kiss_tnc.conf.example": "/rt/config/files/r1/loraham_kiss_tnc.conf"},
     "meshcom-bridge": {"/rt/logs/rf-meshcom.log": "/rt/logs/r1/rf-meshcom.log"},
     "rns": {"LoRa": "LoRa r1"},     # reti B3: the node's runner names its owner radio's interface, `LoRa <rid>`
+    "meshchat": {"meshchat.py": "<lhpc>/data/scripts/meshchat.py"},
 }
 
 # component id -> the tokens LHPC's start script puts in front of the base's command (after the client guard's `--`)

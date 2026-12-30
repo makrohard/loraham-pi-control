@@ -4331,8 +4331,9 @@ note = "Sideband is provisioned into its own in-root venv by the build. It needs
   # shared-instance OWNER itself — measured, it took `:37428` and tried to load
   # LoRaSPIInterface. The guard proves the instance exists first, then execs in place (so the
   # `process` match below sees the client, not a wrapper). It lives in the `rns` component's
-  # venv and is not on PATH.
-  run = "{runtime}/src/reticulum/.venv/bin/loraham-rns-client --configdir {runtime}/state/reticulum --wait 10 -- .venv/bin/python meshchat.py --headless --host 127.0.0.1 --port 8790 --storage-dir {runtime}/state/meshchat --reticulum-config-dir {runtime}/state/reticulum"
+  # venv and is not on PATH. The scripts/meshchat.py it runs is LHPC's: it changes two things in LXMF, then runs
+  # MeshChat's own meshchat.py in the same process.
+  run = "{runtime}/src/reticulum/.venv/bin/loraham-rns-client --configdir {runtime}/state/reticulum --wait 10 -- .venv/bin/python {asset}/scripts/meshchat.py --headless --host 127.0.0.1 --port 8790 --storage-dir {runtime}/state/meshchat --reticulum-config-dir {runtime}/state/reticulum"
   note = "Browser GUI via the LHPC web proxy — enable the proxy for the reticulum stack on the Webserver page. It attaches to the Reticulum instance owned by `rns`; interface and transport settings are LHPC-owned and its routes for them are refused by the proxy. LHPC announces MeshChat once at every start (its Announce button's call); MeshChat's auto-announce setting stays yours."
   start_note = "Open MeshChat via the LHPC Webserver page (enable the proxy for the reticulum stack). It listens on loopback only."
   # MeshChat announces itself once at every start, by its Announce button's own call (GET /api/v1/announce), so
