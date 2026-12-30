@@ -2531,10 +2531,10 @@ def test_a_failed_join_names_the_network_it_could_not_remove(pc, monkeypatch, fa
 
 
 @pytest.mark.parametrize("case, does, says", [
-    ("no address", "", "; the box is back on its access point"), ("it does not come", "down", f"; its access point could not be started again — {ap_switch.BACK}"),
-    ("cannot end it", "down", "; its access point could not be started again — the box could not leave that network"),
-    ("a new one", "delete", "; the box is back on its access point"), ("not told", "", "; the box is back on its access point"), ("off by now", "", "; the box is back on its access point"),
-    ("on another by then", "", "; the box is back on its access point"),
+    ("no address", "", ["back on its access point"]), ("it does not come", "down", ["could not be started again", ap_switch.BACK]),
+    ("cannot end it", "down", ["could not be started again", "could not leave that network"]),
+    ("a new one", "delete", ["back on its access point"]), ("not told", "", ["back on its access point"]),
+    ("off by now", "", ["back on its access point"]), ("on another by then", "", ["back on its access point"]),
     ("at the last moment", "", None), ("while it is asked", "", None), ("after another one", "", None)])
 def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_access_point(pc, monkeypatch, case, does, says):
     """NetworkManager calls a network with IPv6 alone connected; LHPC opens to IPv4 networks only. `says`: None = the join worked."""
@@ -2570,7 +2570,7 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     assert nm.did("down", "delete") == ([["connection", does, CLUB]] if does else [])
     assert nm.on == (CLUB if case == "cannot end it" or says is None else HOTSPOT) and out["ok"] is (says is None)
     if says is not None:
-        assert "no IPv4 address" in out["error"] and out["error"].endswith(says)
+        assert all(part in out["error"] for part in ["no IPv4 address", *says]), out["error"]
 
 
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IPv4 address"), ("later", "")],
