@@ -410,6 +410,25 @@ async def test_socket_paths_re_resolved_each_connect(tmp_path):
     await d.close()
 
 
+async def test_a_send_during_the_handshake_does_not_close_the_link(tmp_path, monkeypatch):
+    """The packet is not sent, and the link that comes up stays: the next one goes out at once."""
+    d = FakeLoRaHAMDaemon(tmp_path, tx=True)
+    await d.start()
+    r = make_radio(d)
+    handshake, asked = r._handshake_status, []
+
+    async def with_a_send():
+        asked.append(await r.send(b"early"))
+        return await handshake()
+    monkeypatch.setattr(r, "_handshake_status", with_a_send)
+    r.begin()
+    assert await wait_for(lambda: r.tx_ready)
+    await asyncio.sleep(0)                      # a reconnect asked for would close the link now
+    assert await r.send(b"next") is not None and asked == [None]
+    await r.aclose()
+    await d.close()
+
+
 async def test_tx_not_ready_recovers_via_rehandshake(tmp_path):
     """A daemon that was not TX-ready at connect time must not leave TX dead
     forever: a failed send forces a re-handshake that observes the recovery."""

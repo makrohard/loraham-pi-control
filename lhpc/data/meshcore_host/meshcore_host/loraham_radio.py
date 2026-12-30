@@ -356,8 +356,9 @@ class LoRaHAMRadio(_LoRaRadioBase):
         async with self._tx_lock:
             # Reject a missing or closing transport so a result of a timed-out or
             # cancelled TX cannot be inherited by a new future before the reconnect
-            # handshake re-establishes a fresh stream.
-            if self._data_writer is None or self._data_writer.is_closing():
+            # handshake re-establishes a fresh stream. While that handshake runs no
+            # other one is asked for: it would close the link as soon as it is up.
+            if not self._connected or self._data_writer is None or self._data_writer.is_closing():
                 logger.warning("Daemon data socket not connected; packet not sent")
                 return None
             if not self._tx_ready:
