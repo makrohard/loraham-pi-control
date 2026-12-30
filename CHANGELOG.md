@@ -38,11 +38,28 @@ Upgrading from 0.17.6 or older:
 
 From 0.17.4 or older: also do the steps under 0.17.5 below.
 
+Before the steps here, close every program of LHPC's stacks that you run in a terminal, such as Chat or NomadNet: with
+one open, a stop or an update can be refused.
+
 If a start or an **Apply** is refused with "Firewall integration is partially installed": once LHPC itself is updated,
 run this once (with LHPC in another folder than `~/loraham-pi-control`, change that path here and below):
 
 ```bash
 lhpc firewall --script > /dev/null && sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+```
+
+If you use a radio with the daemon: once LHPC itself is updated, run this. While the daemon runs, it is refused and
+prints a stop line for each radio it runs on: run those, then this again. A stop also ends the stacks on that radio;
+start them again after the other steps here:
+
+```bash
+lhpc update daemon --yes
+```
+
+If you use Chat, also run this once:
+
+```bash
+lhpc update chat --yes
 ```
 
 If you use Meshtastic's web page: once LHPC itself is updated, run this once. It fetches the missing files; until then
@@ -228,6 +245,8 @@ Main features
 - Firewall: **Use recommended settings** keeps the rules of the box's own access point, and LHPC names the command when
   the saved ones are off or do not fit it
 - The firewall command works from a shell with a strict umask (027, 077) too
+- In LoRa on an SX1262 the daemon keeps receiving after a good packet. A pin briefly busy no longer ends the daemon.
+  Chat's config menu (Ctrl-K) opens in a small terminal too, and Enter alone keeps the old value
 - A radio daemon started again while a stack still runs on its radio gets the settings of that stack
 - With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio do not run at
