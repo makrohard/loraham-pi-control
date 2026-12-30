@@ -77,9 +77,10 @@ power as unverified. A console that never answers lets a start wait up to ~54 mi
   fetches the firmware at the `meshcom-firmware` pin into `.work/` (in the manifest always the
   `{pin:…}` token, never a literal commit). The lanes `dev` and `stable` move the emulator and the bridge; the firmware
   that is built stays at the pin. An own address for it counts on every source lane, an own pin while the QEMU node is on
-  the lane Manual; both are recorded beside the image, so a change reads "not built". A build takes the address and the
-  pin that are saved when it starts. `apply-overlay.sh` copies the QEMU overlay's files (fails closed on a
-  modified tracked file), `prepare-openeth.sh` resolves the ESP32 platform,
+  the lane Manual; both are recorded beside the image, so a change reads "not built". So does a node built with another
+  firmware than its build fetches now, on Known working and Manual only where LHPC can tell that the next update keeps
+  the node's commit. A build takes the address and the pin that are saved when it starts. `apply-overlay.sh` copies the
+  QEMU overlay's files (fails closed on a modified tracked file), `prepare-openeth.sh` resolves the ESP32 platform,
   `build.sh --env qemu-headless-extradio-gpsd` produces `flash.bin`.
 
 ## Position (GPS)
@@ -112,6 +113,12 @@ test facility, never started by a normal start (`lhpc stack start meshcom-gps-re
   Do it before a build of MeshCom, a change of its HMAC password included: the build takes the new firmware,
   but only the update brings the emulator files that fit it; without them a new node's first start can fail
   after 20 minutes.
+  On **Manual** with your own pin for the QEMU node the update brings the firmware, but not these files: before it,
+  move that pin, or keep the firmware that fits it:
+
+  ```
+  lhpc pin meshcom-firmware <commit>
+  ```
 
 ## Conflicts
 

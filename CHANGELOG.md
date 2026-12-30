@@ -23,6 +23,8 @@ What breaks
 - `meshcore-cli` 1.6.19 ends with an exit code other than 0 when it reaches no node
 - Meshtastic, Known working or Latest stable, no longer builds from a fresh source: PlatformIO dropped a library it
   needs. One that is built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
+- MeshCom's QEMU node that your own pin on **Manual** holds at an older commit, its firmware not pinned: the next update
+  or build brings the new firmware, on which a new node of it cannot start. See the step for MeshCom below
 
 How to fix
 
@@ -52,6 +54,13 @@ it without `--yes` first: if it does not say "nothing is fetched" for `meshtasti
 lhpc update meshtastic --yes
 ```
 
+If you use MeshCom and its QEMU node is on **Manual** with your own pin: once LHPC itself is updated, move that pin
+first, or keep the firmware that fits it:
+
+```bash
+lhpc pin meshcom-firmware 2d81b305d9deb5a622622c026133b196317507f1
+```
+
 If you use MeshCom: once LHPC itself is updated, stop MeshCom, run this once, then start it. Do it before you change
 its HMAC password or build it in another way; otherwise a new node's first start can fail after 20 minutes:
 
@@ -59,8 +68,8 @@ its HMAC password or build it in another way; otherwise a new node's first start
 lhpc update meshcom --yes
 ```
 
-Do not run it on an older LHPC: MeshCom does not start there with the new firmware. If you did, update LHPC, then do
-this step again.
+If MeshCom is installed from source, this builds its node again, which takes long on a Raspberry Pi. Do not run it on
+an older LHPC: MeshCom does not start there with the new firmware. If you did, update LHPC, then do this step again.
 
 Back on an older LHPC, stop MeshCom, run this there, then start it. With MeshCom installed from source:
 
@@ -235,6 +244,7 @@ Main features
   before, it fetched and built it again each time
 - MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
 - MeshCom firmware updated to v4.41a.12.24, with compatible emulator files
+- MeshCom's node on **Manual** takes LHPC's firmware along when that moves; before, an update left the old one in it
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
 - Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,

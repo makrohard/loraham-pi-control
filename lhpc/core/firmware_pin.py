@@ -7,7 +7,15 @@ from __future__ import annotations
 
 import dataclasses
 
-from . import binary_receipt, manual_pin, source_registry, validators
+from . import (
+    binary_receipt,
+    manual_pin,
+    runtime_fs,
+    source_registry,
+    stable_lane,
+    validators,
+)
+from .paths import PathContainmentError
 
 STACK, NODE, FIRMWARE = "meshcom", "meshcom-qemu", "meshcom-firmware"
 
@@ -64,3 +72,35 @@ def _at(comp, pin: str, remote: str):
     return dataclasses.replace(
         comp, build_steps=tuple(step_at(s) for s in comp.build_steps),
         build_inputs=(*comp.build_inputs, *((name, own) for name, own in (("firmware-pin", pin), ("firmware-remote", remote)) if own)))
+
+
+def current(svc, comp) -> bool:
+    """The build of MeshCom's node holds the firmware that its setup step names now. False offers a build: not on a binary,
+    which holds its own, and on Known working and Manual only where git shows that the next update keeps the node's commit."""
+    if comp.id != NODE or svc.on_binary_channel(STACK):
+        return True
+    source = svc._paths.resolve_source(comp.source.path)
+    ref = next((s["argv"][s["argv"].index("--ref") + 1] for s in comp.build_steps if "--ref" in s.get("argv", ())), "")
+    try:
+        if runtime_fs.read_text_regular(svc._paths, source / ".run/meshcom-source.sha", max_bytes=100).strip() == ref:
+            return True
+    except (OSError, PathContainmentError):
+        return True                                    # no record: nothing to compare
+    run, rec = svc._system.runner.run, manual_pin.record(svc, comp)
+    installed = stable_lane.assess(run, source)
+    if rec is not None and rec.selector == "manual":                               # not at your pin: the update moves it there
+        return installed != manual_pin.target(svc.config(), svc.stacks(), comp)[0]
+    if rec is None or rec.selector != "pinned":
+        return False
+    # On Known working an update keeps a node that already contains the pin, by the history copy that it fetched, if that
+    # can be read; None = git cannot tell.
+    try:
+        copy = stable_lane.held_copy(run, svc._paths, svc._effective_remote(comp), comp.source.lane_branch("pinned"), installed)
+    except (OSError, PathContainmentError):
+        copy = None
+    return stable_lane.contains(run, copy, source, installed, comp.source.pin_commit) is not True
+
+
+def left(svc, items) -> dict:
+    """{the node: its stack} when it is among an update's `items` and is to be built though its source may stay."""
+    return {c.id: s.id for s, c in items if c.id == NODE and not current(svc, c)}

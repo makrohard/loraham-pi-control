@@ -25,17 +25,28 @@ def box(tmp_path):
         def run(self, argv, timeout, cwd=None, env=None):
             res = super().run(argv, timeout, cwd, env)
             if argv[0].endswith((".sh", "/pip", "python3")):                    # a step of the build
+                if argv[0].endswith("setup.sh") and not self.steps_fail:
+                    self.holds(argv[argv.index("--ref") + 1])
                 return CommandResult(1 if self.steps_fail and "setup.sh" in argv[0] else 0, "", "")
             return res
 
-        def lane(self, lane):
+        def holds(self, firmware):
+            """The node's own record of the firmware that it was built with, as its setup.sh writes it."""
+            record = self.svc._paths.resolve_source(self.node().source.path) / ".run/meshcom-source.sha"
+            record.parent.mkdir(exist_ok=True)
+            record.write_text(firmware + "\n")
+
+        def lane(self, lane, commit="a" * 40, head=""):
+            self.commands[self.head] = CommandResult(0, (head or commit) + "\n", "")
             assert source_registry.write_record(self.svc._paths, source_registry.RegistryRecord(
                 source_rel=self.node().source.path, remote=self.node().source.remote, selector=lane,
-                resolved_commit="a" * 40, adopted_at=1.0, txn_id="t1", components=("meshcom-qemu",)))
+                resolved_commit=commit, adopted_at=1.0, txn_id="t1", components=("meshcom-qemu",)))
             self.svc.invalidate_snapshot()
 
-        def save(self, pin="", remote=""):
-            tables = [f'[{name}]\nmeshcom-firmware = "{value}"\n' for name, value in (("pins", pin), ("remotes", remote)) if value]
+        def save(self, pin="", remote="", node=""):
+            tables = [f'[{name}]\n{lines}' for name, lines in (
+                ("pins", "".join(f'{cid} = "{value}"\n' for cid, value in (("meshcom-firmware", pin), ("meshcom-qemu", node)) if value)),
+                ("remotes", f'meshcom-firmware = "{remote}"\n' if remote else "")) if lines]
             (tmp_path / "config" / "local.toml").write_text("".join(tables))
             self.svc._invalidate_config()
 
@@ -54,7 +65,8 @@ def box(tmp_path):
             return "meshcom-qemu" not in self.svc.unbuilt_components("meshcom")
     b = Box(commands=readable_heads(tmp_path))
     b.svc = ControllerService(system=b.system, paths=Paths(runtime_root=tmp_path))
-    b.svc._paths.resolve_source(b.node().source.path).mkdir(parents=True)
+    (src := b.svc._paths.resolve_source(b.node().source.path)).mkdir(parents=True)
+    b.head = ("git", "-C", str(src), "rev-parse", "HEAD")
     firmware = b.svc.stack("meshcom").component("meshcom-firmware").source
     b.manifest = (firmware.remote, firmware.pin_commit)
     b.lane("pinned")
@@ -173,3 +185,87 @@ def test_the_firmware_updated_with_its_node_is_in_the_plan_once(box):
     firmware = box.svc.stack("meshcom").component("meshcom-firmware")
     assert firmware_pin.with_node(box.svc, [box.node()]) == [firmware]
     assert firmware_pin.with_node(box.svc, [box.node(), firmware]) == firmware_pin.with_node(box.svc, [firmware]) == []
+
+
+NODE_AT, NODE_NEXT = "a" * 40, "b" * 40
+
+
+@pytest.mark.parametrize("lane, pinned, history, offered", [
+    ("manual", NODE_AT, None, True), ("manual", NODE_NEXT, None, False), ("manual", "", None, False),
+    ("pinned", "", "behind", False), ("pinned", "", "ahead", True), ("pinned", "", "unknown", False), ("dev", "", None, True),
+    ("stable", "", None, True)],
+    ids=["at-your-pin", "your-pin-moved", "manual-without-a-pin-off-known-working", "behind-known-working",
+         "ahead-of-known-working", "history-unreadable", "development", "latest-stable"])
+def test_a_node_with_another_firmware_reads_not_built_unless_its_update_replaces_it(box, lane, pinned, history, offered):
+    """LHPC has moved the firmware since the node was built; the node stands at NODE_AT."""
+    box.save(node=pinned)
+    box.lane(lane)
+    assert box.build()[0] and box.built()
+    src, known = str(box.svc._paths.resolve_source(box.node().source.path)), box.node().source.pin_commit
+    if history != "unknown":
+        box.commands |= {
+            ("git", "-C", src, "cat-file", "-e", known): CommandResult(0, "", ""),
+            ("git", "-C", src, "merge-base", "--is-ancestor", known, NODE_AT): CommandResult(0 if history == "ahead" else 1, "", ""),
+            ("git", "-C", src, "rev-parse", "--is-shallow-repository"): CommandResult(0, "false\n", "")}
+    box.holds(LATER)
+    assert box.built() is not offered
+    if offered:
+        assert box.build() == (True, box.manifest) and box.built()
+
+
+@pytest.mark.parametrize("lane", ["pinned", "manual"])
+def test_a_node_at_known_working_with_another_firmware_reads_not_built(box, lane):
+    box.lane(lane, box.node().source.pin_commit)
+    assert box.build()[0] and box.built()
+    box.holds(LATER)
+    assert not box.built() and box.build()[0] and box.built()
+
+
+@pytest.mark.parametrize("why", ["outside-the-root", "no-permission"])
+def test_a_history_copy_that_cannot_be_read_stops_no_status(box, tmp_path, request, why):
+    box.lane("pinned", box.node().source.pin_commit)
+    assert box.build()[0]
+    box.holds(LATER)
+    copies = tmp_path / "state/stable-history-v2"
+    copies.parent.mkdir(exist_ok=True)
+    if why == "outside-the-root":
+        copies.symlink_to("/")
+    else:                                                        # Path.exists raises there up to Python 3.13
+        copies.mkdir(mode=0)
+        request.addfinalizer(lambda: copies.chmod(0o700))        # else no later run can empty its --basetemp
+    assert not box.built()
+
+
+@pytest.mark.parametrize("head, offered", [(NODE_AT, True), (NODE_NEXT, False)], ids=["at-the-pin", "moved-by-hand"])
+def test_the_commit_that_the_node_stands_at_decides_not_the_one_lhpc_installed(box, head, offered):
+    """Moved by hand and built there, an update on Manual puts the node's source back at the pin and builds it."""
+    box.save(node=NODE_AT)
+    box.lane("manual", NODE_AT, head=head)
+    assert box.build()[0]
+    box.holds(LATER)
+    assert box.built() is not offered
+
+
+def test_a_node_without_a_record_of_its_firmware_stays_built(box):
+    box.lane("dev")
+    assert box.build()[0]
+    (box.svc._paths.resolve_source(box.node().source.path) / ".run/meshcom-source.sha").unlink()
+    assert box.built()
+
+
+def test_a_node_that_lhpc_has_no_record_of_reads_not_built_with_another_firmware(box):
+    """No lane is recorded, so no update is known to replace the node."""
+    assert box.build()[0]
+    source_registry.remove_record(box.svc._paths, box.node().source.path)
+    assert box.built()
+    box.holds(LATER)
+    assert not box.built()
+
+
+def test_a_binary_is_not_asked_which_firmware_the_source_beside_it_was_built_with(box, binary_receipt):
+    box.lane("dev")
+    assert box.build()[0]
+    box.holds(LATER)
+    assert not box.built()
+    binary_receipt(box.svc, "meshcom")
+    assert box.svc.on_binary_channel("meshcom") and box.built()

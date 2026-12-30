@@ -110,8 +110,8 @@ def lane_ref(branch: str) -> str:
     return f"refs/heads/{branch}" if branch else "refs/heads/_default"
 
 
-# Reads never fetch a missing object from the remote (a treeless mirror is a partial clone; git >= 2.44 honours this,
-# an older git fetches and fails, which reads as "could not tell" and refuses as well).
+# Reads never fetch a missing object from the remote (a treeless mirror is a partial clone). Debian 12's and 13's git
+# (2.39.5, 2.47.3) honour this.
 _NO_LAZY = {"GIT_NO_LAZY_FETCH": "1"}
 
 

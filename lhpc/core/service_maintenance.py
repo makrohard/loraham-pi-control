@@ -12,6 +12,7 @@ from . import (
     binary_extras,
     build_plan,
     commands,
+    firmware_pin,
     instances,
     manual_pin,
     power,
@@ -1461,8 +1462,8 @@ class MaintenanceOpsMixin:
                 if expect_pins is not None and expect_pins != update_plan.pins(self, self.config(), items, sel, stable_refs, kept, numbers):
                     return update_plan.pins_refusal("update", target, _retry, [*update_plan.details(
                         self, items, sel, stable_refs, kept, warned), *version_pin.app_plan(self, numbers)])
-                items = [(s, c) for s, c in items if c.source.path not in kept]
-                if not items:
+                items, other_firmware = [(s, c) for s, c in items if c.source.path not in kept], firmware_pin.left(self, items)
+                if not items and not other_firmware:
                     return ActionResult(True, f"Nothing to update for '{target or 'all'}': every source already holds "
                                         "its target.", details=[*kept.values()])
                 # One effective remote per checkout and one plan, made from the locked config.
@@ -1525,9 +1526,9 @@ class MaintenanceOpsMixin:
         needs_build = []
         # Each source that changed is checked, also when another one failed: the stacks left unbuilt are named, and
         # built only after a complete update. Auto-install builds itself.
-        if mutated_paths and auto_install_ctx is None:
+        if (mutated_paths or other_firmware) and auto_install_ctx is None:
             self.invalidate_snapshot()                 # the sources changed under this request
-            needs_build = build_plan.after_update(self, {c.id: s.id for s, c in items if c.source.path in mutated_paths}, sel)
+            needs_build = build_plan.after_update(self, other_firmware | {c.id: s.id for s, c in items if c.source.path in mutated_paths}, sel)
         failed = []
         build_now = build and ok
         for sid in needs_build if build_now else ():

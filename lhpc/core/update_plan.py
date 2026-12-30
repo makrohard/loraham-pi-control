@@ -36,7 +36,7 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
     out += firmware_pin.alone(manual)
     for c in firmware_pin.with_node(svc, manual):
         out.append(f"  {c.id}: {manual_pin.target(svc.config(), svc.stacks(), c)[1]} from {svc._effective_remote(c)}, fetched by the build")
-    return out
+    return out + [f"  {cid}: built again, because of its firmware" for cid in firmware_pin.left(svc, items)]
 
 
 def _target(comp, sel: dict, refs: dict) -> tuple:

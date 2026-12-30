@@ -7,7 +7,7 @@ import contextlib
 import re
 from pathlib import Path
 
-from . import binary_extras, radio_start, web_client
+from . import binary_extras, firmware_pin, radio_start, web_client
 from .lifecycle import GUI_MISSING_HINT
 from .paths import PathContainmentError
 from .service_base import (
@@ -730,10 +730,9 @@ class BuildOpsMixin:
         return self._build_complete(comp) and self._inputs_current(comp)
 
     def _inputs_current(self, comp) -> bool:
-        """True unless a marker-built component declares inputs/assets whose recorded sidecar differs."""
-        if not (comp.build_marker and comp.build_steps) or not (comp.build_inputs or comp.asset_inputs):
-            return True
-        return self._inputs_recorded(comp)
+        """The declared inputs/assets of a marker-built component are the recorded ones, and MeshCom's node holds its firmware."""
+        declared = comp.build_marker and comp.build_steps and (comp.build_inputs or comp.asset_inputs)
+        return (not declared or self._inputs_recorded(comp)) and firmware_pin.current(self, comp)
 
     def _build_complete(self, comp) -> bool:
         """True if the component needs no build, or its built artifact is present.
