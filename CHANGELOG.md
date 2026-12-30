@@ -7,7 +7,9 @@ Breaking release!
 What breaks
 
 - Joining a Wi-Fi does not open LHPC to it any more: tick it at the **Join**, answer **Open** on Home, or run
-  `lhpc network --open`. Only what you had opened to a network before opens
+  `lhpc network --open`
+- What opens then is LHPC and the stack pages that you had opened to a network before; one that only this box or single
+  devices could open stays closed
 - **Join** switches a network's **Auto-join** on, so a headless Pi is in it again after a restart. Its access point
   starts by itself when no such network can be joined
 - Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it
@@ -24,33 +26,24 @@ Upgrading from 0.17.6 or older:
 
 From 0.17.4 or older: also do the steps under 0.17.5 below.
 
-Meshtastic's web page: once LHPC itself is updated, run `lhpc update meshtastic-web --yes` once. It fetches the missing
-files; until then messages are still lost at a reload.
+If a start or an **Apply** is refused with "Firewall integration is partially installed": once LHPC itself is updated,
+run this once (with LHPC in another folder than `~/loraham-pi-control`, change that path here and below):
+
+```bash
+lhpc firewall --script > /dev/null && sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+```
+
+If you use Meshtastic's web page: once LHPC itself is updated, run this once. It fetches the missing files; until then
+messages are still lost at a reload:
+
+```bash
+lhpc update meshtastic-web --yes
+```
 
 If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtastic, run this once, then start it:
 
 ```bash
 lhpc update meshtastic --yes
-```
-
-If you use Reticulum: once LHPC itself is updated, run this once, with the radio you started it on. It builds MeshChat
-and Sideband too; if you use MeshChat, do its step below first. Until then Reticulum keeps the old `PREAMBLE`, its log
-names no airtime limit when it drops a packet on the radio daemon, and Sideband keeps its older libraries:
-
-```bash
-lhpc stack stop reticulum@<radio> --yes
-lhpc update reticulum --yes
-lhpc build reticulum --yes
-lhpc stack start reticulum@<radio> --yes
-```
-
-The stop also ends what you started by name, such as Sideband or `lxmd`: start that again. It takes joined radios off:
-connect each again, and then restart MeshChat, if you use it; it lists them only after that
-([Clients](docs/stacks/reticulum.md#clients)):
-
-```bash
-lhpc stack start reticulum@<joined radio> --join --yes
-lhpc stack restart meshchat@<radio> --yes
 ```
 
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
@@ -93,6 +86,36 @@ mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
 If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. Else, if `~/meshchat-after` is there
 already, rename it and run this again.
 
+If you use Reticulum: once LHPC itself is updated, run this once, with the radio you started it on. It builds MeshChat
+and Sideband too; if you use MeshChat, do its step above first. Until then Reticulum keeps the old `PREAMBLE`, its log
+names no airtime limit when it drops a packet on the radio daemon, and Sideband keeps its older libraries:
+
+```bash
+lhpc stack stop reticulum@<radio> --yes
+lhpc update reticulum --yes
+lhpc build reticulum --yes
+lhpc stack start reticulum@<radio> --yes
+```
+
+The stop also ends what you started by name, such as Sideband or `lxmd`: start that again. It takes joined radios off:
+connect each again, and then restart MeshChat, if you use it; it lists them only after that
+([Clients](docs/stacks/reticulum.md#clients)):
+
+```bash
+lhpc stack start reticulum@<joined radio> --join --yes
+lhpc stack restart meshchat@<radio> --yes
+```
+
+If you wrote policy rules for openHop's repeater: before the step for MeshCore below, change them in the file
+`~/loraham-pi-control/state/<radio>/openhop/policy.yaml`, not in the table on openHop's page, which shows only one of
+two lists. Take the `any` list out of each rule that has both lists. Then replace each `all: []` with these two lines,
+indented as it was. The rules then do what they did before:
+
+```yaml
+all:
+- {field: payload_type, op: not_equals, value: -1}
+```
+
 For radio values set live to stay with MeshCore, and for its newer parts, backend `spi`, noise floor, kept openHop
 settings, login link and repaired first advert: once LHPC itself is updated, stop MeshCore on each radio it runs on, run
 this once, then start it there again:
@@ -101,6 +124,8 @@ this once, then start it there again:
 lhpc update meshcore --yes &&
 lhpc build meshcore --yes
 ```
+
+A script of yours that runs `meshcore-cli` has to expect an exit code other than 0 when no node is reached.
 
 So that **Scan for networks** finds networks that are new, and when the Network panel says "Not authorized" (a Desktop or
 PC image made before this release): run this once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its
@@ -148,19 +173,17 @@ Main features
 - A console port that needs root rights, such as 443, is refused with the reason
 - Applies close together each put their own settings in place, and the console shows the settings that nginx really runs
 - An old Webserver, stack or Firewall page saves nothing, and says so, when its settings changed meanwhile
-- An address typed with `http://` leads to `https://`. After the next `https://` visit a browser opens plain-http pages
-  of other programs on the box again
+- With https on, an address typed with `http://` leads to `https://`. After the next `https://` visit a browser opens
+  plain-http pages of other programs on the box again
 - Behind LHPC's web server Meshtastic's page keeps messages and drafts over a reload (on https, in a browser that can
   store them), Graywolf's **Terminal** connects, and uploads of more than 1 MB go through
 - Login tokens in web addresses, as openHop's dashboard sends them, are cut from the web server's access log
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
-- Firewall: an allowed-networks list with `0.0.0.0/0` and one more network lets everyone in, as it says, and a port open
-  from `0.0.0.0/0` gets the red **open to anywhere** warning
+- Firewall: a port open from `0.0.0.0/0` gets the red **open to anywhere** warning
 - Firewall: **Use recommended settings** keeps the rules of the box's own access point, and LHPC names the command when
   the saved ones are off or do not fit it
-- The firewall command works from a shell with a strict umask (027, 077) too; on a box that says "partially installed"
-  after such a run, run it once more
+- The firewall command works from a shell with a strict umask (027, 077) too
 - A radio daemon started again while a stack still runs on its radio gets the settings of that stack
 - With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio do not run at
