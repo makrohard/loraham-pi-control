@@ -806,12 +806,13 @@ def test_local_control_and_multiline_strings_round_trip(tmp_path):
     assert tomllib.loads(p.read_text())["t"]["s"] == "a\tb\nc\r\\\"\x00é中"
 
 
-@pytest.mark.parametrize("save", [
-    lambda svc: cli_main(["autostart", "off"]) == 0,
-    lambda svc: svc.set_operator_identity(callsign="XX0XXB").ok,
-    lambda svc: svc.save_config_bundle("meshcom", values={}, remotes={"meshcom-bridge": "https://x/y.git"}).ok,
+@pytest.mark.parametrize("save, table, key, value", [
+    (lambda svc: cli_main(["autostart", "off"]) == 0, "boot", "restore", False),
+    (lambda svc: svc.set_operator_identity(callsign="XX0XXB").ok, "operator", "callsign", "XX0XXB"),
+    (lambda svc: svc.save_config_bundle("meshcom", values={}, remotes={"meshcom-bridge": "https://x/y.git"}).ok,
+     "remotes", "meshcom-bridge", "https://x/y.git"),
 ], ids=["one table", "the callsign", "a repository's address"])
-def test_a_save_keeps_the_trusted_signers(tmp_path, monkeypatch, save):
+def test_a_save_keeps_the_trusted_signers(tmp_path, monkeypatch, save, table, key, value):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     svc = _svc_config_bundle(tmp_path)
     p = _local(tmp_path)
@@ -821,12 +822,29 @@ def test_a_save_keeps_the_trusted_signers(tmp_path, monkeypatch, save):
     before = tomllib.loads(p.read_text())
     assert save(svc)
     after = tomllib.loads(p.read_text())
-    assert after != before and before.items() <= after.items() and len(before["provenance"]["trusted_signers"]) == 2
+    assert after[table][key] == value and before.items() <= after.items() and len(before["provenance"]["trusted_signers"]) == 2
     assert load_trusted_signers(load_config(_paths(tmp_path)))[0] == ["A" * 40]
 
 
+@pytest.mark.parametrize("text", [
+    "[firewall]\nssh_ports = [22, 2222]\n", "[[firewall.extra_allow]]\nproto = 'tcp'\nport = 8080\n",
+    "[firewall]\nopen_ports = [{name = 'SSH', port = '22', proto = 'tcp', from = 'home', on = true}]\n",
+    "[[firewall.open_ports]]\nname = 'Web'\nport = '80'\nproto = 'tcp'\nfrom = 'home'\non = false\n"],
+    ids=["numbers", "old rules", "rows on one line", "rows as tables"])
+def test_a_save_keeps_a_firewall_list_written_by_hand(tmp_path, text):
+    p = _local(tmp_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    before = load_config(_paths(tmp_path))
+    assert before.diagnostics == [] and (before.firewall.ssh_ports or before.firewall.extra_allow or before.firewall.open_ports)
+    save_operator_config(_paths(tmp_path), callsign="XX0XXB")
+    after = load_config(_paths(tmp_path))
+    assert after.operator.callsign == "XX0XXB" and after.firewall == before.firewall
+
+
 @pytest.mark.parametrize("bad, named", [
-    ('arr = [1, 2]\n', "arr in config"), ('[t]\narr = ["x", 1]\n', "[t] arr in config"), ('[[t]]\nx = 1\n', "t in config"),
+    ('arr = [inf]\n', "arr in config"), ('[t]\narr = ["x", [nan]]\n', "[t] arr in config"),
+    ('[[t]]\nx = 2020-01-01\n', "t in config"),
     ('[a.b]\nx = 1\n', "[a.b]"), ('when = 2020-01-01T00:00:00\n', "when in config"),
     ('[t]\nx = inf\n', "[t] x in config")])
 def test_local_unsupported_structures_block_and_preserve(tmp_path, bad, named):
@@ -855,7 +873,7 @@ def test_operator_and_component_remote_use_safe_renderer(tmp_path):
 def test_operator_save_refuses_when_local_has_unsupported(tmp_path):
     paths = _svc_config_bundle(tmp_path)._paths
     p = _local(tmp_path); p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text('arr = [1, 2]\n'); before = p.read_text()
+    p.write_text('when = 2020-01-01\n'); before = p.read_text()
     with pytest.raises(cfgmod.ConfigError):
         cfgmod.save_operator_config(paths, "XX0XXB")
     assert p.read_text() == before                              # preserved, not mutated

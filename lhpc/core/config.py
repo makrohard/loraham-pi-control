@@ -498,7 +498,7 @@ class WebserverConfig:
     """DESIRED webserver configuration (config/local.toml `[webserver]`). This is intent
     only — it is NEVER the source of truth for whether the proxy is actually active/exposed;
     that lives in the separate last-proven effective evidence (state/webserver.json). List
-    fields are persisted as comma-separated scalar strings (local.toml is flat-scalar) and
+    fields are persisted as comma-separated scalar strings and
     surfaced here as normalized tuples."""
 
     bind: str = WEBSERVER_DEFAULT_BIND
@@ -1641,7 +1641,7 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
     """Persist DESIRED webserver settings into the runtime-local layer (git-ignored).
     Every supplied value is validated BEFORE any write (fail closed); a ``None`` argument
     means 'leave that key unchanged'. List fields are stored as comma-separated scalar
-    strings (local.toml is flat-scalar). This writes INTENT only — it activates nothing and
+    strings. This writes INTENT only — it activates nothing and
     is never the source of truth for effective/exposed state. `hold_lock=False` skips the
     internal config_lock — the CALLER already holds it (same contract as
     `save_firewall_config`), which is what lets a read-union-save stay atomic without
@@ -1878,10 +1878,12 @@ def save_component_remotes(paths: Paths, updates: dict) -> Path:
 
 
 def _local_value(name: str, value) -> str:
-    """The TOML of one value of local.toml: a scalar, or a list of strings (`[provenance] trusted_signers`). Any other
-    kind is refused by its `name`: a save never drops a setting."""
-    if isinstance(value, list) and all(isinstance(item, str) for item in value):
-        return "[" + ", ".join(map(_toml_basic_string, value)) + "]"
+    """The TOML of one value of local.toml: a scalar, or a list, also one of tables (`[firewall] open_ports` by hand). Any
+    other kind is refused by its `name`: a save never drops a setting."""
+    if isinstance(value, list):
+        return "[" + ", ".join(_local_value(name, item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{_toml_key(key)} = {_local_value(name, item)}" for key, item in value.items()) + "}"
     try:
         return _toml_scalar(value)
     except ConfigError as exc:
@@ -1889,11 +1891,11 @@ def _local_value(name: str, value) -> str:
 
 
 def render_local_tables(data: dict) -> str:
-    """Render a complete local.toml from a parsed structure ``{key: scalar | {key: scalar}}`` —
+    """Render a complete local.toml from a parsed structure of scalars and lists, flat or one table deep —
     TYPE-SAFE and FAIL-CLOSED. Root scalar keys are preserved (never dropped), then each flat
     ``[section]`` table. Keys/values go through `_toml_key`/`_local_value`, so bool/int/finite-float
-    keep their type and quotes/backslashes/control chars/Unicode round-trip; a nested table, an array of anything but
-    strings, datetime, non-finite float, unsupported object, or control-character key raises `ConfigError`
+    keep their type and quotes/backslashes/control chars/Unicode round-trip; a nested table outside
+    a list, datetime, non-finite float, unsupported object, or control-character key raises `ConfigError`
     BEFORE any write. Finally the document is parsed with `tomllib` and its structure is verified
     to equal `data` — a mismatch (an unsafe key/value) is refused."""
     root = {k: v for k, v in data.items() if not isinstance(v, dict)}

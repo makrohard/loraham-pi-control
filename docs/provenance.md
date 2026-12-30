@@ -230,7 +230,8 @@ Optional. lhpc runs `git verify-tag --raw` on the `pin_tag` when it is an annota
 commit, else `git verify-commit --raw` on the pinned commit, and parses the GPG status; a
 signature on anything but the pin never counts.
 A signature counts **only** when git exits 0 **and** a `VALIDSIG` fingerprint matches a
-configured trusted signer. These are full GPG fingerprints in `config/local.toml`:
+configured trusted signer. These are full GPG fingerprints, 40 hex digits each, in `config/local.toml`; any other entry
+is ignored:
 
 ```toml
 [provenance]
