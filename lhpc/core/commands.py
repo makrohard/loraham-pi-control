@@ -725,8 +725,9 @@ def _resolve_log_wait(step, optional, runtime, source, band, inst) -> dict:
     path, pattern, timeout = step.get("path"), step.get("pattern"), step.get("timeout", 0)
     if not isinstance(path, str) or not path:
         raise CommandError("log_wait: path must be a non-empty string")
-    if not isinstance(pattern, str) or not pattern:
-        raise CommandError("log_wait: pattern must be a non-empty string")
+    patterns = [pattern] if isinstance(pattern, str) else pattern
+    if not isinstance(patterns, list) or not patterns or not all(isinstance(p, str) and p for p in patterns):
+        raise CommandError("log_wait: pattern must be a non-empty string or a list of them")
     if type(timeout) not in (int, float) or not 0 < timeout <= LOG_WAIT_MAX_S:
         raise CommandError(f"log_wait: timeout must be > 0 and <= {LOG_WAIT_MAX_S:.0f} s")
     clock = step.get("shares_clock")
@@ -740,7 +741,7 @@ def _resolve_log_wait(step, optional, runtime, source, band, inst) -> dict:
         raise CommandError(f"log_wait: path must lie under the runtime or source root: {path!r}")
     return {"kind": "log_wait", "path": full,
             "roots": [os.path.realpath(r) for r in (runtime, source) if r.rstrip("/")],
-            "pattern": pattern, "timeout": float(timeout), "label": _post_label(step.get("label") or "log"),
+            "pattern": patterns, "timeout": float(timeout), "label": _post_label(step.get("label") or "log"),
             "optional": optional,
             **({"clock": clock} if clock else {})}
 

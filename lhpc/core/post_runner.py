@@ -234,7 +234,7 @@ def _log_scan(s, end, t0, lbl):
     # exit, each on its own. Boundary: the files are LHPC's own, under its runtime and source roots on local block
     # storage; FUSE and network filesystems there are out of scope, and so are a rewrite within one mtime tick, an
     # in-place rewrite that also grows the file during or right after the read, and a log truncated and regrown on every pass.
-    path, pat = s["path"], s["pattern"].encode()
+    path, pats = s["path"], [p.encode() for p in s["pattern"]]
     tries, seen, nxt, warned, big, closewarn = 0, "", t0 + 30, False, False, False
     while True:
         why = _why_stop(end)
@@ -260,7 +260,7 @@ def _log_scan(s, end, t0, lbl):
                 got = _snapshot(rfd, end)         # checks the stop before every read, the reopen's time included
                 if got is not None:
                     data, big, snap = got
-                    if pat in data and not _why_stop(end):   # nothing starts after a stop, this look included
+                    if any(p in data for p in pats) and not _why_stop(end):   # nothing starts after a stop, this look included
                         cur = os.stat(path)
                         hit = cur.st_dev == st.st_dev and _kept(snap, cur)
                         again = not hit           # another file, or this one rewritten since the read: read again

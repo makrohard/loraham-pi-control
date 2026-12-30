@@ -2333,8 +2333,9 @@ main = "meshcom-qemu"
     # because run.sh removes both files before QEMU opens the endpoints and this runner starts after
     # `readiness = "endpoint"`: a change to either breaks that silently.
     # Ready = the firmware's own line in this guest's current UART log (run.sh moves uart-latest.log at every
-    # (re)boot), not the host forward QEMU opens long before the firmware runs.
-    { kind = "log_wait", path = "{source}/.run/{instance_index_dir}uart-latest.log", pattern = "Console started on port 2323", timeout = 1300, label = "firmware boot", shares_clock = "meshcom-provisioning" },
+    # (re)boot), not the host forward QEMU opens long before the firmware runs. Either text is that line: a firmware
+    # from MeshCom's 0b02cefc on writes the first, an older one the second.
+    { kind = "log_wait", path = "{source}/.run/{instance_index_dir}uart-latest.log", pattern = ["io.console what=start port=2323", "Console started on port 2323"], timeout = 1300, label = "firmware boot", shares_clock = "meshcom-provisioning" },
     # Done = the harness has VERIFIED the node: run.sh writes `<node image>.provisioned` ("<time>Z <sha>") only after
     # its check of the persisted settings passes, and polls the console (--info, --pos) until then; the console
     # serves one client, so the callsign step waits for it. A normal restart keeps the marker: no wait.

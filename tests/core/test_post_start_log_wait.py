@@ -41,10 +41,11 @@ def _launch(tmp_path, steps, binding=None):
     return subprocess.Popen([sys.executable, str(path)], stderr=subprocess.PIPE, text=True), rp
 
 
-def _wait(tmp_path, link, timeout, required=True, binding=None, after=None, marker=None):
+def _wait(tmp_path, link, timeout, required=True, binding=None, after=None, marker=None,
+          pattern="Console started on port 2323"):
     """One log_wait step; `marker`: an optional exec step before it touches that file just before the wait starts."""
     first = [{"kind": "exec", "argv": ["touch", str(marker)], "optional": True}] if marker else []
-    wait = {"kind": "log_wait", "path": str(link), "pattern": "Console started on port 2323", "timeout": timeout,
+    wait = {"kind": "log_wait", "path": str(link), "pattern": pattern, "timeout": timeout,
             "label": "firmware boot", "required": required, "optional": not required}
     p, rp = _launch(tmp_path, [*first, wait], binding)
     if after:
@@ -299,7 +300,18 @@ def _rendered(script):
 @pytest.mark.parametrize("rid, run_dir", [("r1", ".run/"), ("r3", ".run/2/")])
 def test_meshcoms_start_waits_on_its_own_guests_console_line(rid, run_dir):
     wait = next(s for s in _rendered(_meshcom_steps(rid)) if s["kind"] == "log_wait")
-    assert wait["path"] == f"/src/mc/{run_dir}uart-latest.log" and wait["pattern"] == "Console started on port 2323"
+    assert wait["path"] == f"/src/mc/{run_dir}uart-latest.log"
+    assert wait["pattern"] == ["io.console what=start port=2323", "Console started on port 2323"]
+
+
+@pytest.mark.parametrize("line", ["~1 5.211 12 I io.console what=start port=2323\n", LINE], ids=["new", "old"])
+def test_meshcoms_boot_wait_is_ready_on_the_console_line_of_either_firmware(tmp_path, line):
+    # the manifest's own texts, through the runner: one of the two lines in the log is a booted node
+    texts = next(s for s in _rendered(_meshcom_steps()) if s["kind"] == "log_wait")["pattern"]
+    link = tmp_path / "uart-latest.log"
+    _boot(tmp_path, link, "uart-1.log", "rst:0x1 (POWERON_RESET)\n" + line)
+    rc, st, err = _wait(tmp_path, link, 3, pattern=texts)
+    assert (rc, st["outcome"]) == (0, "ready"), err
 
 
 def _wait_budget(raw_steps):
@@ -423,6 +435,9 @@ def test_a_normal_restart_with_its_marker_kept_probes_the_callsign_at_once(tmp_p
 
 @pytest.mark.parametrize("step, why", [
     ({"kind": "log_wait", "path": "x", "pattern": "", "timeout": 10}, "pattern"),
+    ({"kind": "log_wait", "path": "x", "pattern": [], "timeout": 10}, "pattern"),           # a list holds a text
+    ({"kind": "log_wait", "path": "x", "pattern": ["p", ""], "timeout": 10}, "pattern"),    # and no empty one
+    ({"kind": "log_wait", "path": "x", "pattern": ["p", 5], "timeout": 10}, "pattern"),     # and texts only
     ({"kind": "log_wait", "path": "x", "pattern": "p", "timeout": 2401}, "timeout"),   # literal: the outer bound's raise
                                                                                      # widens no single wait (N4)
     ({"kind": "log_wait", "path": "x", "pattern": "p", "timeout": 0}, "timeout"),
