@@ -139,12 +139,13 @@ with a cost above 20 fails (a propagation node with LXMF 1.3.2 asks for 22.5 by 
 
 ```bash
 mkdir -m 700 ~/meshchat-before &&
-cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before/ &&
+cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before/part && sync &&
+mv -T ~/meshchat-before/part ~/meshchat-before/meshchat &&
 lhpc build meshchat --yes
 ```
 
-If the copy fails, for example because the disk is full, make room, remove `~/meshchat-before` and run all of it again.
-If only the build fails, the copy is good: run only the last line again.
+If it breaks off and there is no `~/meshchat-before/meshchat`, the copy is not complete: remove `~/meshchat-before` and
+run all of it again (on a full disk, make room first). If it is there, the copy is good: run only the last line again.
 
 Back on an older LHPC, stop MeshChat, run this there, then start it; without it, its settings do not load:
 
@@ -165,6 +166,8 @@ ls -d ~/meshchat-before/meshchat &&
 mv -T ~/loraham-pi-control/state/meshchat ~/meshchat-after &&
 mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
 ```
+
+If `~/meshchat-after` is there already, rename it and run this again.
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
 
