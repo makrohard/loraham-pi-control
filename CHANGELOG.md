@@ -138,7 +138,7 @@ Breaking release!
 - meshcore-cli 1.6.19, which ends with an exit code other than 0 when it reaches no node, and newer Python libraries for
   MeshCore's web page
 - Sideband gets newer libraries, Pillow 13 and urllib3 2.8.1, and Reticulum's page says "Rebuild available" for it. A
-  stack's page now says so for each part built there; before, only for those that start with the stack
+  stack's page now says so also for parts built from source that do not start with the stack
 
 What breaks
 
