@@ -90,14 +90,14 @@ Breaking release!
 - MeshCore runs a newer openHop: a policy rule can hold a regular expression and be tried on stored packets, and an app
   waits for a message's receipt as long as the radio values need, no longer always 10 s
 - openHop's adaptive advert limit now uses the thresholds saved on its page; with it and the advert rate limit on, both
-  off by default, more adverts can be dropped. A policy rule without a condition no longer matches every packet
+  off by default, more adverts can be dropped
 - openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
   separate password file); a start in mode `repeater` drops the chat node's own
 - "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
 - A MeshCore restart is refused, and the node keeps running, when a secret that the selected mode needs is unusable, for
   example readable by others: the chat node's key or the repeater's login-signing secret
 - Starting a MeshCore repeater that already runs says so; before, it said ERR. Its first advert after a start waits for
-  the link to the daemon, up to 5 s; before, it could be lost for its whole interval, 10 hours unless you changed it
+  the link to the daemon, up to 5 s by default; before, it could be lost for its whole interval, 10 hours by default
 - A Reticulum restart is refused, and the node keeps running, when LHPC cannot use `config/secrets.toml`
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
@@ -131,6 +131,8 @@ What breaks
 - Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it.
 - MeshChat needs Reticulum 1.6.2 or newer; a contact with LXMF 1.3.0 and Reticulum 1.6.1 may drop its messages. Its own
   propagation node asks for 22.5, not 16
+- MeshCore repeater: a policy rule of openHop with an empty `all` list, or with both `all` and `any`, matches no packet;
+  before, the first matched every one, the second by its `all` list alone
 
 How to fix
 
@@ -189,7 +191,8 @@ If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. E
 already, rename it and run this again.
 
 For radio values set live to stay with MeshCore, and for its newer openHop, backend `spi`, noise floor, kept openHop
-settings, login link and repaired first advert: stop MeshCore, run this once, then start it:
+settings, login link and repaired first advert: once LHPC itself is updated, stop MeshCore, run this once, then start
+it:
 
 ```bash
 lhpc update meshcore --yes
