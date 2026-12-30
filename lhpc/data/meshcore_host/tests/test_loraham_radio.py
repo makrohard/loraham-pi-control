@@ -8,6 +8,7 @@ cancellation, and bounded buffering.
 
 import asyncio
 import logging
+from types import SimpleNamespace
 
 import pytest
 from fake_loraham_daemon import (
@@ -24,6 +25,7 @@ from meshcore_host.loraham_radio import (
     LoRaHAMRadio,
     managed_tx_worst_case_s,
 )
+from repeater.engine import RepeaterHandler
 
 
 @pytest.fixture
@@ -425,6 +427,29 @@ async def test_a_send_during_the_handshake_does_not_close_the_link(tmp_path, mon
     assert await wait_for(lambda: r.tx_ready)
     await asyncio.sleep(0)                      # a reconnect asked for would close the link now
     assert await r.send(b"next") is not None and asked == [None]
+    await r.aclose()
+    await d.close()
+
+
+async def test_openhop_holds_its_own_packets_while_the_link_is_down(tmp_path, monkeypatch):
+    """openHop's own question before each packet of the node, asked before, in and after the handshake. A daemon that is
+    not ready is no lost link: openHop must send then, or nobody asks that daemon again."""
+    d = FakeLoRaHAMDaemon(tmp_path, tx=True)
+    await d.start()
+    r = make_radio(d)
+    engine = RepeaterHandler.__new__(RepeaterHandler)
+    engine.dispatcher = SimpleNamespace(radio=r)
+    handshake, down = r._handshake_status, [engine._radio_link_down()]
+
+    async def with_a_look():
+        down.append(engine._radio_link_down())
+        return await handshake()
+    monkeypatch.setattr(r, "_handshake_status", with_a_look)
+    r.begin()
+    assert await wait_for(lambda: r.tx_ready)
+    down.append(engine._radio_link_down())
+    r._set_tx_ready(False)
+    assert down == [True, True, False] and not engine._radio_link_down()
     await r.aclose()
     await d.close()
 

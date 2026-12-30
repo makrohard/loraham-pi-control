@@ -609,6 +609,12 @@ class LoRaHAMRadio(_LoRaRadioBase):
         return self._connected
 
     @property
+    def is_connected(self) -> bool:
+        """`connected` under openHop's name: it holds the node's own packets a few seconds for a link that is down. Not
+        `tx_ready`: only a packet makes this adapter ask a daemon that was not ready again."""
+        return self._connected
+
+    @property
     def tx_ready(self) -> bool:
         return self._tx_ready
 

@@ -94,6 +94,8 @@ Breaking release!
 - "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
 - A MeshCore restart is refused, and the node keeps running, when a secret that the selected mode needs is unusable, for
   example readable by others: the chat node's key or the repeater's login-signing secret
+- Starting a MeshCore repeater that already runs says so; before, it said ERR. Its first advert after a start waits for
+  the link to the daemon, up to 5 s; before, it could be lost for its whole interval, 10 hours unless you changed it
 - A Reticulum restart is refused, and the node keeps running, when LHPC cannot use `config/secrets.toml`
 - With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
@@ -185,7 +187,7 @@ If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. E
 already, rename it and run this again.
 
 For radio values set live to stay with MeshCore, and for its newer openHop, backend `spi`, noise floor, kept openHop
-settings and login link, run this once, then restart MeshCore if it runs:
+settings, login link and repaired first advert, run this once, then restart MeshCore if it runs:
 
 ```bash
 lhpc update meshcore --yes
