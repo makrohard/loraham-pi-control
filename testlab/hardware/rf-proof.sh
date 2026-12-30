@@ -1981,7 +1981,7 @@ selfcheck() {
     && printf '%s\n' '#!/bin/sh' '[ "$*" = "status --versions" ] || exit 9' 'printf "%s\n" "$FWV"; exit "${FWRC:-0}"' > "$d/lhpc" \
     && printf '%s\n' '#!/bin/sh' "[ \"\$*\" = \"-C $d/src/meshcom-qemu-raspi/.work/MeshCom-Firmware rev-parse HEAD\" ] && [ -n \"\$FWHEAD\" ] && echo \"\$FWHEAD\"" > "$d/git" && chmod +x "$d/lhpc" "$d/git" \
     && fw() { local want=$1 out; out=$(PATH="$d:$PATH" FWV=$2 FWHEAD=${3:-} FWRC=${4:-0} bash -c "$T"); [ $? = "$want" ] && [ "$out" = "$5" ]; } \
-    && O=$'  meshcom-qemu             up to date        binary@012345678 built_from=aaaaaaaaaaaa pin=aaaaaaaaaaaa\n  meshcom-firmware         up to date        ' && H=${P}aaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+    && O=$'  meshcom-bridge           up to date        pin=cccccccccccc tag=v1 needs-rebuild\n  meshcom-qemu             up to date        binary@012345678 built_from=aaaaaaaaaaaa pin=aaaaaaaaaaaa\n  meshcom-firmware         up to date        ' && H=${P}aaaaaaaaaaaaaaaaaaaaaaaaaaaa \
     && fw 0 "${O}binary@012345678 built_from=$P pin=$P" "" 0 "MCOM-FW node=$P pin=$P (binary package)" \
     && fw 3 "${O}binary@012345678 built_from=bbbbbbbbbbbb pin=bbbbbbbbbbbb" "$H" 0 "MCOM-FW node=bbbbbbbbbbbb pin=$P (binary package)" \
     && fw 0 "${O}pin=$P tag=v1" "$H" 0 "MCOM-FW node=$P pin=$P (source build)" \
