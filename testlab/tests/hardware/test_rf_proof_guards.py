@@ -2156,7 +2156,7 @@ def test_row_1_a_box_node_on_another_firmware_fails_peer_to_box_before_setinfo_a
     r, evd = _row1_live(tmp_path, other_fw=True)
     assert r.returncode == 0, r.stdout + r.stderr
     why = (evd / "FAILED.txt").read_text().strip().removeprefix("row 1: ")
-    assert f"peer -> box: the box node's firmware is not the kit's pin ({_other_fw()})" in why
+    assert f"peer -> box: cannot verify the box node's firmware against the kit's pin ({_other_fw()})" in why
     files = _xfiles(evd)
     assert "1-fw.txt" in files and "1-box-tx.txt" in files, files                # box -> peer ran, then the check
     assert not {"1-setinfo-on.txt", "1-peer-send.txt", "1-box-app.txt", "1-box-rx.txt"} & set(files), files
