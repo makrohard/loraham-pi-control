@@ -183,6 +183,18 @@ def test_on_the_binary_a_part_that_is_not_started_offers_no_build(box, web, tmp_
     assert _rebuild_note(web(), "meshtastic") == ""
 
 
+def test_after_an_uninstall_the_web_client_left_behind_offers_no_build(box, web, tmp_path, monkeypatch):
+    """`lhpc uninstall meshtastic` leaves the web client (only a clean removes it). Its Build is refused then, as
+    Meshtastic is not installed, so the page does not offer it."""
+    box((R1, R2_868))
+    svc = _built(tmp_path, monkeypatch, "meshtastic", "scripts/meshtastic-web-assets.sh")
+    assert svc.start_readiness("meshtastic")[1] == ["meshtastic-web"]
+    assert "meshtastic-web" in _rebuild_note(web(), "meshtastic")
+    shutil.rmtree(svc._lifecycle().source_dir(svc.stack("meshtastic").component("meshtastic")))
+    assert not svc.is_installed("meshtastic") and svc.start_readiness("meshtastic")[1] == []
+    assert _rebuild_note(web(), "meshtastic") == ""
+
+
 def test_a_sideband_built_before_its_libraries_were_named_offers_a_rebuild(box, web, tmp_path, monkeypatch):
     """Such a box has the libraries of its build day, or Debian's. LHPC's update alone builds nothing: the page says it."""
     box((R1, R2_868))

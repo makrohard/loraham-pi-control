@@ -797,13 +797,13 @@ class BuildOpsMixin:
 
     def start_readiness(self, target: str, inst=None) -> tuple[list[tuple[str, str]], list[str]]:
         """(blocked, rebuild) of what the start launches (`_run_order` on `inst`'s radio) and their build providers:
-        `blocked` = [(id, `install_blocker` reason)] refuses the web start (the stack page shows it); `rebuild` =
-        source-built ids with changed inputs, off a binary launched or not. Neither: a provider absent there, a GUI drop."""
+        `blocked` = [(id, `install_blocker` reason)] refuses the web start, the page shows it; `rebuild` = source-built
+        ids with changed inputs, launched or not once installed from source. Neither: an absent provider, a GUI drop."""
         s, blocked, rebuild = self.stack(target), [], []
         run = {c.id for st, c in (self._run_order(target, inst) or ()) if st.id == target}
         used = run | {d for c in (s.components if s else ()) if c.id in run for d in (c.build_requires or ())}
         gui_dropped = set(self.gui_unavailable_components(s)) if s else set()
-        for c in [c for c in (s.components if s else ()) if c.id in used or not self.on_binary_channel(target)]:
+        for c in [c for c in (s.components if s else ()) if c.id in used or (self.is_installed(target) and not self.on_binary_channel(target))]:
             if (c.id in gui_dropped and (c.optional or c.gui_optional)) or (c.id not in run
                     and c.source and self._binary_ready(c) is None and not self._source_present(c)):
                 continue
