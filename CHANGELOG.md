@@ -137,6 +137,8 @@ Breaking release!
 - The hint in the password field before joining a Wi-Fi is no longer cut off
 - meshcore-cli 1.6.19, which ends with an exit code other than 0 when it reaches no node, and newer Python libraries for
   MeshCore's web page
+- Sideband gets newer libraries, Pillow 13 and urllib3 2.8.1, and Reticulum's page says "Rebuild available" for it. A
+  stack's page now says so for each part built there; before, only for those that start with the stack
 
 What breaks
 
@@ -179,6 +181,12 @@ connect each again, and then restart MeshChat, if you use it; it lists them only
 ```bash
 lhpc stack start reticulum@<joined radio> --join --yes
 lhpc stack restart meshchat@<radio> --yes
+```
+
+If you use Sideband, for its newer libraries: once LHPC itself is updated, stop Sideband, run this once, then start it:
+
+```bash
+lhpc build sideband --yes
 ```
 
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
