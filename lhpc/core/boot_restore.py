@@ -108,9 +108,10 @@ def radio_filter(plan, hw) -> None:
 def skip_lines(skipped) -> list:
     """What was skipped and why, one line for each stack: "kiss@r3: skipped — <reason>"."""
     why: dict = {}
-    for s in skipped:
-        why.setdefault(s.get("stack"), {})[str(s.get("reason"))] = None       # its records with one reason name it once
-    return [f"{stack}: skipped — {'; '.join(reasons)}" for stack, reasons in why.items()]
+    for n, s in enumerate(skipped):               # 0.17.5 wrote no name for a radio daemon: each such entry is one line
+        _, reasons = why.setdefault(s.get("stack") or n, (s.get("stack") or "daemon", {}))
+        reasons[str(s.get("reason"))] = None                                   # its records with one reason name it once
+    return [f"{name}: skipped — {'; '.join(reasons)}" for name, reasons in why.values()]
 
 
 def new_journal(*, boot_id: str, pid: int, process_start_time, items: list[dict]) -> dict:

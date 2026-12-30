@@ -354,6 +354,24 @@ def test_a_skipped_radio_daemon_is_named_with_its_radio(tmp_path, monkeypatch):
     assert "2 skipped" in res.summary
 
 
+def test_each_radio_daemon_that_an_older_version_skipped_without_a_name_is_its_own_line(tmp_path, monkeypatch, capsys):
+    """Up to 0.17.5 a skipped daemon's `stack` was "" in the journal, which stays until the next boot's restore."""
+    from lhpc.adapters.cli.main import main
+    svc = _service(tmp_path, monkeypatch, [HAT433], [])
+    for n, rid in enumerate(("r5", "r6")):
+        _record(tmp_path, rid=rid, band="868", pid=999991 + n, stack="daemon", comp="loraham-daemon")
+    assert svc.boot_restore_run().ok
+    old = _journal(tmp_path)
+    old["skipped"] = [{**s, "stack": ""} for s in old["skipped"]]
+    (tmp_path / "state" / "boot-restore.json").write_text(json.dumps(old))
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["autostart"]) == 0
+    out = capsys.readouterr().out
+    assert "2 skipped" in out
+    assert [ln.strip() for ln in out.splitlines() if ": skipped — " in ln] == [
+        f"daemon: skipped — radio {rid} no longer exists" for rid in ("r5", "r6")]
+
+
 def test_a_stack_with_two_reasons_is_one_line_and_counted_once():
     skipped = [{"stack": "kiss@r1", "reason": "a"}, {"stack": "chat@r1", "reason": "a"}, {"stack": "kiss@r1", "reason": "b"},
                {"stack": "kiss@r1", "reason": "a"}]

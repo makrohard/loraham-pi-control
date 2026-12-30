@@ -626,5 +626,5 @@ class BootRestoreOpsMixin:
             refused = next((i for i in journal["items"] if i["state"] == "pending"
                             and (i.get("result") or {}).get("summary")), None)
             if refused and not out["reason"]:
-                out["reason"] = f"{refused['target']}: not attempted — {refused['result']['summary']}"
+                out["reason"] = f"{refused['target'] or 'daemon'}: not attempted — {refused['result']['summary']}"
         return out

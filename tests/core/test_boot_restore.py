@@ -1925,6 +1925,10 @@ def test_a_start_refused_before_the_claim_names_its_reason(tmp_path, monkeypatch
                                                              "summary": "Cannot start kiss: busy"}
     st = svc.boot_restore_status()
     assert st["state"] == "truncated" and st["reason"] == "kiss@r1: not attempted — Cannot start kiss: busy"
+    old = _journal_on_disk(tmp_path)
+    old["items"][0].update(kind="daemon-reconcile", target="")        # a daemon's item as 0.17.5 wrote it
+    (tmp_path / "state" / "boot-restore.json").write_text(json.dumps(old))
+    assert svc.boot_restore_status()["reason"] == "daemon: not attempted — Cannot start kiss: busy"
 
 
 # --- stage L5: items by radio (D14, D15; B4 commit 4) -------------------------------------------
