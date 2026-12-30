@@ -515,6 +515,21 @@ def test_a_live_daemon_members_settings_the_interface_refuses_are_never_saved_or
     assert store.read_text() == before and not [c for c in box.node.calls[calls:] if c[:1] == ("reload_interface",)]
 
 
+def test_an_rf_log_change_for_every_stack_asks_the_running_node_with_the_config_lock_free(box):
+    """The node may take 20 s for a call: another command gets the config lock in that time."""
+    _owner_up(box)
+    assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
+    asked, rpc = [], box.node._rpc
+
+    def _rpc(*call):
+        with cfgmod.config_lock(box.svc.paths, 0):
+            asked.append((call, box.svc._holds_config_exclusive()))
+        return rpc(*call)
+    box.node._rpc = _rpc
+    res = box.svc.set_rflog_all("off")
+    assert res.ok and (("reload_interface", "LoRa r1"), False) in asked and not any(held for _, held in asked)
+
+
 def test_a_live_members_settings_are_checked_first_and_reloaded_live(box):
     _owner_up(box)
     assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
