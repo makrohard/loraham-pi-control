@@ -53,13 +53,13 @@ lhpc update meshtastic --yes
 ```
 
 If you use MeshCom: once LHPC itself is updated, stop MeshCom, run this once, then start it. Do it before you change
-its HMAC password or build it in another way; otherwise a new node's first start can fail after 20 minutes. Do not
-update MeshCom alone on an LHPC before this release: it waits at each start for a line the new firmware no longer
-prints:
+its HMAC password or build it in another way; otherwise a new node's first start can fail after 20 minutes:
 
 ```bash
 lhpc update meshcom --yes
 ```
+
+Do not run it on an older LHPC: MeshCom does not start there with the new firmware.
 
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
 data to `~/meshchat-before`, then builds MeshChat. If `~/meshchat-before` is there from an earlier upgrade, rename it
