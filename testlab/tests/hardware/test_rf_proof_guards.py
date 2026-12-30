@@ -2209,8 +2209,8 @@ def test_row_1_firmware_check_counts_only_what_the_status_answer_proves(tmp_path
     out = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30,
                          env={"PATH": f"{stand_ins}{os.pathsep}{os.environ['PATH']}",
                               "FWV": "\n".join(lines), "FWHEAD": pin + "0" * 28}, check=False)
-    assert out.returncode == rc and out.stdout.startswith(f"MCOM-FW node={node.replace('PIN', pin)} pin={pin}"), \
-        out.stdout + out.stderr
+    said = out.stdout.strip().split(" (")[0]         # the line without the case's name
+    assert out.returncode == rc and said == f"MCOM-FW node={node.replace('PIN', pin)} pin={pin}", out.stdout + out.stderr
 
 
 def test_row_1_a_failed_tdeck_send_stops_the_run_and_restores_setinfo(tmp_path):
