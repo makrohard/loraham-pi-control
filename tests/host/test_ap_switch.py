@@ -2571,6 +2571,7 @@ def test_a_stored_network_without_an_ipv4_address_gives_the_card_back_to_the_acc
     assert nm.on == (CLUB if case == "cannot end it" or says is None else HOTSPOT) and out["ok"] is (says is None)
     if says is not None:
         assert all(part in out["error"] for part in ["no IPv4 address", *says]), out["error"]
+        assert out["error"].endswith(says[-1]), out["error"]
 
 
 @pytest.mark.parametrize("fault, says", [("fails", "activation failed"), ("moves", "no IPv4 address"), ("later", "")],
