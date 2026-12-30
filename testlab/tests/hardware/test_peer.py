@@ -278,6 +278,12 @@ def rx_meshcom(text, label="RX-LoRa2"):
     return (f"12:00:01 {label} 041 : x1A2B3C4D H02 S0 T0 M00 XX0XXX-1>*:{text} HW:44 MOD:3/1 FCS:1234 FW:35:t LH:44\r\n").encode()
 
 
+def rx_meshcom_new(text, label="rx.pkt", via="rf2", after=""):
+    """The line MeshCom v4.41a.12.24 prints for the same frame (the test lab's line of a text frame from QQ0QQQ-1)."""
+    return (f'~1 50.149 50 I {label} via={via} len=38 type=: msg=F054C5DF hop=04 srv=0 track=0 mesh=00 src=QQ0QQQ-1 path= '
+            f'dst=* hw=39 mod=8/8 fcs=0A24 fw=41 fwsub=a lh=A7 text="{text}"{after}\r\n').encode()
+
+
 def rx_aprs(text, label="LoRa Rx"):
     """A CA2RXU tracker console line (lora_utils.cpp receivePacket: logger "LoRa Rx", "---> <TNC2 frame>"), an APRS message."""
     return f"[INFO][{label}] ---> XX0XXX-2>APGRWO,WIDE1-1::XX0XXX-7 :{text}{{001\r\n".encode()
@@ -296,11 +302,13 @@ def test_meshcom_read_switches_setinfo_on_for_the_read_and_off_after(clock, monk
 # reception evidence; only a frame the peer received, the nonce in its text
 NOT_RX = {"meshcom-read": [f"TX command: {N1}\r\n".encode(), f"{N1}\r\n".encode(), f"::{N1}\r\n".encode(),
                            rx_meshcom(N1, "NEW-TXT"), rx_meshcom(N1, "TX-LoRa "),
-                           rx_meshcom("other").replace(b"HW:44", f"HW:44 {N1}".encode())],
+                           rx_meshcom("other").replace(b"HW:44", f"HW:44 {N1}".encode()),
+                           rx_meshcom_new(N1, "tx.pkt"), rx_meshcom_new(N1, via="log"), rx_meshcom_new(N1, via="mh"),
+                           rx_meshcom_new("other", after=f" {N1}"), rx_meshcom_new(N1, after=" x")],
           "aprs-read": [f"TX command: {N1}\r\n".encode(), rx_aprs(N1, "LoRa Tx"), f"[LoRa Rx] Rx failed {N1}\r\n".encode(),
                         rx_aprs("other").replace(b"{001", f"{{{N1}".encode())]}
-IS_RX = {"meshcom-read": rx_meshcom(N1), "aprs-read": rx_aprs(N1)}
-RX_LABEL = {"meshcom-read": b"RX-LoRa2", "aprs-read": b"[LoRa Rx]"}
+IS_RX = [("meshcom-read", rx_meshcom(N1), b"RX-LoRa2"), ("meshcom-read", rx_meshcom_new(N1), b"rx.pkt"),
+         ("aprs-read", rx_aprs(N1), b"[LoRa Rx]")]
 
 
 @pytest.mark.parametrize("act,line", [(a, x) for a, xs in NOT_RX.items() for x in xs])
@@ -310,10 +318,10 @@ def test_a_line_that_is_no_received_frame_is_not_seen(clock, monkeypatch, capsys
     assert peer.main([act, N1, "5"]) == peer.NOT_SEEN and capsys.readouterr().out.strip() == "NOT-SEEN"
 
 
-@pytest.mark.parametrize("act", sorted(IS_RX))
-def test_a_received_frame_with_the_nonce_in_its_text_is_seen(clock, monkeypatch, capsys, act):
-    line = IS_RX[act].replace(RX_LABEL[act], RX_LABEL[act] + b"\x1b[0m")
-    assert line != IS_RX[act]
+@pytest.mark.parametrize("act,frame,label", IS_RX)
+def test_a_received_frame_with_the_nonce_in_its_text_is_seen(clock, monkeypatch, capsys, act, frame, label):
+    line = frame.replace(label, label + b"\x1b[0m")
+    assert line != frame
     port = Port(clock, pending=b"\x1b[32m" + line)              # colour codes before and inside the frame change nothing
     monkeypatch.setitem(sys.modules, "serial", FakeSerialModule(port))
     assert peer.main([act, N1, "5"]) == 0 and capsys.readouterr().out.split()[:3] == ["SEEN", *N1.split()]

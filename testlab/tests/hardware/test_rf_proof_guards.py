@@ -2081,18 +2081,23 @@ def test_row_1_journals_setinfo_off_before_it_sends_setinfo_on(tmp_path):
     assert len(off) == 1 and len(on) == 1 and off[0] < on[0], (off, on)
 
 
-def _row1_live(tmp_path, fail_file="", stop_at=""):
-    """Row 1 through runrow in live mode, every box and peer call a fake: X/XIN record their command; `fail_file` is a
-    receive judge that does not see its nonce (a row FAIL); `stop_at` is a tx key whose send STOPs (as in main, the EXIT
-    trap runs the recovery)."""
+OTHER_FW = "MCOM-FW node=2d81b305d9de pin=24d63304b2f9"
+
+
+def _row1_live(tmp_path, fail_file="", stop_at="", other_fw=False):
+    """Row 1 through runrow in live mode, every box and peer call a fake: X/XIN and peer record their command; `fail_file`
+    is a receive judge that does not see its nonce (a row FAIL); `stop_at` is a tx key whose send STOPs (as in main, the
+    EXIT trap runs the recovery); `other_fw`: the firmware check 1-fw.txt prints OTHER_FW and returns 3."""
     script = ('trap \'rc=$?; [ "$rc" = 0 ] || recover\' EXIT; '
               'FORMS_OK="start stop tx_mcom rx_mcom rx_mcom_app"; : > "$EVD/undo.list"; keep H433 r1; BOXES=; '
-              'X() { printf "%s\\t%s\\n" "$2" "${*:3}" >> "$EVD/xlog"; XRC=0; }; XIN() { X "$1" "$2" "${@:4}"; }; '
+              'X() { printf "%s\\t%s\\n" "$2" "${*:3}" >> "$EVD/xlog"; XRC=0; '
+              '[ "$2" != "FWF" ] || { echo "OTHERFW" > "$OUT/$2"; XRC=3; }; }; XIN() { X "$1" "$2" "${@:4}"; }; '
               'pread() { printf "POWER 17\\n" > "$OUT/$2"; XRC=0; }; started() { :; }; dpower() { :; }; '
-              'usbguard() { :; }; peer() { XRC=0; SPAWN=; }; reap() { :; }; verify_set() { :; }; '
-              'result() { [ "$1" != "FAILF" ]; }; '
+              'usbguard() { :; }; peer() { printf "%s\\t%s\\n" "$1" "${*:2}" >> "$EVD/xlog"; XRC=0; SPAWN=; }; '
+              'reap() { :; }; verify_set() { :; }; result() { [ "$1" != "FAILF" ]; }; '
               'tx() { [ "$1" != "STOPK" ] || stop "test: the send of $1"; shift 4; "$@"; }; RUN=1; runrow 1')
-    return source_only(tmp_path, script.replace("FAILF", fail_file).replace("STOPK", stop_at))
+    return source_only(tmp_path, script.replace("FAILF", fail_file).replace("STOPK", stop_at)
+                       .replace("FWF", "1-fw.txt" if other_fw else "").replace("OTHERFW", OTHER_FW))
 
 
 def _undone(evd):
@@ -2130,6 +2135,38 @@ def test_row_1_each_direction_fails_when_either_of_its_checks_is_missing(tmp_pat
     # the failing direction is never a PASS (runrow writes its FAIL; a later direction does not run)
     results = dict(line.split("|", 2)[1:] for line in (evd / "results.txt").read_text().splitlines())
     assert results[why.split(":")[0]].startswith("FAIL: "), results
+
+
+def _xfiles(evd):
+    return [line.split("\t", 1)[0] for line in (evd / "xlog").read_text().splitlines()]
+
+
+def test_row_1_a_box_node_on_another_firmware_fails_peer_to_box_before_setinfo_and_the_tdecks_send(tmp_path):
+    # the box node's receive line is judged in the form of the firmware the kit's manifest pins: on another one the
+    # leg is a FAIL that names both, and neither the node's --setinfo nor the T-Deck's send runs
+    r, evd = _row1_live(tmp_path, other_fw=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    why = (evd / "FAILED.txt").read_text().strip().removeprefix("row 1: ")
+    assert f"peer -> box: the box node's firmware is not the kit's pin ({OTHER_FW})" in why
+    files = _xfiles(evd)
+    assert "1-fw.txt" in files and "1-box-tx.txt" in files, files                # box -> peer ran, then the check
+    assert not {"1-setinfo-on.txt", "1-peer-send.txt", "1-box-app.txt", "1-box-rx.txt"} & set(files), files
+    results = dict(line.split("|", 2)[1:] for line in (evd / "results.txt").read_text().splitlines())
+    assert results == {"box -> peer": "PASS", "peer -> box": f"FAIL: {why}"}, results
+
+
+def test_row_1_checks_the_box_nodes_firmware_against_the_kits_pin_before_setinfo_on(tmp_path):
+    import tomllib
+    r, evd = _row1_live(tmp_path)
+    assert r.returncode == 0 and not (evd / "FAILED.txt").exists(), r.stdout + r.stderr
+    files = _xfiles(evd)
+    assert files.count("1-fw.txt") == 1 and files.index("1-fw.txt") < files.index("1-setinfo-on.txt") \
+        < files.index("1-peer-send.txt") < files.index("1-box-app.txt"), files
+    # the command sent to the box compares with the firmware pin of the kit's own manifest (read here as TOML)
+    stacks = tomllib.loads((HW.parents[1] / "lhpc/data/manifest.example.toml").read_text())["stack"]
+    pin = next(c["source"]["pin_commit"] for s in stacks for c in s.get("component", []) if c["id"] == "meshcom-firmware")
+    fw = next(line for line in (evd / "xlog").read_text().splitlines() if line.startswith("1-fw.txt\t"))
+    assert f'[ "$n" = "{pin[:12]}" ]' in fw and "KITPIN" not in fw, fw
 
 
 def test_row_1_a_failed_tdeck_send_stops_the_run_and_restores_setinfo(tmp_path):

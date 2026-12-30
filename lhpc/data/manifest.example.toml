@@ -2568,8 +2568,8 @@ lane_note = "MeshCom: Development and Latest stable move the emulator and the br
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
-    pin_commit = "2d81b305d9deb5a622622c026133b196317507f1"
-    pin_tag = "v4.41a.12.20.P-10-g2d81b305"
+    pin_commit = "24d63304b2f9c94645e664d736ff9973b5beaff0"
+    pin_tag = "v4.41a.12.24"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 

@@ -337,11 +337,12 @@ def test_a_second_power_line_proves_nothing_and_a_spoofed_one_is_no_line(tmp_pat
 @pytest.mark.needs_session
 @pytest.mark.parametrize("reply, refusal", [
     ("12:00:01 RX-LoRa2 040 : xAB DL1AB>*:set txpower to {n} dBm HW:1\n", None),   # someone's text: not the ACK line
+    ('~1 50.149 50 I rx.pkt via=rf2 type=: src=QQ0QQQ-1 dst=* text="set txpower to {n} dBm"\n', None),   # its newer form
     ("{n}set txpower to {n} dBm\n", None),                                         # an ACK the node never applied
     ("{n}set txpower to {n} dBm\n{n}txpower {n} dBm not between 0 and max {top} dBm\n",
      "txpower {n} dBm not between 0 and max {top} dBm"),                             # a stale ACK, then the refusal
     ("{n}txpower {n} dBm not between 0 and max {top} dBm", None),                   # a line never ended: a cut reply
-], ids=["rx-line-with-the-text", "ack-not-applied", "refusal-after-ack", "unterminated-refusal"])
+], ids=["rx-line-with-the-text", "new-rx-line-with-the-text", "ack-not-applied", "refusal-after-ack", "unterminated-refusal"])
 def test_only_a_fresh_probe_confirms_the_power(tmp_path, reply, refusal):
     # G2 B3: the ACK line is no proof by itself; a fresh `--info` must report the value; a refusal line in the reply,
     # after an ACK too, is named

@@ -229,7 +229,10 @@ NONCE = "rfkit 250b74dd"
 NH = NONCE.encode().hex()
 MCOM_RX = f"2026-11-17T18:33:54.126Z RX rssi=-53.00 snr=13.50 len=38 band=433 hex=3a4d3e2a3a{NH}00"
 MCOM_TX = f"2026-11-17T18:33:54.126Z TX rssi=- snr=- len=38 outcome=ok band=433 hex=3a4d3e2a3a{NH}00"
-UART_RX = f"18:33:54 RX-LoRa2 038 : x1A2B3C4D H02 S0 T0 M00 XX0XXX-1>*:{NONCE} HW:44 MOD:3/1 FCS:1234 FW:35:t LH:44"
+# the line a node of MeshCom v4.41a.12.24 printed in the test lab for a text frame of another station, as it was
+UART_NONCE = "kit 250c31bb"
+UART_RX = ('~1 50.149 50 I rx.pkt via=rf2 len=38 type=: msg=F054C5DF hop=04 srv=0 track=0 mesh=00 src=QQ0QQQ-1 path= dst=* '
+           f'hw=39 mod=8/8 fcs=0A24 fw=41 fwsub=a lh=A7 text="{UART_NONCE}"')
 HEXDEST = "00112233445566778899aabbccddeeff"
 # form, its arguments, the log under the box runtime, the NUL line, the heard line (mt_qs prints its match only)
 LOG_FORMS = [
@@ -241,7 +244,7 @@ LOG_FORMS = [
     ("mt_qs", "rid=r1 band=433 from=1", "logs/start-meshtastic-bridge-433-r1.log", "x\0y", "QueueStatus res=0 "),
     ("rx_mcom", f"rid=r1 nh={NH}", "logs/r1/rf-daemon.log", "x\0y", MCOM_RX),
     ("tx_mcom", f"rid=r1 nh={NH}", "logs/r1/rf-daemon.log", "x\0y", MCOM_TX),
-    ("rx_mcom_app", f"rid=r1 n='{NONCE}' idx=", "src/meshcom-qemu-raspi/.run/uart-latest.log", "x\0y", UART_RX),
+    ("rx_mcom_app", f"rid=r1 n='{UART_NONCE}' idx=", "src/meshcom-qemu-raspi/.run/uart-latest.log", "x\0y", UART_RX),
 ]
 
 

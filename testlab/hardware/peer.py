@@ -13,13 +13,14 @@ domain 0..17 dBm (mt-power 1..17: Meshtastic's 0 is its maximum), the runner's o
 RFPROOF_PEER_CTX=set|restore (the runner's one setter), a send and rns-exchange only with RFPROOF_PEER_CTX=tx (inside the
 runner's tx); a nonce is the runner's form (<a-z prefix> <8 hex>). The context is a convention against an accidental call
 (a hand-run call can set it); the power domain is the hard bound.
-A read counts only a frame the peer RECEIVED: the T-Deck's RX-LoRa2 text frame, the tracker's [LoRa Rx] APRS message, the
-nonce in that frame's text; a console echo or the peer's own TX line never counts.
+A read counts only a frame the peer RECEIVED: the T-Deck's text frame (its `rx.pkt via=rf2` line, on an older firmware its
+RX-LoRa2 line), the tracker's [LoRa Rx] APRS message, the nonce in that frame's text; a console echo or the peer's own TX
+line never counts.
 The runner holds an exclusive flock around every call, so two peers never act at once (they share USB hubs).
 
   peer.py meshcom-power [<p>]          T-Deck (MeshCom): `--lora` read (its RF-Power line); with <p>: `--txpower <p>` then the read again
   peer.py meshcom-send  <nonce>        T-Deck: `::<nonce>`
-  peer.py meshcom-read  <nonce> <s>    T-Deck: `--setinfo on` for the read (prints RX-LoRa2 lines; RAM only), `--setinfo off` after,
+  peer.py meshcom-read  <nonce> <s>    T-Deck: `--setinfo on` for the read (prints received frames; RAM only), `--setinfo off` after,
                                        also on SIGINT/SIGTERM; an off that cannot be sent exits non-zero, naming it
   peer.py aprs-read     <nonce> <s>    CA2RXU tracker console, read-only
   peer.py mt-power      [<p>]          Station G2: lora.tx_power (with <p>: set, then a NEW connection reads it back)
@@ -135,19 +136,27 @@ def ts():
 
 
 # The receive frames a read counts; anything else on the console (an echo, a TX line, a status line) is never evidence.
-# MeshCom (printBuffer_aprs): "<time> RX-LoRa2 <len> <type> x<id> H.. S. T. M.. <src>><dst><type><text> HW:..", printed only
-# for a frame received over LoRa, with --setinfo on (lora_functions.cpp); a text frame's type is ':'.
-MESHCOM_RX = re.compile(r"\bRX-LoRa2 \d{3} : x[0-9A-Fa-f]{8} (?:\S+ ){4}[^\s>]+>[^\s:]*:(?P<text>.*) HW:")
+# MeshCom (printBuffer_aprs), printed for a frame received over LoRa, with --setinfo on (lora_functions.cpp); a text frame's
+# type is ':'. The T-Deck has its own firmware, so both forms count:
+# up to v4.41a.12.20: "<time> RX-LoRa2 <len> <type> x<id> H.. S. T. M.. <src>><dst><type><text> HW:..";
+# v4.41a.12.24: '.. rx.pkt via=rf2 len=.. type=: .. src=<src> path=.. dst=<dst> .. text="<text>"', the fields before text=
+# without a quote (the same frame's lines with another via, and tx.pkt lines, are no reception).
+MESHCOM_RX = (re.compile(r"\bRX-LoRa2 \d{3} : x[0-9A-Fa-f]{8} (?:\S+ ){4}[^\s>]+>[^\s:]*:(?P<text>.*) HW:"),
+              re.compile(r'\brx\.pkt via=rf2 (?:[^\s"]+ )*type=: (?:[^\s"]+ )*text="(?P<text>.*)"\s*$'))
 # CA2RXU tracker (lora_utils.cpp receivePacket): its logger's "LoRa Rx" line "---> <TNC2 frame>"; an APRS message frame's
 # information field is ":<addressee, 9 characters>:<text>[{<id>]". Its own sends are "LoRa Tx" lines.
-APRS_RX = re.compile(r"\[LoRa Rx\]\s*---> [^\s>]+>[^:\s]*::.{9}:(?P<text>[^{]*)")
+APRS_RX = (re.compile(r"\[LoRa Rx\]\s*---> [^\s>]+>[^:\s]*::.{9}:(?P<text>[^{]*)"),)
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
-def rx_text(form, line):
-    """The text of the received frame `line` holds in `form`, else None."""
-    m = form.search(ANSI.sub("", line))
-    return m.group("text") if m else None
+def rx_text(forms, line):
+    """The text of the received frame `line` holds in one of `forms`, else None."""
+    line = ANSI.sub("", line)
+    for form in forms:
+        m = form.search(line)
+        if m:
+            return m.group("text")
+    return None
 
 
 def on_term(signum, _frame):
@@ -174,8 +183,8 @@ def restore(s, post):
             signal.raise_signal(got[0])
 
 
-def serial_wait(port, nonce, secs, form, pre=(), post=()):
-    """SEEN time when a frame the peer RECEIVED (`form`) carries `nonce` in its text before `secs`, else None. `pre` changes the
+def serial_wait(port, nonce, secs, forms, pre=(), post=()):
+    """SEEN time when a frame the peer RECEIVED (one of `forms`) carries `nonce` in its text before `secs`, else None. `pre` changes the
     console (MeshCom's --setinfo on) inside the protected region: `post` is sent on every exit, a signal's included."""
     import serial
     term = signal.signal(signal.SIGTERM, on_term)
@@ -187,7 +196,7 @@ def serial_wait(port, nonce, secs, form, pre=(), post=()):
                     time.sleep(0.5)
                 end = time.monotonic() + secs
                 while time.monotonic() < end:
-                    text = rx_text(form, s.readline().decode("utf-8", "replace"))
+                    text = rx_text(forms, s.readline().decode("utf-8", "replace"))
                     if text is not None and nonce in text:
                         return ts()
             finally:

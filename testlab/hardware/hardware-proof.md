@@ -253,10 +253,13 @@ is the next line, read only when row 4 runs. Stdin is then closed.
   A received radio line is never written; the receive judges write `SEEN <nonce> <time> rssi=<n>`. The end scan checks
   the evidence again.
 - Reading MeshCom's received frames switches `--setinfo` on for the read and off after, an interrupt included; an off
-  that cannot be sent fails the read. A read counts only a frame the peer received (MeshCom's `RX-LoRa2`, the tracker's
-  `[LoRa Rx]`) with the nonce in its text, never a console echo. Row 1 reads box H's MeshCom node the same way: its
-  `RX-LoRa2` line in the node's UART log, with `--setinfo` on for the row and its off journalled before the on. Each
-  direction also needs its frame in the box's RF log (TX `outcome=ok` out, RX in).
+  that cannot be sent fails the read. A read counts only a frame the peer received (MeshCom's `rx.pkt via=rf2` line,
+  on a T-Deck with a firmware before v4.41a.12.24 its `RX-LoRa2` line; the tracker's `[LoRa Rx]`) with the nonce in
+  its text, never a console echo. Row 1 reads box H's MeshCom node the same way: its `rx.pkt via=rf2` line in the
+  node's UART log, with `--setinfo` on for the row and its off journalled before the on. Before that it compares the
+  box node's firmware with the pin of the LHPC the kit runs from and ends the leg when they differ: another firmware
+  prints another line. The box node does not receive a peer that is still on the unset call XX0XXX (it logs `rx.drop
+  why=unconfigured`). Each direction also needs its frame in the box's RF log (TX `outcome=ok` out, RX in).
 
 ## Running it
 

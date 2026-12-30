@@ -244,10 +244,13 @@ declare -A F=(
   # daemon's RF-log writer's (daemon_rflog.cpp:153 RX, :167 TX); a TX counts only with outcome=ok (daemon_tx.cpp:222).
   [rx_mcom]="grep -ahE -- '^[^ ]+ RX rssi=[^ ]+ snr=[^ ]+ len=[0-9]+ .*hex=([0-9a-f]{2})*3e2a3a{nh}00' {RT}/logs/{rid}/rf-*.log 2>/dev/null"
   [tx_mcom]="grep -ahE -- '^[^ ]+ TX rssi=- snr=- len=[0-9]+ outcome=ok .*hex=([0-9a-f]{2})*3e2a3a{nh}00' {RT}/logs/{rid}/rf-*.log 2>/dev/null"
-  # inside MeshCom on the box: the node's own print of a text it ACCEPTED (after its dedup; --setinfo on only), source token
-  # RX-LoRa2 (lora_functions.cpp:1819-1822, printBuffer_aprs loop_functions.cpp:3818), in its guest's UART log, the file LHPC
-  # waits on at boot ({source}/.run/{instance_index_dir}uart-latest.log; {idx} = rN's N-1 dir, "" for r1)
-  [rx_mcom_app]="grep -ahE -- '(^| )RX-LoRa2 [0-9]{3} : x[0-9A-Fa-f]{8} ([^ ]+ ){4}[^ >]+>[*]:{n} HW:' {RT}/src/meshcom-qemu-raspi/.run/{idx}uart-latest.log 2>/dev/null"
+  # inside MeshCom on the box: the node's own print of a text it ACCEPTED (after its dedup; --setinfo on only), its line
+  # `rx.pkt via=rf2 .. type=: .. dst=* .. text="<text>"` (MeshCom v4.41a.12.24: lora_functions.cpp:1840-1842, printBuffer_aprs
+  # loop_functions.cpp:4353), in its guest's UART log, the file LHPC waits on at boot
+  # ({source}/.run/{instance_index_dir}uart-latest.log; {idx} = rN's N-1 dir, "" for r1). The fields are found by name; a
+  # field before text= holds no quote, so a text that itself holds `text="<nonce>` is not counted. Row 1 asks for this line
+  # only after MCFWPIN (the box node's firmware is the kit's pin): the older firmware's RX-LoRa2 line is not counted here.
+  [rx_mcom_app]="grep -ahE -- '(^| )rx\\.pkt via=rf2 ([^ \"]+ )*type=: ([^ \"]+ )*dst=[*] ([^ \"]+ )*text=\"{n}\"[[:space:]]*\$' {RT}/src/meshcom-qemu-raspi/.run/{idx}uart-latest.log 2>/dev/null"
 )
 CHAT_READY='Ctrl-K: Konf'   # the chat client's footer
 # The forms each row needs (rt_send is optional in rows 5 and 12: their box -> peer is NOT RUN without it; row 13's member leg is
@@ -444,6 +447,11 @@ for _ in range(24):
 print("NOT-ACKED"); sys.exit(3)'
 # this start's section of the MeshCom start log (after its last 'node image:' line): wait for the provisioning check to end
 PROVWAIT='f={RT}/logs/start-meshcom-qemu-%s.log; [ -s "$f" ] || { echo NO-START-LOG; exit 3; }; for i in $(seq 1 120); do s=$(awk '"'"'/^\\[run\\] node image:/ {b=""} {b = b $0 ORS} END {printf "%%s", b}'"'"' "$f") || { echo LOG-READ-FAILED; exit 3; }; case "$s" in *"[run] node image:"*) ;; *) echo NO-START-SECTION; exit 3;; esac; case "$s" in *"provisioning the node"*) ;; *) echo NO-PROVISIONING; exit 0;; esac; case "$s" in *"provisioning verified"*) echo VERIFIED $i; exit 0;; *"provisioning FAILED"*) echo PROVISIONING-FAILED; exit 3;; esac; sleep 5; done; echo STILL-VERIFYING; exit 3'
+# the box node's firmware against the pin in the kit's own manifest (KITPIN), the firmware whose receive line the judge knows:
+# on a binary install the commit the package was built from (`lhpc status --versions`, line `meshcom-firmware`); a source
+# install has no built_from there, so the firmware checkout the emulator builds from is read. Prints both; rc 3 unless equal.
+MCFWPIN='v=$({LH} status --versions) || { echo VERSIONS-FAILED; exit 3; }; n=$(printf "%s\n" "$v" | sed -nE "s/^ *meshcom-firmware .* built_from=([0-9a-f]{12})( .*)?$/\1/p"); [ -n "$n" ] || n=$(git -C {RT}/src/meshcom-qemu-raspi/.work/MeshCom-Firmware rev-parse HEAD 2>/dev/null | cut -c1-12); echo "MCOM-FW node=${n:--} pin=KITPIN"; [ -n "$n" ] && [ "$n" = "KITPIN" ] || exit 3'
+kitpin() { sed -n '/^ *id = "meshcom-firmware"/,/^ *pin_commit = /s/^ *pin_commit = "\([0-9a-f]\{12\}\).*/\1/p' "$REPO/lhpc/data/manifest.example.toml"; }
 # ONE MeshCom console attempt, run on the box from stdin (argv: text port): banner, '::<text>' + LF, stay until the node echoes
 # it; prints markers only, never console text. rc 0 = echoed, 4 = no banner, 3 = no echo. The runner calls it at most 3 times.
 # The box node's `--setinfo on|off` (RAM only, never saved: command_functions.cpp:844 TG_DIRTY_NONE), one console attempt
@@ -1228,8 +1236,8 @@ frame_row() {   # frame_row <id> <box:KEY> <box:KEY> <power a,b> <flags>: the da
 row_1() {   # MeshCom box radio 433.175 <-> the MeshCom T-Deck. Peer -> box: the T-Deck sends at its OWN stored power, read first
   # (two agreeing --lora windows) and never changed: outside THE power domain 0..17 dBm (its 22 of 11-10) is a STOP before any
   # change of the row; it is set into the domain once by hand (on the order, its undo saved), as the G2's 27 -> 17.
-  # Each direction passes only with both its checks: inside MeshCom on the receiver (the T-Deck's RX-LoRa2 print; the box node's
-  # RX-LoRa2 line in its UART log) and r's RF log (the box radio's TX of the frame; its RX of the T-Deck's frame).
+  # Each direction passes only with both its checks: inside MeshCom on the receiver (the T-Deck's receive print; the box node's
+  # rx.pkt via=rf2 line in its UART log) and r's RF log (the box radio's TX of the frame; its RX of the T-Deck's frame).
   local b=${1%%:*} k=${1#*:}
   needs $(rforms 1) || { notrun_row 1 "form not confirmed: $NEEDS_MISSING"; return 0; }
   local m r n n2 a src pr tp; m=$(undo_mark) || stop "undo journal: unreadable (no mark)"; r=$(getk "$k"); n=$(nonce); n2=$(nonce)
@@ -1253,10 +1261,13 @@ row_1() {   # MeshCom box radio 433.175 <-> the MeshCom T-Deck. Peer -> box: the
   # peer -> box: the box node prints what it accepts only with --setinfo on (RAM only); its off is journalled BEFORE the on, so
   # the row's end, a FAIL (runrow's undo_to) and a STOP or signal (recover) all restore it; a lost box H loses the flag with its node
   leg "peer->box"   # the leg that runs now: a FAIL from here is its FAIL (runrow)
+  # the judge below knows the receive line of the firmware the kit's manifest pins only: another one on the box node ends the leg here,
+  # before the node's --setinfo and the T-Deck's send
+  X "$b" 1-fw.txt "${MCFWPIN//KITPIN/$(kitpin)}"; [ "$MODE" = dry ] || [ "$XRC" = 0 ] || fail "peer -> box: the box node's firmware is not the kit's pin ($(tail -n 1 "$OUT/1-fw.txt" 2>/dev/null)); its receive line is not judged"
   undo_push "$b" "$(setinfo off "$r")"; X "$b" 1-setinfo-on.txt "$(setinfo on "$r")"
   [ "$MODE" = dry ] || [ "$XRC" = 0 ] || fail "peer -> box: the box node did not take --setinfo on (rc $XRC: 4 = no banner, 3 = no echo)"
   tx R1-tdeck 1 "$n2" -- peer 1-peer-send.txt "$VMT" meshcom-send "$n2"; [ "$XRC" = 0 ] || stop "row 1: the T-Deck send failed (rc $XRC)"
-  boxrx "$b" 1-box-app.txt rx_mcom_app "$r" "$n2" 90 idx="$(mcidx "$r")" || fail "peer -> box: not in MeshCom on $r (no RX-LoRa2 line of '$n2' in its UART log)"
+  boxrx "$b" 1-box-app.txt rx_mcom_app "$r" "$n2" 90 idx="$(mcidx "$r")" || fail "peer -> box: not in MeshCom on $r (no rx.pkt via=rf2 line of '$n2' in its UART log)"
   boxrx "$b" 1-box-rx.txt rx_mcom "$r" "$n2" 30 nh="$(nhex "$n2")" || fail "peer -> box: in MeshCom on $r, but no RX of '$n2' on $r's RF log"
   REPORT 1 meshcom "$b ($r)" "433.175 MHz" "MeshCom T-Deck" "peer -> box" "yes (in MeshCom on $r + RX on $r)" "the T-Deck at its own ${tp:-dry} dBm (not changed)" PASS
   undo_to "$m"; }
@@ -1953,11 +1964,28 @@ selfcheck() {
   ( d=$(mktemp -d -p "$SCRATCH") && mkdir -p "$d/src/meshcom-qemu-raspi/.run/1" \
     && j() { rm -f "$d"/src/meshcom-qemu-raspi/.run/uart-latest.log "$d"/src/meshcom-qemu-raspi/.run/1/uart-latest.log
       printf '%s\r\n' "$2" > "$d/src/meshcom-qemu-raspi/.run/$1uart-latest.log"; g=$(form rx_mcom_app rid=r2 n='rfkit 250b74dd' idx="$(mcidx "$3")"); g=${g//\{RT\}/$d}; [ "$(bash -c "$g" | grep -c .)" = "$4" ]; } \
-    && L=' 038 : x1A2B3C4D H02 S0 T0 M00 XX0XXX-1>*:rfkit 250b74dd HW:44 MOD:3/1 FCS:1234 FW:35:t LH:44' \
-    && j 1/ "18:33:54 RX-LoRa2$L" r2 1 && j "" "18:33:54 RX-LoRa2$L" r1 1 && j 1/ "18:33:54 RX-LoRa2$L" r1 0 \
-    && j 1/ "18:33:54 NEW-TXT$L" r2 0 && j 1/ "18:33:54 TX-LoRa $L" r2 0 && j 1/ "18:33:54 [LOG]$L" r2 0 && j 1/ "18:33:54 MH-LoRa$L" r2 0 \
-    && j 1/ "18:33:54 RX-LoRa2${L/>\*:/>DL1AB:}" r2 0 && j 1/ "18:33:54 RX-LoRa2${L/>\*:/>*:echo }" r2 0 && j 1/ "18:33:54 RX-LoRa2${L% HW:*}" r2 0 \
-    && j 1/ "18:33:54 RX-LoRa2${L/250b74dd/250b74ddx}" r2 0 ) || sc rx-mcom-app-judge "the rx_mcom_app judge"
+    && A='~1 50.149 50 I rx.pkt via=rf2 len=38 type=: msg=F054C5DF hop=04 srv=0 track=0 mesh=00 src=QQ0QQQ-1' \
+    && Z='hw=39 mod=8/8 fcs=0A24 fw=41 fwsub=a lh=A7' && L="$A path= dst=* $Z text=\"rfkit 250b74dd\"" \
+    && j 1/ "$L" r2 1 && j "" "$L" r1 1 && j 1/ "$L" r1 0 && j 1/ "${L/path= /path=QQ0QQQ-2,QQ0QQQ-3 }" r2 1 \
+    && j 1/ "${L/lh=A7/lh=A7 rssi=-91 snr=7 dupflag=n own=-}" r2 1 \
+    && j 1/ "${L/via=rf2/via=mh}" r2 0 && j 1/ "${L/via=rf2/via=log}" r2 0 && j 1/ "${L/rx.pkt via=rf2/tx.pkt via=rf}" r2 0 \
+    && j 1/ "${L/via=rf2/via=rf22}" r2 0 && j 1/ "${L/type=:/type=!}" r2 0 && j 1/ "${L/dst=\*/dst=DL1AB}" r2 0 \
+    && j 1/ "${L/text=\"/text=\"echo }" r2 0 && j 1/ "${L%\"}" r2 0 && j 1/ "${L/250b74dd/250b74ddx}" r2 0 \
+    && j 1/ "${L/text=\"/text=\"x text=\"}" r2 0 && j 1/ "$L text=\"x\"" r2 0 \
+    && j 1/ "18:33:54 RX-LoRa2 038 : x1A2B3C4D H02 S0 T0 M00 XX0XXX-1>*:rfkit 250b74dd HW:44 MOD:3/1 FCS:1234 FW:35:t LH:44" r2 0 \
+    ) || sc rx-mcom-app-judge "the rx_mcom_app judge"
+  ( d=$(mktemp -d -p "$SCRATCH") && P=$(kitpin) && [ "${#P}" = 12 ] && T=${MCFWPIN//\{LH\}/lhpc} && T=${T//\{RT\}/$d} && T=${T//KITPIN/$P} \
+    && printf '%s\n' '#!/bin/sh' '[ "$*" = "status --versions" ] || exit 9' 'printf "%s\n" "$FWV"; exit "${FWRC:-0}"' > "$d/lhpc" \
+    && printf '%s\n' '#!/bin/sh' "[ \"\$*\" = \"-C $d/src/meshcom-qemu-raspi/.work/MeshCom-Firmware rev-parse HEAD\" ] && [ -n \"\$FWHEAD\" ] && echo \"\$FWHEAD\"" > "$d/git" && chmod +x "$d/lhpc" "$d/git" \
+    && fw() { local want=$1 out; out=$(PATH="$d:$PATH" FWV=$2 FWHEAD=${3:-} FWRC=${4:-0} bash -c "$T"); [ $? = "$want" ] && [ "$out" = "$5" ]; } \
+    && O=$'  meshcom-qemu             up to date        binary@012345678 built_from=aaaaaaaaaaaa pin=aaaaaaaaaaaa\n  meshcom-firmware         up to date        ' && H=${P}aaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+    && fw 0 "${O}binary@012345678 built_from=$P pin=$P" "" 0 "MCOM-FW node=$P pin=$P" \
+    && fw 3 "${O}binary@012345678 built_from=2d81b305d9de pin=2d81b305d9de" "$H" 0 "MCOM-FW node=2d81b305d9de pin=$P" \
+    && fw 0 "${O}pin=$P tag=v1" "$H" 0 "MCOM-FW node=$P pin=$P" \
+    && fw 3 "${O}pin=$P tag=v1 needs-rebuild" 2d81b305d9deb5a622622c026133b196317507f1 0 "MCOM-FW node=2d81b305d9de pin=$P" \
+    && fw 3 "${O}pin=$P tag=v1" "" 0 "MCOM-FW node=- pin=$P" \
+    && fw 3 "${O}binary@012345678 built_from=$P pin=$P" "" 1 "VERSIONS-FAILED" \
+    ) || sc rx-mcom-app-judge "the firmware-against-pin check"
   scok rx-mcom-app-judge
   g='LISTEN 0 4096 0.0.0.0:4536 0.0.0.0:* users:(("meshtasticd",pid=7,fd=9))
 LISTEN 0 4096 [::]:9576 [::]:* users:(("meshtasticd",pid=7,fd=10))'
