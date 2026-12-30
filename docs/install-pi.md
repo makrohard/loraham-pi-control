@@ -270,6 +270,7 @@ lhpc build graywolf
 # meshtastic — binary by default (no build step); source: ≈ 2¾ h Zero 2W (measured on v2.7.26)
 lhpc install meshtastic
 #   from source instead:  lhpc install meshtastic --source pinned && lhpc build meshtastic
+#   (does not build at present, see below)
 
 # meshcom — binary by default (no build step); source: ≈ 2 h Zero 2W (measured)
 lhpc install meshcom
@@ -284,6 +285,9 @@ lhpc build meshcore
 lhpc install reticulum
 lhpc build reticulum
 ```
+
+Meshtastic from source, pinned or Latest stable, does not build at present:
+[Native build](stacks/meshtastic.md#native-build).
 
 ```bash
 lhpc stack start <stack>@<rid>

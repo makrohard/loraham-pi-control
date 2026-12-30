@@ -116,6 +116,14 @@ independent of the firmware's `bin/web.version`, which is upstream's ESP32 last-
 is written after the last step, so an updated checkout reads *Build required to start* until rebuilt. A
 native build takes about 2¾ h on a Pi Zero 2W.
 
+The pinned build and Latest stable fail with `UnknownPackageError` in a checkout without the libraries of an earlier
+build: PlatformIO's registry no longer has the LovyanGFX that each asks for (1.2.35 and 1.2.21). An update replaces the
+checkout, so an installed one runs until its next update. The Development lane builds. The binary needs no build:
+
+```bash
+lhpc update meshtastic --source binary --yes
+```
+
 The CLI and decoder versions are recorded beside the built `meshtasticd` (`build_inputs`), so moving either
 offers a rebuild; the stack still starts. A binary-channel box is pointed at
 `lhpc install meshtastic --source binary --yes`. Moving these pins:

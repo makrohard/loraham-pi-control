@@ -21,6 +21,8 @@ What breaks
 - openHop's adaptive advert limit uses the thresholds saved on its page; with it and the advert rate limit on, both off
   by default, more adverts can be dropped
 - `meshcore-cli` 1.6.19 ends with an exit code other than 0 when it reaches no node
+- Meshtastic, Known working or Latest stable, no longer builds from a fresh source: PlatformIO dropped a library it
+  needs. One built before runs until its next update. Take the binary: `lhpc update meshtastic --source binary --yes`
 
 How to fix
 
@@ -42,7 +44,8 @@ messages are still lost at a reload:
 lhpc update meshtastic-web --yes
 ```
 
-If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtastic, run this once, then start it:
+If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtastic, run this once, then start it. If it
+is installed from source, Known working or Latest stable, add `--source binary`, or it does not start afterwards:
 
 ```bash
 lhpc update meshtastic --yes
