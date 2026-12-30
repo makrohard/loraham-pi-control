@@ -106,6 +106,7 @@ Breaking release!
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends
   the same as with the radio listed; a stop of Reticulum's node also ends a joined radio's daemon nothing else needs
+- Reticulum's long-term airtime limit: its text gives the legal value (German and EU rules) by frequency
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware

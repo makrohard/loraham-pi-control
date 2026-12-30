@@ -1412,6 +1412,14 @@ def _airtime(tmp_path):
     return dict(re.findall(r"^\s*(airtime_limit_\w+) = (.*)$", (tmp_path / "state" / "reticulum" / "config").read_text(), re.M))
 
 
+def test_the_hourly_limits_label_gives_no_single_legal_value_for_all_of_868(reti_svc):
+    """868 has a limit per segment (docs/stacks/reticulum.md, Band limits), so the label ties each value to its MHz."""
+    [comp] = [c for s in reti_svc.stacks() for c in s.components if c.id == "rns"]
+    [label] = [p.label for p in comp.config_file.params if p.name == "airtime_limit_long"]
+    assert re.search(r"(?<![\d.,])1 at 868\.5 MHz", label), label
+    assert re.search(r"(?<![\d.,])10 at 869\.4[–-]869\.65 MHz", label), label
+
+
 @pytest.mark.parametrize("name", ["airtime_limit_short", "airtime_limit_long"])
 def test_an_airtime_limit_saves_and_starts_as_the_interface_reads_it(reti_svc, tmp_path, name):
     """The interface takes float() above 0 up to its limit: each such text is written as typed, and what it can never

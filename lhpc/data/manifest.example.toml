@@ -3938,7 +3938,7 @@ kind = "str"
 validator = "percent"
 default = "1.0"
 advanced = true
-label = "Long-term airtime limit % (1 h window) — 868 SRD is 1%"
+label = "Long-term airtime limit % (1 h window) — the legal limit (German and EU rules) goes by the frequency: 1 at 868.5 MHz, 10 at 869.4–869.65 MHz; the interface refuses more"
 # RF log at the shared LoRa interface: raw Reticulum packets (ciphertext), so MeshChat and every
 # other client's traffic appears here. STACK-level (band-less) switch; the path is lhpc's.
 [[stack.component.config_file.param]]
