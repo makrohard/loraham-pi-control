@@ -1945,16 +1945,21 @@ def test_webserver_defaults(tmp_path):
     assert ws.server_cert_days == 825 and ws.client_cert_days == 825
 
 
-def test_webserver_overrides_and_list_parsing(tmp_path):
+@pytest.mark.parametrize("lists", [
+    'allowed_cidrs = "192.168.0.5/24, 10.0.0.0/8, 192.168.0.9/24"\n'  # host bits + dup net
+    'dns_sans = "pi.local, lhpc.example"\nip_sans = "192.168.0.10"\n',
+    'allowed_cidrs = ["192.168.0.5/24", " 10.0.0.0/8 ", "192.168.0.9/24"]\n'
+    'dns_sans = ["pi.local", "", "lhpc.example"]\nip_sans = ["192.168.0.10"]\n'], ids=["text", "TOML lists"])
+def test_webserver_overrides_and_list_parsing(tmp_path, lists):
     _write_local(
         tmp_path,
         '[webserver]\n'
         'bind = "0.0.0.0"\nport = 9443\n'
-        'access_mode = "auth-everywhere"\nremote_exposed = true\n'
-        'allowed_cidrs = "192.168.0.5/24, 10.0.0.0/8, 192.168.0.9/24"\n'  # host bits + dup net
-        'dns_sans = "pi.local, lhpc.example"\nip_sans = "192.168.0.10"\n',
+        'access_mode = "auth-everywhere"\nremote_exposed = true\n' + lists,
     )
-    ws = load_config(_paths(tmp_path)).webserver
+    cfg = load_config(_paths(tmp_path))
+    ws = cfg.webserver
+    assert cfg.diagnostics == []
     assert ws.bind == "0.0.0.0" and ws.port == 9443
     assert ws.access_mode == "auth-everywhere" and ws.remote_exposed is True
     # normalized to network form + de-duplicated (both 192.168.0.x/24 collapse to one)
@@ -1963,12 +1968,17 @@ def test_webserver_overrides_and_list_parsing(tmp_path):
     assert ws.ip_sans == ("192.168.0.10",)
 
 
-def test_webserver_malformed_is_diagnostic_not_crash(tmp_path):
+@pytest.mark.parametrize("lists, dropped", [
+    ('allowed_cidrs = "not-a-cidr, fd00::/8, 192.168.1.0/24"\n'       # bad + IPv6 dropped; good kept
+     'dns_sans = "two words, pi.local"\nip_sans = "0.0.0.0, 10.1.2.3"\n', 4),    # 0.0.0.0 dropped
+    ('allowed_cidrs = [0, true, "192.168.2.0/24, 0.0.0.0/0", ["10.0.0.0/8"], {net = "10.0.0.0/8"}, "fd00::/8",\n'
+     '"192.168.1.0/24"]\ndns_sans = [true, 5, 2026-01-01, "pi.local"]\nip_sans = [0, 167838211, "0.0.0.0", "10.1.2.3",\n'
+     '"fe80::1%a,10.0.0.5"]\n', 13)],
+    ids=["text", "TOML lists"])
+def test_webserver_malformed_is_diagnostic_not_crash(tmp_path, lists, dropped):
     _write_local(
         tmp_path,
-        '[webserver]\nport = 70000\naccess_mode = "bogus"\nremote_exposed = "yes"\n'
-        'allowed_cidrs = "not-a-cidr, fd00::/8, 192.168.1.0/24"\n'  # bad + IPv6 dropped; good kept
-        'ip_sans = "0.0.0.0, 10.1.2.3"\n',                          # 0.0.0.0 dropped
+        '[webserver]\nport = 70000\naccess_mode = "bogus"\nremote_exposed = "yes"\n' + lists,
     )
     cfg = load_config(_paths(tmp_path))
     ws = cfg.webserver
@@ -1976,8 +1986,8 @@ def test_webserver_malformed_is_diagnostic_not_crash(tmp_path):
     assert ws.access_mode == "local-open-remote-auth"    # unknown -> default
     assert ws.remote_exposed is False                    # non-bool -> false
     assert ws.allowed_cidrs == ("192.168.1.0/24",)       # only the valid IPv4 CIDR survived
-    assert ws.ip_sans == ("10.1.2.3",)
-    assert cfg.diagnostics                                # problems surfaced, never crashed
+    assert ws.dns_sans == ("pi.local",) and ws.ip_sans == ("10.1.2.3",)
+    assert sum(d.startswith("dropped invalid webserver.") for d in cfg.diagnostics) == dropped    # each one is named
 
 
 def test_webserver_non_table_section_uses_defaults(tmp_path):
@@ -2019,8 +2029,9 @@ def test_save_webserver_fail_closed(tmp_path):
         save_webserver_config(paths, allowed_cidrs=["nonsense"])
     with pytest.raises(ConfigError):
         save_webserver_config(paths, access_mode="bogus")
-    with pytest.raises(ConfigError):
-        save_webserver_config(paths, ip_sans=["0.0.0.0"])
+    for bad in ("0.0.0.0", "fe80::1%a,10.0.0.5"):               # saved, the second would read as two addresses
+        with pytest.raises(ConfigError):
+            save_webserver_config(paths, ip_sans=[bad])
     with pytest.raises(validators.ValidationError):
         save_webserver_config(paths, allowed_cidrs=["fd00::/8"])   # IPv6 remote refused at save
     # nothing was persisted -> effective load still equals defaults

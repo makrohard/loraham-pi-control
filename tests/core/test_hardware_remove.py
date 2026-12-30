@@ -185,11 +185,16 @@ def _launched(svc, rid: str) -> None:
         p.kill()
 
 
-def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ticks, left", [
+    ('"kiss-r3.tcp-8001,kiss-r1.tcp-8001"', "kiss-r1.tcp-8001"),
+    ('["kiss-r3.tcp-8001", "kiss-r1.tcp-8001"]', ["kiss-r1.tcp-8001"]),
+    ('["kiss-r3.tcp-8001", "x,kiss-r1.tcp-8001"]', ["x,kiss-r1.tcp-8001"])],            # no tick of r1: it stays none
+    ids=["text", "TOML list", "comma in an entry"])
+def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(tmp_path, monkeypatch, ticks, left):
     svc = _svc(tmp_path, monkeypatch)
     local = tmp_path / "config" / "local.toml"
     local.write_text('[stackweb]\n"meshcore@r3_port" = 9000\n"meshcore@r3_access_mode" = "open"\n"meshcore@r1_port" = 9001\n'
-                     '[firewall]\nallow_endpoints = "kiss-r3.tcp-8001,kiss-r1.tcp-8001"\n[operator]\ncallsign = "N0CALL"\n')
+                     f'[firewall]\nallow_endpoints = {ticks}\n[operator]\ncallsign = "N0CALL"\n')
     for rid, owner in (("r1", "r3"), ("r2", "r1")):
         update_stack_config(svc._paths, "reticulum", {instances.MEMBER_OF: owner}, inst=commands.Instance(rid))
     for rid in ("r3", "r1"):
@@ -203,7 +208,7 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
     assert res.ok, res.summary
     data = tomllib.loads(local.read_text())
     assert data["stackweb"] == {"meshcore@r1_port": 9001} and data["operator"] == {"callsign": "N0CALL"}
-    assert data["firewall"]["allow_endpoints"] == "kiss-r1.tcp-8001"
+    assert data["firewall"]["allow_endpoints"] == left
     assert [r["rid"] for r in svc._lifecycle().owned_inventory()[0]] == ["r1"]
     assert [instances.member_of(svc, "reticulum", r) for r in ("r1", "r2")] == ["", "r1"]
     assert "nginx may still have a web page of r3." in res.summary and "lhpc firewall --script" in res.summary

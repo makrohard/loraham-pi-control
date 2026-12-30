@@ -523,13 +523,15 @@ def test_access_mode_survives_a_round_trip_through_the_parser(tmp_path):
     assert sw.access_mode == "auth-everywhere"
 
 
-def test_full_entry_parses(tmp_path):
+@pytest.mark.parametrize("cidrs", ['"192.168.178.0/24,10.0.0.0/8"', '["192.168.178.0/24", "10.0.0.0/8"]'],
+                         ids=["text", "TOML list"])
+def test_full_entry_parses(tmp_path, cidrs):
     _write_local(tmp_path, '[stackweb]\n'
                            'meshcom_mode = "lan"\n'
                            'meshcom_port = 8444\n'
                            'meshcom_scheme = "https"\n'
                            'meshcom_access_mode = "local-open-remote-auth"\n'
-                           'meshcom_allowed_cidrs = "192.168.178.0/24,10.0.0.0/8"\n')
+                           f'meshcom_allowed_cidrs = {cidrs}\n')
     sw = load_config(_paths_stackweb_config(tmp_path)).stackweb["meshcom"]
     assert (sw.mode, sw.port, sw.scheme) == ("lan", 8444, "https")
     assert sw.allowed_cidrs == ("192.168.178.0/24", "10.0.0.0/8")
@@ -562,6 +564,8 @@ def test_default_is_not_proxied(tmp_path):
     ('meshcom_scheme = "gopher"', "unknown stackweb.meshcom_scheme"),
     ('meshcom_access_mode = "root"', "unknown stackweb.meshcom_access_mode"),
     ('meshcom_allowed_cidrs = "not-a-cidr"', "dropped invalid stackweb.meshcom_allowed_cidrs"),
+    ('meshcom_allowed_cidrs = [true]', "dropped invalid stackweb.meshcom_allowed_cidrs"),
+    ('meshcom_allowed_cidrs = 5', "dropped invalid stackweb.meshcom_allowed_cidrs"),
     ('meshcom_bogus = "x"', "dropped unknown stackweb key"),
 ])
 def test_malformed_values_degrade_with_a_diagnostic(tmp_path, line, diag):

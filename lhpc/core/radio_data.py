@@ -11,7 +11,7 @@ from . import commands, instances, reticulum_members, runtime_fs, source_fs
 from .config import (
     ConfigError,
     _load_runtime_toml,
-    _split_csv,
+    _parse_firewall,
     _split_stackweb_key,
     _stack_config_path,
     _stackweb_cleared,
@@ -90,7 +90,7 @@ def find_all(paths, rows) -> dict:
 
 
 def _ticks(local: dict) -> tuple:
-    return tuple(_split_csv((local.get("firewall") or {}).get("allow_endpoints", "")))
+    return _parse_firewall(local, []).allow_endpoints
 
 
 def pages_kept(svc, rid: str, rows) -> list:
@@ -149,5 +149,6 @@ def _forget_local(paths, data: RadioData, kept) -> None:
     tables = {"stackweb": {**gone, **moved}} if data.page_keys else {}
     if data.ticks:
         left = [t for t in _ticks(local) if t not in data.ticks]
-        tables["firewall"] = {"allow_endpoints": ",".join(left)}
+        by_hand = isinstance(local["firewall"]["allow_endpoints"], list)                 # an entry in it stays one entry
+        tables["firewall"] = {"allow_endpoints": left if by_hand else ",".join(left)}
     _write_local_tables(paths, _local(paths), tables)

@@ -225,6 +225,8 @@ Main features
 - Every field for a password has an eye that shows what you typed, and the warning buttons are yellow on every page
 - With a list in `config/local.toml`, such as `[provenance] trusted_signers` or firewall ports written by hand, the
   settings kept in that file can be saved, for example the callsign and Autostart
+- `allowed_cidrs`, `dns_sans` and `ip_sans` in `config/local.toml` can also be written as TOML lists; after the next
+  **Apply**, nginx lets in the valid networks of such a list
 
 ## 0.17.6
 

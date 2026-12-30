@@ -705,18 +705,31 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
-def _split_csv(value) -> list:
-    """Split a comma-separated scalar (the flat-scalar local.toml representation of a list)
-    into stripped, non-empty tokens. A non-string is treated as empty."""
-    if not isinstance(value, str):
-        return []
-    return [tok.strip() for tok in value.split(",") if tok.strip()]
+def _entries(value, name: str, validate, diagnostics: list) -> tuple:
+    """The valid entries of a setting that takes several, each once and in order: comma-separated text, as LHPC saves it,
+    or a TOML list written by hand. One that is no text, or that `validate` refuses, is dropped with a diagnostic."""
+    from . import validators
+    out = []
+    for item in value.split(",") if isinstance(value, str) else value if isinstance(value, list) else [value]:
+        tok = item.strip() if isinstance(item, str) else item
+        if tok == "":
+            continue
+        try:
+            if not isinstance(tok, str):
+                raise validators.ValidationError("not text in quotes")
+            out.append(validate(tok, field=name))
+        except validators.ValidationError as exc:
+            diagnostics.append(f"dropped invalid {name} entry {tok!r} ({exc})")
+    return tuple(dict.fromkeys(out))
 
 
 def _valid_ip_san(tok: str):
     """Return the normalized IP literal for a certificate SAN, or None if invalid.
-    `0.0.0.0` is rejected — it is a bind wildcard, never a certificate SAN."""
+    `0.0.0.0` is rejected — it is a bind wildcard, never a certificate SAN — and so is a comma, which `ipaddress`
+    takes after an IPv6 `%`: saved, it would part the text into two entries."""
     import ipaddress
+    if "," in tok:
+        return None
     try:
         ip = ipaddress.ip_address(tok)
     except ValueError:
@@ -762,25 +775,17 @@ def _parse_webserver(merged: dict, diagnostics: list) -> WebserverConfig:
         diagnostics.append("ignored non-bool webserver.remote_exposed; using false")
         exposed = False
 
-    def _list(key, validate):
-        out = []
-        for tok in _split_csv(ws.get(key, "")):
-            try:
-                out.append(validate(tok))
-            except validators.ValidationError as exc:
-                diagnostics.append(f"dropped invalid {key} entry {tok!r} ({exc})")
-        return tuple(dict.fromkeys(out))    # de-dup, preserve order
+    def _ip(tok, field):
+        if (ip := _valid_ip_san(tok)) is None:
+            raise validators.ValidationError(f"{field}: not an IP address for a certificate")
+        return ip
 
-    cidrs = _list("allowed_cidrs", lambda t: validators.cidr(t, field="webserver.allowed_cidrs"))
-    dns = _list("dns_sans", lambda t: validators.host(t, field="webserver.dns_sans"))
-    ips = []
-    for tok in _split_csv(ws.get("ip_sans", "")):
-        norm = _valid_ip_san(tok)
-        if norm is None:
-            diagnostics.append(f"dropped invalid ip_sans entry {tok!r}")
-        else:
-            ips.append(norm)
-    ips = tuple(dict.fromkeys(ips))
+    def _list(key, validate):
+        return _entries(ws.get(key, ""), f"webserver.{key}", validate, diagnostics)
+
+    cidrs = _list("allowed_cidrs", validators.cidr)
+    dns = _list("dns_sans", validators.host)
+    ips = _list("ip_sans", _ip)
 
     def _days(key, dflt):
         v = ws.get(key, dflt)
@@ -940,16 +945,9 @@ def _parse_stackweb(merged: dict, diagnostics: list) -> dict:
                                f"access_mode {access_mode!r} downgraded to 'no-auth'")
             access_mode = "no-auth"
 
-        cidrs = []
-        for tok in _split_csv(fields.get("allowed_cidrs", "")):
-            try:
-                cidrs.append(validators.cidr(tok, field=f"stackweb.{sid}_allowed_cidrs"))
-            except validators.ValidationError as exc:
-                diagnostics.append(f"dropped invalid stackweb.{sid}_allowed_cidrs entry "
-                                   f"{tok!r} ({exc})")
+        cidrs = _entries(fields.get("allowed_cidrs", ""), f"stackweb.{sid}_allowed_cidrs", validators.cidr, diagnostics)
         out[sid] = StackWebConfig(stack_id=sid, mode=mode, port=port, scheme=scheme,
-                                  access_mode=access_mode,
-                                  allowed_cidrs=tuple(dict.fromkeys(cidrs)))
+                                  access_mode=access_mode, allowed_cidrs=cidrs)
     return out
 
 

@@ -26,7 +26,7 @@ port = 8443                 # above 1023: needs no root
 #   no-auth                 nobody (dangerous when exposed)
 access_mode = "local-open-remote-auth"
 remote_exposed = false      # false: the console listens on loopback, whatever `bind` says
-# Lists are comma-separated. allowed_cidrs takes IPv4 ranges only.
+# Lists are comma-separated text, or TOML lists. allowed_cidrs takes IPv4 ranges only.
 allowed_cidrs = ""          # e.g. "192.168.0.0/24"; remote access needs at least one
 dns_sans = ""               # e.g. "pi.local,lhpc.example": host names in the server certificate
 ip_sans = ""                # e.g. "192.168.0.10": IP addresses in the server certificate, never 0.0.0.0

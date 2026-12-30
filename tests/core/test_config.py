@@ -829,7 +829,7 @@ def test_a_save_keeps_the_trusted_signers(tmp_path, monkeypatch, save, table, ke
 @pytest.mark.parametrize("text", [
     "[firewall]\nssh_ports = [22, 2222]\n", "[[firewall.extra_allow]]\nproto = 'tcp'\nport = 8080\n",
     "[firewall]\nopen_ports = [{name = 'SSH', port = '22', proto = 'tcp', from = 'home', on = true}]\n",
-    "[[firewall.open_ports]]\nname = 'Web'\nport = '80'\nproto = 'tcp'\nfrom = 'home'\non = false\n"],
+    "[[firewall.open_ports]]\nname = 'Web'\nport = '80'\nproto = 'tcp'\nfrom = 'home'\non = false\nnote = 'mine'\n"],
     ids=["numbers", "old rules", "rows on one line", "rows as tables"])
 def test_a_save_keeps_a_firewall_list_written_by_hand(tmp_path, text):
     p = _local(tmp_path)
@@ -840,6 +840,7 @@ def test_a_save_keeps_a_firewall_list_written_by_hand(tmp_path, text):
     save_operator_config(_paths(tmp_path), callsign="XX0XXB")
     after = load_config(_paths(tmp_path))
     assert after.operator.callsign == "XX0XXB" and after.firewall == before.firewall
+    assert tomllib.loads(p.read_text())["firewall"] == tomllib.loads(text)["firewall"]
 
 
 @pytest.mark.parametrize("bad, named", [
