@@ -106,7 +106,8 @@ Breaking release!
   once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
 - When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends
   the same as with the radio listed; a stop of Reticulum's node also ends a joined radio's daemon nothing else needs
-- Reticulum's long-term airtime limit: its text gives the legal value (German and EU rules) by frequency
+- Reticulum's long-term airtime limit: its text gives the legal value (German and EU rules) by frequency; when a packet is
+  dropped after 120 s, the node's log names the last airtime limit seen while it waited
 - Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
@@ -158,10 +159,13 @@ If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtasti
 lhpc update meshtastic --yes
 ```
 
-If you use Reticulum: once LHPC itself is updated, restart it once on the radio you started it on, or restart the box. Its
-joined radios connect again by themselves. Until then it keeps the old `PREAMBLE`:
+If you use Reticulum: once LHPC itself is updated, update and build it, then restart it once on the radio you started it
+on, or restart the box. Its joined radios connect again by themselves. Until then it keeps the old `PREAMBLE`, and its
+log does not name the airtime limit that made it drop a packet:
 
 ```bash
+lhpc update reticulum --yes
+lhpc build reticulum --yes
 lhpc stack restart reticulum@<radio> --yes
 ```
 

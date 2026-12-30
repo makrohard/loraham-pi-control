@@ -3490,8 +3490,8 @@ readiness = "manual"
 path = "src/loraham-rns-interface"
 remote = "https://github.com/makrohard/loraham-rns-interface.git"
 branch = "main"
-pin_commit = "028dc800631ffe0b2bc9e97d9195739276ae7adb"
-pin_tag = "v0.4.5"
+pin_commit = "92e53c35951a8bd4ec21f9a0e9eac90d2aafa350"
+pin_tag = "v0.4.6"
 
 [[stack.component]]
 id = "rns"
