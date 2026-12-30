@@ -17,7 +17,7 @@ import RNS
 from RNS.vendor import umsgpack as msgpack
 
 MAX_STAMP_COST = 26
-MAX_OLD_STAMP_COST = 23
+MAX_OLD_STAMP_COST = 20
 OLD_ROUNDS_CONTACT, OLD_ROUNDS_NODE = 3000, 1000      # what the older form is made with, as LXMF 1.2.1 has it
 
 lxmf_generate_stamp = LXMF.LXStamper.generate_stamp

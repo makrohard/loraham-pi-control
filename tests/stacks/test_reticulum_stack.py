@@ -1244,15 +1244,18 @@ def test_meshchat_works_for_no_stamp_cost_above_its_limit(monkeypatch, cost, wor
         assert len(lxmf.log) == 1 and str(cost) in lxmf.log[0] and "01" in lxmf.log[0]
 
 
-def _node(*version):
-    """A propagation node's announce: LXMF 1.2.1 sends no version, 1.3.0 and newer also the costs with their decimals."""
-    return [False, 1, True, 256, 10240, [16, 3, 18], *([{0: version[0]}, [16.0, 3, 18.0]] if version else [{}])]
+def _node(version=None):
+    """A propagation node's announce, with the LXMF version it names, if any; 1.3.0 and newer also send the costs with
+    their decimals."""
+    decimals = [] if version in (None, "1.2.1") else [[16.0, 3, 18.0]]
+    return [False, 1, True, 256, 10240, [16, 3, 18], {0: version} if version else {}, *decimals]
 
 
 @pytest.mark.parametrize("stamp_for, announced, rounds", [
     ("a contact", [b"name", 16], 3000), ("a contact", [b"name", 16, [1]], 3000), ("a contact", None, 3000),
     ("a contact", [b"name", 16, [1], 15.5], 0),
-    ("a node", _node(), 1000), ("a node", _node("1.3.0"), 1000), ("a node", _node("a build"), 1000), ("a node", None, 1000),
+    ("a node", _node("1.2.1"), 1000), ("a node", _node("1.3.0"), 1000),
+    ("a node", _node(), 1000), ("a node", _node("a build"), 1000), ("a node", None, 1000),
     ("a node", _node("1.3.1"), 0), ("a node", _node("1.3.2"), 0), ("a node", _node("1.10.0"), 0),
     ("a key to another node", None, 0)])
 def test_a_stamp_has_the_form_that_its_receiver_takes(monkeypatch, stamp_for, announced, rounds):
@@ -1265,7 +1268,7 @@ def test_a_stamp_has_the_form_that_its_receiver_takes(monkeypatch, stamp_for, an
     for n, to in ((b"\x05", "another contact"), (b"\x01", "a contact")):         # another message waits, too
         router.pending_deferred_stamps[n] = SimpleNamespace(destination_hash=to, transient_id=n + b" at the node")
     what = {"a contact": b"\x01", "a node": b"\x01 at the node", "a key to another node": b"\x09"}[stamp_for]
-    limit = 23 if rounds else 26
+    limit = 20 if rounds else 26
     assert module.LXStamper.generate_stamp(what, limit) == (b"stamp", 30)
     assert lxmf.made == [(what, limit, rounds)]
     assert module.LXStamper.generate_stamp(what, limit + 0.5) == (None, 0)
