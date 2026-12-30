@@ -152,3 +152,18 @@ def test_a_start_leaves_the_file_of_a_repeater_that_runs(box, tmp_path, monkeypa
     assert (rc == 0, ops.RUNNING in out) == (runs, not runs), out
     assert [c for c, _band, _rid in launches] == (missing if runs else []), (launches, out)
     assert not {"set", "sync"} & {v for v, _p in calls}, calls
+
+
+@pytest.mark.parametrize("rows, rid, conf", [((R1, R3), "r3", "files/r3/"), ((R1,), "", "files/")])
+def test_a_start_step_without_a_radio_finds_the_node_that_runs(box, tmp_path, monkeypatch, rows, rid, conf):
+    """A caller inside LHPC may name no radio: the step takes one of MeshCore's band, or none when the list has none."""
+    from lhpc.adapters.cli import main as cli
+    from lhpc.core import config as cfgmod
+    calls = []
+    monkeypatch.setattr(ops, "_helper", _helper(calls))
+    box(rows, procs={4100: ["python", "-m", "meshcore_host", f"{tmp_path}/config/{conf}meshcore.toml"]})
+    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshcore", {"file_mode": "repeater"}, inst=Instance(rid))
+    svc = cli.ControllerService()
+    assert ops.for_start(svc, "meshcore", None)
+    ops.start_ensure(svc, "meshcore", inst=None)                      # not refused as "the repeater is running"
+    assert not calls
