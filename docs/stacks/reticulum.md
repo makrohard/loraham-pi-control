@@ -290,6 +290,7 @@ accounting state blocks transmit, never receive.
 | start fails, "interface … was not registered" | the radio or the SPI lock failed — the log above it names which |
 | "SPI bus lock not acquired within 2s" | a peer holding `spi0.lock` is wedged (usually a stuck daemon) |
 | TX seems to stall | the duty-cycle limiter is holding packets; check the airtime limits |
+| another Reticulum device does not appear, though the RF log shows its packets | possibly its Reticulum: older than 1.6.1, it sends announces and path requests without a stamp, and from 1.6.2 on (LHPC's is) Reticulum drops them; at LHPC's log level the node's log does not say so. Update that device |
 
 - A start refused because the built driver predates `rnode_framing`: update and rebuild the driver.
 
