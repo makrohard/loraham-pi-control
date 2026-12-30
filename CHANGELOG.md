@@ -10,6 +10,8 @@ What breaks
   `lhpc network --open`
 - What opens then is LHPC and the stack pages that you had opened to a network before; one that only this box or single
   devices could open stays closed
+- With LHPC's firewall on, its access point rules off and `0.0.0.0/0` beside another network in **Allowed CIDRs**, a new
+  network is kept out, though LHPC calls it open. Before a **Join**, take `0.0.0.0/0` out and **Apply**
 - **Join** switches a network's **Auto-join** on, so a headless Pi is in it again after a restart. Its access point
   starts by itself when no such network can be joined
 - Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it
@@ -162,7 +164,7 @@ Main features
 - **Join** takes a password with a backslash, or with a space at an end, as typed, waits longer for an address, and says
   in most cases when the network did not let the box in, as with a wrong password
 - After a failed join LHPC tries to take the box back to its access point or the Wi-Fi it was on, also when the new
-  network gives no IPv4 address or LHPC cannot be opened to it as you ticked
+  network gives no IPv4 address or LHPC cannot be opened to it as you ticked; one exception stands under *What breaks*
 - Buttons that can cut the box's connection, such as **Off**, **Forget** and Reboot, warn first, also when you could
   lose the console
 - Home says in red when others in a network the box is in can open LHPC or a stack page without a login. LHPC names what
