@@ -139,6 +139,36 @@ def test_a_provider_with_changed_inputs_shows_no_dependency_warning(box, web, tm
     assert "Build this dependency first" not in body and "rns not built" not in body, body
 
 
+def test_a_built_part_that_the_start_leaves_out_offers_its_rebuild_too(box, web, tmp_path, monkeypatch):
+    """Sideband is started by name unless it is ticked. An update that changes its build says so on the page; one that
+    was never built offers nothing and refuses nothing."""
+    box((R1, R2_868))
+    monkeypatch.setattr(ControllerService, "gui_unavailable_components", lambda self, stack: ())   # a desktop
+    svc = _built(tmp_path, monkeypatch, "reticulum", "scripts/rns-wheel.sh")
+    assert "sideband" not in [c.id for _st, c in svc._run_order("reticulum")]
+    assert "sideband" in svc.start_readiness("reticulum")[1]
+    title = web().get("/stacks/reticulum/body").get_data(as_text=True).partition("Rebuild available")[2]
+    assert "sideband" in title.partition("start as built")[0], title[:300]
+    sideband = svc.stack("reticulum").component("sideband")
+    (svc._lifecycle().source_dir(sideband) / sideband.build_marker).unlink()
+    blocked, rebuild = svc.start_readiness("reticulum")
+    assert blocked == [] and "sideband" not in rebuild
+
+
+def test_on_the_binary_a_part_that_is_not_started_offers_no_build(box, web, tmp_path, monkeypatch, binary_receipt):
+    """Meshtastic from the binary with a web client that an older LHPC fetched: `lhpc build meshtastic` is refused
+    there, so the page does not offer it. From source the same web client is named."""
+    box((R1, R2_868))
+    svc = _built(tmp_path, monkeypatch, "meshtastic", "scripts/meshtastic-web-assets.sh")
+    assert svc.start_readiness("meshtastic")[1] == ["meshtastic-web"]
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    binary_receipt(svc, "meshtastic")
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    assert svc.on_binary_channel("meshtastic") and not svc.build("meshtastic", apply=True).ok
+    assert svc.start_readiness("meshtastic") == ([], [])
+    assert "Rebuild available" not in web().get("/stacks/meshtastic/body").get_data(as_text=True)
+
+
 def test_a_binary_receipt_failure_offers_install_not_build(box, web, tmp_path, monkeypatch, binary_receipt):
     """G1-UPD-U8-CODE N2: `lhpc build` is refused on the binary channel, so a refusal by the receipt
     (here a recorded file gone) links to the Install section as an install, never "Build"."""
