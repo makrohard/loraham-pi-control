@@ -94,8 +94,8 @@ If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. E
 already, rename it and run this again.
 
 For radio values set live to stay with MeshCore, and for its newer parts, backend `spi`, noise floor, kept openHop
-settings, login link and repaired first advert: once LHPC itself is updated, stop any running MeshCore, run this once,
-then start those again:
+settings, login link and repaired first advert: once LHPC itself is updated, stop MeshCore on each radio it runs on, run
+this once, then start it there again:
 
 ```bash
 lhpc update meshcore --yes &&
