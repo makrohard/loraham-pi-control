@@ -1877,25 +1877,36 @@ def save_component_remotes(paths: Paths, updates: dict) -> Path:
         return _write_local_tables(paths, path, {"remotes": patch})
 
 
+def _local_value(name: str, value) -> str:
+    """The TOML of one value of local.toml: a scalar, or a list of strings (`[provenance] trusted_signers`). Any other
+    kind is refused by its `name`: a save never drops a setting."""
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "[" + ", ".join(map(_toml_basic_string, value)) + "]"
+    try:
+        return _toml_scalar(value)
+    except ConfigError as exc:
+        raise ConfigError(f"{name} in config/local.toml cannot be saved: {exc} (file unchanged)") from exc
+
+
 def render_local_tables(data: dict) -> str:
     """Render a complete local.toml from a parsed structure ``{key: scalar | {key: scalar}}`` —
     TYPE-SAFE and FAIL-CLOSED. Root scalar keys are preserved (never dropped), then each flat
-    ``[section]`` table. Keys/values go through `_toml_key`/`_toml_scalar`, so bool/int/finite-float
-    keep their type and quotes/backslashes/control chars/Unicode round-trip; a nested table, array,
-    datetime, non-finite float, unsupported object, or control-character key raises `ConfigError`
+    ``[section]`` table. Keys/values go through `_toml_key`/`_local_value`, so bool/int/finite-float
+    keep their type and quotes/backslashes/control chars/Unicode round-trip; a nested table, an array of anything but
+    strings, datetime, non-finite float, unsupported object, or control-character key raises `ConfigError`
     BEFORE any write. Finally the document is parsed with `tomllib` and its structure is verified
     to equal `data` — a mismatch (an unsafe key/value) is refused."""
     root = {k: v for k, v in data.items() if not isinstance(v, dict)}
     tables = {k: v for k, v in data.items() if isinstance(v, dict)}
     lines = ["# Local operator overrides (managed by lhpc — git-ignored)."]
     for key, value in root.items():
-        lines.append(f"{_toml_key(key)} = {_toml_scalar(value)}")
+        lines.append(f"{_toml_key(key)} = {_local_value(key, value)}")
     for section, table in tables.items():
         lines.append(f"\n[{_toml_key(section)}]")
         for key, value in table.items():
             if isinstance(value, dict):
                 raise ConfigError(f"nested table [{section}.{key}] is not supported in local.toml")
-            lines.append(f"{_toml_key(key)} = {_toml_scalar(value)}")
+            lines.append(f"{_toml_key(key)} = {_local_value(f'[{section}] {key}', value)}")
     rendered = "\n".join(lines) + "\n"
     try:
         parsed = tomllib.loads(rendered)
@@ -2245,7 +2256,7 @@ def _toml_basic_string(s: str) -> str:
 
 
 def _toml_scalar(value) -> str:
-    """TOML representation of a SUPPORTED stack-config scalar, preserving its type: str (basic
+    """TOML representation of a SUPPORTED config scalar, preserving its type: str (basic
     string, fully escaped), bool (`true`/`false`), int (decimal), finite float (round-trippable
     decimal). Anything else — list, table/mapping, datetime, NaN, ±inf, other objects — raises
     `ConfigError` BEFORE any write. NB: bool is checked before int (bool is an int subclass)."""
@@ -2255,11 +2266,11 @@ def _toml_scalar(value) -> str:
         return str(value)
     if isinstance(value, float):
         if not math.isfinite(value):
-            raise ConfigError(f"non-finite float not allowed in stack config: {value!r}")
+            raise ConfigError(f"non-finite float not allowed: {value!r}")
         return repr(value)                       # shortest round-trippable decimal
     if isinstance(value, str):
         return _toml_basic_string(value)
-    raise ConfigError(f"unsupported stack-config value type "
+    raise ConfigError(f"unsupported value type "
                       f"{type(value).__name__}: {value!r}")
 
 

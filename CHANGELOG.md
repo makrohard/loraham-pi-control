@@ -223,6 +223,8 @@ Main features
 - **Global RF Logging** saves faster
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it
 - Every field for a password has an eye that shows what you typed, and the warning buttons are yellow on every page
+- With `[provenance] trusted_signers` in `config/local.toml`, the settings kept in that file, such as the callsign,
+  Autostart, web server and firewall, can be saved; before, LHPC refused
 
 ## 0.17.6
 

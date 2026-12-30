@@ -10,8 +10,10 @@ import stores_fixture
 import os
 import threading
 from pathlib import Path
+from lhpc.adapters.cli.main import main as cli_main
 from lhpc.core.config import load_config, load_secrets, ConfigError, load_stack_config, _stack_config_path, save_operator_config, save_stack_config, _atomic_write, config_lock, ConfigLockBusy
 from lhpc.core.paths import Paths, PathContainmentError
+from lhpc.core.provenance import load_trusted_signers
 from lhpc.core.services import ControllerService
 from lhpc.core import config as cfgmod
 from lhpc.core.model import Component, ComponentKind, SourceSpec, FileConfig
@@ -804,14 +806,37 @@ def test_local_control_and_multiline_strings_round_trip(tmp_path):
     assert tomllib.loads(p.read_text())["t"]["s"] == "a\tb\nc\r\\\"\x00é中"
 
 
-@pytest.mark.parametrize("bad", ['arr = [1, 2]\n', '[a.b]\nx = 1\n',
-                                 'when = 2020-01-01T00:00:00\n'])
-def test_local_unsupported_structures_block_and_preserve(tmp_path, bad):
+@pytest.mark.parametrize("save", [
+    lambda svc: cli_main(["autostart", "off"]) == 0,
+    lambda svc: svc.set_operator_identity(callsign="XX0XXB").ok,
+    lambda svc: svc.save_config_bundle("meshcom", values={}, remotes={"meshcom-bridge": "https://x/y.git"}).ok,
+], ids=["one table", "the callsign", "a repository's address"])
+def test_a_save_keeps_the_trusted_signers(tmp_path, monkeypatch, save):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    svc = _svc_config_bundle(tmp_path)
+    p = _local(tmp_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('notes = []\n[provenance]\ntrusted_signers = [\n  "' + "A" * 40 + '",   # mine\n'
+                 """  'say "hi" \\ twice',\n]\n""")
+    before = tomllib.loads(p.read_text())
+    assert save(svc)
+    after = tomllib.loads(p.read_text())
+    assert after != before and before.items() <= after.items() and len(before["provenance"]["trusted_signers"]) == 2
+    assert load_trusted_signers(load_config(_paths(tmp_path)))[0] == ["A" * 40]
+
+
+@pytest.mark.parametrize("bad, named", [
+    ('arr = [1, 2]\n', "arr in config"), ('[t]\narr = ["x", 1]\n', "[t] arr in config"), ('[[t]]\nx = 1\n', "t in config"),
+    ('[a.b]\nx = 1\n', "[a.b]"), ('when = 2020-01-01T00:00:00\n', "when in config"),
+    ('[t]\nx = inf\n', "[t] x in config")])
+def test_local_unsupported_structures_block_and_preserve(tmp_path, bad, named):
     svc = _svc_config_bundle(tmp_path)
     p = _local(tmp_path); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(bad)
     before = p.read_text()
     r = svc.set_operator_identity(callsign="XX0XXB")
     assert not r.ok and p.read_text() == before                # refused, byte-for-byte preserved
+    said = "\n".join([r.summary, *r.details])
+    assert named in said and "stack" not in said               # it is not a stack's file
 
 
 def test_operator_and_component_remote_use_safe_renderer(tmp_path):
