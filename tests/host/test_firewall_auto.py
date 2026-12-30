@@ -656,6 +656,22 @@ def test_rules_changed_by_hand_are_reported_and_not_put_back(box):
     assert _applied(box) and box.refusal() == ""
 
 
+def test_a_list_with_everyone_and_one_network_keeps_that_networks_rules_after_an_update(box):
+    """The rules in force for such a list let that network alone in; no pass of a later LHPC opens the ports wider."""
+    lan = "192.168.178.0/24"
+
+    def lists(cidrs):
+        cfgmod.save_webserver_config(box.paths, bind="0.0.0.0", port=8443, remote_exposed=True, allowed_cidrs=cidrs)
+        cfgmod.save_stackweb_config(box.paths, "meshtastic", mode="lan", port=8445, allowed_cidrs=cidrs)
+    lists([lan])
+    box.go(background=True)
+    asked, rules = len(box.asked), box.snapshot()
+    assert [e["allow_cidrs"] for e in rules["candidate"]["proxy_ingress"] if e["port"] in (8443, 8445)] == [[lan]] * 2
+    lists(["0.0.0.0/0", lan])
+    box.go(background=True)
+    assert len(box.asked) == asked and box.snapshot() == rules and _applied(box)
+
+
 def test_a_drift_with_nothing_saved_asks_for_nothing(box):
     box.go(background=True)                                                     # it writes the script
     assert _line(box) == "LHPC applies changes itself."
