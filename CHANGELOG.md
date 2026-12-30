@@ -159,14 +159,24 @@ If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtasti
 lhpc update meshtastic --yes
 ```
 
-If you use Reticulum: once LHPC itself is updated, update and build it, then restart it once on the radio you started it
-on, or restart the box. Its joined radios connect again by themselves. Until then it keeps the old `PREAMBLE`, and its
-log does not name the airtime limit that made it drop a packet:
+If you use Reticulum: once LHPC itself is updated, run this once, with the radio you started it on. If you use MeshChat,
+do its step below first: this one builds MeshChat too. Until then Reticulum keeps the old `PREAMBLE`, and its log
+names no airtime limit when it drops a packet:
 
 ```bash
+lhpc stack stop reticulum@<radio> --yes
 lhpc update reticulum --yes
 lhpc build reticulum --yes
-lhpc stack restart reticulum@<radio> --yes
+lhpc stack start reticulum@<radio> --yes
+```
+
+The stop also ends what you started by name, such as Sideband or `lxmd`: start that again. It takes joined radios off:
+connect each again, and then restart MeshChat, if you use it; it lists them only after that
+([Clients](docs/stacks/reticulum.md#clients)):
+
+```bash
+lhpc stack start reticulum@<joined radio> --join --yes
+lhpc stack restart meshchat@<radio> --yes
 ```
 
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
