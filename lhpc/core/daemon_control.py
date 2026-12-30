@@ -74,8 +74,8 @@ _ALLOWED_SET_INT: dict[str, tuple[int, int]] = {
 #
 #   SX127x   2..17   below 2 RadioLib drives the RFO pin instead of PA_BOOST -- a different
 #                    output path, and not the one the antenna is on, so POWER=0 meant
-#                    "transmit into an unconnected pin" while reporting success. RadioLib
-#                    itself rejects 18 and 19; 20 is declined because its +20 dBm path carries
+#                    "transmit into an unconnected pin" while reporting success. 18 and 19:
+#                    RadioLib would set 2 and 3 dBm; 20 is declined because its +20 dBm path carries
 #                    a duty-cycle contract the daemon does not enforce.
 #   SX1262   0..20   unchanged.
 #
@@ -89,8 +89,8 @@ _POWER_RANGE: dict[str, tuple[int, int]] = {
 }
 
 # Daemon 1.2.0: exactly 20 joins the SX127x set when the process was started with `--high-power`
-# (the datasheet's restricted +20 dBm mode; 18 and 19 stay refused — the pinned RadioLib API admits
-# 2..17 and exactly 20). The contiguous range above is unchanged; this is the disjoint extra the
+# (the datasheet's restricted +20 dBm mode; 18 and 19 stay refused — RadioLib would set 2 and 3 dBm
+# and report success). The contiguous range above is unchanged; this is the disjoint extra the
 # permission unlocks, so a caller that holds the permission admits `_POWER_RANGE | _POWER_EXTRA`
 # and one that does not admits `_POWER_RANGE` alone.
 _POWER_EXTRA: dict[str, frozenset] = {

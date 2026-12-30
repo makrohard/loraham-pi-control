@@ -125,7 +125,7 @@ Meshtastic and reticulum differ: see below.
 | listen-before-talk | `TXMODE`, `TXQUEUE`, `CADMONITOR`, `CADRSSI`, `CADWAIT`, `CADIDLE`, `CADTXAFTERTIMEOUT` | MANAGED/DIRECT · 0/1 · 0/1 · −130…0 dBm · 50–5000 ms · 0–2000 ms · 0/1 |
 
 **`POWER`** (ranges above): below 2 dBm the SX127x driver uses the RFO pin instead of the
-antenna's PA_BOOST pin, whose RadioLib API admits 2–17 and exactly 20 (no 18/19); 20 needs the
+antenna's PA_BOOST pin. On that pin the daemon takes 2–17 and exactly 20 (it refuses 18 and 19); 20 needs the
 radio's `high_power` permission and its daemon restarted with it. Saved values are validated against
 the radio's board (its model in the hardware list) plus its saved permission; **live** requests against the running
 daemon's `STATUS` (`CHIPFAMILY=`, `HIGHPOWER=`) — a daemon reporting neither gets only 2–17. On SX127x a saved

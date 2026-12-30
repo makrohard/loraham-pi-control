@@ -84,7 +84,7 @@ def test_is_confirmable_matches_verify_table():
 #
 # Daemon 1.0.0 (`config_policy.cpp`, config_policy_power_valid_family) enforces 2..17 on SX127x
 # and 0..20 on SX1262. Below 2 the SX127x driver would transmit on RFO instead of the antenna's
-# PA_BOOST pin; 18/19 RadioLib rejects; 20 is declined for its duty-cycle contract. Validating
+# PA_BOOST pin; 18/19 it would send with 2/3 dBm; 20 is declined for its duty-cycle contract. Validating
 # against the union would let the operator send a value the daemon will refuse.
 
 @pytest.mark.parametrize("value", ["0", "1", "18", "19", "20", "-1"])
