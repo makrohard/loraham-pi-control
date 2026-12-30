@@ -4,151 +4,19 @@
 
 Breaking release!
 
-- Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes again after a change of them;
-  before, *Save Reticulum* kept the old one
-- MeshChat works out stamps much faster, now that it has LXMF 1.3.2; a message that needs a stamp with a cost above 26,
-  or 20 with an older LXMF, fails
-- Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,
-  so MeshChat no longer writes them to the SD card; the default, `all`, changes nothing
-- Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
-  point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
-- The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
-  **Auto-join**, so a headless Pi joins it again after a restart; before, it started its access point
-- While its access point runs, a box looks for its networks right after a restart, then every 10 minutes, but not while a
-  cable is in; before, it went back to the one set to **Prefer** also then. **Look now** looks at once, cable or not
-- **Scan for networks** really looks for networks; before, it showed an old list, after some minutes on a Wi-Fi only that
-  one. A box from before this release needs the command under *How to fix* for it, and Scan says so
-- A Wi-Fi that hides its name: a tick beside the typed name lets **Auto-join** find it at a new router or a second access
-  point too
-- **Join** takes a Wi-Fi password with a backslash, or with a space at an end, as you typed it; before, the box tried
-  another one, and the join failed
-- A join with a wrong Wi-Fi password says in most cases that the network did not let the box in, and what the reason can
-  be; before, the message named none, or had only the words of `nmcli`
-- **Join** now gives a Wi-Fi that has let the box in, but is still getting its address, about 30 more seconds to finish
-  connecting; before, LHPC called that join failed
-- A known Wi-Fi that gives the box no IPv4 address no longer keeps it there, out of reach, while its access point is
-  switched on: the box is back as after any failed join, and within a few minutes also after a restart
-- After a failed join LHPC tries to take the box back to what it was on: its access point, or the Wi-Fi, also one without
-  **Auto-join** and while an access point waits; before, that box ended on its access point. When that fails, the message says so
-- A quick join from the box's running access point no longer takes the access point's address (10.42.0.1) for the one in
-  the new network; before, the panel then showed that one, and LHPC was not opened to the new network
-- A Wi-Fi called `lhpc-ap` or `lhpc-hotspot` can be joined; before, the box took it for its own access point
-- Several Applies within a minute: a page that was set to local no longer stays open to the network, and the console
-  shows the settings that nginx really runs
-- Two Applies at the same moment: each has its own settings checked and puts them in place, no longer those that the
-  other one wrote meanwhile
-- Joining a Wi-Fi no longer opens LHPC to it by itself: tick it, answer Home, which asks once, or `lhpc network --open`.
-  Only what you had opened before opens; what has no certificate login (`no-auth`) is named first
-- When LHPC cannot be opened to a network you join with that tick, or to the access point you start with it, that fails, and
-  LHPC tries to take the box back in the same way, if it was on a network; before, it stayed where nobody can open LHPC
-- Home says in red when others in a network the box is in can open LHPC or a stack page without a login, also in a
-  foreign network with the same addresses as yours
-- LHPC names what stays open or opens again: after **Forget**, **Remove access point** and `lhpc webserver
-  disable-remote`, at Enable of a radio whose page has no login, and when you save a stack page
-- **Start it now**, **Off**, **Remove access point**, **Forget**, **Join**, **Change password** and Reboot warn when the
-  box could lose its connection, now or after a restart; the first four and Reboot also when you could lose the console
-- An old Webserver, stack or Firewall page saves nothing, and says so, when its settings changed meanwhile, in another
-  window, in the terminal or by a join; before, it put the old ones back, and could close LHPC to the network just joined
-- An address typed with `http://` leads to `https://` instead of an nginx error page
-- Meshtastic's web page behind LHPC's web server opens again after a reload and, on https and in a browser that can store
-  them, keeps your messages and drafts; before, a reload ended on an error page, and both were gone
-- Graywolf's **Terminal** connects behind LHPC's web server; before, its connection was refused there
-- A stack's web page behind LHPC's web server takes uploads of more than 1 MB: a MeshChat message with a photo or a file
-  is sent instead of refused
-- A browser that opened the console by the box's name no longer refuses plain-http pages of other programs on the box:
-  LHPC stops sending the HSTS rule and clears a kept one on the next `https://` visit; `http://` still leads there
-- Apply refuses a web port that another program on the box uses and offers the next free one with a button, instead of
-  saying "applied" while nginx kept its old settings, or taking nginx and the console down
-- Webserver, **Apply**: when the certificate for a new address of the box cannot be made, nothing is applied and the
-  message says so; before, the console opened to the network with the old certificate
-- Webserver, *Reset to defaults*, changes nothing when nginx is installed and has no certificate, or when the defaults cannot
-  be saved (a full disk), and says why; it no longer says that remote access ended while nginx still has an old port open
-- New certificate authorities made in the console (*recreate*): it says that the old certificates open LHPC until nginx
-  loads the new authorities (with an **Apply**, for example), and that you save your new one before that
-- The console's port: one that needs root rights, such as 443, is refused with the reason; before, it was saved, nginx
-  could not open it, and with LHPC's firewall installed the console could be gone after a restart of the box
-- Login tokens in web addresses (openHop's dashboard) are cut from the web server's access log, and its `[error]` lines
-  that quoted them are left out
-- A new Wi-Fi whose join fails, for example with a wrong password, leaves no entry behind on a headless Pi either;
-  before, each try added one to its list of known networks
-- Home's network row shows the Wi-Fi in use beside a cable without an address or a phone on USB, instead of
-  "Wired connection 1 ()"; a phone alone shows as USB, not Eth
-- A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
-- Changing the AP subnet is refused while the console would not answer on the new one. While the box's own Wi-Fi is on,
-  the Network panel restarts it there, and tries to go back to the old one if that fails
-- Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm; a start with another one, saved before or set on the radio,
-  names it and the limit, instead of a bridge that ends at once
-- Meshtastic on the daemon sends again once you take back a LoRa setting that its bridge refuses, such as another region;
-  before, it sent nothing until its bridge was started again
-- MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
-- MeshCom's page says under its lane lists that **Development** and **Latest stable** move the emulator and the bridge,
-  while the firmware is built at LHPC's pin
-- A radio daemon started again while a stack still runs on its radio gets the settings of that stack; before, it got its
-  own, which could move the stack off its frequency
-- With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`, the same `MODE` again on all
-  values it reports, or is not sent; before, it put the radio on the daemon's start values, `POWER` 10
-- Daemon radio parameters: while MeshCom, Reticulum or Meshtastic runs, the page says that the stack puts its own `POWER`
-  back when it connects to the radio again (the last two after a USB replug), and how to keep yours
-- MeshCore no longer puts the radio values of its start back when it connects to the radio again: those set live, `POWER`
-  too, stay. A daemon started anew gets the last ones it read while the radio was READY
-- MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the default.
-  It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
-- MeshCore apps show the radio's noise floor; before, they read 0
-- MeshCore runs a newer openHop: a policy rule can hold a regular expression and be tried on stored packets, and an app
-  waits for a message's receipt as long as the radio values need, no longer always 10 s
-- openHop's adaptive advert limit now uses the thresholds saved on its page; with it and the advert rate limit on, both
-  off by default, more adverts can be dropped
-- openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
-  separate password file); a start in mode `repeater` drops the chat node's own
-- "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
-- A MeshCore restart is refused, and the node keeps running, when a secret that the selected mode needs is unusable, for
-  example readable by others: the chat node's key or the repeater's login-signing secret
-- Starting a MeshCore repeater that already runs says so; before, it said ERR. Its first advert after a start waits for
-  the link to the daemon, up to 5 s by default; before, it could be lost for its whole interval, 10 hours by default
-- A Reticulum restart is refused, and the node keeps running, when LHPC cannot use `config/secrets.toml`
-- With two radios on one band, a live value and a start, restart or stop of a stack on the same radio no longer run at
-  once: the second waits or is refused as busy, as with one radio; before, the stack could end up with that value
-- When the hardware list, edited by hand, no longer has a radio on the band, stopping its daemon or a stack on it ends
-  the same as with the radio listed; a stop of Reticulum's node also ends a joined radio's daemon nothing else needs
-- Reticulum's long-term airtime limit: its text gives the legal value (German and EU rules) by frequency; when a packet is
-  dropped after 120 s, the node's log names the last airtime limit seen while it waited
-- Daemon radio parameters, the hint that the installed program is older: it names `lhpc update <stack>` alone, no longer
-  also a build, which LHPC refuses for a prebuilt stack
-- A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
-  list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
-- A stack's opened row on Apps says when the radio daemon it needs is offline, as Home does
-- Boot restore names each stack it skipped, with the reason, in its log and in `lhpc autostart`; before, only how many
-- **Global RF Logging** saves faster: a save looks at the running programs only, no longer at the whole box
-- On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
-  it was built
-- Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
-  answered "Bad Request" before
-- The firewall command run from a shell with a strict umask (027, 077) no longer leaves LHPC unable to read what it
-  installed ("partially installed"); on a box where that happened, run the command once more
-- An allowed-networks list that names everyone (`0.0.0.0/0`) and one more network: the firewall no longer lets only
-  that network in
-- Firewall, an open port from `0.0.0.0/0`: it gets the same red **open to anywhere** warning as one from `anywhere`
-- **Use recommended settings** (firewall) no longer cuts devices off from the box's own access point: its rules stay on
-- Firewall: before its first install, and after a save of access point rules that are off or do not fit the access point,
-  LHPC names the command for the right ones; before, a device that joined got no address, without a warning
-- The warning buttons, such as those that reboot the box, restore a backup or join a Wi-Fi, are yellow on every page; on
-  most they looked like any other button
-- The Network panel's **This page** names the address that answers now, also while a new port waits for its Apply
-- Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
-  stored stack passwords have the same eye, and their copy button is always called "copy"
-- The hint in the password field before joining a Wi-Fi is no longer cut off
-- meshcore-cli 1.6.19, which ends with an exit code other than 0 when it reaches no node, and newer Python libraries for
-  MeshCore's web page
-- Sideband gets newer libraries, Pillow 13 and urllib3 2.8.1, and Reticulum's page says "Rebuild available" for it. A
-  stack's page now says so also for parts built from source that do not start with the stack
-
 What breaks
 
-- Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it.
+- Joining a Wi-Fi does not open LHPC to it any more: tick it at the **Join**, answer **Open** on Home, or run
+  `lhpc network --open`. Only what you had opened to a network before opens
+- **Join** switches a network's **Auto-join** on, so a headless Pi is in it again after a restart. Its access point
+  starts by itself when no such network can be joined
+- Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it
 - MeshChat needs Reticulum 1.6.2 or newer; a contact with LXMF 1.3.0 and Reticulum 1.6.1 may drop its messages. Its own
   propagation node asks for 22.5, not 16
-- MeshCore repeater: a policy rule of openHop with an empty `all` list, or with both `all` and `any`, matches no packet;
-  before, the first matched every one, the second by its `all` list alone
+- MeshCore repeater: a policy rule of openHop with an empty `all` list, or with both `all` and `any`, matches no packet
+- openHop's adaptive advert limit uses the thresholds saved on its page; with it and the advert rate limit on, both off
+  by default, more adverts can be dropped
+- `meshcore-cli` 1.6.19 ends with an exit code other than 0 when it reaches no node
 
 How to fix
 
@@ -256,6 +124,77 @@ NETWORKRULE
 
 Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
 networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
+
+Main features
+
+- **Network** (Apps) and `lhpc network`, on every box: its network devices, the known Wi-Fi networks and an access
+  point, off on a PC or a Desktop box until you switch it on (`--ap on`)
+- While its access point runs, a box looks for its networks after a restart and then every 10 minutes, but not while a
+  cable is in; **Look now** looks at once, cable or not
+- **Scan for networks** really looks for networks; a box from before this release needs the command under *How to fix*
+- A Wi-Fi that hides its name: with the tick beside it, **Auto-join** finds it at a new router or a second access point
+  too
+- **Join** takes a password with a backslash, or with a space at an end, as typed, waits longer for an address, and says
+  in most cases when the network did not let the box in, as with a wrong password
+- After a failed join LHPC tries to take the box back to its access point or the Wi-Fi it was on, also when the new
+  network gives no IPv4 address or LHPC cannot be opened to it as you ticked
+- Buttons that can cut the box's connection, such as **Off**, **Forget** and Reboot, warn first, also when you could
+  lose the console
+- Home says in red when others in a network the box is in can open LHPC or a stack page without a login. LHPC names what
+  stays open, for example after **Forget**
+- Changing the AP subnet is refused while the console would not answer on the new one
+- Webserver, **Apply**: a port that another program on the box uses is refused, with the next free one on a button. When
+  the certificate for a new address cannot be made, nothing is applied, and the message says so
+- A console port that needs root rights, such as 443, is refused with the reason
+- Applies close together each put their own settings in place, and the console shows the settings that nginx really runs
+- An old Webserver, stack or Firewall page saves nothing, and says so, when its settings changed meanwhile
+- An address typed with `http://` leads to `https://`. After the next `https://` visit a browser opens plain-http pages
+  of other programs on the box again
+- Behind LHPC's web server Meshtastic's page keeps messages and drafts over a reload (on https, in a browser that can
+  store them), Graywolf's **Terminal** connects, and uploads of more than 1 MB go through
+- Login tokens in web addresses, as openHop's dashboard sends them, are cut from the web server's access log
+- Web server switched from `https` to `http`: the console's buttons work without restarting the console
+- A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
+- Firewall: an allowed-networks list with `0.0.0.0/0` and one more network lets everyone in, as it says, and a port open
+  from `0.0.0.0/0` gets the red **open to anywhere** warning
+- Firewall: **Use recommended settings** keeps the rules of the box's own access point, and LHPC names the command when
+  the saved ones are off or do not fit it
+- The firewall command works from a shell with a strict umask (027, 077) too; on a box that says "partially installed"
+  after such a run, run it once more
+- A radio daemon started again while a stack still runs on its radio gets the settings of that stack
+- With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`
+- With two radios on one band, a live value and a start, restart or stop of a stack on the same radio do not run at
+  once: the second waits or is refused as busy
+- MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the
+  default. It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
+- MeshCore keeps radio values set live, `POWER` too, when it connects to the radio again
+- MeshCore apps show the radio's noise floor. With the newer openHop they wait for a receipt as long as the radio values
+  need, and a policy rule can hold a regular expression and be tried on stored packets
+- openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
+  separate password file); a start in mode `repeater` drops the chat node's own
+- "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
+- A MeshCore repeater's first advert after a start waits for the link to the daemon, up to 5 s by default. Starting one
+  that already runs says so
+- A restart is refused, and the node keeps running, when a secret that MeshCore's mode needs, or `config/secrets.toml`
+  for Reticulum, cannot be used
+- Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm, and a start with another one names it and the limit. It sends
+  again once you take back a LoRa setting that its bridge refuses, such as another region
+- MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
+- Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
+- MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
+- Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,
+  so MeshChat no longer writes them to the SD card; the default, `all`, changes nothing
+- Reticulum's long-term airtime limit: its text gives the legal value (German and EU rules) by frequency. When a packet
+  is dropped after 120 s, the node's log names the last airtime limit seen while it waited
+- Sideband gets newer libraries, Pillow 13 and urllib3 2.8.1. A stack's page says "Rebuild available" also for parts
+  built from source that do not start with the stack
+- A stack's opened row on Apps says when the radio daemon it needs is offline, as Home does. Boot restore names each
+  stack it skipped, with the reason
+- On a full or read-only disk the forms of the web server, the firewall, the hardware list and the daemon's values say
+  so, and a backup's download too, instead of an internal error on the page
+- **Global RF Logging** saves faster
+- On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it
+- Every field for a password has an eye that shows what you typed, and the warning buttons are yellow on every page
 
 ## 0.17.6
 
