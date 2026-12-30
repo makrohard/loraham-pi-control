@@ -110,6 +110,7 @@ Breaking release!
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
   list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
+- A stack's opened row on Apps says when the radio daemon it needs is offline, as Home does
 - Boot restore names each stack it skipped, with the reason, in its log and in `lhpc autostart`; before, only how many
 - **Global RF Logging** saves faster: a save looks at the running programs only, no longer at the whole box
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as

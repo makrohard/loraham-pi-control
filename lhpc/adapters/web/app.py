@@ -1385,6 +1385,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         lazy-body partial); the snapshot and conflicts are still computed for all."""
         from lhpc.core import radio_start as _radio_start
         _live_radios = _radio_start.view_radios(service.paths)        # the enabled radios, read once for all rows
+        _offline = _radio_start.offline_notes(service)
         snapshot = service.build_snapshot()  # fresh, read-only evidence each load
         rollup = rollup_states(snapshot)
         from lhpc.core import instance_liveness as _liveness
@@ -1504,7 +1505,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                               if any(h in member_ids for h in c.holders)],
                 "jobs": _jobs,
                 "notes": [(cid, n) for cid, cs in ss.components.items() if (n := component_note(cs))]   # its row
-                         + (_unconfirmed_post(stack) if rollup[stack.id] in _RUNNING else []),
+                         + (_unconfirmed_post(stack) if rollup[stack.id] in _RUNNING else []) + _offline.get(stack.id, []),
                 # a running stack's tools and their launch lines, only while it runs on the page radio (if any)
                 "tools": [(c.id, c.name, service.manual_start_command(c, _inst)) for c in _tool_comps] if _tools_here else [],
                 "inline": inline,

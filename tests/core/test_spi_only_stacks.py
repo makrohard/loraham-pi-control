@@ -9,6 +9,7 @@ test_meshtastic_backend.py."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import subprocess
 import sys
 
@@ -17,7 +18,7 @@ import radios_fixture
 from htmlq import parse
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import commands, instances, kill, manifest, radio_models, radios
+from lhpc.core import commands, instances, kill, manifest, radio_models, radio_start, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ActionResult, ControllerService
@@ -44,10 +45,11 @@ def _spi_backend(tmp_path, rows):
         radios_fixture.reticulum_backend(tmp_path, [r.id for r in rows], sid=sid)
 
 
-def _svc(tmp_path, rows=BOX_H, installed=()):
+def _svc(tmp_path, rows=BOX_H, installed=(), ready=()):
     radios_fixture.write(tmp_path, rows)
     _spi_backend(tmp_path, rows)
-    return ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system,
+    replies = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=-\n".encode() for r in ready}
+    return ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies=replies).system,
                              paths=Paths(runtime_root=tmp_path))
 
 
@@ -313,6 +315,34 @@ def test_needs_attention_names_a_down_daemon_only_for_a_stack_that_needs_it(tmp_
         page = web(service_factory=lambda: svc).get("/", headers={"Host": "localhost:8443"}).get_data(as_text=True)
     text = " ".join(re.sub(r"<[^>]+>", " ", page).split())
     assert (f"Needs attention r2: daemon offline while {sid}@r2 needs it" in text) is shown, text[:2000]
+
+
+@pytest.mark.parametrize("sid,cid,ready,enabled,shown", [
+    ("kiss", "loraham-kiss-tnc", (), True, True),
+    ("kiss", "loraham-kiss-tnc", ("r2",), True, False),              # its daemon answers
+    ("kiss", "loraham-kiss-tnc", (), False, False),                  # a radio switched off by hand: Home is silent too
+    ("meshtastic", "meshtastic", (), True, False)])                  # drives r2 itself
+def test_the_apps_row_of_a_stack_names_its_offline_daemon_as_home_does(tmp_path, web, sid, cid, ready, enabled, shown):
+    rows = tuple(r if r.id != "r2" else dataclasses.replace(r, enabled=enabled) for r in BOX_H)
+    svc = _svc(tmp_path, rows, installed=("kiss", "meshtastic"), ready=ready)
+    line = f"daemon offline while {sid}@r2 needs it"
+    with _running(svc, "r2", "868", sid=sid, cid=cid):
+        client = web(service_factory=lambda: svc)
+        got = [client.get(url, headers={"Host": "localhost:8443"}) for url in
+               ("/", f"/stacks?open={sid}", f"/stacks/{sid}/body", f"/stacks/{'kiss' if sid != 'kiss' else 'meshtastic'}/body")]
+    home, apps, body, other = (parse(r.get_data(as_text=True)) for r in got)
+    assert [r.status_code for r in got] == [200] * 4 and all(p.find("form") for p in (home, apps, body, other))
+    assert [li.text for li in home.find("li") if line in li.text] == [f"r2: {line}"] * shown
+    for page in (apps, body):
+        assert [p.text for p in page.find("p", **{"data-note": "r2"})] == [f"⚠ r2: {line}"] * shown
+    assert not other.find("p", **{"data-note": "r2"})                 # a stack that does not run has no such line
+
+
+def test_a_stack_that_also_runs_on_a_removed_radio_has_one_line_for_each_radio(tmp_path):
+    svc = _svc(tmp_path, installed=("kiss",))
+    with _running(svc, "r2", "868", sid="kiss", cid="loraham-kiss-tnc"), _running(svc, "r9", "868", sid="kiss", cid="loraham-kiss-tnc"):
+        notes = radio_start.offline_notes(svc)["kiss"]
+    assert notes.count(("r2", "daemon offline while kiss@r2, kiss@r9 need it")) == 1
 
 
 def test_the_settings_run_without_a_page_radio_selects_over_the_start_radios_only(tmp_path, web):

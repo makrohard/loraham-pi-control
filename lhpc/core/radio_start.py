@@ -341,6 +341,12 @@ def _radio_users(svc, radio) -> list:
     return sorted(out)
 
 
+def _daemon_users(svc, radio) -> list:
+    """Those of `_radio_users` that need the radio's daemon: an "spi" stack does not."""
+    return [u for u in _radio_users(svc, radio) if (st := svc.stack(u.partition("@")[0])) is None
+            or instances.access(svc, st, u.partition("@")[2]) != "spi"]
+
+
 def radio_activity(svc, radio, procs=None) -> list:
     """What runs on `radio`: the users `_radio_users` names, then "its daemon" (daemon_running); [] when nothing does. A
     disable, Remove and the hardware page read it."""
@@ -586,9 +592,7 @@ def hardware_view(svc) -> dict:
                      "usb_port": r.usb_port, "reachable": v.reachable, "ready": v.ready, "radio_state": v.radio_state,
                      "choices": usb_flow.usb_choices(found, m) if usb else None,
                      "activity": radio_activity(svc, r, procs), "problems": (pr := _problems(r, usb, v, found)),
-                     "attention": _attention(pr, [u for u in _radio_users(svc, r)       # an "spi" stack needs no daemon
-                                                  if (st := svc.stack(u.partition("@")[0])) is None
-                                                  or instances.access(svc, st, u.partition("@")[2]) != "spi"])})
+                     "attention": _attention(pr, _daemon_users(svc, r))})
     addable = [(m.id, c) for m in models.values() if m.transport != "spi"
                for c in usb_flow.usb_choices(found, m).items if c.selectable and not _holder(state.radios, c)]
     box = None
@@ -621,6 +625,18 @@ def _attention(problems: list, users: list) -> list:
     if "daemon offline" in problems and users:
         out.append(f"daemon offline while {', '.join(users)} need{'s' if len(users) == 1 else ''} it")
     return out + [p for p in problems if p.startswith("stick not plugged in")]
+
+
+def offline_notes(svc) -> dict:
+    """{stack id: [(rid, note)]} for the stacks' rows on Apps: Home's note of an enabled radio whose daemon is offline while
+    the stack needs it."""
+    out: dict = {}
+    for r in radios.load(svc._paths).radios:
+        if r.enabled and not daemon_control.read_view(svc._system, r.id, stats=False).reachable:
+            users = _daemon_users(svc, r)
+            for sid in dict.fromkeys(u.partition("@")[0] for u in users):
+                out.setdefault(sid, []).append((r.id, _attention(["daemon offline"], users)[0]))
+    return out
 
 
 def radio_detail(svc, rid: str):
