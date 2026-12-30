@@ -14,6 +14,7 @@ from . import meshcore_mode as _meshcore_mode
 from . import openhop_store as _openhop_store
 from . import radio_start as _radio_start
 from . import reticulum_interfaces as _reticulum_interfaces
+from . import reticulum_members as _reticulum_members
 from . import reticulum_node as _reticulum_node
 from . import rflog as _rflog
 from . import web_client as _web_client
@@ -182,6 +183,7 @@ class ConfigFilesMixin:
                     # An airtime limit stays as stored: the check below names it.
                     values[p.name] = raw if p.name in _reticulum_interfaces.AIRTIME else default
             if not secret_error and c.id == _reticulum_interfaces.NODE_ID:
+                values.update(_reticulum_interfaces.announce_limits(values))
                 # Checked here, where the passphrase is known: an unusable airtime limit, an enabled Internet interface
                 # with an incomplete endpoint or half an IFAC block the start with a message instead of giving RNS a
                 # config it cannot construct, or an IFAC that silently passes nothing.
@@ -254,6 +256,8 @@ class ConfigFilesMixin:
                 written.append(ConfigWrite(c.id, str(out_path), "rendered", text))
                 continue
             try:
+                if c.id == _reticulum_interfaces.NODE_ID:
+                    _reticulum_members.forget_paths(self, text)
                 if dest.policy == "runtime":
                     runtime_fs.atomic_write(self._paths, out_path, text, fc.mode)
                 else:

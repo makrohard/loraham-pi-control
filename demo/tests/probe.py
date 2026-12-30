@@ -385,6 +385,20 @@ try:
             ("a live SF while Reticulum runs", _op, _asked.summary, _r.summary, _symbols)
     _config.update_stack_config(svc.paths, "reticulum", {"file_rnode_framing": ""}, inst=_commands.Instance("r2"))
     R["rnode_preamble"] = "Reticulum's live SF: with PREAMBLE after a start with framing, alone after a restart without"
+    # Which internet stations Reticulum takes in: the row on its Settings page, saved there, in the node's file after a start
+    _page = "/stacks/reticulum/menu/stack-settings-reticulum?radio=r2"
+    def _row():
+        _doc = htmlq.parse(c.get(_page, follow_redirects=True).get_data(as_text=True))
+        return [(o["value"], o.has_attr("selected")) for sel in _doc.find("select", name="f_internet_announces")[:1]
+                for o in _doc.within(sel).find("option")]
+    _limits = lambda: _re.findall(r"(?m)^ *(ic_\w+) = 0$", open("/tmp/lhpcroot/state/reticulum/config").read())   # noqa: E731
+    assert _row() == [("all", True), ("contacted", False)], ("internet stations: the default", _row())
+    for _choice, _want in (("contacted", ["ic_burst_freq", "ic_burst_freq_new", "ic_max_held_announces"]), ("all", [])):
+        _tok = htmlq.parse(c.get("/").get_data(as_text=True)).find("input", name="_csrf")[0]["value"]
+        c.post("/stacks/reticulum/config", data={"_csrf": _tok, "radio": "r2", "f_internet_announces": _choice})
+        assert (_choice, True) in _row(), ("internet stations: saved", _choice, _row())
+        assert svc.start("reticulum", apply=True).ok and sorted(_limits()) == _want, ("internet stations: the node's file", _choice, _limits())
+    R["internet_announces"] = "Reticulum's choice of internet stations: shown, saved, in the node's file"
     # a refused start keeps the band its stack had (the band is committed only after its dependencies hold)
     svc.seed_all_installed()
     assert svc.start("graywolf", apply=True, band="433").ok and svc.stop("graywolf", apply=True).ok

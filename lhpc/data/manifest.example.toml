@@ -4031,6 +4031,36 @@ default = "no"
 group = "Network exposure"
 label = "Internet interface — link this node to the wider Reticulum network over TCP"
 note = "Off by default. While off the section stays in the generated config and is inert: RNS builds an interface only for an enabled section. Enabling it makes this node's announces reach the internet-side mesh, and theirs reach you."
+# Three keys of Reticulum's own announce limit on the Internet link, checked in 1.6.2: at 0 it holds back every station
+# that is neither known nor asked for, once three of them came within about 10 s.
+# `reticulum_interfaces.announce_limits` gives the three their value from the choice; `all` leaves them out.
+[[stack.component.config_file.param]]
+name = "internet_announces"
+key = "ic_burst_freq"
+section = "interfaces/Internet"
+kind = "enum"
+choices = ["all", "contacted"]
+default = "all"
+omit_if_empty = true
+group = "Network exposure"
+label = "Stations from the internet — all: take in each one that announces itself · contacted: hold back unknown ones that nobody here asked for"
+note = "A public hub passes on thousands of announces an hour, and MeshChat writes each to the SD card. `contacted` holds back those of unknown internet stations: such stations no longer appear by themselves in MeshChat, NomadNet and Sideband, but for those that come before the limit begins: the first few on a public hub, many or all on a quiet link. An address you type in is still found, and messages go both ways. A message that failed because an internet station was offline may need sending again by hand. Stations heard by radio appear as before. With transport on, the devices behind this box do not hear of the held-back stations either, also with the radio announce policy `gateway`."
+[[stack.component.config_file.param]]
+name = "internet_announces_new"
+key = "ic_burst_freq_new"
+section = "interfaces/Internet"
+kind = "str"
+hidden = true
+omit_if_empty = true
+label = "The same limit in the link's first two hours (from internet_announces)"
+[[stack.component.config_file.param]]
+name = "internet_announces_held"
+key = "ic_max_held_announces"
+section = "interfaces/Internet"
+kind = "str"
+hidden = true
+omit_if_empty = true
+label = "Held-back announces kept in memory (from internet_announces)"
 [[stack.component.config_file.param]]
 name = "internet_host"
 key = "target_host"

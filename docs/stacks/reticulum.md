@@ -48,6 +48,7 @@ join it — [Radios of one node](#radios-of-one-node).
 | `rf_log` | on | `logs/<rid>/rf-reticulum.log`, one per radio of the node (MeshChat's and relayed traffic included; no separate MeshChat log): every packet received (RSSI/SNR) or sent (`ok` on the radio's TX-done; `unconfirmed` when the window elapsed — the airtime was charged and it may have gone out; a duty-dropped packet writes nothing). Raw Reticulum packets: sizes, timing and signal, not contents. Read at the next start; Decrypt: [logs](../logs.md#decrypt) |
 | `lora_announce_relay` | `internal` | whether the public mesh's announces may go out over the radio; `gateway` relays them. Advanced, and only read while transport is on |
 | `internet_enabled` | `no` | the optional `[[Internet]]` TCP interface |
+| `internet_announces` | `all` | `contacted` holds back the announces of unknown internet stations that nobody here asked for — see [Internet and transport](#internet-and-transport) |
 | `internet_host` / `internet_port` | unset | its endpoint; both are required once it is enabled |
 | `internet_ifac_netname` | unset | its **own** IFAC — empty for a public hub (see the table below) |
 | `rns_bind` | `127.0.0.1` | the only offered value — see [Clients](#clients) |
@@ -227,6 +228,25 @@ Enabling it without a complete endpoint is refused on save (an unreachable targe
 `panic_on_interface_error = No`). Once connected, your announces reach the internet-side mesh and
 theirs reach you.
 
+**Fewer writes to the SD card:** a public hub passes on thousands of announces an hour, and MeshChat writes
+each one to its database. `internet_announces = contacted` holds back the announces of internet stations that
+Reticulum does not know and nobody here asked for, so MeshChat does not write them:
+
+- Such stations do not appear by themselves in MeshChat, NomadNet and Sideband once the limit has begun: when three of
+  their announces come within about 10 seconds. On a public hub that is at once, so the first few still appear; on a
+  quiet link, such as one to another node of yours, many or all do. Stations heard by radio appear as before.
+- Stations already in MeshChat's list stay there; an internet one is refreshed again once you write to it.
+- An address you type in, or have already, is found, and messages go both ways. Its announces are taken in
+  again until a message to it fails or, with transport off, until Reticulum restarts.
+- A message that failed because an internet station was offline may not go out again by itself: send it again.
+- When a stranger on the internet writes to you first, the message arrives and you can answer, but MeshChat
+  shows "Anonymous Peer" in place of the name.
+- With transport on, the devices behind this box do not hear of the held-back stations either, also with
+  `lora_announce_relay = gateway`.
+- The first start with `contacted` deletes Reticulum's saved path list once, as every station in it counts as
+  known. With transport on, the box then asks for all its paths again, the radio ones too, also while the
+  Internet interface is off.
+
 **IFAC on that interface is its own**, never the radio's:
 
 | the interface points at | IFAC |
@@ -246,7 +266,7 @@ still go out. The one setting is the radio's mode, `lora_announce_relay`, read o
 | `lora_announce_relay` | what goes out over the radio |
 |---|---|
 | `internal` *(default)* | your own announces, your clients', and those heard on the radio — **not** the public mesh's; paths to internet nodes still resolve on demand |
-| `gateway` | those too, so radio peers discover internet-side nodes by themselves — and the internet's requests for unknown stations |
+| `gateway` | those too, so radio peers discover internet-side nodes by themselves (not those that `internet_announces` holds back) — and the internet's requests for unknown stations |
 
 Relayed traffic cannot bypass the airtime limiter: `airtime_limit_short`/`_long` are enforced and
 persisted by the LoRa interface, so it is queued or dropped at the limit.

@@ -18,6 +18,8 @@ interface needs none of this: our own driver already refuses a half-configured I
 duplicating that policy is what this module exists to avoid. Its airtime limits are the exception
 (`airtime_problem`): the interface names an unusable one in its log alone.
 """
+import re
+
 from . import validators
 
 STACK_ID = "reticulum"
@@ -29,6 +31,12 @@ PORT = "internet_port"
 NETNAME = "internet_ifac_netname"
 NETKEY = "internet_ifac_netkey"
 
+ANNOUNCES = "internet_announces"                      # whether announces of unknown internet stations are held back
+CONTACTED = "contacted"
+ANNOUNCE_LIMITS = (ANNOUNCES, "internet_announces_new", "internet_announces_held")   # the rows it decides
+_INTERNET = re.compile(r"^\s*\[\[Internet\]\]\s*$", re.MULTILINE)
+_AT_ZERO = re.compile(r"^\s*(ic_burst_freq|ic_burst_freq_new|ic_max_held_announces)\s*=\s*0\s*$", re.MULTILINE)
+
 AIRTIME = ("airtime_limit_short", "airtime_limit_long")      # the LoRa interface's own limits, in percent
 
 _CONFIG_HINT = f"lhpc config {STACK_ID}"
@@ -39,6 +47,17 @@ def enabled(value) -> bool:
     over `no`/`yes`, so nothing else can be stored through a supported route; a hand-edited
     value that is neither reads as OFF, because the interface is opt-in."""
     return str(value or "").strip().lower() == "yes"
+
+
+def announce_limits(values) -> dict:
+    """{row: value} of Reticulum's announce limit on the Internet interface: 0 holds back every station that is neither
+    known nor asked for, "" leaves the key out, so Reticulum's own limits count."""
+    return dict.fromkeys(ANNOUNCE_LIMITS, "0" if values.get(ANNOUNCES) == CONTACTED else "")
+
+
+def limits_announces(text: str) -> bool:
+    """Whether the node's config `text` has the whole limit of `announce_limits` in its Internet section."""
+    return len(set(_AT_ZERO.findall(_INTERNET.split(text, 1)[-1]))) == len(ANNOUNCE_LIMITS)
 
 
 def _get(values, name: str) -> str:

@@ -6,13 +6,15 @@ r1 loraham 433, r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio 868 (USB
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 
 import pytest
 import radios_fixture
+from interrupts import FAILURES, durable_writes, run_interrupted
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import instances, radios
+from lhpc.core import instances, radios, service_config_files
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ActionResult, ControllerService
@@ -139,6 +141,134 @@ def test_one_interface_block_is_swapped_removed_or_added_and_nothing_else_moves(
     assert back == text
     swapped = reticulum_node.replace_section(text, "r4", r4.replace("enabled = no", "enabled = yes"))
     assert [a for a, b in zip(text.splitlines(), swapped.splitlines(), strict=True) if a != b] == ["    enabled = no"]
+
+
+LIMIT = ("ic_burst_freq", "ic_burst_freq_new", "ic_max_held_announces")     # Reticulum's keys, on the Internet interface
+
+
+def _limits(text):
+    """(the announce-limit lines of the `[[Internet]]` block, the same lines anywhere else in the config)."""
+    head, body = re.split(r"^\s*\[\[Internet\]\]\s*$", text, maxsplit=1, flags=re.M)
+    found = [[ln.strip() for ln in part.splitlines() if re.match(r"\s*ic_", ln)] for part in (body, head)]
+    return sorted(found[0]), found[1]
+
+
+def test_the_default_writes_the_config_of_a_release_without_the_announce_limit(tmp_path, monkeypatch):
+    """`internet_announces = all`, the default: byte for byte the config that comes out without the three rows."""
+    svc = _svc(tmp_path)
+    default = _render(tmp_path, svc)
+    assert svc.save_config("reticulum", {"file_internet_announces": "all"}).ok
+    chosen = _render(tmp_path, svc)
+    real, left_out = service_config_files.update_ini, []
+
+    def without(base, params, values, subst):
+        rows = [p for p in params if p.key not in LIMIT]
+        left_out.append(len(params) - len(rows))
+        return real(base, rows, values, subst)
+    monkeypatch.setattr(service_config_files, "update_ini", without)
+    assert _render(tmp_path, svc) == default == chosen and left_out == [3]
+
+
+def test_announces_of_unknown_internet_stations_are_held_back_when_it_is_chosen(tmp_path):
+    """`internet_announces = contacted` sets Reticulum's announce limit on the Internet interface to 0, and `all` takes it
+    out again. The two hidden rows follow the choice: a save refuses them, and a value edited into the file by hand
+    does not count."""
+    svc = _svc(tmp_path)
+    for choice, want in (("contacted", [f"{key} = 0" for key in LIMIT]), ("all", [])):
+        assert svc.save_config("reticulum", {"file_internet_announces": choice}).ok
+        assert _limits(_render(tmp_path, svc)) == (want, []), choice
+        _save(tmp_path, "r2", file_internet_announces=choice, file_internet_announces_new="7", file_internet_announces_held="7")
+        assert _limits(_render(tmp_path, svc)) == (want, []), f"{choice}: a hidden row edited by hand"
+        (tmp_path / "config" / "stacks" / "reticulum@r2.toml").unlink()
+    for row in ("internet_announces_new", "internet_announces_held"):
+        r = svc.save_config("reticulum", {f"file_{row}": "7"})
+        assert not r.ok and f"{row}: derived: LHPC computes it" in r.details, r.details
+
+
+def _path_list(tmp_path):
+    """Reticulum's saved path list, as a node that ran with transport on leaves it."""
+    paths = tmp_path / "state" / "reticulum" / "storage" / "destination_table"
+    paths.parent.mkdir(parents=True, exist_ok=True)
+    paths.write_bytes(b"\x90")
+    return paths
+
+
+def test_reticulums_path_list_goes_once_when_the_limit_begins(tmp_path):
+    """Every station in the saved path list counts as known, so the list of a run without the limit goes at the first
+    start with it. Later starts keep it, and so does every start without the limit."""
+    svc = _svc(tmp_path)
+    config = tmp_path / "state" / "reticulum" / "config"
+
+    def last(data):                                       # the config of the last start, which LHPC writes read-only
+        config.unlink()
+        config.write_bytes(data)
+
+    def kept(choice, render_only=False):
+        _save(tmp_path, "r2", file_internet_announces=choice)
+        paths = _path_list(tmp_path)
+        if render_only:
+            svc.write_config_files("rns", "868", inst=instances.copy_of(svc, "reticulum", "r2")[0], _render_only=True)
+        else:
+            _render(tmp_path, svc)
+        return paths.exists()
+
+    assert kept("all")
+    assert kept("contacted", render_only=True), "a check renders the config and changes nothing"
+    assert not kept("contacted"), "the list of a run without the limit"
+    assert kept("contacted"), "the list of a run with the limit"
+    last(config.read_bytes().replace(b"ic_burst_freq_new = 0", b"ic_burst_freq_new = 3"))
+    assert not kept("contacted"), "a run with a part of the limit"
+    last(b"\xff\xfe")
+    assert not kept("contacted"), "nobody can tell how the last run took stations in"
+    config.unlink()
+    assert not kept("contacted"), "no config of a last run"
+    last(b"\xff\xfe")
+    assert kept("all"), "without the limit the list is never touched"
+    assert not kept("contacted"), "switched back and on again"
+
+
+START_WRITES = [("unlink", "state/reticulum/storage/destination_table"), ("atomic_write", "state/reticulum/config")]
+
+
+@pytest.mark.parametrize("failure", sorted(FAILURES))
+@pytest.mark.parametrize("point", range(len(START_WRITES)), ids=["before the delete", "before the config"])
+def test_a_start_interrupted_as_the_limit_begins_is_made_up_for_by_the_next(tmp_path, monkeypatch, point, failure):
+    """The list goes first and the config after it, so a break between the two leaves the old config, and the next start
+    deletes the list again, also one that is back. The delete is safe on disk before the config is written."""
+    svc = _svc(tmp_path)
+    old = _render(tmp_path, svc)
+    _save(tmp_path, "r2", file_internet_announces="contacted")
+    paths, config = _path_list(tmp_path), tmp_path / "state" / "reticulum" / "config"
+    inst = instances.copy_of(svc, "reticulum", "r2")[0]
+
+    def start():
+        return [(w.status, w.detail) for w in svc.write_config_files("rns", "868", inst=inst) if w.component == "rns"]
+    log, outcome = run_interrupted(tmp_path, start, fail_at=point, exc=FAILURES[failure])
+    assert log == START_WRITES[:point + 1] and config.read_text() == old
+    assert isinstance(outcome, KeyboardInterrupt) or [status for status, _detail in outcome] == ["failed"], outcome
+    paths = _path_list(tmp_path)
+    synced, real = [], os.fsync
+
+    def fsync(fd):
+        real(fd)
+        synced.append((os.path.basename(os.readlink(f"/proc/self/fd/{fd}")), paths.exists(), config.read_text() == old))
+    monkeypatch.setattr(os, "fsync", fsync)
+    with durable_writes(tmp_path) as log:
+        assert start() == [("written", "")]
+    assert log == START_WRITES and not paths.exists() and config.read_text() != old
+    assert synced[0] == ("storage", False, True), "the folder of the deleted list is synced while the old config is there"
+
+
+def test_a_path_list_that_cannot_be_deleted_fails_the_config_and_keeps_the_old_one(tmp_path):
+    """The start is then blocked, and the next one tries again."""
+    svc = _svc(tmp_path)
+    before = _render(tmp_path, svc)
+    (tmp_path / "state" / "reticulum" / "storage" / "destination_table").mkdir(parents=True)     # a folder in its place
+    _save(tmp_path, "r2", file_internet_announces="contacted")
+    writes = svc.write_config_files("rns", "868", inst=instances.copy_of(svc, "reticulum", "r2")[0])
+    bad = [w for w in writes if w.component == "rns"]
+    assert [w.status for w in bad] == ["failed"] and "destination_table" in bad[0].detail, writes
+    assert (tmp_path / "state" / "reticulum" / "config").read_text() == before
 
 
 def test_each_interface_writes_its_own_radios_rf_log(tmp_path):

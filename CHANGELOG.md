@@ -8,6 +8,8 @@ Breaking release!
   before, *Save Reticulum* kept the old one
 - MeshChat works out stamps much faster, now that it has LXMF 1.3.2; a message that needs a stamp with a cost above 26,
   or 20 with an older LXMF, fails
+- Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,
+  so MeshChat no longer writes them to the SD card; the default, `all`, changes nothing
 - Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
   point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets

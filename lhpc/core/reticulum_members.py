@@ -17,10 +17,18 @@ import json
 import re
 import time
 
-from . import commands, instances, procident, reticulum_node, runtime_fs
+from . import (
+    commands,
+    instances,
+    procident,
+    reticulum_interfaces,
+    reticulum_node,
+    runtime_fs,
+)
 from .assets import asset_path
 from .config import ConfigError, ConfigLockBusy, config_lock, update_stack_config
 from .model import RunState
+from .paths import PathContainmentError
 from .reticulum_interfaces import NODE_ID, STACK_ID
 
 NODE_LOCK = f"lifecycle.{STACK_ID}"      # held by every start, stop and restart of the stack, on any radio
@@ -135,6 +143,21 @@ def _block(svc, owner, rid: str, overrides=None, panel=None) -> tuple[str, str]:
 
 def _node_file(svc):
     return _config_dir(svc) / "config"
+
+
+def forget_paths(svc, text: str) -> None:
+    """Before `text` is written as the node's config, at a start: when it limits the internet's announces and the last
+    start's config did not, Reticulum's saved path list goes, as every station in it counts as known. A last config that
+    is missing or cannot be read counts as one without the limit: the list then goes once more, and the node asks for
+    its paths again. The delete is on disk before the config is, so a break between the two repeats it."""
+    if not reticulum_interfaces.limits_announces(text):
+        return
+    try:
+        last = runtime_fs.read_text(svc._paths, _node_file(svc))
+    except (OSError, PathContainmentError):
+        last = ""
+    if not reticulum_interfaces.limits_announces(last):
+        runtime_fs.unlink(svc._paths, _config_dir(svc) / "storage" / "destination_table", durable=True)
 
 
 def _has_block(svc, rid: str) -> bool:
