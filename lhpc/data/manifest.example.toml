@@ -4045,8 +4045,8 @@ choices = ["all", "contacted"]
 default = "all"
 omit_if_empty = true
 group = "Network exposure"
-label = "Stations from the internet — all: take in each one that announces itself · contacted: hold back unknown ones that nobody here asked for"
-note = "A public hub passes on thousands of announces an hour, and MeshChat writes each to the SD card. `contacted` holds back those of unknown internet stations: such stations no longer appear by themselves in MeshChat, NomadNet and Sideband, but for those that come before the limit begins: the first few on a public hub, many or all on a quiet link. An address you type in is still found, and messages go both ways. A message that failed because an internet station was offline may need sending again by hand. Stations heard by radio appear as before. With transport on, the devices behind this box do not hear of the held-back stations either, also with the radio announce policy `gateway`."
+label = "Stations from the internet — all: Reticulum's normal behaviour · contacted: hold back unknown ones that nobody here asked for"
+note = "A public hub passes on thousands of announces an hour, and MeshChat writes each to the SD card. `contacted` holds back those of unknown internet stations: such stations no longer appear by themselves in MeshChat, NomadNet and Sideband, but for those that come before the limit begins: the first few on a public hub, many or all on a quiet link. An address you type in is still found, and messages go both ways. A message that failed because an internet station was offline may need sending again by hand. Stations heard by radio appear as before. With transport on, the devices behind this box do not hear of the held-back stations either, also with the radio announce policy `gateway`. The first start with `contacted` deletes Reticulum's saved path list once: with transport on, the box asks for all its paths again, the radio ones too, also while the Internet interface is off."
 [[stack.component.config_file.param]]
 name = "internet_announces_new"
 key = "ic_burst_freq_new"
