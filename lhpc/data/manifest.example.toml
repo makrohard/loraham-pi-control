@@ -2667,7 +2667,7 @@ main = "meshcore-node"
     # constraints file FIRST, then the checkout is installed with --no-deps (its pyproject names
     # openhop_core's moving `dev` branch, not the pinned core) and --no-build-isolation (so pip cannot fetch
     # unconstrained build requirements into a throwaway env). One venv, one core.
-    { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "argon2-cffi", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "ws4py", "pyyaml", "python-periphery", "pyusb", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
+    { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "argon2-cffi", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "regex", "ws4py", "pyyaml", "python-periphery", "pyusb", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
     { argv = [".venv/bin/pip", "install", "--no-deps", "--no-build-isolation", "{runtime}/src/openhop-repeater"], announce = "[install] openHop repeater (pinned checkout) into {source}/.venv — same pinned core as the node" },
   ]
 
@@ -3075,8 +3075,8 @@ main = "meshcore-node"
     # openhop_core — so what is known-working is the upstream revision itself.
     [stack.component.source]
     path = "src/openhop-core"
-    pin_commit = "d1a2cae57e7c8820a2feb8f7e6f6abcb8f452757"
-    pin_tag = "v1.1.4-101-gd1a2cae"
+    pin_commit = "5c6b54afe734e6f8436b718f560741712af69274"
+    pin_tag = "v1.1.4-119-g5c6b54a"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
@@ -3466,8 +3466,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "f1a7569d06f07cc48787d507149269ff99e1068e"
-    pin_tag = "1.1.5-219-gf1a7569"
+    pin_commit = "c7bc48c865978557b261c1848181a5d9b81aa0e8"
+    pin_tag = "1.1.5-263-gc7bc48c"
 
 [[stack]]
 id = "reticulum"
