@@ -34,13 +34,14 @@ def _helper(calls):
     return helper
 
 
-def _repeater(tmp_path, name="Relay R3", rid=""):
+def _repeater(tmp_path, name="Relay R3", rid="", mode="repeater"):
     # rid: the listed instance's own settings, config/stacks/meshcore@<rid>.toml (7f, DEC-W60: never the bare stack's)
     from lhpc.adapters.cli import main as cli
     from lhpc.core import config as cfgmod
     if rid:
         cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshcore",
-                                   {"file_mode": "repeater", "file_repeater_name": name}, inst=Instance(rid))
+                                   {"file_mode": mode, "file_repeater_name": name, "file_node_name": "Chat R3"},
+                                   inst=Instance(rid))
         return
     svc = cli.ControllerService()
     r = svc.save_config("meshcore", {"file_mode": "repeater", "file_repeater_name": name})
@@ -135,3 +136,19 @@ def test_a_repeater_mode_refusal_names_the_instance_in_its_remedy(box, tmp_path,
     out = capsys.readouterr()
     assert "from the CLI `lhpc config meshcore@r3 repeater_name <name>` first, then the mode" in out.out + out.err, out
     assert "`lhpc config meshcore repeater_name" not in out.out + out.err
+
+
+@pytest.mark.parametrize("mode, missing", [("repeater", []), ("chat+repeater", ["meshcore-webui"])])
+@pytest.mark.parametrize("whose, runs", [("files/r3/", True), ("generated/r9/", False)])
+def test_a_start_leaves_the_file_of_a_repeater_that_runs(box, tmp_path, monkeypatch, mode, missing, whose, runs):
+    """openHop writes its file while the node runs: a start of that node launches only what is missing beside it. A node
+    that no instance claims may be this one, so the start is refused."""
+    calls = []
+    monkeypatch.setattr(ops, "_helper", _helper(calls))
+    node = ["python", "-m", "meshcore_host", f"{tmp_path}/config/{whose}meshcore.toml"]
+    run = box((R1, R2_868, R3), procs={4100: node}, ports=(5266, 8266, 9054))
+    _repeater(tmp_path, rid="r3", mode=mode)
+    rc, out, launches = run("start", "meshcore@r3")
+    assert (rc == 0, ops.RUNNING in out) == (runs, not runs), out
+    assert [c for c, _band, _rid in launches] == (missing if runs else []), (launches, out)
+    assert not {"set", "sync"} & {v for v, _p in calls}, calls

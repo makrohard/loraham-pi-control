@@ -102,6 +102,13 @@ def to_file(name: str, text: str):
     return round(float(text) * scale) if scale else text
 
 
+def _own_node_runs(svc, inst) -> bool:
+    """Whether the node of `inst` runs."""
+    from . import instances
+    return instances.instance_runs(svc, svc.stack(STACK_ID).component(NODE_ID), inst,
+                                   instances.resolve(svc, f"{STACK_ID}@{inst.rid}")[2])
+
+
 def blocked(svc, inst) -> str:
     """'' when LHPC may write the file (no node process, no unverified stop), else the reason. With a radio id the
     instance's own process and records count, and a running node no instance claims; without one, the stack's."""
@@ -112,9 +119,8 @@ def blocked(svc, inst) -> str:
         return RUNNING
     if rid is not None:
         from . import instances
-        node = svc.stack(STACK_ID).component(NODE_ID)
-        if instances.instance_runs(svc, node, inst, instances.resolve(svc, f"{STACK_ID}@{rid}")[2]) or (
-                svc.stack_running(STACK_ID) and instances.unclaimed(svc, node)):    # fail-safe: maybe this one
+        if _own_node_runs(svc, inst) or (svc.stack_running(STACK_ID) and instances.unclaimed(
+                svc, svc.stack(STACK_ID).component(NODE_ID))):                      # fail-safe: maybe this one
             return RUNNING
     # A record stamped with another boot is a reboot's leftover, not an unverified stop. An unstamped or same-boot
     # record counts, and each record when this boot's id cannot be read.
@@ -251,13 +257,15 @@ def for_start(svc, target: str, inst) -> bool:
 
 
 def start_ensure(svc, target: str, inst, nested: bool = False) -> None:
-    """For a repeater start, run `ensure` under its exclusive config lock. Refuse a nested repeater start because a
-    restart must run `restart_ensure` before its guard."""
+    """For a repeater start, run `ensure` under its exclusive config lock, not while the instance's node runs. Refuse a
+    nested repeater start because a restart must run `restart_ensure` before its guard."""
     if not for_start(svc, target, inst):
         return
     if nested:
         raise OneStoreError("the openHop-file step must run before the config-stability guard: "
                             "a nested repeater start needs the restart's step first")
+    if _own_node_runs(svc, _inst(svc, inst)):
+        return                                       # the file is openHop's now, and this start launches no second node
     _c, p, _e = svc._param_ref(STACK_ID, "file", f"{NODE_ID}.airtime")
     try:
         ensure(svc, None, p.default if p is not None else "10", inst)
