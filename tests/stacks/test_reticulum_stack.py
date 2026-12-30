@@ -1169,14 +1169,19 @@ def test_meshchat_state_survives_a_reinstall():
 
 class _Lxmf:
     """What scripts/meshchat.py touches of LXMF and RNS: the router with its own propagation node, off at first as with
-    LXMF 1.3.0 and newer or there at once as before (`node`), and the maker of stamps."""
-    def __init__(self, node=None):
+    LXMF 1.3.0 and newer or there at once as before (`node`), its messages that wait for a stamp, the maker of stamps,
+    and the last announces (`announced`: address -> what it says, unpacked)."""
+    def __init__(self, node=None, announced=None):
         made = self.made = []
         log = self.log = []
 
         class Router:
             def __init__(self, identity):
                 self.identity, self.propagation_destination = identity, node
+                self.pending_deferred_stamps = {}
+
+            def get_outbound_propagation_node(self):
+                return "a node"
 
             def enable_propagation(self):
                 if not self.propagation_destination:
@@ -1192,7 +1197,9 @@ class _Lxmf:
         self.modules = {
             "LXMF": SimpleNamespace(LXMRouter=Router, LXStamper=SimpleNamespace(generate_stamp=generate_stamp)),
             "RNS": SimpleNamespace(LOG_ERROR=1, prettyhexrep=bytes.hex, log=lambda text, level: log.append(text),
-                                   Destination=SimpleNamespace(hash=address))}
+                                   Destination=SimpleNamespace(hash=address),
+                                   Identity=SimpleNamespace(recall_app_data=(announced or {}).get)),
+            "RNS.vendor": SimpleNamespace(umsgpack=SimpleNamespace(unpackb=lambda data: data))}
 
 
 def _meshchat_start(monkeypatch, lxmf):
@@ -1227,12 +1234,42 @@ def test_meshchat_works_for_no_stamp_cost_above_its_limit(monkeypatch, cost, wor
     """Each step up in cost doubles the work for a stamp. LXMF gets a cost within the limit unchanged; any other gets
     "no stamp" at once, which LXMF turns into a failed message."""
     lxmf = _Lxmf()
-    answer = _meshchat_start(monkeypatch, lxmf).LXStamper.generate_stamp(b"\x01", cost, expand_rounds=7)
+    module = _meshchat_start(monkeypatch, lxmf)
+    module.LXMRouter("my identity")
+    answer = module.LXStamper.generate_stamp(b"\x01", cost, expand_rounds=7)
     if worked_for:
         assert answer == (b"stamp", 30) and lxmf.made == [(b"\x01", cost, 7)] and lxmf.log == []
     else:
         assert answer == (None, 0) and lxmf.made == []
         assert len(lxmf.log) == 1 and str(cost) in lxmf.log[0] and "01" in lxmf.log[0]
+
+
+def _node(*version):
+    """A propagation node's announce: LXMF 1.2.1 sends no version, 1.3.0 and newer also the costs with their decimals."""
+    return [False, 1, True, 256, 10240, [16, 3, 18], *([{0: version[0]}, [16.0, 3, 18.0]] if version else [{}])]
+
+
+@pytest.mark.parametrize("stamp_for, announced, rounds", [
+    ("a contact", [b"name", 16], 3000), ("a contact", [b"name", 16, [1]], 3000), ("a contact", None, 3000),
+    ("a contact", [b"name", 16, [1], 15.5], 0),
+    ("a node", _node(), 1000), ("a node", _node("1.3.0"), 1000), ("a node", _node("a build"), 1000), ("a node", None, 1000),
+    ("a node", _node("1.3.1"), 0), ("a node", _node("1.3.2"), 0), ("a node", _node("1.10.0"), 0),
+    ("a key to another node", None, 0)])
+def test_a_stamp_has_the_form_that_its_receiver_takes(monkeypatch, stamp_for, announced, rounds):
+    """A contact with LXMF before 1.3.0 takes only stamps of the older form, made with 3000 rounds, a node with LXMF
+    before 1.3.1 only those of 1000 rounds. The last announce decides, and the older form has the lower limit. A message
+    through a node needs both stamps, the contact's and the node's: each goes by its own receiver."""
+    lxmf = _Lxmf(announced={stamp_for: announced})
+    module = _meshchat_start(monkeypatch, lxmf)
+    router = module.LXMRouter("my identity")
+    for n, to in ((b"\x05", "another contact"), (b"\x01", "a contact")):         # another message waits, too
+        router.pending_deferred_stamps[n] = SimpleNamespace(destination_hash=to, transient_id=n + b" at the node")
+    what = {"a contact": b"\x01", "a node": b"\x01 at the node", "a key to another node": b"\x09"}[stamp_for]
+    limit = 23 if rounds else 26
+    assert module.LXStamper.generate_stamp(what, limit) == (b"stamp", 30)
+    assert lxmf.made == [(what, limit, rounds)]
+    assert module.LXStamper.generate_stamp(what, limit + 0.5) == (None, 0)
+    assert len(lxmf.made) == 1 and f"to {limit}" in lxmf.log[0]
 
 
 def test_the_start_file_runs_meshchats_own_file_with_its_options(tmp_path):
@@ -1245,7 +1282,8 @@ def test_the_start_file_runs_meshchats_own_file_with_its_options(tmp_path):
     libs = tmp_path / "libs"                               # as in MeshChat's venv; its own modules are in its folder only
     libs.mkdir()
     (libs / "LXMF.py").write_text("class LXMRouter: pass\nclass LXStamper: generate_stamp = 'as it was'\n")
-    (libs / "RNS.py").write_text("")
+    (libs / "RNS" / "vendor").mkdir(parents=True)
+    (libs / "RNS" / "vendor" / "umsgpack.py").write_text("")
     (tmp_path / "own.py").write_text("")
     (tmp_path / "meshchat.py").write_text(
         "import json, os, sys, LXMF, own\n"

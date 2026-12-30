@@ -158,15 +158,16 @@ new `public/`. The backend is installed from `meshchat-constraints.txt`, an exac
 each bump. Its `rns` is the node's wheel (below); its `lxmf` is MeshChat's own pin in its own venv,
 re-checked against the node's shared instance at each bump.
 
-MeshChat starts through LHPC's `lhpc/data/scripts/meshchat.py`, which changes two things in LXMF and then runs MeshChat's
+MeshChat starts through LHPC's `lhpc/data/scripts/meshchat.py`, which changes three things in LXMF and then runs MeshChat's
 own `meshchat.py`; the source stays unchanged. MeshChat's settings load with LXMF 1.3.0 and newer. And a message to a
 contact, or through a propagation node, that asks for a stamp cost above 26 fails at once: each step up doubles the work.
-For the same reason MeshChat's own propagation node, if on, does not sync with a node that asks for more. That node asks
-its senders for 22.5, LXMF's default, which is much work for a sender with LXMF 1.2.1.
+For the same reason MeshChat's own propagation node, if on, passes no messages on to a node that asks for more. MeshChat's
+node asks its senders for 22.5, LXMF's default, which is much work for a sender with LXMF 1.2.1.
 
-LXMF before 1.3.1 does not take the stamps that LXMF 1.3.2 makes. A contact with such a version that insists on stamps
-drops the message, though MeshChat shows it as delivered; a propagation node with one refuses it, and MeshChat shows it as
-rejected.
+A contact with LXMF before 1.3.0 and a propagation node with LXMF before 1.3.1 take only stamps of an older form, which is
+slow to make. MeshChat makes that form when the last announce shows such a version, up to a cost of 23; a message to one
+that asks for more fails at once. A contact with LXMF 1.3.0 and a Reticulum before 1.6.2 takes only the older form too, but
+its announce does not show it: if it insists on stamps, it drops the message, though MeshChat shows it as delivered.
 
 **Versions.** lxmd, nomadnet, Sideband and MeshChat install RNS from the `src/reticulum` checkout, so they run
 the node's Reticulum; a moved pin marks them for a rebuild. They install the wheel the node

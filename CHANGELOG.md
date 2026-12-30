@@ -7,7 +7,7 @@ Breaking release!
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes again after a change of them;
   before, *Save Reticulum* kept the old one
 - MeshChat works out stamps much faster, now that it has LXMF 1.3.2; a message to somebody who asks for a stamp cost above
-  26 fails at once
+  26, or 23 with an older LXMF, fails at once
 - Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
   point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
@@ -114,8 +114,8 @@ Breaking release!
 What breaks
 
 - Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it.
-- MeshChat: LXMF before 1.3.1 does not take its stamps; its propagation node asks for 22.5 instead of 16; it needs
-  Reticulum 1.6.2 or newer. Back on an older LHPC, it has a contact's stamp cost only after the next announce
+- MeshChat needs Reticulum 1.6.2 or newer; a contact with LXMF 1.3.0 and an older one may drop its messages. Its own
+  propagation node asks for 22.5, not 16. Back on an older LHPC, it has a contact's stamp cost only after an announce
 
 How to fix
 
@@ -131,6 +131,13 @@ joined radios connect again by themselves. Until then it keeps the old `PREAMBLE
 
 ```bash
 lhpc stack restart reticulum@<radio> --yes
+```
+
+If you use MeshChat: once LHPC itself is updated, run this once, then stop and start MeshChat. Until then it keeps the LXMF
+it has:
+
+```bash
+lhpc build meshchat --yes
 ```
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
