@@ -325,13 +325,16 @@ def test_needs_attention_names_a_down_daemon_only_for_a_stack_that_needs_it(tmp_
 def test_the_apps_row_of_a_stack_names_its_offline_daemon_as_home_does(tmp_path, web, sid, cid, ready, enabled, shown):
     rows = tuple(r if r.id != "r2" else dataclasses.replace(r, enabled=enabled) for r in BOX_H)
     svc = _svc(tmp_path, rows, installed=("kiss", "meshtastic"), ready=ready)
-    line = f"daemon offline while {sid}@r2 needs it"
+    line, other_sid = f"daemon offline while {sid}@r2 needs it", "kiss" if sid != "kiss" else "meshtastic"
     with _running(svc, "r2", "868", sid=sid, cid=cid):
         client = web(service_factory=lambda: svc)
         got = [client.get(url, headers={"Host": "localhost:8443"}) for url in
-               ("/", f"/stacks?open={sid}", f"/stacks/{sid}/body", f"/stacks/{'kiss' if sid != 'kiss' else 'meshtastic'}/body")]
+               ("/", f"/stacks?open={sid}", f"/stacks/{sid}/body", f"/stacks/{other_sid}/body")]
     home, apps, body, other = (parse(r.get_data(as_text=True)) for r in got)
-    assert [r.status_code for r in got] == [200] * 4 and all(p.find("form") for p in (home, apps, body, other))
+    assert [r.status_code for r in got] == [200] * 4
+    # Each page shows the stack in question, so a line that is not there was not shown for it.
+    assert home.find("li", **{"data-attention": f"stack:{sid}:degraded"})
+    assert all(p.find("form", action=f"/stacks/{k}/config") for p, k in ((apps, sid), (body, sid), (other, other_sid)))
     assert [li.text for li in home.find("li") if line in li.text] == [f"r2: {line}"] * shown
     for page in (apps, body):
         assert [p.text for p in page.find("p", **{"data-note": "r2"})] == [f"⚠ r2: {line}"] * shown
