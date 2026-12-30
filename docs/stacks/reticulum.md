@@ -244,7 +244,7 @@ Reticulum does not know and nobody here asked for, so MeshChat does not write th
 - With transport on, the devices behind this box do not hear of the held-back stations either, also with
   `lora_announce_relay = gateway`.
 - The first start with `contacted` deletes Reticulum's saved path list once, as every station in it counts as
-  known. With transport on, the box then asks for all its paths again, the radio ones too, also while the
+  known. With transport on, all paths then have to be learned again, the radio ones too, also while the
   Internet interface is off.
 
 **IFAC on that interface is its own**, never the radio's:

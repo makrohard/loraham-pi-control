@@ -148,7 +148,7 @@ def _node_file(svc):
 def forget_paths(svc, text: str) -> None:
     """Before `text` is written as the node's config, at a start: when it limits the internet's announces and the last
     start's config did not, Reticulum's saved path list goes, as every station in it counts as known. A last config that
-    is missing or cannot be read counts as one without the limit: the list then goes once more, and the node asks for
+    is missing or cannot be read counts as one without the limit: the list then goes once more, and the node learns
     its paths again. The delete is on disk before the config is, so a break between the two repeats it."""
     if not reticulum_interfaces.limits_announces(text):
         return
