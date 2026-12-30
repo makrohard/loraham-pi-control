@@ -147,6 +147,7 @@ lhpc build meshchat --yes
 
 If it breaks off and there is no `~/meshchat-before/meshchat`, the copy is not complete: remove `~/meshchat-before` and
 run all of it again (on a full disk, make room first). If it is there, the copy is good: run only the last line again.
+After a power cut or restart of the box, stop MeshChat again first, here and below: the box can start it by itself.
 
 Back on an older LHPC, stop MeshChat, run this there, then start it; without it, its settings do not load:
 
