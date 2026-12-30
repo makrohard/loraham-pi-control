@@ -84,6 +84,9 @@ Breaking release!
   back when it connects to the radio again (the last two after a USB replug), and how to keep yours
 - MeshCore no longer puts the radio values of its start back when it connects to the radio again: those set live, `POWER`
   too, stay. A daemon started anew gets the last ones it read while the radio was READY
+- MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the default.
+  It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
+- MeshCore apps show the radio's noise floor; before, they read 0
 - openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
   separate password file); a start in mode `repeater` drops the chat node's own
 - "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
@@ -179,9 +182,11 @@ mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
 If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. Else, if `~/meshchat-after` is there
 already, rename it and run this again.
 
-For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
+For radio values set live to stay with MeshCore, and for its newer openHop, backend `spi`, noise floor, kept openHop
+settings and login link, run this once, then restart MeshCore if it runs:
 
 ```bash
+lhpc update meshcore --yes
 lhpc build meshcore --yes
 ```
 
