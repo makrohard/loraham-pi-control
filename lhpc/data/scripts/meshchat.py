@@ -74,7 +74,7 @@ def generate_stamp(message_id, stamp_cost, **kwargs):
     limit = MAX_OLD_STAMP_COST if older else MAX_STAMP_COST
     if type(stamp_cost) in (int, float) and 0 <= stamp_cost <= limit:
         kwargs["expand_rounds"] = rounds
-        return lxmf_generate_stamp(message_id, math.ceil(stamp_cost) if older else stamp_cost, **kwargs)
+        return lxmf_generate_stamp(message_id, math.ceil(stamp_cost) if rounds else stamp_cost, **kwargs)
     RNS.log(f"No stamp for {RNS.prettyhexrep(message_id)}: its cost {stamp_cost} is no number from 0 to {limit}",
             RNS.LOG_ERROR)
     return None, 0

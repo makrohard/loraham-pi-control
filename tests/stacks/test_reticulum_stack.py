@@ -1238,9 +1238,9 @@ def test_meshchat_works_for_no_stamp_cost_above_its_limit(monkeypatch, cost, wor
     lxmf = _Lxmf()
     module = _meshchat_start(monkeypatch, lxmf)
     module.LXMRouter("my identity")
-    answer = module.LXStamper.generate_stamp(b"\x01", cost, expand_rounds=7)
+    answer = module.LXStamper.generate_stamp(b"\x01", cost, expand_rounds=0)
     if worked_for:
-        assert answer == (b"stamp", 30) and lxmf.made == [(b"\x01", cost, 7)] and lxmf.log == []
+        assert answer == (b"stamp", 30) and lxmf.made == [(b"\x01", cost, 0)] and lxmf.log == []
     else:
         assert answer == (None, 0) and lxmf.made == []
         assert len(lxmf.log) == 1 and str(cost) in lxmf.log[0] and "01" in lxmf.log[0]
@@ -1282,7 +1282,7 @@ def test_a_stamp_has_the_form_that_its_receiver_takes(monkeypatch, stamp_for, an
     ("a contact", None, 8, 8), ("a contact", None, 8.0, 8), ("a contact", None, 19.5, 20),
     ("a contact", None, 20.5, None),
     ("a node", 1000, 19.5, 20), ("a node", 1000, 22.5, None),
-    ("a key to another node", 25, 24, 24), ("a key to another node", 25, 27, None)])
+    ("a key to another node", 25, 23.2, 24), ("a key to another node", 25, 27, None)])
 def test_the_lxmf_of_an_earlier_build_gets_whole_costs_up_to_the_older_limit(
         monkeypatch, stamp_for, rounds, cost, made_for):
     """LHPC is updated, MeshChat not built again: its LXMF 1.2.1 makes only the older form, also for a receiver that
