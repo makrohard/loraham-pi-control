@@ -58,7 +58,8 @@ no radio (`lhpc status`: "NO RADIO: power above panel") until its power is set. 
 the next start (the stack is marked restart-required); a lower one is refused while MeshCom runs: stop it,
 save, start it. A fresh node starts at 14 dBm. Set the power in LHPC, not on the node: a value outside the
 radio's range (SX127x 2..17, 20 with the high-power grant), or above the panel's, leaves the node without a
-radio. A console that never answers lets a start wait up to ~54 min (both windows).
+radio. With emulator files older than LHPC's pin the node may refuse 18 and 19 dBm; the start then reports the
+power as unverified. A console that never answers lets a start wait up to ~54 min (both windows).
 
 ## Build tooling
 

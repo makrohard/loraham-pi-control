@@ -231,9 +231,8 @@ def test_the_power_is_the_one_the_instance_applies_to_its_daemon(tmp_path, row_d
 
 @pytest.mark.needs_session
 def test_a_refused_power_is_unverified_and_the_node_keeps_running(tmp_path):
-    # a firmware whose range ends below the instance's POWER (a node built 0..8 here; the Meshstick's 21/22 against
-    # 0..20 in the field) refuses every send: the step ends `unverified`, the run passes (warn), the node keeps its
-    # 7. red on 17fd52e8: nothing sent
+    # a firmware whose range ends below the instance's POWER (a node built 0..8 here) refuses every send: the step
+    # ends `unverified`, the run passes (warn), the node keeps its 7. red on 17fd52e8: nothing sent
     res, node, svc = _poststart(tmp_path, 7, schedule=[[2, 0.1]], top=8)
     n = _default_power(svc)
     assert int(n) > 8 and node.sent("--txpower") and set(node.sent("--txpower")) == {f"--txpower {n}"}, node.got
