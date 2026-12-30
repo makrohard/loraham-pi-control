@@ -125,6 +125,8 @@ Breaking release!
 - Every field for a password has an eye that shows what you typed; a new access point's password is hidden until then. The
   stored stack passwords have the same eye, and their copy button is always called "copy"
 - The hint in the password field before joining a Wi-Fi is no longer cut off
+- meshcore-cli 1.6.19, which ends with an exit code other than 0 when it reaches no node, and newer Python libraries for
+  MeshCore's web page
 
 What breaks
 
@@ -190,12 +192,12 @@ mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
 If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. Else, if `~/meshchat-after` is there
 already, rename it and run this again.
 
-For radio values set live to stay with MeshCore, and for its newer openHop, backend `spi`, noise floor, kept openHop
+For radio values set live to stay with MeshCore, and for its newer parts, backend `spi`, noise floor, kept openHop
 settings, login link and repaired first advert: once LHPC itself is updated, stop any running MeshCore, run this once,
 then start those again:
 
 ```bash
-lhpc update meshcore --yes
+lhpc update meshcore --yes &&
 lhpc build meshcore --yes
 ```
 
