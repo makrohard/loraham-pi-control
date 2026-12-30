@@ -1598,7 +1598,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                   if isinstance(when, (int, float)) else "")
             c = st.get("counts", {})
             out["last"] = (f"last run: {st['state']}{ts} — {c.get('succeeded', 0)} restored, "
-                           f"{c.get('failed', 0)} failed, {st.get('skipped', 0)} skipped")
+                           f"{c.get('failed', 0)} failed, {len(st.get('skipped', ()))} skipped")
         return out
 
     def _new_networks_safe(svc):

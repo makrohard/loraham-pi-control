@@ -310,7 +310,7 @@ lhpc gps --monitor --sats                       # ... plus the satellite table
 refuses: [operations](operations.md#not-a-supervisor).
 
 ```
-lhpc autostart               # show the switch + the last boot-restore result
+lhpc autostart               # show the switch + the last boot-restore result, and what it skipped and why
 lhpc autostart off           # disable (applies at the NEXT boot)
 lhpc autostart on            # re-enable (the default)
 ```

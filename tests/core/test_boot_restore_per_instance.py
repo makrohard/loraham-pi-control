@@ -9,7 +9,7 @@ import json
 import pytest
 import radios_fixture
 
-from lhpc.core import radios
+from lhpc.core import boot_restore, radios
 from lhpc.core import service_boot_restore as sbr
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -28,12 +28,12 @@ TNC = "loraham-kiss-tnc"
 _NO_SLOT = object()
 
 
-def _record(tmp_path, *, rid, band, pid, at=1000, stack="kiss", comp=TNC, slot=_NO_SLOT):
+def _record(tmp_path, *, rid, band, pid, at=1000, stack="kiss", comp=TNC, slot=_NO_SLOT, by=""):
     """A previous boot's ownership record of a full-stack start, where the restore reads it; with `slot` it is a
-    record from the slot builds."""
+    record from the slot builds, with `by` one of a start of that stack."""
     nonce = f"{pid:032x}"
     rec = {"launch_id": f"{comp}__{band}__{pid}__{nonce}", "stack": stack, "component": comp, "band": band,
-           "pid": pid, "role": "", "launched_at": at, "version": 1, "requested_target": stack,
+           "pid": pid, "role": "", "launched_at": at, "version": 1, "requested_target": by or stack,
            "start_scope": "stack", "boot_id": "OLDBOOT", "starttime": "123", "pgid": pid, "sid": pid, "rid": rid,
            **({} if slot is _NO_SLOT else {"slot": slot})}
     d = tmp_path / "state" / "owned"
@@ -323,6 +323,51 @@ def test_a_boot_with_only_a_skipped_item_retires_its_record(tmp_path, monkeypatc
     assert svc.boot_restore_run().ok
     assert _journal(tmp_path)["state"] == "no-plan" and _skips(tmp_path) == [("kiss@r3", "radio r3 is disabled")]
     assert starts == [] and f"{rec['launch_id']}.json" not in _owned(tmp_path)
+
+
+@pytest.mark.parametrize("restored", [True, False])
+def test_what_was_skipped_is_named_with_its_reason_in_the_log_and_by_autostart(tmp_path, monkeypatch, capsys, restored):
+    """Two launch records of one stack are one skipped stack: one line, counted once."""
+    from lhpc.adapters.cli.main import main
+    svc = _service(tmp_path, monkeypatch, [HAT433, HAT868], [])
+    for n, comp in enumerate((TNC, "loraham-kiss-serial")):
+        _record(tmp_path, rid="r1", band="433", pid=999993 + n, comp=comp)
+    svc._write_stop_intent(["kiss@r1"])
+    if restored:
+        _record(tmp_path, rid="r2", band="868", pid=999991)
+    line = "kiss@r1: skipped — " + svc.INTENT_SKIP_REASON
+    res = svc.boot_restore_run()
+    assert res.ok and res.details == [line] and "1 skipped" in res.summary
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["autostart"]) == 0
+    out = capsys.readouterr().out
+    assert f"{int(restored)} restored" in out and "1 skipped" in out and out.count(line) == 1
+
+
+def test_a_skipped_radio_daemon_is_named_with_its_radio(tmp_path, monkeypatch):
+    """Two daemons whose radios are gone: two lines, two skipped. Both lines began with ": skipped"."""
+    svc = _service(tmp_path, monkeypatch, [HAT433], [])
+    for n, rid in enumerate(("r5", "r6")):
+        _record(tmp_path, rid=rid, band="868", pid=999991 + n, stack="daemon", comp="loraham-daemon")
+    res = svc.boot_restore_run()
+    assert res.ok and res.details == [f"daemon@{rid}: skipped — radio {rid} no longer exists" for rid in ("r5", "r6")]
+    assert "2 skipped" in res.summary
+
+
+def test_a_stack_with_two_reasons_is_one_line_and_counted_once():
+    skipped = [{"stack": "kiss@r1", "reason": "a"}, {"stack": "chat@r1", "reason": "a"}, {"stack": "kiss@r1", "reason": "b"},
+               {"stack": "kiss@r1", "reason": "a"}]
+    assert boot_restore.skip_lines(skipped) == ["kiss@r1: skipped — a; b", "chat@r1: skipped — a"]
+
+
+def test_the_tnc_that_graywolf_started_comes_back_with_graywolf_and_its_skip_line_says_so(tmp_path, monkeypatch):
+    starts = []
+    svc = _service(tmp_path, monkeypatch, [HAT433], starts)
+    _record(tmp_path, rid="r1", band="433", pid=999991, by="graywolf")
+    _record(tmp_path, rid="r1", band="433", pid=999992, stack="graywolf", comp="graywolf")
+    res = svc.boot_restore_run()
+    assert res.ok and starts == [("graywolf", "433", "r1")]
+    assert res.details == ["kiss@r1: skipped — its record names a start of graywolf, not of kiss"]
 
 
 def test_spi_refusal_a_direct_spi_instance_on_a_usb_radio_is_not_restored_and_says_why(tmp_path, monkeypatch):

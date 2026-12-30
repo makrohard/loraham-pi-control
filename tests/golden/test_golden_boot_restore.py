@@ -123,7 +123,7 @@ def test_operator_stop_intent_is_honoured(kiss_box, prior_boot, run_op):
     box.svc._write_stop_intent(["kiss@r1"])               # best-effort: it never raises; K5: the instance's, as a stop writes
     assert (box.root / "state" / "stop-intent" / "kiss@r1.json").is_file(), "seeding: no stop intent"
     run = run_op(box.root, box.svc.boot_restore_run)
-    assert run.fields == _fields("Boot restore: nothing to restore (1 skipped — see the log).")
+    assert run.fields == _fields("Boot restore: nothing to restore (1 skipped).")
     assert run.phases == DRIVER + ["journal:no-plan[]"] * 2
     state, items, j = _journal(box.root)
     assert (state, items) == ("no-plan", [])

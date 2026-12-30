@@ -44,6 +44,8 @@ OK    Boot restore: nothing to restore.
 OK    Boot restore: nothing to restore.
   units-compatible: the managed units are another release's — boot restore runs on them; `lhpc self-update --repair-integration` rewrites this version's
 OK    Boot restore: 2 restored, 2 skipped.
+kiss@r1: skipped — its record names a start of graywolf, not of kiss
+meshcore@r4: skipped — stop requested after its last start — not restored
 [log] meshcom-bridge -> tail -f /home/user/loraham-pi-control/logs/start-meshcom-bridge-r3.log
 [log] meshcom-gps -> tail -f /home/user/loraham-pi-control/logs/start-meshcom-gps-r3.log
 [log] meshcom-qemu -> tail -f /home/user/loraham-pi-control/logs/start-meshcom-qemu-r3.log

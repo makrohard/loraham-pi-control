@@ -105,6 +105,14 @@ def radio_filter(plan, hw) -> None:
     plan.items = kept
 
 
+def skip_lines(skipped) -> list:
+    """What was skipped and why, one line for each stack: "kiss@r3: skipped — <reason>"."""
+    why: dict = {}
+    for s in skipped:
+        why.setdefault(s.get("stack"), {})[str(s.get("reason"))] = None       # its records with one reason name it once
+    return [f"{stack}: skipped — {'; '.join(reasons)}" for stack, reasons in why.items()]
+
+
 def new_journal(*, boot_id: str, pid: int, process_start_time, items: list[dict]) -> dict:
     return {"version": JOURNAL_VERSION, "run_id": secrets.token_hex(8), "boot_id": boot_id,
             "pid": pid, "process_start_time": process_start_time, "state": "running",
@@ -328,7 +336,7 @@ def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_st
         if stack_id == daemon_stack_id:
             ok_bands = {e.band for e in evs if e.band in known_bands.ALL}
             if rid_of(evs[0].rid):            # a radio's daemon (daemon@rN) is its own item, by its radio
-                daemon_items.append(new_item(secrets.token_hex(6), "daemon-reconcile", bands=tuple(sorted(ok_bands)),
+                daemon_items.append(new_item(secrets.token_hex(6), "daemon-reconcile", target=key, bands=tuple(sorted(ok_bands)),
                                              evidence_ids=tuple(ev_ids), rid=evs[0].rid))
                 continue
             daemon_bands |= ok_bands
@@ -342,16 +350,19 @@ def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_st
                  or (meta.interactive_main and e.component == daemon_main)]
         if not mains:
             plan.skipped.append({"stack": key,
-                                 "reason": "no main-component evidence",
+                                 "reason": "the records from before the restart name only other parts of it, "
+                                           "not its main program",
                                  "evidence_ids": ev_ids})
             continue
         # scope rule: only an explicit full-stack scope restores the stack.
         scoped = [e for e in mains if e.start_scope == "stack"
                   and e.requested_target == stack_id]
         if not scoped:
+            by = mains[0].requested_target             # another stack (Graywolf starts the KISS TNC) or the program itself
             plan.skipped.append({"stack": key,
-                                 "reason": "no full-stack-scoped evidence "
-                                           "(component-scoped starts are never widened)",
+                                 "reason": f"its record names a start of {by}, not of {stack_id}"
+                                           if by not in ("", stack_id) else
+                                           "its record names no start of the whole stack",
                                  "evidence_ids": ev_ids})
             continue
         bands = {e.band for e in scoped}
@@ -379,7 +390,7 @@ def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_st
     for _key, _sid, item in sorted(orderable, key=lambda t: (t[0], t[1])):
         plan.items.append(item)
     if daemon_evidence:                       # daemon records without a radio: one item over their bands
-        plan.items.append(new_item(secrets.token_hex(6), "daemon-reconcile",
+        plan.items.append(new_item(secrets.token_hex(6), "daemon-reconcile", target=daemon_stack_id,
                                    bands=tuple(sorted(daemon_bands)),
                                    evidence_ids=tuple(daemon_evidence)))
     plan.items.extend(daemon_items)

@@ -45,6 +45,7 @@ a `kill` hint instead ([safety model](architecture.md#safety-model)).
   stopped.
 - A failed restore is not retried: the banner on Home and `lhpc autostart` give the number of
   failed stacks and the command `lhpc stack start <stack>@<rid>`. Log: `logs/lhpc-boot-restore.log` (web: **Apps → LoRaHAM Pi Control → Logs**, boot-restore).
+- Each stack that it skipped is named with the reason, in that log and by `lhpc autostart`.
 
 ## Install channels
 

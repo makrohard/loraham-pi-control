@@ -412,11 +412,14 @@ def test_planner_one_item_and_daemon_last():
     assert sorted(plan.items[1]["evidence_ids"]) == ["D1", "D2"]
 
 
-def test_planner_component_scope_never_widens():
-    plan = br.derive_plan([_ev(start_scope="component", requested_target="loraham-kiss-tnc")],
+@pytest.mark.parametrize("scope,target,reason", [
+    ("component", "loraham-kiss-tnc", "its record names a start of loraham-kiss-tnc, not of kiss"),
+    ("stack", "graywolf", "its record names a start of graywolf, not of kiss"),
+    ("", "", "its record names no start of the whole stack")], ids=["alone", "by another stack", "old record"])
+def test_planner_restores_no_stack_from_another_start_of_its_main_and_names_that_start(scope, target, reason):
+    plan = br.derive_plan([_ev(start_scope=scope, requested_target=target)],
                           {"kiss": _KISS}, "daemon")
-    assert not plan.items
-    assert "never widened" in plan.skipped[0]["reason"]
+    assert not plan.items and [s["reason"] for s in plan.skipped] == [reason]
 
 
 def test_planner_unknown_and_missing_main_skip():
@@ -427,7 +430,7 @@ def test_planner_unknown_and_missing_main_skip():
     assert not plan.items
     reasons = {s["stack"]: s["reason"] for s in plan.skipped}
     assert "unknown stack" in reasons["removed-stack"]     # e.g. a stack the manifest dropped
-    assert "no main-component evidence" in reasons["kiss"]
+    assert "not its main program" in reasons["kiss"]
 
 
 _CHAT_METAS = {
@@ -452,7 +455,7 @@ def test_planner_restores_an_interactive_main_from_no_other_record():
         [_ev(launch_id="L2", stack="chat", component="not-the-main", requested_target="chat")],
         _CHAT_METAS, "daemon")
     assert plan.items == []
-    assert "no main-component evidence" in plan.skipped[0]["reason"]
+    assert "not its main program" in plan.skipped[0]["reason"]
 
 
 def test_planner_conflicting_bands_on_two_records_skip():
@@ -1711,10 +1714,11 @@ def test_parts_a_stopped_part_left_no_record_and_is_not_named():
 
 def test_parts_a_part_alone_never_widens_to_its_stack():
     plan = br.derive_plan([_webui_ev()], {"meshcore": _MESHCORE}, "daemon")
-    assert not plan.items and plan.skipped[0]["reason"] == "no main-component evidence"
+    assert not plan.items and plan.skipped[0]["reason"] == ("the records from before the restart name only other parts "
+                                                            "of it, not its main program")
     node_alone = _mc_ev(start_scope="component", requested_target="meshcore-node")
     plan = br.derive_plan([node_alone, _webui_ev()], {"meshcore": _MESHCORE}, "daemon")
-    assert not plan.items and "never widened" in plan.skipped[0]["reason"]
+    assert not plan.items and "its record names a start of meshcore-node, not of meshcore" in plan.skipped[0]["reason"]
 
 
 def test_parts_only_eligible_parts_and_each_once(tmp_path):

@@ -2031,7 +2031,9 @@ def _run(argv: list[str] | None = None) -> int:
             print(f"  last result: {st['state']}{ts} — "
                   f"{c.get('succeeded', 0)} restored, {c.get('failed', 0)} failed, "
                   f"{c.get('cancelled', 0)} cancelled, {c.get('pending', 0)} pending, "
-                  f"{st.get('skipped', 0)} skipped")
+                  f"{len(st.get('skipped', ()))} skipped")
+            for line in st.get("skipped", ()):
+                print(f"  {line}")
             if st.get("reason"):
                 print(f"  reason: {st['reason']}")
             if st["state"] == "truncated":

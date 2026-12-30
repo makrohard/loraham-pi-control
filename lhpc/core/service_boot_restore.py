@@ -321,7 +321,7 @@ class BootRestoreOpsMixin:
         journal = boot_restore.new_journal(boot_id=cur_boot, pid=os.getpid(),
                                            process_start_time=self._own_start_time(),
                                            items=plan.items)
-        journal["skipped"] = plan.skipped
+        journal["skipped"], skips = plan.skipped, boot_restore.skip_lines(plan.skipped)
         journal["issues"] = issues
         if not plan.items:
             journal["state"] = "no-plan"
@@ -329,10 +329,8 @@ class BootRestoreOpsMixin:
             if not boot_restore.write_journal(self._paths, journal):
                 return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.", details=note)
             self._prune_skips(journal)
-            n = len(plan.skipped)
-            return ActionResult(True, "Boot restore: nothing to restore"
-                                      + (f" ({n} skipped — see the log)." if n else "."),
-                                details=note, data={"driver_completed": True})
+            return ActionResult(True, "Boot restore: nothing to restore" + (f" ({len(skips)} skipped)." if skips else "."),
+                                details=note + skips, data={"driver_completed": True})
         if not boot_restore.write_journal(self._paths, journal):
             return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.", details=note)
         self._prune_skips(journal)
@@ -374,8 +372,8 @@ class BootRestoreOpsMixin:
                        for i in pending if (i.get("result") or {}).get("summary")]
             bits.append(f"{len(pending)} pending (stopped early — systemctl --user restart lhpc-boot-restore to continue"
                         + (f"; {'; '.join(refused)}" if refused else "") + ")")
-        if plan.skipped:
-            bits.append(f"{len(plan.skipped)} skipped")
+        if skips:
+            bits.append(f"{len(skips)} skipped")
         parts_left = [(i, p) for i in journal["items"]
                       for p in (i.get("result") or {}).get("parts", []) if p["outcome"] != "started"]
         if parts_left:
@@ -385,7 +383,7 @@ class BootRestoreOpsMixin:
         why += [f"{i['target']}: part {p['component']} {p['outcome']} — {p['reason']}"
                 for i, p in parts_left]
         return ActionResult(not (failed or pending),
-                            "Boot restore: " + ", ".join(bits) + ".", details=note + why,
+                            "Boot restore: " + ", ".join(bits) + ".", details=note + why + skips,
                             data={"driver_completed": True})
 
     def _own_start_time(self):
@@ -601,7 +599,7 @@ class BootRestoreOpsMixin:
                               "(/proc/sys/kernel/random/boot_id unreadable) — automatic "
                               "restore is blocked until it can be read",
                     "run_id": "", "finished_at": None,
-                    "counts": dict.fromkeys(boot_restore.ITEM_STATES, 0), "skipped": 0}
+                    "counts": dict.fromkeys(boot_restore.ITEM_STATES, 0), "skipped": []}
         journal, jstate = boot_restore.load_journal(self._paths)
         if jstate == "absent":
             return None
@@ -612,7 +610,7 @@ class BootRestoreOpsMixin:
                "reason": journal.get("reason", ""),
                "counts": {s: sum(1 for i in journal["items"] if i["state"] == s)
                           for s in boot_restore.ITEM_STATES},
-               "skipped": len(journal.get("skipped", []))}
+               "skipped": boot_restore.skip_lines(journal.get("skipped", []))}
         if journal["state"] == "running":
             ident = procident.proc_identity(journal["pid"])
             foreign = journal.get("boot_id") != cur_boot   # cur_boot proven non-empty above

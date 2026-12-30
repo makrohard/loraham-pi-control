@@ -110,6 +110,7 @@ Breaking release!
   also a build, which LHPC refuses for a prebuilt stack
 - A full or read-only disk: the forms of the web server, its certificates, the web proxies, the firewall, the hardware
   list and the daemon's values say so, and a backup's download too, instead of an internal error on the page
+- Boot restore names each stack it skipped, with the reason, in its log and in `lhpc autostart`; before, only how many
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it; before, as soon as
   it was built
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console, where every one
