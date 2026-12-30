@@ -52,6 +52,15 @@ it without `--yes` first: if it does not say "nothing is fetched" for `meshtasti
 lhpc update meshtastic --yes
 ```
 
+If you use MeshCom: once LHPC itself is updated, stop MeshCom, run this once, then start it. Do it before you change
+its HMAC password or build it in another way; otherwise a new node's first start can fail after 20 minutes. Do not
+update MeshCom alone on an LHPC before this release: it waits at each start for a line the new firmware no longer
+prints:
+
+```bash
+lhpc update meshcom --yes
+```
+
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
 data to `~/meshchat-before`, then builds MeshChat. If `~/meshchat-before` is there from an earlier upgrade, rename it
 first. With LHPC in another folder than `~/loraham-pi-control`, change that path here and below. Until the build,
@@ -212,7 +221,7 @@ Main features
 - An update on Known working or Latest stable leaves a Meshtastic from source that is at that version where it is;
   before, it fetched and built it again each time
 - MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
-- MeshCom's firmware is at v4.41a.12.24, its emulator files at their newest
+- MeshCom firmware updated to v4.41a.12.24, with compatible emulator files
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
 - Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,

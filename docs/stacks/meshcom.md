@@ -109,6 +109,10 @@ test facility, never started by a normal start (`lhpc stack start meshcom-gps-re
   lhpc stack start meshcom@<rid> --yes
   ```
 
+  Do it before a build of MeshCom, a change of its HMAC password included: the build takes the new firmware,
+  but only the update brings the emulator files that fit it; without them a new node's first start can fail
+  after 20 minutes.
+
 ## Conflicts
 
 - One app stack per radio ([kiss](kiss.md#notes)): not with kiss/graywolf, chat or voice on its radio,
