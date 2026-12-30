@@ -2913,6 +2913,18 @@ def test_meshcore_allow_everyone_is_one_unrestricted_row(tmp_path, allow, row):
     assert all((e["family"], e["addr"]) == ("ipv4", "*") for e in mc)
 
 
+def test_a_list_of_two_networks_lets_both_in(tmp_path):
+    # the console's list and a page's
+    from lhpc.core import config as cfgmod
+    svc = _svc(tmp_path)
+    cidrs = ["192.168.5.0/24", "10.0.0.0/8"]
+    cfgmod.save_webserver_config(svc._paths, bind="0.0.0.0", port=8443, remote_exposed=True, allowed_cidrs=cidrs)
+    cfgmod.save_stackweb_config(svc._paths, "meshtastic", mode="lan", port=8445, allowed_cidrs=cidrs)
+    svc._invalidate_config()
+    rows = {e["port"]: e["allow_cidrs"] for e in svc.firewall_candidate()["proxy_ingress"]}
+    assert (rows[8443], rows[8445]) == (sorted(cidrs), sorted(cidrs))
+
+
 def test_endpoints_carry_auth_metadata(tmp_path):
     svc = _svc(tmp_path)
     auths = {e["id"]: e["auth"] for e in svc.firewall_candidate()["endpoints"]}
