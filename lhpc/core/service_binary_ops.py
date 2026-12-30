@@ -175,33 +175,29 @@ class BinaryOpsMixin:
                                 next_commands=[f"lhpc install {stack_id} --yes"],
                                 data={"changes": 1, "channel": "binary"})
 
-        # Lock order: admission, the config, then the covered source paths.
+        # Lock order: admission, the config, then the covered source paths. A failure on the way gives back what was taken.
         import contextlib as _ctx
-        _stack = _ctx.ExitStack()
-        try:
-            if not locked:
-                self._admit(_stack, "install", stack_id)
-                # config held for the whole run: no save lands between the password snapshot, its clear, the commit
-                # and a rollback
-                _stack.enter_context(self._config_stable(exclusive=True))
-                _srcs = self._binary_source_paths(stack_id)
-                if _srcs:
-                    _stack.enter_context(
-                        self._source_operation_guard(_srcs, op="binary-install"))
-        except AdmissionRefused as _adm:
-            _stack.close()
-            return admission_refusal(_adm)
-        except reslock.ResourceBusy as _busy:
-            _stack.close()
-            return ActionResult(False, f"Binary install of '{stack_id}' blocked: {_busy}",
-                                details=[busy_remedy(_busy)],
-                                next_commands=[f"lhpc install {stack_id} --source binary --yes"])
-        except SourceTxnBlocked as _blocked:
-            _stack.close()
-            return ActionResult(False, f"Binary install of '{stack_id}' blocked: {_blocked}",
-                                details=[TXN_BLOCKED_REMEDY],
-                                next_commands=[f"lhpc install {stack_id} --source binary --yes"])
-        with _stack:
+        with _ctx.ExitStack() as _taken:
+            try:
+                if not locked:
+                    self._admit(_taken, "install", stack_id)
+                    # config held for the whole run: no save lands between the password snapshot, its clear, the commit
+                    # and a rollback
+                    _taken.enter_context(self._config_stable(exclusive=True))
+                    _srcs = self._binary_source_paths(stack_id)
+                    if _srcs:
+                        _taken.enter_context(
+                            self._source_operation_guard(_srcs, op="binary-install"))
+            except AdmissionRefused as _adm:
+                return admission_refusal(_adm)
+            except reslock.ResourceBusy as _busy:
+                return ActionResult(False, f"Binary install of '{stack_id}' blocked: {_busy}",
+                                    details=[busy_remedy(_busy)],
+                                    next_commands=[f"lhpc install {stack_id} --source binary --yes"])
+            except SourceTxnBlocked as _blocked:
+                return ActionResult(False, f"Binary install of '{stack_id}' blocked: {_blocked}",
+                                    details=[TXN_BLOCKED_REMEDY],
+                                    next_commands=[f"lhpc install {stack_id} --source binary --yes"])
             # One lock-held boundary: an interrupted transaction is recovered before the receipt is read, and the
             # stack is proven stopped before its files change.
             _rec_ok, _rec_why = self.binary_recover(sources_locked=True)

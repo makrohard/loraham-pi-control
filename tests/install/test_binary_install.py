@@ -6,6 +6,7 @@ escape, `..`, member outside the declared publish roots, oversize, sha/size mism
 
 
 import dataclasses
+import errno
 import hashlib
 import io
 import json
@@ -14,6 +15,7 @@ import tarfile
 import pytest
 import zstandard
 from lhpc.core import binary_install as bi, binary_receipt as brx, source_registry
+from lhpc.core.config import config_lock
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.service_base import ActionResult
@@ -1772,6 +1774,27 @@ def test_a_checkout_made_dirty_before_the_locks_is_refused_and_nothing_moved_bef
     assert at_lock == [([], [])]                               # the lock was reached, nothing moved before it
     assert state["updated"] == [] and state["adopted"] == []
     assert not res.ok and "the binary was built from" in res.summary, res.summary
+
+
+@pytest.mark.parametrize("fault", [OSError(errno.ENOSPC, "No space left on device"), KeyboardInterrupt()], ids=["disk full", "Ctrl-C"])
+def test_an_install_that_breaks_off_while_it_takes_its_locks_gives_them_back(tmp_path, monkeypatch, stub_pipeline,
+                                                                             fault):
+    """The last lock fails for another reason than "busy": the config lock taken before it is free at once, not when Python
+    clears up the failed call (`broke` keeps that call's frames)."""
+    svc = _svc(tmp_path, monkeypatch)
+    stub_pipeline(svc)
+    taken = []
+
+    def _breaks(self, *a, **k):
+        taken.append(self._holds_config_exclusive())
+        raise fault
+    monkeypatch.setattr(ControllerService, "_source_operation_guard", _breaks)
+    with pytest.raises(type(fault)) as broke:
+        svc.binary_install("daemon", apply=True)
+    assert taken == [True] and broke.value is fault
+    assert not svc._holds_config_exclusive()
+    with config_lock(svc.paths, timeout=0):
+        pass
 
 
 def test_a_running_stack_keeps_its_clone(tmp_path, monkeypatch, stub_pipeline):
