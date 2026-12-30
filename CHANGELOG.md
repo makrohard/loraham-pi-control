@@ -35,7 +35,7 @@ lhpc update meshtastic --yes
 
 If you use Reticulum: once LHPC itself is updated, run this once, with the radio you started it on. It builds MeshChat
 and Sideband too; if you use MeshChat, do its step below first. Until then Reticulum keeps the old `PREAMBLE`, its log
-names no airtime limit when it drops a packet, and Sideband keeps its older libraries:
+names no airtime limit when it drops a packet on the radio daemon, and Sideband keeps its older libraries:
 
 ```bash
 lhpc stack stop reticulum@<radio> --yes
