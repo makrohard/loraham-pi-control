@@ -77,7 +77,8 @@ def _reader_ended(tmp_path):
         return not _alive(pid)
     finally:
         if _alive(pid):
-            os.kill(pid, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):     # it may end between the check and the kill
+                os.kill(pid, signal.SIGKILL)
 
 
 @pytest.mark.wallclock("a real background reader under the real flock; bounded at 10 s")

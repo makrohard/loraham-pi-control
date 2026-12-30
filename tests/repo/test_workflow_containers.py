@@ -232,20 +232,22 @@ def _boxes(tmp_path) -> list[int]:
 
 
 def _end(tmp_path, proc=None):
-    """Whatever a failing run left: the step's process group, the stand-in client, every container."""
+    """Whatever a failing run left: the step's process group, the client, its group's member, every container."""
     if proc is not None and proc.poll() is None:
         os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
-    for pid in [_pid(tmp_path / "client.pid"), *_boxes(tmp_path)]:
+    for pid in [_pid(tmp_path / "client.pid"), _pid(tmp_path / "member.pid"), *_boxes(tmp_path)]:
         if pid and _alive(pid):
-            with contextlib.suppress(ProcessLookupError):     # it may exit between the check and the kill
+            with contextlib.suppress(ProcessLookupError):     # it may exit or be reaped between check and kill
                 os.kill(pid, signal.SIGKILL)
 
 
 def test_the_cleanup_takes_a_process_that_exits_between_its_check_and_its_kill(tmp_path, monkeypatch):
-    """The cleanup of a failing run races the processes it ends: one alive at the check may be gone at the kill
-    (ESRCH, a CI run's error in the cleanup). Simulated, so no real pid is signalled."""
+    """The cleanup races the processes it ends: one alive at the check may be gone at the kill (ESRCH, a CI run's error
+    in the cleanup). A test that passed races too: its killed member is a zombie, alive to `kill -0`, until init reaps
+    it. Simulated, so no real pid is signalled."""
     (tmp_path / "client.pid").write_text("4242424")
+    (tmp_path / "member.pid").write_text("4242426")
     (tmp_path / "boxes").write_text("4242425")
     killed = []
 
@@ -255,7 +257,7 @@ def test_the_cleanup_takes_a_process_that_exits_between_its_check_and_its_kill(t
     monkeypatch.setattr(sys.modules[__name__], "_alive", lambda pid: True)    # alive at the check
     monkeypatch.setattr(os, "kill", gone)                                     # gone at the kill
     _end(tmp_path)                                                            # RED before: ProcessLookupError
-    assert killed == [(4242424, signal.SIGKILL), (4242425, signal.SIGKILL)]
+    assert killed == [(4242424, signal.SIGKILL), (4242426, signal.SIGKILL), (4242425, signal.SIGKILL)]
 
 
 def _rest(proc, timeout: float = 10.0) -> str:
@@ -423,8 +425,6 @@ def test_a_signal_during_a_cleanup_after_the_client_ended_lets_it_finish(tmp_pat
         assert not (tmp_path / "after").exists()
     finally:
         _end(tmp_path, proc)
-        if member.exists() and _alive(_pid(member)):
-            os.kill(_pid(member), signal.SIGKILL)
 
 
 @pytest.mark.wallclock("a real step shell; the cleanup's clock is the test's own; waits bounded at 15 s")
@@ -450,8 +450,6 @@ def test_a_signal_late_in_a_cleanup_keeps_its_one_deadline(tmp_path):
         assert _ended(_pid(member)), "the group's member outlived the cleanup"
     finally:
         _end(tmp_path, proc)
-        if member.exists() and _alive(_pid(member)):
-            os.kill(_pid(member), signal.SIGKILL)
 
 
 @pytest.mark.wallclock("a real step shell; its EXIT cleanup's removal hangs under a 2 s bound; waits bounded at 15 s")

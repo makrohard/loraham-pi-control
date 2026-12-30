@@ -1,6 +1,7 @@
 """The lane-B checks (.github/scripts/lane_b.py) that the QB-1 job relies on to fail closed: a pinned image
 whose digest differs is refused before any boot, and a guest that is not a guest (the runner's own
 kernel, another architecture, no Pi OS userland, not Trixie) fails the job."""
+import contextlib
 import os
 import re
 import shutil
@@ -177,7 +178,8 @@ def _evidence(tmp_path, writer=None, pidfile_text=None, path_extra=None, kill_lo
         alive = pgid is not None and subprocess.run(["pgrep", "-g", str(pgid)], capture_output=True,
                                                     check=False).returncode == 0
         if alive:
-            os.killpg(pgid, 9)
+            with contextlib.suppress(ProcessLookupError):     # it may end between the check and the kill
+                os.killpg(pgid, 9)
         # the sums, if written, must still match the files: nothing changed them after the hashing
         sums = (ev / "SHA256SUMS").exists() and subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ev,
                                                                capture_output=True, check=False).returncode == 0
