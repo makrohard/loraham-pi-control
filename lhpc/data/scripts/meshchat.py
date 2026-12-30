@@ -6,8 +6,9 @@ It has the name of the file it runs, so LHPC knows a running MeshChat by one nam
   is off, and the settings fail to load.
 - A contact with LXMF before 1.3.0 and a propagation node with LXMF before 1.3.1 take only stamps of an older form, which
   is slow to make. Each gets the form that its last announce shows it takes.
-- Each step up in a stamp's cost doubles the work. A message to a contact or a propagation node that asks for more than
-  MAX_STAMP_COST, or MAX_OLD_STAMP_COST for the older form, or for no number, fails at once, and the page shows it."""
+- Each step up in a stamp's cost doubles the work. A message that needs a stamp with a cost above MAX_STAMP_COST, or
+  MAX_OLD_STAMP_COST for the older form, or with one that is no number, fails, and the page shows it."""
+import math
 import os
 import runpy
 import sys
@@ -66,12 +67,14 @@ def old_rounds(message_id):
 
 
 def generate_stamp(message_id, stamp_cost, **kwargs):
-    rounds = old_rounds(message_id)
-    limit = MAX_OLD_STAMP_COST if rounds else MAX_STAMP_COST
-    if rounds:
-        kwargs["expand_rounds"] = rounds
+    """Until MeshChat is built again it has LXMF 1.2.1, which makes only the older form, and only for whole costs. A key
+    to another node takes 25 rounds there, so it keeps the higher limit."""
+    rounds = old_rounds(message_id) or kwargs.get("expand_rounds", LXMF.LXStamper.WORKBLOCK_EXPAND_ROUNDS)
+    older = rounds >= OLD_ROUNDS_NODE
+    limit = MAX_OLD_STAMP_COST if older else MAX_STAMP_COST
     if type(stamp_cost) in (int, float) and 0 <= stamp_cost <= limit:
-        return lxmf_generate_stamp(message_id, stamp_cost, **kwargs)
+        kwargs["expand_rounds"] = rounds
+        return lxmf_generate_stamp(message_id, math.ceil(stamp_cost) if older else stamp_cost, **kwargs)
     RNS.log(f"No stamp for {RNS.prettyhexrep(message_id)}: its cost {stamp_cost} is no number from 0 to {limit}",
             RNS.LOG_ERROR)
     return None, 0

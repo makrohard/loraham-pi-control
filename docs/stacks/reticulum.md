@@ -158,17 +158,21 @@ new `public/`. The backend is installed from `meshchat-constraints.txt`, an exac
 each bump. Its `rns` is the node's wheel (below); its `lxmf` is MeshChat's own pin in its own venv,
 re-checked against the node's shared instance at each bump.
 
-MeshChat starts through LHPC's `lhpc/data/scripts/meshchat.py`, which changes three things in LXMF and then runs MeshChat's
-own `meshchat.py`; the source stays unchanged. MeshChat's settings load with LXMF 1.3.0 and newer. And a message to a
-contact, or through a propagation node, that asks for a stamp cost above 26 fails at once: each step up doubles the work.
-For the same reason MeshChat's own propagation node, if on, passes no messages on to a node that asks for more, nor to
-one with LXMF before 1.3.1 that it has no key for yet, as such a node does not take a new one. MeshChat's node asks its
-senders for 22.5, LXMF's default, which is much work for a sender with LXMF 1.2.1.
+MeshChat starts through LHPC's `lhpc/data/scripts/meshchat.py`, which changes three things in LXMF and then runs
+MeshChat's own `meshchat.py`; the source stays unchanged. MeshChat's settings load with LXMF 1.3.0 and newer. And a
+message that needs a stamp with a cost above 26, for a contact or a propagation node, fails: each step up doubles the
+work. With a ticket from the contact, a message needs no stamp for that contact. For the same reason MeshChat's own
+propagation node, if on, passes no messages on to a node that it has no key for yet, if that node asks for more or has
+LXMF before 1.3.1, which does not take a new key. MeshChat's node asks its senders for 22.5, LXMF's default, which is
+much work for a sender with LXMF 1.2.1.
 
-A contact with LXMF before 1.3.0 and a propagation node with LXMF before 1.3.1 take only stamps of an older form, which is
-slow to make. MeshChat makes that form when the last announce shows such a version, up to a cost of 20; a message to one
-that asks for more fails at once. A contact with LXMF 1.3.0 and a Reticulum before 1.6.2 takes only the older form too, but
-its announce does not show it: if it insists on stamps, it drops the message, though MeshChat shows it as delivered.
+A contact with LXMF before 1.3.0 and a propagation node with LXMF before 1.3.1 take only stamps of an older form,
+which is slow to make. MeshChat makes that form when the last announce shows such a version, or when it has kept none,
+up to a cost of 20; a message that needs more fails. The announce is all it has to go by, so a program that announces
+in another way may get the form it does not take. A contact with LXMF 1.3.0 and a Reticulum before 1.6.2 takes only
+the older form too, but its announce does not show it: if it insists on stamps, it drops the message, though MeshChat
+shows it as delivered. The LXMF of an earlier build makes only the older form, so the limit is 20 for all contacts and
+nodes until MeshChat is built again.
 
 **Versions.** lxmd, nomadnet, Sideband and MeshChat install RNS from the `src/reticulum` checkout, so they run
 the node's Reticulum; a moved pin marks them for a rebuild. They install the wheel the node

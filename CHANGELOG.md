@@ -6,8 +6,8 @@ Breaking release!
 
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes again after a change of them;
   before, *Save Reticulum* kept the old one
-- MeshChat works out stamps much faster, now that it has LXMF 1.3.2; a message to somebody who asks for a stamp cost above
-  26, or 20 with an older LXMF, fails at once
+- MeshChat works out stamps much faster, now that it has LXMF 1.3.2; a message that needs a stamp with a cost above 26,
+  or 20 with an older LXMF, fails
 - Every box has the **Network** panel (Apps) and `lhpc network`: its network devices, known Wi-Fi networks and an access
   point, off on a PC or a Desktop box until you switch it on (`--ap on`); while it runs, `--look` looks for known networks
 - The access point is the fallback: it starts when no network with **Auto-join** can be joined. A network you join gets
@@ -115,7 +115,7 @@ What breaks
 
 - Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it.
 - MeshChat needs Reticulum 1.6.2 or newer; a contact with LXMF 1.3.0 and Reticulum 1.6.1 may drop its messages. Its own
-  propagation node asks for 22.5, not 16. Back on an older LHPC, it has a contact's stamp cost only after an announce
+  propagation node asks for 22.5, not 16
 
 How to fix
 
@@ -134,11 +134,16 @@ lhpc stack restart reticulum@<radio> --yes
 ```
 
 If you use MeshChat: once LHPC itself is updated, run this once, then stop and start MeshChat. Until then it keeps the LXMF
-it has:
+it has, and a message that needs a stamp with a cost above 20 fails (a propagation node with LXMF 1.3.2 asks for 22.5):
 
 ```bash
 lhpc build meshchat --yes
 ```
+
+Back on an older LHPC, run the same command there before you start MeshChat, or its settings do not load. The older
+LXMF does not see what the newer one stored: tickets, lists of received messages, most stamp costs, and most messages
+that MeshChat's own propagation node took in. Until a contact announces again, a message to it can read "delivered"
+though the contact dropped it.
 
 For radio values set live to stay with MeshCore, run this once, then restart MeshCore if it runs:
 

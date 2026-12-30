@@ -1170,8 +1170,9 @@ def test_meshchat_state_survives_a_reinstall():
 class _Lxmf:
     """What scripts/meshchat.py touches of LXMF and RNS: the router with its own propagation node, off at first as with
     LXMF 1.3.0 and newer or there at once as before (`node`), its messages that wait for a stamp, the maker of stamps,
-    and the last announces (`announced`: address -> what it says, unpacked)."""
-    def __init__(self, node=None, announced=None):
+    and the last announces (`announced`: address -> what it says, unpacked). `rounds`: what its own maker of stamps
+    works with, 0 for LXMF 1.3.2 and 3000 for LXMF 1.2.1."""
+    def __init__(self, node=None, announced=None, rounds=0):
         made = self.made = []
         log = self.log = []
 
@@ -1187,7 +1188,7 @@ class _Lxmf:
                 if not self.propagation_destination:
                     self.propagation_destination = "a node of LXMF's own"
 
-        def generate_stamp(message_id, stamp_cost, expand_rounds=0):
+        def generate_stamp(message_id, stamp_cost, expand_rounds=rounds):
             made.append((message_id, stamp_cost, expand_rounds))
             return b"stamp", 30
 
@@ -1195,7 +1196,8 @@ class _Lxmf:
             assert name == ("lxmf", "propagation")
             return {"my identity": b"\xab\xcd"}[identity]
         self.modules = {
-            "LXMF": SimpleNamespace(LXMRouter=Router, LXStamper=SimpleNamespace(generate_stamp=generate_stamp)),
+            "LXMF": SimpleNamespace(LXMRouter=Router, LXStamper=SimpleNamespace(
+                generate_stamp=generate_stamp, WORKBLOCK_EXPAND_ROUNDS=rounds)),
             "RNS": SimpleNamespace(LOG_ERROR=1, prettyhexrep=bytes.hex, log=lambda text, level: log.append(text),
                                    Destination=SimpleNamespace(hash=address),
                                    Identity=SimpleNamespace(recall_app_data=(announced or {}).get)),
@@ -1276,6 +1278,29 @@ def test_a_stamp_has_the_form_that_its_receiver_takes(monkeypatch, stamp_for, an
     assert len(lxmf.made) == 1 and f"to {limit}" in lxmf.log[0]
 
 
+@pytest.mark.parametrize("stamp_for, rounds, cost, made_for", [
+    ("a contact", None, 8, 8), ("a contact", None, 8.0, 8), ("a contact", None, 19.5, 20),
+    ("a contact", None, 20.5, None),
+    ("a node", 1000, 19.5, 20), ("a node", 1000, 22.5, None),
+    ("a key to another node", 25, 24, 24), ("a key to another node", 25, 27, None)])
+def test_the_lxmf_of_an_earlier_build_gets_whole_costs_up_to_the_older_limit(
+        monkeypatch, stamp_for, rounds, cost, made_for):
+    """LHPC is updated, MeshChat not built again: its LXMF 1.2.1 makes only the older form, also for a receiver that
+    takes the new one, and works with whole numbers only, so a cost is rounded up. Its keys to other nodes are quicker
+    to make (25 rounds) and keep the higher limit."""
+    lxmf = _Lxmf(announced={"a contact": [b"name", 23, [1], 22.5], "a node": _node("1.3.2")}, rounds=3000)
+    module = _meshchat_start(monkeypatch, lxmf)
+    module.LXMRouter("my identity").pending_deferred_stamps[b"\x01"] = SimpleNamespace(
+        destination_hash="a contact", transient_id=b"\x01 at the node")
+    what = {"a contact": b"\x01", "a node": b"\x01 at the node", "a key to another node": b"\x09"}[stamp_for]
+    answer = module.LXStamper.generate_stamp(what, cost, **({"expand_rounds": rounds} if rounds else {}))
+    if made_for is None:
+        assert answer == (None, 0) and lxmf.made == [] and "is no number from 0 to" in lxmf.log[0]
+    else:
+        assert answer == (b"stamp", 30) and lxmf.made == [(what, made_for, rounds or 3000)]
+        assert type(lxmf.made[0][1]) is int
+
+
 def test_the_start_file_runs_meshchats_own_file_with_its_options(tmp_path):
     """The run line's program and options, in MeshChat's folder: MeshChat's own meshchat.py runs as the main program of
     the same process, imports its own modules, not those beside LHPC's file, and gets its options."""
@@ -1285,7 +1310,8 @@ def test_the_start_file_runs_meshchats_own_file_with_its_options(tmp_path):
     assert start[0] == ".venv/bin/python" and Path(start[1]).parent.name == "scripts" and start[2] == "--headless"
     libs = tmp_path / "libs"                               # as in MeshChat's venv; its own modules are in its folder only
     libs.mkdir()
-    (libs / "LXMF.py").write_text("class LXMRouter: pass\nclass LXStamper: generate_stamp = 'as it was'\n")
+    (libs / "LXMF.py").write_text("class LXMRouter: pass\nclass LXStamper:\n"
+                                 "    generate_stamp, WORKBLOCK_EXPAND_ROUNDS = 'as it was', 0\n")
     (libs / "RNS" / "vendor").mkdir(parents=True)
     (libs / "RNS" / "vendor" / "umsgpack.py").write_text("")
     (tmp_path / "own.py").write_text("")
