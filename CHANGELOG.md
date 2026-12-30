@@ -81,6 +81,8 @@ Breaking release!
 - Meshtastic on the daemon sends again once you take back a LoRa setting that its bridge refuses, such as another region;
   before, it sent nothing until its bridge was started again
 - MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
+- MeshCom's page says under its lane lists that **Development** and **Latest stable** move the emulator and the bridge,
+  while the firmware is built at LHPC's pin
 - A radio daemon started again while a stack still runs on its radio gets the settings of that stack; before, it got its
   own, which could move the stack off its frequency
 - With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`, the same `MODE` again on all

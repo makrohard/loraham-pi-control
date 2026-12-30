@@ -660,6 +660,7 @@ def parse_manifest(data: dict) -> tuple[Stack, ...]:
                 binary=binary,
                 radio_access=access,
                 license=lic,
+                lane_note=str(stack_raw.get("lane_note", "") or ""),
             )
         )
     result = tuple(stacks)

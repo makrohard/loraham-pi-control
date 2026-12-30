@@ -604,6 +604,25 @@ def test_the_list_beside_install_offers_every_lane(monkeypatch, web):
     assert form.field_default("source") == "binary"                 # never a build of hours that nobody asked for
 
 
+def test_meshcoms_lane_legend_says_which_parts_the_lanes_move(monkeypatch, web):
+    """An app's `lane_note` from the manifest ends the legend under its lane lists; an app without one shows none."""
+    _stub_binary_plan(monkeypatch)
+
+    def notes(sid):
+        doc = parse(web().get(f"/stacks/{sid}/menu/stack-install-{sid}--actions").get_data(as_text=True))
+        assert doc.find("select", name="source")                    # the anchor: the lane lists are on this page
+        legend, = [p for p in doc.find("p") if "The list counts for the button beside it" in p.text]
+        return [" ".join(n.text.split()) for n in doc.within(legend).find("span", **{"data-lane-note": sid})]
+
+    found = notes("meshcom")
+    assert len(found) == 1, found
+    moved, _, kept = found[0].partition(";")
+    assert "Development" in moved and "Latest stable" in moved and "Known working" not in moved and "Manual" not in moved
+    assert "emulator" in moved and "bridge" in moved and "firmware" not in moved
+    assert "firmware" in kept and "pin" in kept
+    assert notes("daemon") == []
+
+
 @pytest.mark.contract
 def test_install_confirm_defaults_to_the_stacks_default_channel(monkeypatch, web, csrf):
     """A bare Install click must resolve the SAME channel the CLI would: binary wherever it is

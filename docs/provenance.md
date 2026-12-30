@@ -22,6 +22,8 @@ Which source commit or artifact lhpc may install, and what it records about it.
 | `stable` | Latest stable | The latest release or tag on the component's branch (below). | ❌ mutable |
 | `manual` | Manual | [Your pin](#your-own-pins) of the repository; without one the manifest pin. | ❌ yours, not proven |
 
+MeshCom's firmware is built at the pin on `dev` and `stable` too: [MeshCom](stacks/meshcom.md#build-tooling).
+
 **Latest stable** is chosen on the component's manifest branch (one the upstream lacks is refused by name), by
 history, never by comparing version numbers:
 

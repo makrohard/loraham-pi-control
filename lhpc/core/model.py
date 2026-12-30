@@ -604,6 +604,7 @@ class Stack:
     binary: BinarySpec | None = None   # optional prebuilt-binary channel declaration
     radio_access: str = "daemon"  # "spi": drives its radio itself, starts on SPI radios only; "daemon": any radio
     license: str = ""             # "ham" (amateur licence required) | "free" | "" (no mark: daemon, kiss)
+    lane_note: str = ""           # a sentence that ends the legend under the app's lane lists (its page, Install)
 
     def component(self, component_id: str) -> Component | None:
         for c in self.components:

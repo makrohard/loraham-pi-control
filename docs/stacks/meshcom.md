@@ -16,7 +16,7 @@ Unmodified MeshCom firmware running headless under QEMU, bridged to the LoRaHAM 
 | TX power | the node's power, never above the radio's POWER (the bridge's `--max-power`); how it is set and changed: **TX power** under [Settings](#settings) |
 | Secrets | `<runtime>/config/secrets/xr_pw` (0600) — the HMAC password, first line |
 | Resources | `tcp.port.<port>` for the bridge, web UI and net-console (7000 / 18083 / 12323 on r1) exclusive · `loraham.daemon-socket.{radio:433}` consumer · `loraham.profile.433` requirement `MANAGED` · `meshcom.uart1.feed` exclusive (one feed on the UART: production or fixture) |
-| Install channel | **binary** by default ([provenance](../provenance.md#the-binary-channel)): the QEMU binary, firmware image and bridge overlaid on the pinned clone, which keeps the run scripts. Its firmware has an empty password: open auth, HMAC changes refused until installed from source. `--source pinned\|dev` builds everything on the box (about 2 h on a Pi Zero 2W); not `stable`: its firmware publishes no version-shaped tags ([provenance](../provenance.md#selections)). To follow an LHPC update that moves MeshCom's pins: [Notes](#notes) |
+| Install channel | **binary** by default ([provenance](../provenance.md#the-binary-channel)): the QEMU binary, firmware image and bridge overlaid on the pinned clone, which keeps the run scripts. Its firmware has an empty password: open auth, HMAC changes refused until installed from source. `--source pinned\|dev\|stable` builds everything on the box (about 2 h on a Pi Zero 2W); the firmware it builds is the pinned one on each of them ([Build tooling](#build-tooling)). To follow an LHPC update that moves MeshCom's pins: [Notes](#notes) |
 
 ## Contents
 
@@ -74,7 +74,8 @@ radio. A console that never answers lets a start wait up to ~54 min (both window
   launch before the `.lhpc-qemu-built` marker. Build requires: `lhpc deps`; runtime: `libslirp0`.
 - **Firmware**: `scripts/setup.sh --src <the meshcom-firmware remote> --ref {pin:src/MeshCom-Firmware}`
   fetches the firmware at the `meshcom-firmware` pin into `.work/` (in the manifest always the
-  `{pin:…}` token, never a literal commit). An own address for it counts on every source lane, an own pin while the QEMU node is on
+  `{pin:…}` token, never a literal commit). The lanes `dev` and `stable` move the emulator and the bridge; the firmware
+  that is built stays at the pin. An own address for it counts on every source lane, an own pin while the QEMU node is on
   the lane Manual; both are recorded beside the image, so a change reads "not built". A build takes the address and the
   pin that are saved when it starts. `apply-overlay.sh` copies the QEMU overlay's files (fails closed on a
   modified tracked file), `prepare-openeth.sh` resolves the ESP32 platform,

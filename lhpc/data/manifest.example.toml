@@ -1940,6 +1940,8 @@ name = "MeshCom (QEMU)"
 license = "ham"   # the Home card's licence mark (README "Free to use" column)
 summary = "MeshCom firmware under QEMU, bridged to the daemon. 433 MHz, daemon MANAGED. Order: daemon -> bridge -> GPS -> QEMU."
 main = "meshcom-qemu"
+# The firmware build fetches by `{pin:src/MeshCom-Firmware}` (meshcom-qemu's setup step), whatever lane is installed.
+lane_note = "MeshCom: Development and Latest stable move the emulator and the bridge; the node's firmware is built at LHPC's pin, on Manual at your pin."
 
   # Prebuilt-binary channel: replaces the qemu-from-source + firmware + bridge builds.
   # HYBRID: meshcom-qemu still needs its PINNED clone (run.sh/gps-relay live in the repo);

@@ -433,6 +433,12 @@ try:
             c.post(f"/stacks/{_sid}/remotes", data={"_csrf": _tok, f"pin_{_part}": _pin})
             _want = [_says] if _pin or _sid != "graywolf" else []        # Graywolf at Known working offers nothing without a pin
             assert [name for name, _ in _lanes(_sid)[-1:]] == _want, ("a version number saved in the demo", _part, _pin, _lanes(_sid))
+    # MeshCom's legend under the lane lists ends with the manifest's sentence on what the lanes move; the daemon's has none.
+    def _lane_note(sid):
+        _doc = htmlq.parse(c.get(f"/stacks/{sid}/menu/stack-install-{sid}--actions").get_data(as_text=True))
+        return [" ".join(n.text.split()) for n in _doc.find("span", **{"data-lane-note": sid})]
+    assert len(_lane_note("meshcom")) == 1 and "firmware" in _lane_note("meshcom")[0], ("lane note: meshcom", _lane_note("meshcom"))
+    assert _lanes("daemon") and _lane_note("daemon") == [], ("lane note: daemon", _lane_note("daemon"))
     R["radio_targets"] = "Start/Stop/Restart daemon (r1) act on r1 only; a refused start keeps its band"
     # P0 PARITY (PLAN-DEMO2): box H's own texts (PARITY-DEMO-v1 row #; class A rows only, no box-specific data) on the
     # demo's rendered pages while daemon@r1, kiss@r1 and graywolf@r1 run. It runs in every Pages workflow, so a later
