@@ -87,8 +87,10 @@ Breaking release!
 - MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the default.
   It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
 - MeshCore apps show the radio's noise floor; before, they read 0
-- MeshCore runs openHop's newest version: a policy rule can hold a regular expression and be tried on stored packets, and
-  an app waits for a message's receipt as long as the radio values need, no longer always 10 s
+- MeshCore runs a newer openHop: a policy rule can hold a regular expression and be tried on stored packets, and an app
+  waits for a message's receipt as long as the radio values need, no longer always 10 s
+- openHop's adaptive advert limit now uses the thresholds saved on its page; with it and the advert rate limit on, both
+  off by default, more adverts can be dropped. A policy rule without a condition no longer matches every packet
 - openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
   separate password file); a start in mode `repeater` drops the chat node's own
 - "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
