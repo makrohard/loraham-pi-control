@@ -34,7 +34,7 @@ What breaks
 
 How to fix
 
-Upgrading from 0.17.6 or older:
+Upgrading from 0.17.5 or older:
 
 From 0.17.4 or older: also do the steps under 0.17.5 below.
 
@@ -283,11 +283,15 @@ Main features
   stack it skipped, with the reason
 - On a full or read-only disk the forms of the web server, the firewall, the hardware list and the daemon's values say
   so, and a backup's download too, instead of an internal error on the page
+- When LHPC finds nothing listening for a console or page for this box only, as with nginx stopped, `lhpc webserver status`
+  and the Webserver panels say so; before, they said *listening on loopback only*
 - **Global RF Logging** saves faster
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it
 - With `trusted_signers` set, a change from **Manual** to Known working at the same commit asks for the signature of the
   pin's tag, as a download does; before, for the commit's own
 - Every field for a password has an eye that shows what you typed, and the warning buttons are yellow on every page
+- While `config/local.toml` cannot be read, LHPC starts, saves and installs nothing and names the file; stop, backup,
+  restore, Wi-Fi and its own update go on. Before, it took the defaults, which could open SSH to every address
 - With a list in `config/local.toml`, such as `[provenance] trusted_signers` or firewall ports written by hand, the
   settings kept in that file can be saved, for example the callsign and Autostart
 - `allowed_cidrs`, `dns_sans` and `ip_sans` in `config/local.toml` can also be written as TOML lists; after the next
@@ -299,16 +303,7 @@ Main features
 
 ## 0.17.6
 
-How to fix
-
-Upgrading from 0.17.4 or older: do the steps under 0.17.5 below.
-
-Main features
-
-- While `config/local.toml` cannot be read, LHPC starts, saves and installs nothing and names the file; stop, backup,
-  restore, Wi-Fi and its own update go on. Before, it took the defaults, which could open SSH to every address
-- When LHPC finds nothing listening for a console or page for this box only, as with nginx stopped, `lhpc webserver status`
-  and the Webserver panels say so; before, they said *listening on loopback only*
+Not released on its own: its changes are part of the version above.
 
 ## 0.17.5
 
