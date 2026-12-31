@@ -26,6 +26,9 @@ What breaks
   built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
 - Meshtastic 2.8.4: by a router's name (`<name>.fritz.box`) the page does not open on port 9443 or on plain http. Use
   LHPC's page on https, its default, or the IP address, the box's name or `<name>.local`
+- Meshtastic 2.8.4: the page connects only to the address that it was opened by: enter that one there
+- Meshtastic 2.8.4 on the daemon: the page takes longer to connect, about 20 s with 100 known nodes, before 6 s. The CLI
+  is as fast as before
 - MeshCom's QEMU node that your own pin on **Manual** holds at an older commit, its firmware not pinned: the next update
   or build brings the new firmware, on which a new node of it cannot start. See the step for MeshCom below
 - MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours
