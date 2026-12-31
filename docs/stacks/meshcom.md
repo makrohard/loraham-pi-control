@@ -119,10 +119,16 @@ test facility, never started by a normal start (`lhpc stack start meshcom-gps-re
   ```
   lhpc pin meshcom-firmware <commit>
   ```
-- **A new build once a year.** 365 days after its firmware was built (not installed), by the date it gets from the
-  network or GPS, MeshCom receives nothing by radio any more and its page takes no message, though its beacons still go
-  out; the page warns in the last month. Stop, update and start it as above: that brings a newer package where one is
-  published. From source with unchanged pins, build it in place of the update:
+- **A new build once a year.** MeshCom as LHPC ships and builds it receives nothing by radio any more 365 days after
+  its firmware was built (not installed), by the date it gets from the network or GPS, and its page takes no message,
+  though its beacons still go out; the page warns in the last month. Stop, update and start it as above: that brings a
+  newer package where one is published. Where none is, build it from source in place of the update:
+
+  ```
+  lhpc install meshcom --source pinned --yes && lhpc build meshcom --yes
+  ```
+
+  Already from source with unchanged pins, the build alone does it:
 
   ```
   lhpc build meshcom --yes
