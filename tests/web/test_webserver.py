@@ -1215,13 +1215,13 @@ def test_an_apply_that_closes_the_console_to_this_browser_names_the_boxs_own_add
 @pytest.mark.parametrize("fields,headers,new", [
     ({"scheme": "http", "access_mode": "no-auth"}, {}, "http://127.0.0.1:8443"),
     ({"scheme": "http", "access_mode": "no-auth", "port": "9443"}, {}, ""), ({}, {}, ""),
-    ({"scheme": "http", "access_mode": "no-auth"}, {"X-LHPC-Peer": "remote", "Host": "192.168.0.5:8443"}, "")],
+    ({"scheme": "http", "access_mode": "no-auth"}, {"X-LHPC-Peer": "remote", "Host": "192.168.0.5"}, "")],
     ids=["http", "http on another port", "still https", "http, closed to this browser"])
 @pytest.mark.parametrize("works", [True, False], ids=["works", "fails"])
 def test_the_button_during_a_restart_opens_an_address_that_can_tell_the_result(moving, fields, headers, new, works):
     """The console closes to the box itself, which restarts nginx. Its old https address is dead once http is in force, and
     nginx on https sends http on: the same address with http opens the console in both cases."""
-    lan = {**VIA_NGINX, "Host": "127.0.0.1:8443", **headers}
+    lan = {**VIA_NGINX, "Host": "127.0.0.1", **headers}            # nginx passes the Host without its port
     config.save_webserver_config(moving.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.0.0/24"],
                                  access_mode="auth-everywhere", ip_sans=["192.168.0.5"])
     _seed_applied(moving.paths, console_bind="0.0.0.0", proxies=[("meshcom@r1", "127.0.0.1", 8444)])

@@ -3768,7 +3768,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # The result is shown by a later GET: settle here where this POST's form is (`_address_results`, `_menu_return`).
         dest = dest or (f" @{place}" if (place := _result_place()) else "")
         back = _menu_return(redirect(back)).headers["Location"]
-        entry = {"result": None if run else r, "show": show, "back": back, "moved": moved}
+        # The same address with http opens the console whether the restart works or not: nginx sends http on to https while it
+        # still has that (`webserver._HTTP_TO_HTTPS`). The port is the last Apply's: nginx passes the Host without one.
+        port = (_g.get("console_before") or {}).get("port")
+        entry = {"result": None if run else r, "show": show, "back": back, "moved": moved,
+                 "same_with_http": moved == f"http://{_url_host(request.host or '')}:{port}"}
         token = _applies.put(entry)
         resp = Response(_apply_wait_page(token, entry, pending=run is not None))
 
@@ -3787,11 +3791,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _apply_wait_page(token: str, entry: dict, pending: bool) -> str:
         # While the restart is still to run (`pending`), this address is the one that can tell that it failed. The caller
-        # says so: the worker may set the result at any moment. The same address with http can tell it too: nginx sends
-        # http on to https while it still has that (`webserver._HTTP_TO_HTTPS`).
-        here, moved = url_for("webserver_applied", token=token), entry["moved"]
-        return render_template("updating.html", version=__version__, moved=moved, pending=pending,
-                               stay=pending and moved != f"http://{request.host}", here=here, nginx_back=moved + here)
+        # says so: the worker may set the result at any moment.
+        here = url_for("webserver_applied", token=token)
+        return render_template("updating.html", version=__version__, moved=entry["moved"], pending=pending,
+                               stay=pending and not entry["same_with_http"], here=here, nginx_back=entry["moved"] + here)
 
     @app.post("/new-network")
     def new_network():
