@@ -2,8 +2,10 @@
 
 
 from __future__ import annotations
+import dataclasses
 import errno
 import json
+import re
 import tomllib
 import pytest
 import stores_fixture
@@ -11,9 +13,11 @@ import os
 import threading
 from pathlib import Path
 from lhpc.adapters.cli.main import main as cli_main
+from lhpc.core.assets import asset_text
 from lhpc.core.config import load_config, load_secrets, ConfigError, load_stack_config, _stack_config_path, save_operator_config, save_stack_config, _atomic_write, config_lock, ConfigLockBusy
 from lhpc.core.paths import Paths, PathContainmentError
 from lhpc.core.provenance import load_trusted_signers
+from lhpc.core.radio_daemon import Tri, old_config_state
 from lhpc.core.services import ControllerService
 from lhpc.core import config as cfgmod
 from lhpc.core.model import Component, ComponentKind, SourceSpec, FileConfig
@@ -29,6 +33,48 @@ def test_defaults_loaded(tmp_path):
     cfg = load_config(_paths(tmp_path))
     assert cfg.get("web", "update_check_hours") == 12
     assert cfg.get("install", "adopt_search_root") == ""
+
+
+def _shipped(tmp_path, monkeypatch, switched_on=None):
+    """The shipped defaults as config/local.toml, with the settings behind a `#` switched on whose line passes
+    `switched_on`: the settings that LHPC reads then, and the file's text. None: no file."""
+    monkeypatch.setattr("lhpc.core.gps.local_gpsd_listening", lambda: False)      # else `auto` asks this PC
+    text, local = None, tmp_path / "config" / "local.toml"
+    if switched_on:
+        text = "\n".join(re.sub(r'^# (?=("[^"]+"|[a-z_-]+) = )', "", line) if switched_on(line) else line
+                         for line in asset_text("defaults.toml").splitlines())
+        local.parent.mkdir(exist_ok=True)
+        local.write_text(text)
+    cfg = load_config(_paths(tmp_path))
+    return {f.name: getattr(cfg, f.name) for f in dataclasses.fields(cfg) if f.name != "values"}, text
+
+
+def test_the_shipped_defaults_are_a_settings_file_that_changes_nothing(tmp_path, monkeypatch):
+    """On a box they lie beside config/local.toml as `.default`: what is switched off there shows the default, unless the
+    line says that it is an example (e.g.)."""
+    without, _ = _shipped(tmp_path, monkeypatch)
+    as_it_is, plain = _shipped(tmp_path, monkeypatch, lambda line: False)
+    assert old_config_state(_paths(tmp_path)) is Tri.NO                          # an empty [radio] would be an old one
+    with_defaults, text = _shipped(tmp_path, monkeypatch, lambda line: "# e.g." not in line)
+    assert as_it_is == with_defaults == without and without["diagnostics"] == []
+    shown = tomllib.loads(text)
+    assert tomllib.loads(plain).get("gps") == {} and shown["gps"]["source"] == "auto"
+    # the loader reads most of [gps], and ap_enabled, only beside another setting: the lines themselves are compared
+    assert shown["gps"] == {key: getattr(without["gps"], key) for key in shown["gps"]}
+    assert shown["firewall"]["ap_enabled"] is without["firewall"].ap_enabled
+
+
+def test_the_shipped_defaults_show_every_setting(tmp_path, monkeypatch):
+    seen, text = _shipped(tmp_path, monkeypatch, lambda line: True)
+    assert seen["diagnostics"] == [] and seen["unreadable"] == "" and seen["remotes"] and seen["pins"]
+    shown = tomllib.loads(text)
+    shown["stackweb"] = {key.partition("_")[2] for key in shown["stackweb"]}      # "<page>_<setting>"
+    not_saved = {"valid", "reason", "auto_listening", "stack_id", "ssh_ports", "extra_allow"}     # the last two: retired
+    for table in ("operator", "radio", "webserver", "stackweb", "firewall", "network", "boot", "gps"):
+        kind = seen[table]["graywolf@r1"] if table == "stackweb" else seen[table]
+        assert set(shown[table]) == {f.name for f in dataclasses.fields(kind)} - not_saved, table
+    signers, problems = load_trusted_signers(load_config(_paths(tmp_path)))
+    assert len(signers) == 1 and problems == [] and set(shown["provenance"]) == {"trusted_signers"}
 
 
 def test_deeply_nested_extra_allow_is_ignored(tmp_path):

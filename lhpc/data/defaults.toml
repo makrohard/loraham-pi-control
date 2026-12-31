@@ -1,6 +1,18 @@
-# LoRaHAM Pi Control: default settings.
+# LoRaHAM Pi Control: the settings of config/local.toml, with the values that hold without it.
 #
-# No callsign and no secrets here, this file is public: they go into the runtime root's config/ directory.
+# On the box this is config/local.toml.default, a help for repairing local.toml by hand. LHPC checks it at every start
+# and refreshes it when it can: change local.toml, not this file. LHPC knows its copy by the first line; another file of
+# that name stays. Do not copy it over local.toml as a whole: your settings would be gone, and the firewall would let
+# SSH in from every address.
+# Each [table] stands once. Text goes in double quotes, a number and true or false without. A name with an @ in it goes
+# in quotes too. A setting behind a # is not set, so its default holds; the line shows that default or, with "e.g.", an
+# example.
+#
+# This file holds no secrets: in LHPC's source it is lhpc/data/defaults.toml, and it is public.
+
+[operator]
+# Your callsign without an ending such as -7. A stack that can take it over does so while its own callsign is empty.
+# callsign = "G0ABC"        # e.g.
 
 [web]
 # Hours between the web console's background checks for updates (git fetch), 1 to 168.
@@ -12,20 +24,21 @@ update_check_hours = 12
 # It must lie inside the runtime root, otherwise the install is refused.
 adopt_search_root = ""
 
-[operator]
-# Set in config/local.toml, not here:
-#   callsign = "YOURCALL"
+[radio]
+# The radio boards, as `lhpc hardware <setup>` sets them. The radios themselves are in config/radios.toml.
+hardware = "unset"
 
 [webserver]
 # The wanted settings. What is active is recorded in state/webserver.json.
 bind = "127.0.0.1"          # for remote access "0.0.0.0", together with remote_exposed = true
-port = 8443                 # above 1023: needs no root
+port = 8443                 # nginx has no root rights: the lowest port it may take depends on the box, usually 1024
 # Who needs a client certificate:
 #   local-open-remote-auth  every client except over loopback
 #   auth-everywhere         every client, over loopback too
 #   no-auth                 nobody (dangerous when exposed)
 access_mode = "local-open-remote-auth"
-remote_exposed = false      # false: the console listens on loopback, whatever `bind` says
+# scheme = "https"          # or "http"; access_mode is always "no-auth" then
+remote_exposed = false      # false: the console listens on loopback, and an Apply refuses a `bind` beyond it
 # Lists are comma-separated text, or TOML lists. allowed_cidrs takes IPv4 ranges only.
 allowed_cidrs = ""          # e.g. "192.168.0.0/24"; remote access needs at least one
 dns_sans = ""               # e.g. "pi.local,lhpc.example": host names in the server certificate
@@ -33,7 +46,56 @@ ip_sans = ""                # e.g. "192.168.0.10": IP addresses in the server ce
 server_cert_days = 825      # lifetime of the server certificate
 client_cert_days = 825      # lifetime of a client certificate
 
+[stackweb]
+# The web page of a stack: <page>_<setting>. <page> is the stack, <stack>-<part> for a second page of it, with @<radio>
+# behind it when the stack runs once per radio.
+# "graywolf@r1_mode" = "lan"                            # e.g.; local, lan or public
+# "graywolf@r1_port" = 8451                             # e.g.; 0: the web server does not pass the page on
+# "graywolf@r1_scheme" = "https"                        # e.g.; or "http"; access_mode is always "no-auth" then
+# "graywolf@r1_access_mode" = "local-open-remote-auth"  # e.g.; the same words as in [webserver]
+# "graywolf@r1_allowed_cidrs" = "192.168.0.0/24"        # e.g.
+
+[firewall]
+# mode = "secure-default"   # or "compatibility"
+# enabled = true            # false: LHPC's rules let everything in
+# allow_endpoints = ""      # the ticks "Allow direct access": comma-separated text, or a TOML list
+# The open ports, one { } for each:
+# open_ports = [{name = "SSH", port = "22", proto = "tcp", from = "home", on = true}]  # e.g.
+# ap_enabled = false
+# ap_interface = "wlan0"    # e.g.
+# ap_cidr = "10.42.0.0/24"  # e.g.
+
+[network]
+# ap_cidr = "10.42.0.0/24"  # the access point's subnet
+
+[gps]
+# source = "auto"           # or off, gpsd, nmea (needs device), fixed (needs fixed_lat and fixed_lon)
+# host = "127.0.0.1"
+# port = 2947
+# device = "/dev/ttyACM0"   # e.g.
+# nmea_baud = 9600
+# fixed_lat = ""
+# fixed_lon = ""
+# fixed_alt = ""
+
 [boot]
-# At the next boot, start the stacks again that were not stopped before it.
+# At the next boot, start the stacks again that LHPC had started and that were not stopped.
 # A value other than true or false switches this off.
 restore = true
+
+[remotes]
+# Your own address of a repository: https:// or git@host:path.
+# loraham-daemon = "https://github.com/you/loraham-daemon.git"  # e.g.
+
+[pins]
+# Your own pin for the lane Manual: the full commit (40 characters) of a repository. For graywolf, meshtastic-web,
+# meshtastic-cli and sideband it is a version number.
+# loraham-daemon = "0123456789abcdef0123456789abcdef01234567"   # e.g.
+# graywolf = "0.13.5"       # e.g.
+
+[provenance]
+# Full GPG fingerprints, 40 hex digits each, of the signers you trust. With one here, LHPC installs and updates a source
+# on the lanes Known working and Manual only when the commit or its tag is signed by such a signer. Not checked: the
+# lanes Development and Latest stable, prebuilt binaries and other downloads, and a source that comes from its newest
+# state on every lane.
+# trusted_signers = ["0123456789ABCDEF0123456789ABCDEF01234567"]  # e.g.

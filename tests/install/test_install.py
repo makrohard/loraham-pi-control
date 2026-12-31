@@ -51,7 +51,7 @@ def test_bootstrap_creates_layout(tmp_path):
     rt = tmp_path / "rt"
     for sub in RUNTIME_SUBDIRS:
         assert (rt / sub).is_dir()
-    assert (rt / "config" / "local.toml").exists()
+    assert "config/local.toml.default" in (rt / "config" / "local.toml").read_text()
     secrets = rt / "config" / "secrets.toml"
     assert secrets.exists()
     assert (secrets.stat().st_mode & 0o777) == 0o600

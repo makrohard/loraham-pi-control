@@ -150,7 +150,7 @@ class _JournalLost(Exception):
 # then the callsign is unset (not the example placeholder). Never tracked.
 _LOCAL_STARTER = """\
 # LoRaHAM Pi Control — local operator overrides (runtime-local, git-ignored).
-# Fill in your details. See docs/operations.md and lhpc/data/local.example.toml.
+# Fill in your details. See docs/operations.md and config/local.toml.default.
 
 # [operator]
 # callsign = "YOURCALL"
