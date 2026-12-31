@@ -22,8 +22,10 @@ What breaks
   by default, more adverts can be dropped
 - `meshcore-cli` 1.6.20 ends with an exit code other than 0 when it reaches no node, and takes no contact name that fits
   several contacts: give the key then
-- Meshtastic, Known working or Latest stable, no longer builds from a fresh source: PlatformIO dropped a library it
-  needs. One that is built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
+- Meshtastic on Latest stable no longer builds from a fresh source: PlatformIO dropped a library it needs. One that is
+  built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
+- Meshtastic 2.8.4: by a router's name (`<name>.fritz.box`) the page does not open on port 9443 or on plain http. Use
+  LHPC's page on https, its default, or the IP address, the box's name or `<name>.local`
 - MeshCom's QEMU node that your own pin on **Manual** holds at an older commit, its firmware not pinned: the next update
   or build brings the new firmware, on which a new node of it cannot start. See the step for MeshCom below
 - MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours
@@ -50,8 +52,8 @@ lhpc update meshtastic-web --yes
 ```
 
 If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtastic, run this once, then start it. If it
-is installed from source on Latest stable, add `--source binary`, or it does not start afterwards. On Known working, run
-it without `--yes` first: if it does not say "nothing is fetched" for `meshtastic`, add `--source binary` too:
+is installed from source on Latest stable, add `--source binary`, or it does not start afterwards. From source on Known
+working, this builds the new version, about 2¾ hours on a Pi Zero 2W; `--source binary` saves that:
 
 ```bash
 lhpc update meshtastic --yes

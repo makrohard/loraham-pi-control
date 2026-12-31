@@ -1432,7 +1432,7 @@ main = "meshtastic"
 
     # A NORMAL managed Git source, so Meshtastic gets the ordinary pinned / stable / dev selectors
     # and the existing Check / Update / Build flows — no bespoke update path. `pinned` (the
-    # known-working line) is the manifest pin, a dev pre-release on `develop` (`branch`), published
+    # known-working line) is the manifest pin, a commit of `develop` (`branch`), published
     # as the binary (it has the transparent radio); `stable` builds upstream's newest stable release
     # (v2.7.x) on the box, without the transparent radio; `dev` clones and builds the develop tip
     # (`dev_branch`, upstream's tip of tree).
@@ -1440,8 +1440,8 @@ main = "meshtastic"
     # cloned merely to read a yaml.
     [stack.component.source]
     path = "src/meshtastic-firmware"
-    pin_commit = "65961e2cd524f1746e855357c1991a9d3f639892"
-    pin_tag = "v2.8.3.65961e2"
+    pin_commit = "e964564131ca1b92ee9f506ee839758b8a8090f1"
+    pin_tag = "v2.8.3.65961e2-134-ge96456413"
     remote = "https://github.com/meshtastic/firmware.git"
     branch = "develop"
     dev_branch = "develop"
@@ -1604,7 +1604,7 @@ main = "meshtastic"
       advanced = true
       [[stack.component.config_file.param]]
       # Controller-owned: each instance's web port is its endpoint's ({port:9443}: r1 9443, r2 9576);
-      # meshtasticd reads Webserver.Port (PortduinoGlue.cpp :1510, v2.8.3). Not operator-settable.
+      # meshtasticd reads Webserver.Port (PortduinoGlue.cpp). Not operator-settable.
       name = "web_port"
       key = "Port"
       section = "Webserver"
@@ -1613,7 +1613,7 @@ main = "meshtastic"
       default = "{port:9443}"
       [[stack.component.config_file.param]]
       # Controller-owned: each instance's API port is its endpoint's ({port:4403}: r1 4403, r2 4536);
-      # meshtasticd reads General.APIPort when no -p is given (PortduinoGlue.cpp :1652, v2.8.3).
+      # meshtasticd reads General.APIPort when no -p is given (PortduinoGlue.cpp).
       name = "api_port"
       key = "APIPort"
       section = "General"
@@ -1623,7 +1623,7 @@ main = "meshtastic"
       # Each further radio's node gets its own General.MACAddress: on a host with Bluetooth r1 keeps the base's line as
       # it is (the shipped base has none active: the adapter's MAC), without Bluetooth r1 gets its own too; rN a stable
       # locally administered MAC (commands.instance_mac: from the box's machine-id and the radio; the rule:
-      # instances.instance_mac). The node number follows the node's key (meshtasticd v2.8.3, NodeDB.cpp:674-678).
+      # instances.instance_mac). The node number follows the node's key (meshtasticd's NodeDB.cpp).
       [[stack.component.config_file.param]]
       name = "mac_address"
       key = "MACAddress"

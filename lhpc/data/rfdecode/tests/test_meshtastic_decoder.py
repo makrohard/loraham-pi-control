@@ -143,7 +143,7 @@ def test_a_text_that_is_not_utf8_damages_a_file_for_pure_python_protobuf_too(tmp
 @pytest.mark.parametrize("primary_psk, primary_key", [(TEST_KEY, TEST_KEY), (b"\x01", LONGFAST_KEY), (b"\x00", b"")],
                          ids=["own key", "default key", "no encryption"])
 def test_a_secondary_channel_without_a_key_uses_the_primarys(tmp_path, primary_psk, primary_key):
-    """Channels::getKey of the pinned firmware (v2.8.3); a key of one zero byte is "no encryption", not "no key"."""
+    """Channels::getKey of the pinned firmware; a key of one zero byte is "no encryption", not "no key"."""
     decode = dec.make_decoder(_prefs(tmp_path, [("Main", primary_psk, channel_pb2.Channel.Role.PRIMARY),
                                                 ("Side", b"", channel_pb2.Channel.Role.SECONDARY),
                                                 ("Open", b"\x00", channel_pb2.Channel.Role.SECONDARY)]))

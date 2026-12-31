@@ -7,7 +7,7 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | | |
 |---|---|
 | Components | `meshtastic` (main) · `meshtastic-bridge` (backend `daemon`'s link to the daemon) · `meshtastic-gps` (feed, admitted by the global GPS plan) · `meshtastic-web` (the browser UI, [its own selectors](../provenance.md#the-web-client)) · `meshtastic-cli` (on-demand, `lhpc meshtastic …`) |
-| Source / pin | `src/meshtastic-firmware` ← `meshtastic/firmware`, a managed git source: pinned builds the manifest pin (a `develop` pre-release, also published as the binary), stable builds upstream's latest release, `dev` builds the `develop` tip |
+| Source / pin | `src/meshtastic-firmware` ← `meshtastic/firmware`, a managed git source: pinned builds the manifest pin (a commit of `develop`, also published as the binary), stable builds upstream's latest release, `dev` builds the `develop` tip |
 | Run | `build/tools/meshtasticd/meshtasticd -c <runtime>/config/files/<rid>/meshtasticd.yaml -d <runtime>/state/<rid>/meshtasticd` |
 | Endpoints | TCP API `:4403` · web UI `:9443` on r1, each + 133 per further radio (r2: 4536 / 9576), written into the instance's config (`General.APIPort`, `Webserver.Port`) (HTTPS; rootless cannot bind 443) — both bind all interfaces with no auth; containment: [firewall](../firewall.md#what-actually-listens) |
 | Config | `<runtime>/config/files/<rid>/meshtasticd.yaml`, one per instance, regenerated from `lhpc/data/bases/meshtasticd.yaml` at every start (LoRa pins from the radio's board preset, else its band; web root, TLS paths, log level) |
@@ -51,6 +51,9 @@ on https its test then says "Reachable", but it never connects. The page behind 
 [web server](../webserver.md#stack-web-ui-proxies) keeps your messages and drafts, on https, in the browser that you use;
 another browser starts without them. meshtasticd's own page on 9443 keeps none, and a reload of an address such as
 `/messages` is an error page there.
+From 2.8.4 on meshtasticd knows the box only by its IP addresses, its name and `<name>.local`. Opened by another name,
+such as a router's `<name>.fritz.box`, the page does not open ("origin not allowed") on 9443, or on the web server when
+it is set to plain http there. On https, the default there, it opens by every name.
 
 A hand edit of the generated YAML is lost at the next start; change a setting with
 `lhpc config meshtastic@<rid> <param> <value>` or the stack's Settings (effective at the next start).
@@ -116,9 +119,9 @@ independent of the firmware's `bin/web.version`, which is upstream's ESP32 last-
 is written after the last step, so an updated checkout reads *Build required to start* until rebuilt. A
 native build takes about 2¾ h on a Pi Zero 2W.
 
-The pinned build and Latest stable fail with `UnknownPackageError` in a checkout without the libraries of an earlier
-build: PlatformIO's registry no longer has the LovyanGFX that each asks for (1.2.35 and 1.2.21). The Development lane
-builds. The binary needs no build:
+Latest stable fails with `UnknownPackageError` in a checkout without the libraries of an earlier build: PlatformIO's
+registry no longer has the LovyanGFX that it asks for (1.2.21). Known working and the Development lane build. The binary
+needs no build:
 
 ```bash
 lhpc update meshtastic --source binary --yes
