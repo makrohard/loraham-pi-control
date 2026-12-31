@@ -24,7 +24,8 @@ What breaks
   `daemon` see *How to fix*. One that is not built: `lhpc update meshtastic --source binary --yes`
 - Meshtastic 2.8.4's page: by a router's name (`<name>.fritz.box`) it opens on LHPC's https page only; by the box's IP
   address, name or `<name>.local` also on port 9443 and plain http. In the page, enter the address you opened it by
-- `lhpc meshtastic --configure <file>` refuses a file with a key or a setting that Meshtastic's tool does not know
+- `lhpc meshtastic --configure <file>` refuses a file with a key or a setting that Meshtastic's tool does not know, such
+  as `trafficManagement.enabled` in one exported before: take the setting it names out of the file
 - MeshCom's QEMU node on **Manual** at an older commit of yours, its firmware not pinned: the next update or build
   brings the new firmware, on which a new node of it cannot start
 - MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours

@@ -421,7 +421,7 @@ pip keeps an installed package of the same number: that step needs its `--force-
 - **Republishing the meshtastic binary** (step 4); the artifact ships the CLI's marker.
 - **Moving the matching `build_inputs` entry** on the meshtastic component. Each entry names the
   build step that consumes it (`command = "pip"`) and the argv token it fills
-  (`token = "pycryptodomex=={value}"`); the loader requires that token in that command's steps and
+  (`token = "meshtastic@git+https://github.com/meshtastic/python.git@{value}"`); the loader requires that token in that command's steps and
   every other copy of the requirement there to carry the same value, so moving one without the
   other fails to load. Sideband records its `sbapp` pin the same way (two pip steps, one value), and its Pillow and urllib3 pins.
   The values are recorded in a sidecar file beside the built artifact, so a built box offers a rebuild and still starts

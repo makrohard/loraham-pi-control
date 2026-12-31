@@ -267,7 +267,7 @@ lhpc tests the pins of the manifest together; whether your commit works with the
 back is another lane. At MeshChat and MeshCore's web page the commit changes the program behind the page; the page itself
 is the ready-made one that lhpc ships.
 
-Four parts are installed as a release, so your pin is a **version number** (`2.7.1`, a `v` in front is dropped): Graywolf,
+Four parts take a release's **version number** as your pin (`2.7.1`, a `v` in front is dropped): Graywolf,
 Meshtastic's web client and command line tool, and Sideband's program. The number is looked up where the download is
 checked: the releases on GitHub for the first two, PyPI for the others. A GitHub release without a checksum is refused.
 Known working has that command line tool at a commit instead, which carries the version number of the release before it.
