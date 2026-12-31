@@ -2099,8 +2099,8 @@ lane_note = "MeshCom: Development and Latest stable move the emulator and the br
 
     [stack.component.source]
     path = "src/meshcom-loraham-bridge"
-    pin_commit = "609fcabca1f26596bc40153845e8751771b0e76b"
-    pin_tag = "v0.4.0"
+    pin_commit = "5f7d1d9787b8cf79dd069cfed351581d7eadf0d1"
+    pin_tag = "v0.4.0-2-g5f7d1d9"
     remote = "https://github.com/makrohard/meshcom-loraham-bridge.git"
     branch = "main"
 
