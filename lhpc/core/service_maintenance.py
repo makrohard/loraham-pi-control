@@ -2199,7 +2199,7 @@ class MaintenanceOpsMixin:
                             continue
                         if not stat.S_ISDIR(st.st_mode):
                             raise PathContainmentError(f"not a directory: {rel}")
-                        source_fs.rmtree_at(self._paths, leaf)
+                        source_fs.rmtree_at(self._paths, leaf, allow_ipc=True)   # a socket left behind too
                         out.append(f"  [removed] {rel}")
                     except (OSError, PathContainmentError) as exc:
                         out.append(f"  [fail] {rel}: {exc}")

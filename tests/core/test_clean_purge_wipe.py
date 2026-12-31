@@ -3,8 +3,10 @@ state, its own secrets (node identities, so a reinstall is a NEW node) and the c
 generates for it. `uninstall` keeps all of that. Files the stack does not declare (chat's
 history), the operator's local.toml/secrets.toml, the controller's own secrets and every other
 stack stay."""
+import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 
@@ -206,6 +208,16 @@ def test_purge_removes_reticulums_read_only_config(tmp_path):
     res = svc.clean("reticulum", apply=True, purge=True)
     assert res.ok, res.details
     assert not cfg.parent.exists()
+
+
+def test_purge_removes_a_socket_left_behind_with_the_saved_state(tmp_path):
+    # A program that ended without a stop, as in a power cut, leaves its socket file in its state folder.
+    svc = _svc(tmp_path)
+    _seed(tmp_path, ["state/openhop/repeater.db"])
+    os.mknod(tmp_path / "state/openhop/plugin-manager.sock", stat.S_IFSOCK | 0o660)
+    res = svc.clean("meshcore", apply=True, purge=True)
+    assert res.ok, res.details
+    assert not (tmp_path / "state/openhop").exists()
 
 
 def test_purge_of_a_running_stack_removes_nothing(tmp_path):
