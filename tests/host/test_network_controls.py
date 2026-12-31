@@ -22,7 +22,7 @@ from lhpc.core import deps as deps_mod
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ActionResult, ControllerService
 
 NM = "/usr/bin/nmcli"
 AP_ROW = "AP-UUID-1:lhpc-ap:802-11-wireless:yes:0\n"
@@ -602,6 +602,7 @@ def test_the_watch_switches_the_boxs_own_access_point_on_again_and_looks_only_th
 def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.178.0/24"])
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     _pend(svc)                                             # fresh foreign record
     ok, msg = svc._network_watch_tick()
@@ -609,7 +610,7 @@ def test_watchdog_skips_while_pending_and_completes_console_apply(tmp_path, monk
     svc._net_pending_path().unlink()
     # pending console outcome + firewall now ok -> the tick finishes the apply
     svc._net_outcome_path().write_text(json.dumps(
-        {"ok": True, "uuid": "U", "console": "pending",
+        {"ok": True, "uuid": "U", "console": "pending", "cidr": "192.168.178.0/24",
          "firewall_cmd": "sudo bash x"}))
     monkeypatch.setattr(ControllerService, "firewall_status",
                         lambda self: {"config_ok": True, "live_ok": True})
@@ -640,7 +641,7 @@ def test_a_joined_networks_console_opens_after_the_firewall_step_unless_other_se
         assert not box.svc().webserver_apply().ok
     svc._net_outcome_path().write_text(json.dumps(
         {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
-         "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
+         "console": "pending", "open": "LHPC", "opened": "", "kept_out": "the firewall waits", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
 
     def after_a_pass():
         svc._invalidate_config()
@@ -660,12 +661,13 @@ def test_a_joined_networks_console_opens_after_the_firewall_step_unless_other_se
         box.apply()                                        # the operator's
     console, open_, note = after_a_pass()
     assert (console, open_) == ("applied", True)
-    assert "Console allowed from 192.168.178.0/24" in note
+    assert f"Opened to 192.168.178.0/24: LHPC{' and MeshCore (OpenHop) @r2' * other_page_saved}." in note
 
 
 def test_a_joined_networks_apply_that_fails_is_not_tried_every_minute_and_its_reason_shows(web, tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, _std_replies())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.178.0/24"])
     svc._net_outcome_path().write_text(json.dumps(
         {"ok": True, "uuid": "U", "ssid": "HomeNet", "address": "192.168.178.5/24", "cidr": "192.168.178.0/24",
          "console": "pending", "firewall_cmd": "sudo bash /x/firewall-apply.sh"}))
@@ -1046,7 +1048,7 @@ def test_a_join_opens_what_has_no_login_only_after_a_tick_beside_its_name(web, c
     assert _opened(svc, page) == [tick, tick]
     said = shown().by_id("controller-network").text
     opened = said.partition("Opened to")[2][:60]
-    assert (HOTEL in opened, "LHPC" in opened) == (tick, tick) and "NOT extended" not in said and "Not opened" not in said
+    assert (HOTEL in opened, "LHPC" in opened) == (tick, tick) and "Not all" not in said and "Not opened" not in said
     assert ("the tick was off" in said) is not tick
     assert (f"Allowed from there without a login: {names}." in said) is (tick and names is not None)
 
@@ -1068,6 +1070,79 @@ def test_a_join_says_when_the_network_was_allowed_before(web, tmp_path, monkeypa
     said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
     assert (f"Already open: {HOTEL} was allowed before" in said) is already
     assert ("the tick was off" in said) is not (already or tick)
+
+
+@pytest.mark.parametrize("tick", [True, False], ids=["ticked", "not ticked"])
+@pytest.mark.parametrize("firewall, says", [
+    ("the list", f"cannot confirm that the firewall lets {HOTEL} in"), ("the look breaks off", f"cannot confirm that the firewall lets {HOTEL} in"),
+    ("a page waits", "before the firewall is applied"), ("a page without a login waits", "before the firewall is applied"), ("not known", "before the firewall is applied"), ("waits for the Apply alone", ""),
+    ("the list, a page without a login", f"cannot confirm that the firewall lets {HOTEL} in"), ("waits for the Apply alone, a page without a login", "")],
+    ids=["the list", "the look breaks off", "a page waits", "a page without a login waits", "not known", "waits for the Apply alone",
+         "the list, a page without a login", "waits for the Apply alone, a page without a login"])
+def test_a_join_does_not_call_a_network_open_that_the_firewall_keeps_out(web, tmp_path, monkeypatch, firewall, says, tick):
+    """nginx let it in before."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    others = ("0.0.0.0/0", "10.42.0.0/24") if firewall.startswith("the list") else ("192.168.0.0/16",)
+    no_login = "without a login" in firewall
+    page = _open_box(svc, monkeypatch, LOGIN, "no-auth" if no_login else LOGIN, networks=others)
+    applied = ControllerService.firewall_candidate(svc) if firewall.startswith("a page") else None
+    monkeypatch.setattr(ControllerService, "_fw_applied_candidate", lambda self: applied)
+    config.save_stackweb_config(svc._paths, page, allowed_cidrs=["192.168.0.0/16"])
+    nginx_fixture.runs_saved(svc)
+    green = [firewall.startswith("the list")]
+    monkeypatch.setattr(ControllerService, "_fw_integration_state", lambda self: "present")
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {
+        "config_ok": green[0], "live_ok": green[0], "candidate": self.firewall_candidate()})
+    joined = []
+    if firewall == "the look breaks off":
+        monkeypatch.setattr(ControllerService, "_fw_applied_candidate", lambda self: None if joined else 1 / 0)
+    if firewall.startswith("waits for the Apply alone"):
+        monkeypatch.setattr(ControllerService, "webserver_apply", lambda self: green.__setitem__(0, True) or ActionResult(True, "applied"))
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    _pend(svc, allow_console=tick)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    joined.append(True)
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    said = " ".join(page.by_id("network-outcome").text.split())
+    assert "Already open" not in said and "Open there before" not in said
+    told = "Allowed from there" if tick and not says else "That also opens" if tick and "before" in says else "The web server settings allow from there"
+    assert [w for w in ("Allowed from there", "That also opens", "The web server settings allow from there") if f"{w} without a login: MeshCom" in said] == [told] * no_login
+    assert "another network." in said or not (tick and "the list" in firewall), said
+    if tick and not says:
+        assert f"Opened to {HOTEL}: LHPC and MeshCom" in said and "firewall" not in said, said
+    elif tick:
+        assert page.present("network-fw-apply") is ("before" in says) and "Press Apply" not in said, said
+        head, _, why = said.partition(f"Not all counts as open to {HOTEL}")[2].partition(": ")
+        assert says in why and ("LHPC and MeshCom" in head) is ("before" in says) and "onsole" not in said, said
+    else:
+        head, _, why = said.partition("At the join: ")
+        assert "Nothing more was opened to that network (the tick was off)." in head and says in why, said
+        assert "the web server lets it into LHPC and MeshCom" in why, said
+
+
+@pytest.mark.parametrize("before", [True, False], ids=["the page alone", "LHPC too"])
+def test_a_join_names_what_waits_for_the_firewall(web, tmp_path, monkeypatch, before):
+    """LHPC's own settings let the network in already, the tick adds the page. `before`: the firewall lets it into LHPC too."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    _open_box(svc, monkeypatch, LOGIN, LOGIN, networks=("192.168.0.0/16",))
+    nginx_fixture.runs_saved(svc)
+    applied = ControllerService.firewall_candidate(svc)
+    if not before:
+        applied["proxy_ingress"] = [{**e, "allow_cidrs": ["10.42.0.0/24"]} for e in applied["proxy_ingress"]]
+    monkeypatch.setattr(ControllerService, "_fw_applied_candidate", lambda self: applied)
+    monkeypatch.setattr(ControllerService, "_fw_integration_state", lambda self: "present")
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {
+        "config_ok": False, "live_ok": False, "candidate": self.firewall_candidate()})
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    _pend(svc, allow_console=True)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
+    said = " ".join(page.by_id("network-outcome").text.split())
+    head, _, why = said.partition(f"Not all counts as open to {HOTEL}")[2].partition(": ")
+    assert "MeshCom" in head and ("LHPC" in head) is not before and "before the firewall is applied" in why, said
+    assert page.present("network-fw-apply") and "onsole" not in said, said
 
 
 def _answered(svc, **record):
@@ -1099,8 +1174,21 @@ def test_the_panel_names_a_page_that_lost_its_login_while_the_box_joined(web, tm
     assert (label in left, "the console" in left) == (not named, access == "no-auth")
 
 
+def test_a_tick_that_opened_nothing_does_not_say_opened(web, tmp_path, monkeypatch):
+    """LHPC was open there before, and the page lost its login after the question."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    _open_box(svc, monkeypatch, LOGIN, "no-auth", networks=("192.168.0.0/16",))
+    nginx_fixture.runs_saved(svc)
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    _answered(svc, without_login=[])
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("network-outcome").text
+    assert "Not opened: MeshCom" in said and "Opened to" not in said, said
+
+
 @pytest.mark.parametrize("commands, said", [
-    (["sudo bash /x/firewall-apply.sh"], "That also opens without a login: the console, "), ([], "Console NOT extended")])
+    (["sudo bash /x/firewall-apply.sh"], "That also opens without a login: the console, "), ([], "Not all counts as open")])
 def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, monkeypatch, commands, said):
     """The lists are saved, nginx does not have them: a firewall step waits, or the apply failed."""
     from lhpc.core.services import ActionResult
@@ -1113,10 +1201,35 @@ def test_a_join_that_is_not_in_force_yet_is_not_called_allowed(web, tmp_path, mo
     svc._net_view_invalidate()
     page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
     shown = page.by_id("controller-network").text
-    assert said in shown and "Allowed from there" not in shown and ("without a login:" in shown) is bool(commands)
+    assert said in shown and "Allowed from there" not in shown
+    assert ("The web server settings allow from there without a login: the console, " in shown) is not bool(commands)
     assert ("is let in at the next Apply" in shown) is not bool(commands)            # the firewall's step names its own way
     box = page.by_id("network-outcome")
     assert box.has_class("depnote-warn") and page.present("network-fw-apply") is bool(commands)
+
+
+@pytest.mark.parametrize("tick, state, why, told", [
+    (True, "refused", "an install runs.", "The web server settings allow from there"),
+    (True, "error", "disk full", "The web server settings allow from there"),
+    (True, "refused", open_network.UNAPPLIED, "The web server settings allow from there"), (False, "", "", "Allowed from there")],
+    ids=["busy", "the save fails", "settings not applied", "not ticked"])
+def test_a_join_that_opens_nothing_names_what_is_open_without_a_login(web, tmp_path, monkeypatch, tick, state, why, told):
+    """It was open there before. The words after such a tick speak of the settings: nginx may still run others."""
+    svc, _order, _pw = _finalize_svc(tmp_path)
+    page = _open_box(svc, monkeypatch, LOGIN, "no-auth", networks=("192.168.0.0/16",))
+    config.save_stackweb_config(svc._paths, page, allowed_cidrs=["192.168.0.0/16"])
+    if why != open_network.UNAPPLIED:
+        nginx_fixture.runs_saved(svc)
+    monkeypatch.setattr(ControllerService, "_network_authorized", lambda self: True)
+    monkeypatch.setattr(open_network, "let_in", lambda *_a, **_k: (state, why))
+    _pend(svc, allow_console=tick)
+    assert svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0) == 0
+    svc._net_view_invalidate()
+    said = " ".join(htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("network-outcome").text.split())
+    known = why != open_network.UNAPPLIED
+    assert ("Already open" in said) is known and ("Not all counts as open" in said) is not known, said
+    assert (f"{'Nothing more was opened' if known else 'Not all counts as open'} to {HOTEL}: {why.rstrip('.')}. The" in said) is tick, said
+    assert f"{told} without a login: MeshCom" in said and said.count("without a login") == 1, said
 
 
 def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path, monkeypatch):
@@ -1129,7 +1242,7 @@ def test_a_join_whose_tick_is_refused_shows_in_the_warning_colour(web, tmp_path,
     svc._net_view_invalidate()
     page = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True))
     box = page.by_id("network-outcome")
-    assert box.has_class("depnote-warn") and "Console NOT extended: more is open now" in box.text
+    assert box.has_class("depnote-warn") and "Not all counts as open" in box.text and "more is open now" in box.text
 
 
 @pytest.mark.parametrize("console, opened", [(LOGIN, [True, False]), ("no-auth", [False, False])])
@@ -1751,7 +1864,7 @@ def test_an_apply_that_fails_after_the_firewalls_step_says_what_stays_saved(web,
     monkeypatch.setattr(ControllerService, "webserver_apply", lambda self, automatic=False, wait=True: ActionResult(False, "port 8443 is in use"))
     svc._network_watch_tick()
     said = htmlq.parse(web(service_factory=lambda: svc).get("/stacks").get_data(as_text=True)).by_id("controller-network").text
-    assert "Console NOT extended: port 8443 is in use" in said
+    assert "Not all counts as open" in said and ("port 8443 is in use" in said, "do not let 192.168.178.0/24 in any more" in said) == (still, not still)
     assert ("192.168.178.0/24 is saved in the Allowed CIDRs and is let in at the next Apply" in said) is still
 
 

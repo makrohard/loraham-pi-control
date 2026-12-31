@@ -522,6 +522,7 @@ def test_the_minute_watch_ends_a_console_step_that_waited_for_the_firewall(pc, m
     _made(svc, nm)
     path = svc._net_outcome_path()
     out = json.loads(path.read_text())
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=[out["cidr"]])
     newer = {**out, "ok": False, "error": "activation failed", "console": "off", "finished_uptime": out["finished_uptime"] + 30.0}
     path.write_text(json.dumps({**out, "console": "pending", "firewall_cmd": "sudo x"}))
 
@@ -2738,14 +2739,24 @@ def test_a_ticked_join_counts_only_when_lhpc_is_open_there(pc, monkeypatch, came
         monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or _breaks_off())
     if opens == "breaks off":                               # after the Apply worked
         monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append((nm.on, nm.profiles[nm.on][AUTO])) or ActionResult(True, "applied"))
-        monkeypatch.setattr(open_network, "firewall_lets_in", _breaks_off)
+        monkeypatch.setattr(open_network, "came_of", _breaks_off)
     out = _helper(svc)
     [(joined, auto)] = seen
     assert auto == "no", "a power cut before LHPC is open there: the box does not join it by itself"
     assert (out["ok"], nm.on == joined) == (stays, stays) and nm.profiles.get(joined, {}).get(AUTO) == ("yes" if stays else "no" if stored else None)
     says = {"the access point": "; the box is back on its access point", "nothing, the access point waits": f" — {ap_switch.BACK}"}
-    assert stays or (no in out["error"] and out["error"].endswith(says.get(came_from, "; the box is back on HomeWiFi")))
+    assert stays or ("Not all could be opened to that network: " in out["error"] and no in out["error"] and out["error"].endswith(says.get(came_from, "; the box is back on HomeWiFi")))
     assert stays or nm.on == (HOTSPOT if came_from in says else HOME)
+
+
+def test_a_join_without_the_tick_stays_when_the_look_at_the_firewall_breaks_off(pc, monkeypatch):
+    svc, nm, _ = pc
+    nginx_fixture.console_open(svc, "192.168.0.0/16")
+    _fresh(svc)
+    assert svc.network_connect(ssid="Club", psk=PSK, allow_console=False, apply=True).ok
+    monkeypatch.setattr(svc, "_fw_integration_state", _breaks_off)
+    out = _helper(svc)
+    assert out["ok"] and out["already"] and nm.on != HOME and "cannot confirm" in out.get("kept_out", "")
 
 
 @pytest.mark.parametrize("ups, waits, on, says", [
@@ -3317,12 +3328,12 @@ def test_a_ticked_start_of_the_access_point_counts_only_when_lhpc_is_open_to_it(
     if opens == "the Apply breaks off":
         monkeypatch.setattr(svc, "webserver_apply", lambda: seen.append(nm.profiles[HOTSPOT][AUTO]) or _breaks_off())
     if opens == "breaks off":
-        monkeypatch.setattr(open_network, "firewall_lets_in", _breaks_off)
+        monkeypatch.setattr(open_network, "came_of", _breaks_off)
     out = _helper(svc)
     assert seen == ["no"], "a power cut before LHPC is open to it: the box is on its Wi-Fi again"
     assert (out["ok"], nm.on) == ((True, HOTSPOT) if stays else (False, HOME))
     assert nm.profiles.get(HOTSPOT, {}).get(AUTO) == ("yes" if stays else None if made else "no")
-    assert stays or (("nginx said no" in out["error"]) and out["error"].endswith("; the box is back on HomeWiFi"))
+    assert stays or ("Not all could be opened to the access point: " in out["error"] and "nginx said no" in out["error"] and out["error"].endswith("; the box is back on HomeWiFi"))
 
 
 @pytest.mark.parametrize("made", [True, False], ids=["first start", "start again"])
@@ -3850,7 +3861,8 @@ def test_a_scan_on_a_pc_leaves_out_its_own_access_point(pc):
 def test_the_minute_watch_ends_a_joined_networks_console_step_on_a_box_without_an_access_point(pc, monkeypatch):
     svc, _, _ = pc
     assert svc._network_watch_tick() == (False, "no access point on this box")
-    svc._net_outcome_path().write_text(json.dumps({"ok": True, "op": "connect", "console": "pending", "firewall_cmd": "sudo x"}))
+    config.save_webserver_config(svc._paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=["192.168.7.0/24"])
+    svc._net_outcome_path().write_text(json.dumps({"ok": True, "op": "connect", "cidr": "192.168.7.0/24", "console": "pending", "firewall_cmd": "sudo x"}))
     monkeypatch.setattr(svc, "_fw_nginx_decision", lambda: None)
     monkeypatch.setattr(svc, "webserver_apply", lambda automatic=False, wait=True: types.SimpleNamespace(ok=True, data={}, summary=""))
     assert svc._network_watch_tick()[0]

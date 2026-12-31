@@ -119,27 +119,23 @@
           {% endif %}
         {% endif %}
         {% if nv.outcome.ok %}
-          {% if nv.outcome.already %}Already open: {{ nv.outcome.cidr }} was allowed before (by you, or in another network with the same addresses).
-          {% elif nv.outcome.console == 'applied' %}{{ 'Opened to ' ~ nv.outcome.cidr ~ ': ' ~ nv.outcome.opened if nv.outcome.opened else 'Console allowed from ' ~ nv.outcome.cidr }}.{% endif %}
-          {% if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}
-            Console access from {{ nv.outcome.cidr }} needs ONE privileged firewall step
-            (run it over SSH; the console then appears by itself):
-            {{ cmdbox('network-fw-apply', nv.outcome.firewall_cmd) }}
+          {% set opened = [nv.outcome.open if nv.outcome.kept_out, nv.outcome.opened]|select|join(' and ') %}{% if nv.outcome.already and not nv.outcome.kept_out %}Already open: {{ nv.outcome.cidr }} was allowed before (by you, or in another network with the same addresses).
+          {% elif nv.outcome.console == 'applied' %}{{ 'Opened to ' ~ nv.outcome.cidr ~ ': ' ~ opened if opened else 'Console allowed from ' ~ nv.outcome.cidr }}.{% endif %}
+          {% if nv.outcome.console in ('pending', 'refused', 'error') %}
+            {{ 'Nothing more was opened' if nv.outcome.already and not nv.outcome.kept_out else 'Not all counts as open' }} to {{ nv.outcome.cidr }}{{ ' (' ~ opened ~ ')' if opened and nv.outcome.console == 'pending' }}: {{ nv.outcome.console_detail }}
+            {%- if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}. That needs ONE privileged step (run it over
+            SSH; LHPC then does the rest by itself):
+              {{ cmdbox('network-fw-apply', nv.outcome.firewall_cmd) }}
+            {%- elif nv.outcome.console == 'pending' %}. Press Apply on the Webserver page.{% elif not (nv.outcome.console_detail or '').endswith('.') %}.{% endif %}
           {% endif %}
-          {% if nv.outcome.console == 'pending' and not nv.outcome.firewall_cmd %}
-            Console access from {{ nv.outcome.cidr }} waits: {{ nv.outcome.console_detail }}. Press Apply on the
-            Webserver page.
-          {% endif %}
-          {% if nv.outcome.console in ('refused', 'error') %}
-            Console NOT extended: {{ nv.outcome.console_detail }}
-          {% endif %}
-          {% if nv.outcome.without_login and nv.outcome.console in ('applied', 'pending', 'off') %}
-            {{ 'That also opens' if nv.outcome.console == 'pending' else 'Allowed from there' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
+          {% if nv.outcome.without_login %}
+            {{ 'That also opens' if nv.outcome.console == 'pending' else 'The web server settings allow from there' if nv.outcome.console in ('refused', 'error') or (nv.outcome.console == 'off' and nv.outcome.kept_out) else 'Allowed from there' }} without a login: {{ nv.outcome.without_login|join(', ') }}.
           {% endif %}
           {% if nv.outcome.left_out %}Not opened: {{ nv.outcome.left_out|join(', ') }} (no login, which the question did not say).{% endif %}
-          {% if nv.outcome.console == 'off' and not (nv.outcome.already or ap_start or ended or nv.outcome.op == 'look') %}{% if nv.outcome.unsure %}Nothing more was
+          {% if nv.outcome.console == 'off' and not (nv.outcome.already and not nv.outcome.kept_out or ap_start or ended or nv.outcome.op == 'look') %}{% if nv.outcome.unsure %}Nothing more was
             opened to that network (the tick was off). What is open there now is not known: {% if settings_unread %}the settings cannot be read.{% else %}web server settings are saved and not
-            applied. Press Apply on the Webserver page.{% endif %}{% elif nv.outcome.open %}Nothing more was
+            applied. Press Apply on the Webserver page.{% endif %}{% elif nv.outcome.kept_out %}Nothing more was
+            opened to that network (the tick was off). At the join: {{ nv.outcome.kept_out }}; the web server lets it into {{ nv.outcome.open }}.{% elif nv.outcome.open %}Nothing more was
             opened to that network (the tick was off). Open there before: {{ nv.outcome.open }}.{% else %}LHPC did not open itself to that network (the tick was off).{% endif %}{% endif %}
         {% endif %}
       </div>

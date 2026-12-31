@@ -762,7 +762,7 @@ def start(svc, uuid: str, approved, outcome: dict, pwfile: str = "", made: bool 
                 again, card = join_again(svc, uuid, before), before["device"]
                 there = on_card(svc, card, uuid, before) or {}
                 again = back_on(svc, before, there) if there.get("uuid") == before["uuid"] else again
-                outcome["error"] = f"LHPC could not be opened to the access point: {outcome['console_detail']}{again}"
+                outcome["error"] = f"Not all could be opened to the access point: {outcome['console_detail']}{again}"
                 before = {}                                    # joined again once: NetworkManager can have chosen another by now
                 if there.get("uuid", uuid) == uuid and (
                         there.get("address") == outcome["address"] or not _bring_up(svc, uuid, outcome["address"], card)):

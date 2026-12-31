@@ -458,7 +458,7 @@ def test_what_stays_closed_is_named_also_while_the_firewall_waits(box, monkeypat
     _saved_while_the_yes_waits(box, monkeypatch, access_mode=NO_LOGIN)
     monkeypatch.setattr(svc, "firewall_gate_activation", lambda ports, action_hint="": (False, "waits", ["sudo bash /rt/firewall-apply.sh"]))
     res = open_network.open_to(svc, CAMP)
-    assert not res.ok and "is not let in yet" in res.summary and any("Not opened: Graywolf APRS @r1" in d for d in res.details)
+    assert not res.ok and "not all is open to" in res.summary and any("Not opened: Graywolf APRS @r1" in d for d in res.details)
 
 
 def test_a_join_that_opens_only_a_page_does_not_call_it_the_console(box):

@@ -182,12 +182,30 @@ def test_the_status_names_what_is_closed_in_each_network(box):
     assert f"Web pages in {CAMP}: closed there: LHPC and Graywolf APRS @r1. To open: lhpc network --open {CAMP}" in out
 
 
+@pytest.mark.parametrize("green, console, before, says", [
+    (True, ("0.0.0.0/0", HOME), (HOME, CAMP), f"cannot confirm that the firewall lets {CAMP} in"),
+    (False, (HOME, CAMP), (HOME,), "before the firewall is applied"), (True, (HOME, CAMP), (HOME, CAMP), "open")],
+    ids=["the list", "a page waits", "all is applied"])
+def test_the_status_says_what_the_firewall_keeps_out(box, monkeypatch, green, console, before, says):
+    """nginx lets it in. `before`: the page's list at the firewall's last apply."""
+    box.lists(*console, page=before)
+    applied = ControllerService.firewall_candidate(box.svc())
+    monkeypatch.setattr(ControllerService, "_fw_applied_candidate", lambda self: applied)
+    box.lists(*console, page=(HOME, CAMP))
+    monkeypatch.setattr(ControllerService, "webserver_apply_pending", lambda self: False)
+    monkeypatch.setattr(ControllerService, "_fw_integration_state", lambda self: "present")
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {
+        "config_ok": green, "live_ok": green, "candidate": self.firewall_candidate()})
+    [line] = [line for line in box.run()[1].splitlines() if f"Web pages in {CAMP}:" in line]
+    assert says in line and line.endswith(": open") is (says == "open"), line
+
+
 @pytest.mark.parametrize("devices", [(WIFI,), (CABLE, WIFI)])
 def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypatch, devices):
     box.at(*devices)
     gate = (False, "the firewall waits", ["sudo bash firewall-apply.sh"])
     monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": gate)
-    for args, says in ((("--open", CAMP), f"{CAMP} is not let in yet"), (("--open",), "the firewall waits")):
+    for args, says in ((("--open", CAMP), f"not all is open to {CAMP} yet"), (("--open",), "the firewall waits")):
         rc, out = box.run(*args, "--yes")
         assert rc == 1 and says in out and "sudo bash firewall-apply.sh" in out and HOME not in out and box.camp() == 0
         assert _waits(box.run()[1], "allowed") and box.camp() == 0
@@ -199,7 +217,7 @@ def test_a_network_that_waits_for_the_firewall_is_not_called_open(box, monkeypat
 def test_a_network_the_box_is_not_in_applies_nothing_while_a_saved_change_waits(box, monkeypatch, device, args, says):
     gate = (False, "the firewall waits", ["sudo bash firewall-apply.sh"])
     monkeypatch.setattr(ControllerService, "firewall_gate_activation", lambda self, ports, action_hint="": gate)
-    assert "not let in yet" in box.run("--open", "--yes")[1]
+    assert "not all is open to" in box.run("--open", "--yes")[1]
     box.at(device)
     rc, out = box.run(*args, "--yes")
     assert rc == 1 and says in out and "the firewall waits" not in out

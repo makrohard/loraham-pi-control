@@ -18,7 +18,10 @@ NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
 UNREAD = "The settings (config/local.toml) cannot be read; `lhpc doctor` says why. Repair that file first"
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
-KEPT_OUT = "the firewall does not let {} in yet"
+KEPT_OUT = "LHPC cannot say that all is open to {} before the firewall is applied again"
+UNSURE = ("LHPC cannot confirm that the firewall lets {} in: see `lhpc firewall`, and the Allowed CIDRs for 0.0.0.0/0 beside "
+          "another network")
+CLOSED = "the saved settings do not let {} in any more"
 CHANGED = "What you opened to a network has changed since the question. To be asked again: lhpc network --open {}"
 SAVED = "; {} is saved in the Allowed CIDRs and is let in at the next Apply that works"
 _ASKED_KEPT = 100
@@ -109,22 +112,22 @@ def open_without_login(svc, cidr: str) -> list[str]:
 
 def open_there(svc, cidr: str) -> dict:
     """What lets the network `cidr` in, for the outcome of a join: {already: all that was opened to a network does, open: the
-    names of those that do, for a sentence, without_login: see `open_without_login`}. Only {unsure: True} while the saved web
-    server settings are not those of the last Apply."""
+    names of those that do, for a sentence, kept_out: the words of `kept_out`, which the other two do not count, without_login:
+    see `open_without_login`}. Only {unsure: True} while the saved web server settings are not those of the last Apply."""
     config = svc.config()                                               # before `counted`: only a good read is kept for it
     rows, ran = counted(svc), _ws.read_applied(svc._paths)
     if (rows or ran) and not proxy_rerender.confirmed(svc._ws_policy(svc._stack_web_proxies(config), config), ran):
         return {"unsure": True}
     shut = closed(rows, cidr)
     return {"already": bool(rows) and not shut, "open": said([row for row in rows if row not in shut]),
+            "kept_out": kept_out(svc, cidr)[1], "without_login": open_without_login(svc, cidr)}
+
+
+def lets_in_now(svc, cidr: str) -> dict:
+    """What the saved settings open to the network `cidr` now, for the outcome of a join that waited: they can have changed since."""
+    shut = closed(rows := counted(svc), cidr)
+    return {"opened": said([row for row in rows if row not in shut]), "open": "", "already": False,
             "without_login": open_without_login(svc, cidr)}
-
-
-def saved(svc, failed: bool, outcome: dict) -> str:
-    """`SAVED` after an Apply that `failed`, for the join of this `outcome`; "" when nothing saved lets its network in any more."""
-    if not (failed and (cidr := outcome.get("cidr"))):
-        return ""
-    return SAVED.format(cidr) if len(closed(rows := counted(svc), cidr)) < len(rows) else ""
 
 
 def why_not(svc, first: bool = False) -> str:
@@ -140,23 +143,35 @@ def why_not(svc, first: bool = False) -> str:
     return "" if svc._ws_confirmed(svc._ws_policy(svc._stack_web_proxies(config), config)) else UNAPPLIED
 
 
-def firewall_lets_in(svc, cidr: str) -> bool:
+def firewall_lets_in(svc, cidr: str) -> bool | None:
     """Whether the firewall in force lets the network `cidr` reach all that the saved settings open to it. The gate of an Apply
-    does not ask that: it looks at the ports, and changed networks count only from the firewall's own next apply on. False
-    while its rules cannot be verified."""
-    from .service_firewall import _cidrs_covered, _ingress_key
-    if svc._fw_integration_state() == "absent":
+    does not ask that: it looks at the ports, and changed networks count only from the firewall's own next apply on. False:
+    it does with that apply. None: not even then, as with 0.0.0.0/0 beside another network, which is everyone for nginx only."""
+    from .service_firewall import _ingress_key
+    rows, net = counted(svc), ipaddress.ip_network(cidr)
+    ports = {s.port for *_, s in rows} - {s.port for *_, s in closed(rows, cidr)}
+    if not ports or svc._fw_integration_state() == "absent":
         return True
+
+    def lets_in(rules) -> bool:                                         # off and compatibility drop nothing on these ports
+        allowed = {_ingress_key(e): _ranges(e["allow_cidrs"] or ["0.0.0.0/0"]) for e in rules["proxy_ingress"]}
+        return rules.get("off") or rules["mode"] == "compatibility" or all(
+            open_ports.covered(net, allowed.get(("tcp", "ipv4", "*", port), [])) for port in ports)
     st = svc.firewall_status()
-    if st.get("config_ok") and st.get("live_ok"):
+    applied = st["candidate"] if st["live_ok"] else svc._fw_applied_candidate()
+    if applied and lets_in(applied):
         return True
-    if (applied := svc._fw_applied_candidate()) is None:
-        return False
-    if applied.get("off") or applied["mode"] == "compatibility":        # it drops nothing on these ports then
-        return True
-    rows = {_ingress_key(e): e["allow_cidrs"] for e in applied["proxy_ingress"]}
-    return all(_ingress_key(e) in rows and _cidrs_covered([cidr], rows[_ingress_key(e)])
-               for e in svc._fw_proxy_ingress(svc.config(), preopen=False) if _cidrs_covered([cidr], e["allow_cidrs"]))
+    return False if lets_in(st["candidate"]) else None
+
+
+def kept_out(svc, cidr: str) -> tuple[str, str]:
+    """(the state of an opening to `cidr` that does not count because of the firewall, the words for it), ("", "") when it
+    counts. "pending" waits for the firewall's command, which "refused" has none of."""
+    try:
+        lets = firewall_lets_in(svc, cidr)
+    except Exception:                                                   # it must not end a join that opens nothing
+        lets = None
+    return ("", "") if lets else ("refused", UNSURE.format(cidr)) if lets is None else ("pending", KEPT_OUT.format(cidr))
 
 
 def busy(svc) -> str:
@@ -330,12 +345,13 @@ def open_to(svc, cidr: str, approved=(), restart_later: bool = False, only=None)
     says = f"Opened to {cidr}: {did['opened']}." if did["opened"] else f"Nothing was opened to {cidr}." if left else ALREADY.format(cidr)
 
     def result(ar):
-        if ar.ok and not firewall_lets_in(svc, cidr):
-            ar = ActionResult(False, f"{KEPT_OUT.format(cidr)}.", next_commands=svc._fw_apply_lines()[:1])
         more = [*left, *([note] if note else [])]
-        if ar.ok:
+        state, words = kept_out(svc, cidr)
+        if ar.ok and not state:
             return ActionResult(bool(did["opened"]) or not left, says, details=more)
-        return ActionResult(False, f"Saved, but {cidr} is not let in yet: {ar.summary}", details=[*ar.details, *more],
+        if ar.ok or (state == "refused" and ar.data.get("firewall_gate")):    # the gate's own command does not let `cidr` in either
+            return ActionResult(False, f"{words}.", details=more, next_commands=svc._fw_apply_lines()[:1] if state == "pending" else [])
+        return ActionResult(False, f"Saved, but not all is open to {cidr} yet: {ar.summary}", details=[*ar.details, *more],
                             next_commands=ar.next_commands)
     return svc._apply_saved(result, restart_later)
 

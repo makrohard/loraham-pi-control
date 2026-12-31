@@ -58,23 +58,25 @@ its list can be an old one, the box has an earlier rule: the command under *How 
   the joined subnet to those Allowed CIDRs, and the joined address and names to the server certificate (re-issued;
   [clock gate](webserver.md#the-clock-gate)), then applies. With the managed firewall's AP rules **off**, the new CIDR
   changes the ruleset: LHPC applies it itself, or the panel shows the sudo command that it needs; with the AP rules on no
-  command is needed. A ticked join is refused *before* the box leaves its network when an unverified firewall would block
-  the console there, or while an install runs. When LHPC is not open there after the join, because the Apply fails or that
-  command is still needed, the join ends like any failed one: LHPC tries to take the box back to what it was on, the Wi-Fi
-  or its AP, and the panel says why and what came of it. When it cannot go back, or was on nothing, LHPC frees the card for its
-  AP when that is switched on, else it leaves the box in the new network, or tries to join that once more. A box that was in
-  that network before is left there or joined again in the same way, also with its AP switched on. **Start it now** with its
-  tick goes back to the Wi-Fi like this, too; when that Wi-Fi is gone, LHPC leaves the AP on, or tries to start it once more.
-  When another stored network has taken the box meanwhile, by its **Auto-join**, and gives it an IPv4 address, it stays
-  there. Do not pull out the Wi-Fi card while LHPC changes the network: the box can end on none.
+  command is needed. With them off, the firewall does not count `0.0.0.0/0` beside another network in the Allowed CIDRs:
+  put the joined network in its place. A ticked join is refused *before* the box leaves its network when an unverified
+  firewall would block the console there, or while an install runs. When LHPC does not count as open there after the
+  join, because the Apply fails, that command is still needed or LHPC cannot confirm that the firewall lets it in, the
+  join ends like any failed one: LHPC tries to take the box back to what it was on, the Wi-Fi or its AP, and the panel
+  says why and what came of it. When it cannot go back, or was on nothing, LHPC frees the card for its AP when that is
+  switched on, else it leaves the box in the new network, or tries to join that once more. A box that was in that
+  network before is left there or joined again in the same way, also with its AP switched on. **Start it now** with
+  its tick goes back to the Wi-Fi like this, too; when that Wi-Fi is gone, LHPC leaves the AP on, or tries to start it
+  once more. When another stored network has taken the box meanwhile, by its **Auto-join**, and gives it an IPv4
+  address, it stays there. Do not pull out the Wi-Fi card while LHPC changes the network: the box can end on none.
 - Without the tick LHPC does not open itself to that network. SSH and the other switched-on
   [open ports](firewall.md#open-ports) stay reachable as far as their From allows. The tick is greyed out while nothing was
   opened to a network yet, or while other webserver settings are saved and not applied.
 - **Same addresses, same network.** LHPC tells networks apart by their addresses only. What you opened at home to
   192.168.1.0/24 is open in every other network with that range, also without the tick; the panel then says
-  "Already open". Your client certificate stays the gate; what has access `no-auth` is open there too. While the box is
-  in a network where everybody can open LHPC or a stack page without a login, Home names both in a red box, and also
-  when only a range of that network's addresses can.
+  "Already open", or why the firewall can still keep that network out. Your client certificate stays the gate; what
+  has access `no-auth` is open there too. While the box is in a network where everybody can open LHPC or a stack page
+  without a login, Home names both in a red box, and also when only a range of that network's addresses can.
 - **A new network.** When the box is in a network with private addresses that nothing opened lets in, by cable or
   Wi-Fi and also after a **Join** without the tick, Home asks whether to open to it, once for each such network; not
   before something was opened to a network, nor while other webserver settings wait for an Apply.

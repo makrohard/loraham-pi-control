@@ -11,7 +11,7 @@ What breaks
 - What opens then is LHPC and the stack pages that you had opened to a network before; one that only this box or single
   devices could open stays closed
 - With LHPC's firewall on, its access point rules off and `0.0.0.0/0` beside another network in **Allowed CIDRs**, a new
-  network is kept out, though LHPC calls it open. Before a **Join**, take `0.0.0.0/0` out and **Apply**
+  network is kept out. To let it in, put that network in the place of `0.0.0.0/0`, **Apply**, then **Join** again
 - **Join** switches a network's **Auto-join** on, so a headless Pi is in it again after a restart. Its access point
   starts by itself when no such network can be joined
 - Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it

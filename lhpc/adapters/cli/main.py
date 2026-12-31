@@ -379,7 +379,7 @@ def _network_status(svc) -> int:
             saved = f"closed there: {n['opens']}" if n["closed"] else "allowed"
             print(f"  Web pages in {n['cidr']}: " + (
                 f"a saved change is not applied yet, so this can differ now: {saved}. To apply it: lhpc webserver apply" if waits else
-                f"{saved}. To open: lhpc network --open {n['cidr']}" if n["closed"] else "open"))
+                f"{saved}. To open: lhpc network --open {n['cidr']}" if n["closed"] else open_network.kept_out(svc, n["cidr"])[1] or "open"))
     named = f" · name {view['ap_ssid']}" if view["ap_ssid"] else ""
     print("  Access point: " + (
         f"on{named} · {view['active'].get('address') or 'no address yet'}" if on else
@@ -520,7 +520,7 @@ def _network_open(svc, cidr: str, yes: bool, no_login: bool) -> int:
         cidr = str(ipaddress.ip_network(cidr, strict=False)) if cidr else ""
     except ValueError:
         return _render(ActionResult(False, f"'{cidr}' is no network; an example: 192.168.7.0/24"))
-    hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"] or not open_network.firewall_lets_in(svc, n["cidr"]))]
+    hit = [n for n in nets if (n["cidr"] == cidr if cidr else n["closed"] or open_network.kept_out(svc, n["cidr"])[0])]
     if nets and not (hit or cidr) and svc.webserver_apply_pending():    # saved, not let in yet: the Apply says what it waits for
         return _render(svc.webserver_apply())
     if not hit:

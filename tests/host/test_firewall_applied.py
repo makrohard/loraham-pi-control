@@ -17,7 +17,7 @@ from lhpc.adapters.cli import main as cli
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
-from lhpc.core import open_network, radios
+from lhpc.core import open_network, proxy_rerender, radios
 from lhpc.core import service_firewall as sf
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -1181,7 +1181,9 @@ def test_lhpc_is_not_open_to_a_network_that_the_firewall_in_force_keeps_out(tmp_
     opened, out = _join(lab, monkeypatch)
     assert NEW in lab.svc().config().webserver.allowed_cidrs              # saved, and the gate let the Apply pass
     assert not opened and out["console"] == "pending" and out["firewall_cmd"] == _apply_cmds(lab)[0]
-    assert out["console_detail"] == f"the firewall does not let {NEW} in yet"
+    assert NEW in out["console_detail"] and "before the firewall is applied" in out["console_detail"]
+    st = lab.svc().firewall_status()
+    assert (st["config_ok"], st["live_ok"]) == (False, False)             # live: the rules of the saved settings, no others
     assert _join(lab, monkeypatch, OLD)[0]                                # its own network: nothing else changes
     assert lab.apply() == fh.EXIT_OK
     opened, out = _join(lab, monkeypatch)
@@ -1191,7 +1193,7 @@ def test_lhpc_is_not_open_to_a_network_that_the_firewall_in_force_keeps_out(tmp_
 def test_a_network_that_nginx_let_in_before_is_not_open_either_while_the_firewall_keeps_it_out(tmp_path, monkeypatch):
     lab = _box(tmp_path, monkeypatch)
     _join(lab, monkeypatch)                                               # saved
-    monkeypatch.setattr(open_network, "open_there", lambda *_a: {"already": True})
+    monkeypatch.setattr(proxy_rerender, "confirmed", lambda *_a: True)      # nginx runs the saved settings
     opened, out = _join(lab, monkeypatch, works=False)
     assert not opened and out["console"] == "pending" and out["firewall_cmd"] == _apply_cmds(lab)[0]      # that alone opens it
     assert lab.apply() == fh.EXIT_OK and _join(lab, monkeypatch, works=False)[0]
@@ -1217,26 +1219,97 @@ def test_the_firewall_in_force_decides_who_is_let_in(tmp_path, monkeypatch, chan
     assert open_network.firewall_lets_in(lab.svc(), NEW) is lets_in
 
 
-@pytest.mark.parametrize("page, lets_in", [([OLD], True), ([OLD, NEW], False)], ids=["closed to it", "opened to it"])
-def test_a_page_counts_only_when_it_is_opened_to_that_network(tmp_path, monkeypatch, page, lets_in):
+@pytest.mark.parametrize("page, port, lets_in", [([OLD], 8451, True), ([OLD, NEW], 8451, False), ([OLD, NEW], 8499, False)],
+                         ids=["closed to it", "opened to it", "opened on a port without a rule"])
+def test_a_page_counts_only_when_it_is_opened_to_that_network(tmp_path, monkeypatch, page, port, lets_in):
     lab = _box(tmp_path, monkeypatch, rows=(R1, R2, R3))
     paths = lab.svc()._paths
     cfgmod.save_webserver_config(paths, allowed_cidrs=[OLD, NEW])
     cfgmod.save_stackweb_config(paths, "graywolf@r1", port=8451, mode="lan", allowed_cidrs=[OLD])
     assert lab.apply() == fh.EXIT_OK
-    cfgmod.save_stackweb_config(paths, "graywolf@r1", port=8451, mode="lan", allowed_cidrs=page)
+    cfgmod.save_stackweb_config(paths, "graywolf@r1", port=port, mode="lan", allowed_cidrs=page)
     lab.radios((R1, R2))                                                  # another change that waits for its apply
     assert not lab.svc().firewall_status()["config_ok"] and open_network.firewall_lets_in(lab.svc(), NEW) is lets_in
 
 
-def test_the_minute_watch_does_not_call_a_network_open_that_the_firewall_keeps_out(tmp_path, monkeypatch):
+EVERYONE, DEVICE, HALVES = "0.0.0.0/0", "192.168.178.9/32", ("192.168.7.0/25", "192.168.7.128/25")
+
+
+def test_a_network_that_nothing_is_open_to_is_no_matter_of_the_firewall(tmp_path, monkeypatch):
+    """So a look at it that fails says nothing."""
+    svc = _box(tmp_path, monkeypatch).svc()
+    monkeypatch.setattr(proxy_rerender, "confirmed", lambda *_a: True)
+    monkeypatch.setattr(svc, "firewall_status", lambda: 1 / 0)
+    told = open_network.open_there(svc, NEW)
+    assert told["open"] == "" and not told.get("kept_out")
+
+
+def _lists(lab, console, page=None):
+    cfgmod.save_webserver_config(lab.svc()._paths, allowed_cidrs=console)
+    if page:
+        cfgmod.save_stackweb_config(lab.svc()._paths, "graywolf@r1", port=8451, mode="lan", allowed_cidrs=page)
+
+
+WAITS = "before the firewall is applied"
+UNCHECKED = f"cannot confirm that the firewall lets {NEW} in"
+
+
+@pytest.mark.parametrize("console, page", [([EVERYONE, OLD], None), ([EVERYONE, DEVICE], None), ([OLD, NEW], [EVERYONE, OLD]), ([OLD], [EVERYONE, OLD])],
+                         ids=["the console", "beside a device", "a page", "a page, the console is closed"])
+@pytest.mark.parametrize("verified", [True, False], ids=["verified", "not verified"])
+def test_everyone_beside_another_network_does_not_open_the_firewall_to_a_new_one(tmp_path, monkeypatch, console, page, verified):
+    """nginx reads such a list as everyone, the firewall as the rest alone. Its apply does not help then, so no command is
+    named that nothing would come of. The new network in the place of everyone does."""
+    lab = _box(tmp_path, monkeypatch)
+    _lists(lab, console, page)
+    assert lab.apply() == fh.EXIT_OK and lab.svc().firewall_status()["live_ok"]
+    if not verified:                                                      # as after an update that brings another helper
+        os.unlink(fw.RECEIPT_PATH)
+    opened, out = _join(lab, monkeypatch)
+    assert not opened and out["console"] == "refused" and "firewall_cmd" not in out
+    assert UNCHECKED in out["console_detail"] and EVERYONE in out["console_detail"]
+    _lists(lab, *([NEW if c == EVERYONE else c for c in cidrs] for cidrs in (console, page) if cidrs))
+    assert lab.apply() == fh.EXIT_OK
+    opened, out = _join(lab, monkeypatch)
+    assert opened is (console != [OLD]) and out["console"] == ("applied" if opened else "pending")      # that one is added by the join
+    assert opened or lab.apply() == fh.EXIT_OK and _join(lab, monkeypatch)[0]
+
+
+@pytest.mark.parametrize("console, ap_rules, box, open_", [
+    ([EVERYONE], False, "applied", True), ([EVERYONE, OLD], True, "applied", True), ([EVERYONE, OLD], True, "waits", False),
+    ([OLD, *HALVES], False, "applied", True), ([OLD, *HALVES], False, "waits", False), ([OLD, NEW], False, "no evidence", True)],
+    ids=["everyone alone", "access point rules on", "these rules wait", "in two halves", "the halves wait", "green without evidence"])
+def test_a_network_that_the_saved_lists_let_in_gets_no_word_about_a_list(tmp_path, monkeypatch, console, ap_rules, box, open_):
+    lab = _box(tmp_path, monkeypatch)
+    _lists(lab, console)
+    if ap_rules:
+        cfgmod.save_firewall_config(lab.svc()._paths, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
+    assert box == "waits" or lab.apply() == fh.EXIT_OK
+    if box == "no evidence":
+        with open(fw.SNAPSHOT_DEST, "w") as f:
+            f.write("{}")
+        assert lab.svc()._fw_applied_candidate() is None and lab.svc().firewall_status()["live_ok"]
+    opened, out = _join(lab, monkeypatch)
+    assert opened is open_ and (open_ or WAITS in out["console_detail"])
+    assert out.get("firewall_cmd") == (None if open_ else _apply_cmds(lab)[0])
+
+
+@pytest.mark.parametrize("console, box, ends", [
+    ([OLD, NEW], "applied", "applied"), ([OLD, NEW], "breaks off", "applied"), ([EVERYONE, OLD], "applied", "refused"),
+    ([EVERYONE, OLD], "waits", "refused"), ([EVERYONE, OLD], "gate waits", "refused"), ([OLD, NEW], "another change", "pending"),
+    ([OLD], "applied", "refused"), ([OLD], "gate waits", "refused"), ([OLD], "a page", "applied"), ([OLD], "unreadable", "pending")],
+    ids=["as saved", "a look breaks off", "a list meanwhile", "a list, not applied", "a list, the gate waits", "another change waits",
+         "taken out", "taken out, the gate waits", "a page in its place", "taken out, the settings cannot be read"])
+def test_the_minute_watch_does_not_call_a_network_open_that_the_firewall_keeps_out(tmp_path, monkeypatch, console, box, ends):
+    """It waits only for an apply that helps, and drops the command with the wait."""
     lab = _box(tmp_path, monkeypatch)
     _opened, out = _join(lab, monkeypatch)
+    out.update(already=True, without_login=["Graywolf APRS @r1"])         # it has a login again when the watch looks
 
     def tick():
         svc = lab.svc()
         _nginx_stubs(monkeypatch, svc)
-        for name, answer in (("_net_watched", True), ("network_view", {"outcome": dict(out)}), ("_network_authorized", True),
+        for name, answer in (("_net_watched", True), ("network_view", {"outcome": out}), ("_network_authorized", True),
                              ("_net_op_lock", (None, "busy"))):
             monkeypatch.setattr(svc, name, lambda *_a, answer=answer: answer)
         svc._network_watch_tick()
@@ -1244,8 +1317,27 @@ def test_the_minute_watch_does_not_call_a_network_open_that_the_firewall_keeps_o
     applied = []
     monkeypatch.setattr(ControllerService, "webserver_apply",
                         lambda self, automatic=False: applied.append(1) or ActionResult(True, "applied"))
-    assert tick() == 0
-    assert lab.apply() == fh.EXIT_OK and tick() == 1
+    assert tick() == 0 and out["console"] == "pending"
+    _lists(lab, console, [OLD, NEW] if box == "a page" else None)
+    assert box in ("waits", "gate waits") or lab.apply() == fh.EXIT_OK
+    if box == "gate waits":
+        os.unlink(fw.RECEIPT_PATH)
+        assert lab.svc()._fw_nginx_decision() == "pending"
+    if box == "unreadable":
+        (lab.root / "config/local.toml").write_text("[webserver")
+    if box == "another change":
+        cfgmod.save_firewall_config(lab.svc()._paths, mode="compatibility")
+    if box == "breaks off":
+        with monkeypatch.context() as m:
+            m.setattr(ControllerService, "firewall_status", lambda self: 1 / 0)
+            m.setattr(ControllerService, "_fw_nginx_decision", lambda self: "")
+            assert tick() == 0 and out["console"] == "pending" and "firewall_cmd" in out
+    assert tick() == (ends == "applied")                                  # no Apply where none can open it
+    assert out["console"] == ends and ("firewall_cmd" in out) is (ends == "pending") and "next Apply" not in out["console_detail"]
+    taken_out = console == [OLD] and ends == "refused"
+    assert (UNCHECKED in out["console_detail"], f"do not let {NEW} in any more" in out["console_detail"]) == (ends == "refused" and not taken_out, taken_out)
+    assert out["opened"] == ("" if taken_out else "Graywolf APRS @r1" if box == "a page" else "LHPC")
+    assert (out["already"], out["without_login"]) == ((True, ["Graywolf APRS @r1"]) if ends == "pending" else (False, []))
 
 
 def test_homes_yes_says_that_the_firewall_keeps_the_network_out(tmp_path, monkeypatch):
@@ -1259,7 +1351,7 @@ def test_homes_yes_says_that_the_firewall_keeps_the_network_out(tmp_path, monkey
         return open_network.open_to(svc, NEW)
     res = yes()
     assert not res.ok and res.next_commands == _apply_cmds(lab)[:1]
-    assert res.summary == f"Saved, but {NEW} is not let in yet: the firewall does not let {NEW} in yet."
+    assert NEW in res.summary and WAITS in res.summary
     assert yes().summary == res.summary                                   # asked again: by now nginx lets it in
     cfgmod.save_webserver_config(lab.svc()._paths, allowed_cidrs=[OLD])
     cand = lab.svc().firewall_candidate()
@@ -1268,10 +1360,62 @@ def test_homes_yes_says_that_the_firewall_keeps_the_network_out(tmp_path, monkey
     assert yes().ok
 
 
-@pytest.mark.parametrize("named", [NEW, ""], ids=["named", "not named"])
-def test_a_second_open_in_the_terminal_does_not_say_already_open_while_the_firewall_keeps_it_out(tmp_path, monkeypatch, capsys, named):
-    """nginx lets the network in since the first one."""
+@pytest.mark.parametrize("console, page, before, words", [
+    ([OLD, NEW], [OLD, NEW], ([OLD, NEW], [OLD]), WAITS), ([OLD, NEW], [OLD], ([OLD], [OLD]), WAITS),
+    ([OLD, NEW], [EVERYONE, OLD], None, UNCHECKED), ([OLD], [EVERYONE, OLD], ([OLD], [OLD, NEW]), ""),
+    ([OLD, NEW], [OLD, NEW], "not known", WAITS), ([OLD, NEW], [EVERYONE, OLD], "not known", UNCHECKED),
+    ([OLD, NEW], [OLD, NEW], "breaks off", UNCHECKED), ([OLD, NEW], [OLD, NEW], None, "")],
+    ids=["one page waits", "LHPC waits, the page is closed", "a page's own list", "a list that is not in force yet",
+         "rules without evidence", "the same with a list", "the look breaks off", "all is applied"])
+def test_who_opened_nothing_does_not_read_that_a_network_is_open_while_the_firewall_can_keep_it_out(tmp_path, monkeypatch, console, page, before, words):
+    """`before`: the lists at the firewall's last apply, None for the ones of now. What nginx lets in is told apart."""
     lab = _box(tmp_path, monkeypatch)
+    _lists(lab, *(before if isinstance(before, tuple) else (console, page)))
+    assert lab.apply() == fh.EXIT_OK
+    _lists(lab, console, page)
+    if before == "not known":                                             # as after an update that brings another helper
+        os.unlink(fw.RECEIPT_PATH)
+    if before == "breaks off":
+        monkeypatch.setattr(ControllerService, "firewall_status", lambda self: 1 / 0)
+    svc = lab.svc()
+    monkeypatch.setattr(proxy_rerender, "confirmed", lambda *_a: True)      # nginx runs the saved settings
+    told = open_network.open_there(svc, NEW)
+    assert told["already"] is (NEW in console and page != [OLD]) and told["open"]
+    kept = told.get("kept_out", "")
+    assert (words in kept) and bool(kept) is bool(words), kept
+
+
+@pytest.mark.parametrize("console, stops, says", [
+    ([EVERYONE, OLD], "", UNCHECKED), ([EVERYONE, OLD], "nginx", "nginx said no"), ([OLD, NEW], "the gate", "Saved, but")],
+    ids=["a list", "a list, nginx says no", "the gate waits"])
+def test_homes_yes_names_the_command_only_where_it_helps(tmp_path, monkeypatch, console, stops, says):
+    """What stopped the Apply is said, when that is not the firewall."""
+    lab = _box(tmp_path, monkeypatch)
+    _lists(lab, console)
+    assert lab.apply() == fh.EXIT_OK
+    if stops == "the gate":
+        os.unlink(fw.RECEIPT_PATH)
+    monkeypatch.setattr(open_network, "why_not", lambda *_a: "")
+    monkeypatch.setattr(open_network, "here", lambda *_a: {"cidr": NEW, "ip": "192.168.7.50", "without_login": {}})
+    _nginx_stubs(monkeypatch, svc := lab.svc())
+    if stops == "nginx":
+        monkeypatch.setattr(svc, "_webserver_apply_after_gate", lambda *_: ActionResult(False, "nginx said no"))
+    res = open_network.open_to(svc, NEW)
+    assert not res.ok and bool(res.next_commands) is (stops == "the gate") and says in res.summary
+    assert (EVERYONE in res.summary) is (not stops)
+
+
+@pytest.mark.parametrize("named, everyone, gate, says", [
+    (NEW, False, "passes", WAITS), ("", False, "passes", WAITS), ("", True, "passes", UNCHECKED), ("", True, "waits", UNCHECKED)],
+    ids=["named", "not named", "not named, a list keeps it out", "a list, the gate waits"])
+def test_a_second_open_in_the_terminal_does_not_say_already_open_while_the_firewall_keeps_it_out(tmp_path, monkeypatch, capsys, named, everyone, gate, says):
+    """nginx lets the network in since the first one. The command is named where it helps."""
+    lab = _box(tmp_path, monkeypatch)
+    if everyone:
+        _lists(lab, [EVERYONE, OLD])
+    if gate == "waits":
+        os.unlink(fw.RECEIPT_PATH)
+        assert not lab.svc().firewall_gate_activation({8443})[0]
     monkeypatch.setattr(open_network, "why_not", lambda *_a: "")
     monkeypatch.setattr(open_network, "networks", lambda svc, *_a: [
         {"cidr": NEW, "name": "Club", "ip": "192.168.7.50", "opens": "LHPC", "without_login": {}, "ids": None,
@@ -1285,7 +1429,7 @@ def test_a_second_open_in_the_terminal_does_not_say_already_open_while_the_firew
         return rc, capsys.readouterr().out
     for _ in "12":
         rc, out = run()
-        assert rc != 0 and f"does not let {NEW} in yet" in out and "firewall-apply.sh" in out and "Already open" not in out
+        assert rc != 0 and says in out and ("firewall-apply.sh" in out) is not everyone and "Already open" not in out
     assert lab.apply() == fh.EXIT_OK
     rc, out = run()
-    assert rc == 0 and "Already open" in out
+    assert ("Already open" in out, rc == 0) == (not everyone, not everyone)

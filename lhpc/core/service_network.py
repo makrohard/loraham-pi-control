@@ -702,8 +702,8 @@ class NetworkOpsMixin:
         names = [host, f"{host}.local", *([outcome["fqdn"]] if outcome.get("fqdn") else [])]
         state, pending_cmd, msg = self._network_extend_console(cidr, ip=outcome["address"].split("/")[0],
                                                                extra_dns=names, without_login=without_login, first=first, pages=pages)
-        if (before or state == "applied") and not open_network.firewall_lets_in(self, cidr):
-            before, state, pending_cmd, msg = False, "pending", self._fw_apply_lines()[0], open_network.KEPT_OUT.format(cidr)
+        if (before or state in ("applied", "pending")) and (kept := open_network.kept_out(self, cidr))[0]:
+            before, state, pending_cmd, msg = False, kept[0], self._fw_apply_lines()[0], kept[1]
         outcome.update(open_network.came_of(self, shut, cidr, without_login, first), console=state, console_detail=msg)
         if state == "pending" and pending_cmd:
             outcome["firewall_cmd"] = pending_cmd
@@ -899,15 +899,15 @@ class NetworkOpsMixin:
             done = None
             try:
                 outcome = (view or {}).get("outcome") or {}
-                if outcome.get("console") == "pending" and not self._fw_nginx_decision() and open_network.firewall_lets_in(self, outcome.get("cidr", "")):
-                    res = self.webserver_apply(automatic=True)
+                if (outcome.get("console") == "pending" and not self.config().unreadable and (now := open_network.lets_in_now(self, outcome["cidr"])) and (
+                        (lets := open_network.firewall_lets_in(self, outcome["cidr"]) if now["opened"] else None) is None or (lets and not self._fw_nginx_decision()))):
+                    res = self.webserver_apply(automatic=True) if lets else ActionResult(False, (open_network.UNSURE if now["opened"] else open_network.CLOSED).format(outcome["cidr"]))
                     waits = res.data.get("reason") == "waits"       # stays "pending": the pass after that Apply ends it
                     failed = not (res.ok or waits or res.data.get("firewall_gate"))      # not repeated every minute
                     if res.ok or failed or (waits and "firewall_cmd" in outcome):
-                        outcome["console"] = "applied" if res.ok else "error" if failed else "pending"
-                        outcome["console_detail"] = "completed by the watchdog" if res.ok else res.summary + open_network.saved(self, failed, outcome)
-                        outcome.pop("firewall_cmd", None)
-                        done = outcome
+                        outcome.update(now, console="applied" if res.ok else "refused" if lets is None else "error" if failed else "pending",
+                                       console_detail="completed by the watchdog" if res.ok else res.summary + (open_network.SAVED.format(outcome["cidr"]) if failed and lets else ""))
+                        (done := outcome).pop("firewall_cmd", None)
             except Exception:
                 pass
             stack, err = self._net_op_lock("network-watchdog")

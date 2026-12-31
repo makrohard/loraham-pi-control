@@ -319,7 +319,7 @@ def end_join(svc, uuid: str, made: bool, card: str, was: dict, opened: bool, out
     """The end of a join that has its address, and the helper's exit code. With the tick it counts only when LHPC is
     `opened` there: else `undo_join`, when the box has something to go back to."""
     if not opened and _goes_back(svc, uuid, card, was):
-        outcome.update(ok=False, error=f"LHPC could not be opened to that network: {outcome['console_detail']}"
+        outcome.update(ok=False, error=f"Not all could be opened to that network: {outcome['console_detail']}"
                                        + undo_join(svc, uuid, made, card, was))
         return 1
     # Only now: a new profile with Auto-join starts at once, without its password; and after a power cut before LHPC is open
