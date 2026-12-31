@@ -1035,6 +1035,38 @@ def test_a_switch_onto_stable_from_an_unpublished_commit_warns_then_moves(box, g
     assert (box.head(), box.selector()) == (box.c[1], "stable")
 
 
+def test_a_pin_that_its_upstream_does_not_have_is_named_and_moves_once_it_is_there(box, git, capsys):
+    """The pin only on another branch: the refusal names it, its branch and its address, and does not say to try
+    again. That stays for a history that could not be read."""
+    from lhpc.core import stable_lane
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    pin = box.side(box.c[2])
+    box.manifest.write_text(box.manifest.read_text().replace(f'pin_commit = "{box.c[0]}"', f'pin_commit = "{pin}"'))
+    for lane in ((), ("--source", "pinned")):
+        capsys.readouterr()
+        assert box.cli("update", "s", *lane, "--yes") != 0
+        line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("  app: "))
+        assert all(w in line for w in (f"the pin {pin[:9]}", "'main'", GH, "update LHPC")) and "try again" not in line, line
+        assert box.head() == box.c[0]
+    comp = box.svc().stack("s").components[0]
+    keeps = lambda lane, to: stable_lane.keeps(RealSystem().runner.run, Paths(runtime_root=box.rt), box.dest, comp, GH, lane, to)  # noqa: E731
+    assert f"the pin {pin[:9]}" in keeps("pinned", "") and "auto-install never moves it" in keeps("pinned", "")
+    assert "try again later" in keeps("dev", pin)     # the branch moved between its two reads: no pin
+    box.fail_fetch = True
+    assert box.cli("update", "s", "--yes") != 0
+    out = capsys.readouterr().out
+    assert "try again later" in out and "the pin" not in out
+    box.fail_fetch = False
+    git(box.work, "push", "-q", "origin", "side:main")
+    box.fail_ancestry = True
+    assert box.cli("update", "s", "--yes") != 0
+    out = capsys.readouterr().out
+    assert "try again later" in out and "the pin" not in out
+    box.fail_ancestry = False
+    assert box.cli("update", "s", "--yes") == 0
+    assert (box.head(), box.selector()) == (pin, "pinned")
+
+
 @pytest.mark.parametrize("lane", ["stable", "dev"])
 def test_a_failed_ancestry_read_refuses_and_reads_could_not_check(box, capsys, lane):
     assert box.cli("install", "s", "--source", lane, "--yes") == 0

@@ -342,6 +342,15 @@ def classify(run, mirror, installed: str, target: str) -> str | None:
     return "forward" if fwd else "back" if back else "sideways"
 
 
+def _unplaced(run, mirror, lane: str, target: str, remote: str, branch: str) -> str:
+    """Why the move to `target` cannot be judged: a pin that the history, just read, does not have is named, as asking
+    again does not help; else a history read failed."""
+    if lane == "pinned" and mirror is not None and _git(run, mirror, "cat-file", "-e", target).returncode == 1:
+        return (f"the pin {target[:9]} is neither on branch {branch or 'HEAD'!r} of {remote} nor in a tag there: "
+                "update LHPC, or, if that address is your own, bring it up to date")
+    return COULD_NOT_CHECK
+
+
 def assess(run, src) -> str:
     """The installed commit at `src` ("" when not read): the one reading of the checkout the gate and the check share."""
     head = run(["git", "-C", str(src), "rev-parse", "HEAD"], timeout=5.0)
@@ -399,14 +408,16 @@ def keeps(run, paths, src, comp, remote: str, selector: str, frozen: str) -> str
     if not target or comp.source.artifact:
         return ""
     installed = assess(run, src)
-    mirror = fetch_history(run, remote, comp.source.lane_branch(selector), paths)[0]
+    branch = comp.source.lane_branch(selector)
+    mirror = fetch_history(run, remote, branch, paths)[0]
     if installed and contains(run, mirror, src, installed, target):
         return f"already holds the {selector} target {target[:9]}"
     how = classify(run, mirror, installed, target) if installed else None
     if how == "forward":
         return ""
     why = {"sideways": f"the {selector} target {target[:9]} is on another line than the installed version",
-           "own": f"the installed commit {installed[:9]} is not on the configured branch or a tag upstream"}.get(how or "", COULD_NOT_CHECK)
+           "own": f"the installed commit {installed[:9]} is not on the configured branch or a tag upstream"}.get(how or "") or _unplaced(
+               run, mirror, selector, target, remote, branch)
     return f"{why}; auto-install never moves it (to move it: lhpc update <stack> --source {selector})"
 
 
@@ -504,7 +515,7 @@ def update_gate(run, paths, items, source: str, remote_of, pin_target):
             continue                                       # the user's pin, a pull request say: LHPC put it there
         own = own_commits(run, mirror, src, installed) if how == "own" else ()
         if how is None or own is None:
-            refused.append(f"  {c.id}: {COULD_NOT_CHECK}")
+            refused.append(f"  {c.id}: {_unplaced(run, mirror, lane, want, remote, branch)}")
             continue
         lines = [ln for ln in (warning(lane, how, label, installed, own), how != "own" and rec is not None and
                                rec.resolved_commit and rec.resolved_commit != installed and WARN_MOVED.format(
