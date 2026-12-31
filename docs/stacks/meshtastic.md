@@ -117,11 +117,21 @@ is written after the last step, so an updated checkout reads *Build required to 
 native build takes about 2¾ h on a Pi Zero 2W.
 
 The pinned build and Latest stable fail with `UnknownPackageError` in a checkout without the libraries of an earlier
-build: PlatformIO's registry no longer has the LovyanGFX that each asks for (1.2.35 and 1.2.21). An update replaces the
-checkout, so an installed one runs until its next update. The Development lane builds. The binary needs no build:
+build: PlatformIO's registry no longer has the LovyanGFX that each asks for (1.2.35 and 1.2.21). On Latest stable an
+update replaces the checkout, so an installed one runs until its next update. The Development lane builds. The binary
+needs no build:
 
 ```bash
 lhpc update meshtastic --source binary --yes
+```
+
+On Known working an update leaves a checkout that is at the pin, and from the address set for it, where it is; the plan
+then says *nothing is fetched* for `meshtastic`. The update builds it there when its build is not complete or LHPC pins
+another CLI or decoder version. A build that once ended still counts as complete when Meshtastic no longer runs, as after
+a system upgrade. Then build it again; if that does not help, take the binary, as above:
+
+```bash
+lhpc build meshtastic --yes
 ```
 
 The CLI and decoder versions are recorded beside the built `meshtasticd` (`build_inputs`), so moving either

@@ -2917,8 +2917,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     target, [sid, *rest], f"could not start its build ({reason or 'refused'})")
                 flash(f"{res.summary} {' '.join(res.details[:6])}".strip(), "err")
                 return _redirect_for(target, rid)
+            # The other parts of the same stack get their jobs too, as in a build of the stack; another stack waits.
+            started = sid
+            while rest and service.stack_of(rest[0]) == service.stack_of(sid) and service.spawn_web_job("build", rest[0])[1] != "blocked":
+                started += f"', '{rest.pop(0)}"
             why = "".join(f"{ln.strip()} " for ln in result.details if not result.ok and ln.startswith("  [failed] "))
-            flash(f"{result.summary} {why}Building '{sid}' — watch the live output below.", "ok" if result.ok else "warn")
+            flash(f"{result.summary} {why}Building '{started}' — watch the live output below.", "ok" if result.ok else "warn")
             if rest:
                 flash(update_plan.needs_rebuild(
                     target, rest, "is not built yet (one build job runs at a time)").summary, "warn")

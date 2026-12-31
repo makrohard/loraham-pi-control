@@ -1325,6 +1325,7 @@ main = "meshtastic"
   # the marker with it and the stack reads "Build required" until the new revision is rebuilt —
   # which is exactly what must happen when the source moves.
   build_marker = ".lhpc-build-complete"
+  keep_at_pin = true
   # The CLI and decoder pins above, recorded in a sidecar beside `bin`. Moving the firmware pin replaces the
   # checkout and takes the marker with it; moving the CLI or the decoder does not, and the sidecar's
   # content is what notices. `command` names the step above that CONSUMES each value and `token` the

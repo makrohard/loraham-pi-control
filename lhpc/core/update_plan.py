@@ -23,8 +23,11 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
         path, remote = c.source.path, svc._effective_remote(c)
         if path in kept:
             continue
-        commit, label = manual_pin.target(svc.config(), svc.stacks(), c) if sel[path] == "manual" else ("", "")
-        rec = manual_pin.record(svc, c)
+        rec, pin, (commit, label) = manual_pin.record(svc, c), c.source.pin_commit, ("", "")
+        if sel[path] == "manual":
+            commit, label = manual_pin.target(svc.config(), svc.stacks(), c)
+        elif sel[path] == "pinned" and c.keep_at_pin and manual_pin.stands_at(rec, pin, remote):       # it stays
+            commit, label = pin, f"Known working {pin[:9]}"
         # The check answers for the lane of the record: with Manual on one side only, its words would name the wrong target.
         words = f"{stackupdates.entry_words(svc._update_probe(c, planned=refs.get(path)))} — " if (
             sel[path] == "manual") == (rec is not None and rec.selector == "manual") else ""   # planned: no second read

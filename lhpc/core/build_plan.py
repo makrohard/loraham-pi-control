@@ -184,8 +184,18 @@ def consumed_lines(sources, run) -> str:
     return "".join(lines)
 
 
-def after_update(svc, moved: dict) -> list[str]:
-    """What an update leaves to build, `moved` = {component id: stack id} of the sources it changed: each stack that is not
-    built. On Binary a moved part beside the artifact goes by its own name: a build of the stack refuses there."""
-    return [t for sid in sorted(set(moved.values())) if (left := svc.unbuilt_components(sid))
-            for t in ([c for c in left if c in moved] if svc.on_binary_channel(sid) else [sid])]
+def after_update(svc, moved: dict, lanes: dict) -> list[str]:
+    """What an update leaves to build, `moved` = {component id: stack id} of the sources it brought to their target on `lanes`
+    (source path: lane): each stack that is not built. By their own names go, on Binary, the moved parts beside the artifact,
+    as a build of the stack refuses there; and beside a built part that `keep_at_pin` left at its pin, the others: what is not
+    built, and each part without a source, a download whose new version only its build step knows."""
+    todo = []
+    for sid in sorted(set(moved.values())):
+        left, parts = svc.unbuilt_components(sid), svc.stack(sid).components
+        if svc.on_binary_channel(sid):
+            todo += [c for c in left if c in moved]
+        elif any(c.keep_at_pin and c.id in moved and c.id not in left and lanes[c.source.path] == "pinned" for c in parts):
+            todo += [c.id for c in parts if c.id in left or (c.build_steps and not c.source)]
+        elif left:
+            todo.append(sid)
+    return todo

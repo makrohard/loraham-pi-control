@@ -944,6 +944,7 @@ def _parse_component(raw: dict) -> Component:
         venv_packages=_parse_venv_packages(raw.get("venv_packages"), raw.get("id", "?")),
         build_inputs=_parse_build_inputs(raw),
         asset_inputs=_asset_inputs(raw),
+        keep_at_pin=bool(raw.get("keep_at_pin", False)),
         source=_with_patches(_parse_source(raw.get("source")), raw.get("build_steps", [])),
         log_paths=tuple(raw.get("log_paths", [])),
         start_order=raw.get("start_order"),

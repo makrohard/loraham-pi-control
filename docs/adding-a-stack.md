@@ -97,6 +97,10 @@ Every component executes [**shell-free**](architecture.md#safety-model):
 a build step is stopped when it stalls (10 minutes with no CPU, output or disk/network activity) or
 at a 24-hour runaway guard; `build_timeout` raises that guard for a build that needs longer;
 `build_marker` names a file written only by a completed build.
+`keep_at_pin = true`, for a part with a `build_marker` in its source folder and that folder to itself: an update on Known
+working leaves the source where it is when it is at the pin, and builds it there when it reads not built. Such an update
+does not run a changed build step of that part: change a value in `build_inputs` or an asset in `asset_inputs` with it.
+Beside such a part that is built, the stack's parts that are not built and those without a source are built by their names.
 An SPI bus user (or a library it is built from) declares `kernel_cs_since`: its first commit that
 supports kernel chip selects; in kernel mode a build without it is refused:
 [chip-select mode](architecture.md#radios-bands-and-resource-claims).

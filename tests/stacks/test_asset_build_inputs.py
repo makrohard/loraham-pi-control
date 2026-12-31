@@ -201,3 +201,11 @@ def test_an_asset_build_step_without_a_marker_is_refused():
                                        "build_marker": ".done"}) == ("scripts/x.sh",)
     assert manifest_mod._asset_inputs({"id": "x", "build_marker": ".done",
                                        "post_steps": steps}) == ()
+
+
+def test_the_part_that_an_update_leaves_at_its_pin_has_its_build_marker_in_its_own_source(tmp_path):
+    """Else a source fetched anew would read built, or an update that leaves it would leave another part's source too."""
+    parts = [c for st in _svc(tmp_path).stacks() for c in st.components]
+    [kept] = [c for c in parts if c.keep_at_pin]
+    assert kept.id == "meshtastic" and kept.build_marker and not re.match(r"/|\{|\.\.", kept.build_marker)
+    assert [c.id for c in parts if c.source and c.source.path == kept.source.path] == ["meshtastic"]

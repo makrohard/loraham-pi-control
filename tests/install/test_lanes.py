@@ -12,15 +12,17 @@ network. Red before U1: the install took the plain tag, the check compared with 
 release check updated anyway. Red before U2: a bare update moved every source to the pin."""
 import dataclasses
 import json
+import os
 import shutil
 
 import htmlq
 import pytest
+from interrupts import durable_writes, run_interrupted
 
 from lhpc.adapters.cli import main as cli
 from lhpc.core import manual_pin, source_registry, version_pin
 from lhpc.core import stackupdates as su
-from lhpc.core.install import Installer
+from lhpc.core.install import Installer, PlanAction
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 from lhpc.core.probes.backends import CommandResult, RealSystem
@@ -3035,16 +3037,19 @@ def test_back_to_known_working_from_a_pull_request_warns_of_nothing(box, pull, c
 
 
 @pytest.mark.parametrize("command, ok", [("verify-tag", True), ("verify-commit", False)], ids=["the tag is signed", "the commit is signed"])
-@pytest.mark.parametrize("start", ["manual at the pin", "pinned below it"])
+@pytest.mark.parametrize("start", ["manual at the pin", "pinned at the pin", "pinned below it"])
 def test_known_working_asks_for_the_signature_of_the_pins_tag(box, monkeypatch, start, command, ok):
     """An annotated `pin_tag` on the pin carries the signature, also when nothing is fetched as the source is there already."""
+    below = box.manifest.read_text()
+    at_pin = below.replace('readiness = "process"\n', 'readiness = "process"\nkeep_at_pin = true\n').replace(
+        f'pin_commit = "{box.c[0]}"\n', f'pin_commit = "{box.c[1]}"\npin_tag = "v2.8.0.7239fe8"\n')
+    box.manifest.write_text(at_pin if start == "pinned at the pin" else below)
     if start == "manual at the pin":
         _manual(box, box.c[1])
     else:
         assert box.cli("install", "s", "--yes") == 0
     before = (box.head(), box.selector())
-    box.manifest.write_text(box.manifest.read_text().replace(
-        f'pin_commit = "{box.c[0]}"\n', f'pin_commit = "{box.c[1]}"\npin_tag = "v2.8.0.7239fe8"\n'))
+    box.manifest.write_text(at_pin)
     signer, asked, git_run = "A" * 40, [], backends.RealCommandRunner.run
     _local(box, f'[provenance]\ntrusted_signers = ["{signer}"]\n')
 
@@ -4085,3 +4090,222 @@ def test_an_install_that_leaves_the_bridge_where_it_is_does_not_ask_for_its_lane
     monkeypatch.setattr(cli, "_confirm", lambda prompt: box.cli("update", "br", "--source", "manual", "--yes") or True)
     rc, out = _run(box, capsys, "install", "s", "--source", "pinned")
     assert rc == 0 and box.now() == (False, (box.c[0], "pinned"), (box.c[1], "manual")), out
+
+
+# --- on Known working an update leaves a source at its pin where it is (`keep_at_pin`) ---
+
+@pytest.fixture
+def staying(bin_box):
+    """The app has `keep_at_pin`, its bridge has not; `page` is a download without a source, `note` has nothing to build.
+    `known(app=n, br=n, page=n)`: LHPC's versions, `bridge=False`: an app without one; `start(lane)`: installed and built there;
+    `update(*argv)`: (the parts whose source it fetched, the parts that it built)."""
+    box = bin_box
+    home = {"app": box.rt / REL, "br": box.rt / BR}
+    results = {"app": home["app"] / "built", "br": home["br"] / "built", "page": box.rt / "page"}
+
+    def known(app=0, br=0, page=1, bridge=True):
+        box.write_manifest(pin=box.c[br])
+        text, marker, pin = box.manifest.read_text(), 'build_marker = "built"\n', f'remote = "{GH}"\nbranch = "main"\npin_commit = "{{}}"\n'
+        if not bridge:
+            text = text.partition('[[stack.component]]\nid = "br"')[0].replace('backend_depends = { daemon = ["br"] }\n', "")
+        box.manifest.write_text(text.replace(marker, marker + "keep_at_pin = true\n", 1).replace(pin.format(box.c[0]), pin.format(box.c[app]))
+                                + '[[stack.component]]\nid = "page"\nname = "page"\nkind = "library"\ntx_capable = false\noptional = true\n'
+                                f'bin = "page"\nbuild_steps = [ {{ argv = ["{{runtime}}/fetch", "{page}"] }} ]\n'
+                                '[[stack.component]]\nid = "note"\nname = "note"\nkind = "library"\ntx_capable = false\noptional = true\n')
+
+    def start(lane):
+        assert box.cli("install", "s", "--source", lane, "--yes") == 0 and box.cli("build", "s", "--yes") == 0
+        assert box.svc().unbuilt_components("s") == []
+
+    def update(*argv):
+        for path in results.values():
+            if path.exists():
+                os.utime(path, (1, 1))
+        for path in home.values():
+            if path.exists():
+                (path / ".git/seen").touch()
+        assert box.cli("update", *(argv or ("s",)), "--yes") == 0
+        assert box.svc().unbuilt_components("s") == []
+        return ({cid for cid, path in home.items() if path.exists() and not (path / ".git/seen").exists()},
+                {cid for cid, path in results.items() if path.exists() and path.stat().st_mtime != 1})
+    known()
+    (box.rt / "fetch").write_text('#!/bin/sh\necho "$1" > "$(dirname "$0")/page"\n')
+    (box.rt / "fetch").chmod(0o755)
+    box.known, box.start, box.update, box.results = known, start, update, results
+    return box
+
+
+ALL = ({"app", "br"}, {"app", "br", "page"})
+IN_PLACE = ({"br"}, {"app", "br", "page"})
+BRIDGE = ({"br"}, {"br", "page"})                                  # the page is fetched at each update, as by a build of the app
+
+
+def _plan(box, capsys, *argv):
+    """The dry run's line of each part."""
+    rc, out = _run(box, capsys, "update", *(argv or ("s",)))
+    assert rc == 0, out
+    return {cid: ln for ln in out.splitlines() for cid in ("app", "br") if ln.startswith(f"  {cid}: ")}
+
+
+def test_an_update_leaves_the_app_at_its_pin_where_it_is(staying, capsys):
+    box = staying
+    box.start("pinned")
+    plan = _plan(box, capsys)
+    assert "nothing is fetched" in plan["app"] and "this update fetches" in plan["br"], plan
+    (box.dest / "mine.txt").write_text("a file that upstream does not have\n")
+    assert [box.update(), box.update(), box.update("s", "--source", "pinned")] == [BRIDGE] * 3
+    assert (box.dest / "mine.txt").exists() and box.selector() == "pinned"
+
+
+def test_the_lane_that_an_update_goes_to_decides_whether_the_app_stays(staying, capsys):
+    """Manual, Latest stable and Known working at one commit: only the lane in the record follows, or it is fetched."""
+    box = staying
+    box.start("pinned")
+    assert box.update("s", "--source", "manual") == (set(), set())
+    assert box.update("s", "--source", "pinned") == (set(), {"page"}) and box.selector() == "pinned"
+    assert "this update fetches" in _plan(box, capsys, "s", "--source", "stable")["app"]
+    assert box.update("s", "--source", "stable") == ALL and box.head() == box.c[0]
+    assert "nothing is fetched" in _plan(box, capsys, "s", "--source", "pinned")["app"]
+    assert box.update("s", "--source", "pinned") == BRIDGE and box.selector() == "pinned"
+
+
+@pytest.mark.parametrize("lane", ["stable", "dev"])
+def test_on_a_lane_that_moves_an_update_fetches_the_app_each_time(staying, lane):
+    staying.start(lane)
+    assert staying.update() == ALL
+
+
+def test_an_app_at_its_pin_stays_when_development_does_not_answer(staying, monkeypatch):
+    """The update falls back to Known working, where the app stands: a fresh source might not build any more."""
+    box, adopt = staying, Installer.adopt_source
+    box.start("dev")
+    box.known(app=box.c.index(box.head()))
+    monkeypatch.setattr(Installer, "adopt_source", lambda self, comp, **kw: PlanAction("adopt", "", "x", status="failed", detail="no answer")
+                        if kw["source"] == "dev" else adopt(self, comp, **kw))
+    assert box.update() == IN_PLACE and box.selector() == "pinned"
+
+
+def test_a_bridge_that_moves_is_built_beside_the_app_that_stays(staying):
+    box = staying
+    box.start("pinned")
+    box.known(br=1)
+    assert box.update() == BRIDGE and box.head(BR) == box.c[1]
+
+
+@pytest.mark.parametrize("beside, want", [("a bridge", BRIDGE), ("a bridge, no page yet", BRIDGE), ("a bridge on Manual", (set(), {"page"})),
+                                          ("no bridge", (set(), {"page"}))],
+                         ids=["a bridge", "no page yet", "a bridge on Manual", "no bridge"])
+def test_a_new_page_comes_with_an_update_that_leaves_the_app(staying, beside, want):
+    """LHPC names a new version of the page. The file that is there does not show it: every part reads built."""
+    box, bridge = staying, beside != "no bridge"
+    box.known(bridge=bridge)
+    box.start("pinned")
+    if beside == "a bridge on Manual":
+        assert box.cli("update", "br", "--source", "manual", "--yes") == 0
+    box.known(page=2, bridge=bridge)
+    if beside == "a bridge, no page yet":
+        box.results["page"].unlink()
+    assert box.update() == want and box.results["page"].read_text() == "2\n"
+
+
+@pytest.mark.parametrize("left", ["no marker", "built.rev", "built"])
+def test_an_app_at_its_pin_without_a_finished_build_is_built_where_it_is(staying, capsys, left):
+    """Its marker is gone, or Ctrl-C broke a build off: before the build's record, or between that and its marker."""
+    box = staying
+    box.start("pinned")
+    (box.dest / "libs").write_text("what an earlier build fetched\n")
+    if left == "no marker":
+        box.results["app"].unlink()
+    else:
+        with durable_writes(box.rt) as log:
+            assert box.cli("build", "app", "--yes") == 0
+        run_interrupted(box.rt, lambda: box.cli("build", "app", "--yes"), fail_at=log.index(("atomic_write", f"{REL}/{left}")),
+                        exc=KeyboardInterrupt)
+    assert box.svc().unbuilt_components("s") == ["app"] and "nothing is fetched" in _plan(box, capsys)["app"]
+    assert box.update() == IN_PLACE and (box.dest / "libs").exists()
+
+
+@pytest.mark.parametrize("change", ["a new pin", "another address"])
+def test_an_app_that_is_not_at_its_pin_is_fetched_and_built(staying, capsys, change):
+    box = staying
+    box.start("pinned")
+    if change == "a new pin":
+        box.known(app=1)
+    else:
+        _local(box, f'[remotes]\napp = "{BR_HOME}"\n')
+    assert "this update fetches the pinned version" in _plan(box, capsys)["app"]
+    assert box.update() == ALL and box.head() == box.c[int(change == "a new pin")]
+
+
+def test_an_app_that_goes_from_manual_to_a_new_pin_is_built_whole(staying):
+    """Its bridge is at its own pin already: only its lane changes."""
+    box = staying
+    box.start("pinned")
+    assert box.update("s", "--source", "manual") == (set(), set())
+    box.known(app=1)
+    assert box.update("s", "--source", "pinned") == ({"app"}, {"app", "br", "page"}) and box.head() == box.c[1]
+
+
+@pytest.mark.parametrize("why", ["on Manual", "ahead of its pin", "not named"])
+def test_an_app_that_stays_for_another_reason_is_built_when_its_bridge_moves(staying, why):
+    box = staying
+    box.known(app=int(why != "not named"))
+    box.start("pinned")
+    if why == "on Manual":
+        assert box.update("s", "--source", "manual") == (set(), set())
+    box.known(app=int(why == "on Manual"), br=1)
+    head = box.head()
+    assert box.update("br" if why == "not named" else "s") == IN_PLACE and box.head() == head
+
+
+def _own_origin(box, git):
+    git(box.dest, "remote", "set-url", "origin", OTHER)
+
+
+def _own_signers(box, git):
+    _local(box, f'[provenance]\ntrusted_signers = ["{"A" * 40}"]\n')
+
+
+def _own_edit(box, git):
+    (box.dest / "f").write_text("mine\n")
+
+
+@pytest.mark.parametrize("change, says", [(_own_origin, "ownership/identity not proven"), (_own_signers, "provenance blocked"),
+                                          (_own_edit, "local modifications")], ids=["origin", "signers", "edit"])
+def test_an_app_at_its_pin_that_fails_a_check_of_its_source_is_refused(staying, git, capsys, change, says):
+    box = staying
+    box.start("pinned")
+    change(box, git)
+    rc, out = _run(box, capsys, "update", "s", "--yes")
+    assert rc != 0 and any(ln.startswith("  [failed] app: ") and says in ln for ln in out.splitlines()), out
+
+
+@pytest.mark.parametrize("built, jobs", [(True, ["br", "page"]), (False, ["s"])], ids=["the app stays built", "the app is not built"])
+def test_the_console_starts_a_job_for_each_part_that_an_update_leaves(staying, web, monkeypatch, built, jobs):
+    box, started = staying, []
+    box.start("pinned")
+    if not built:
+        box.results["app"].unlink()
+    monkeypatch.setattr(ControllerService, "spawn_web_job", lambda self, op, target, *a, **k: (started.append((op, target)) or f"build-{target}.log", "admitted", ""))
+    client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
+    client.post("/action", data=_sent(_press(client)))
+    assert started == [("build", target) for target in jobs]
+
+
+def test_a_box_that_leaves_its_binary_builds_the_app(staying):
+    """The app's source is there, built before the binary came."""
+    box = staying
+    box.start("pinned")
+    box.receipt()
+    box.pins(app=0, br=1)
+    assert box.svc().on_binary_channel("s")
+    assert box.update("s", "--source", "manual") == ALL and not box.svc().on_binary_channel("s")
+
+
+def test_beside_a_binary_an_update_builds_the_bridge_alone(staying):
+    box = staying
+    box.on_binary()
+    box.known(br=1)
+    (box.rt / BR / ".git/seen").touch()
+    assert box.cli("update", "s", "--yes") == 0
+    assert box.now() == (True, None, (box.c[1], "pinned")) and not (box.rt / BR / ".git/seen").exists() and box.results["br"].exists()

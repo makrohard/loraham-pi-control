@@ -1527,7 +1527,7 @@ class MaintenanceOpsMixin:
         # built only after a complete update. Auto-install builds itself.
         if mutated_paths and auto_install_ctx is None:
             self.invalidate_snapshot()                 # the sources changed under this request
-            needs_build = build_plan.after_update(self, {c.id: s.id for s, c in items if c.source.path in mutated_paths})
+            needs_build = build_plan.after_update(self, {c.id: s.id for s, c in items if c.source.path in mutated_paths}, sel)
         failed = []
         build_now = build and ok
         for sid in needs_build if build_now else ():

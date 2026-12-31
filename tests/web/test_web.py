@@ -3193,6 +3193,27 @@ def test_an_inline_update_whose_build_job_is_refused_ends_as_the_clis_failed_bui
     assert "lhpc build kiss --yes" in body and "an uninstall is pending" in body
 
 
+@pytest.mark.parametrize("busy, started, waits", [
+    ("", ["meshtastic-bridge", "meshtastic-web"], ["kiss"]),
+    ("meshtastic-web", ["meshtastic-bridge"], ["meshtastic-web", "kiss"])], ids=["each part", "the second is refused"])
+def test_an_inline_update_starts_a_job_for_each_part_of_a_stack_and_names_what_is_left(web, csrf, monkeypatch, busy, started, waits):
+    from lhpc.core.service_base import ActionResult
+    asked = []
+
+    def _spawn(self, op, target, source="pinned", pins=None):
+        asked.append(target)
+        return (None, "blocked", "a task runs") if target == busy else (f"build-{target}.log", "admitted", "")
+    monkeypatch.setattr(ControllerService, "update", lambda self, target="", apply=False, **_kw: ActionResult(
+        True, "Update applied.", data={"needs_build": ["meshtastic-bridge", "meshtastic-web", "kiss"]} if apply else {"changes": 1}))
+    monkeypatch.setattr(ControllerService, "spawn_web_job", _spawn)
+    c = web()
+    r = c.post("/action", data={"_csrf": csrf(c), "op": "update", "target": "meshtastic", "source": "pinned", "confirmed": "yes"})
+    assert asked == ["meshtastic-bridge", "meshtastic-web"] and r.headers["Location"].endswith("job=build-meshtastic-bridge.log")
+    done, left = (f.text for f in parse(c.get("/stacks").get_data(as_text=True)).find("p", class_="flash"))
+    assert re.findall(r"'(\S+)'", done) == started
+    assert re.findall(r"lhpc build \S+ --yes", left) == [f"lhpc build {t} --yes" for t in waits]
+
+
 def test_the_graywolf_note_names_the_kiss_instance_for_rx_only(web):
     # A bare `lhpc config kiss rx_only on` is refused with two radios (W323); rx_only is set per radio.
     page = web().get("/stacks?open=graywolf").get_data(as_text=True)

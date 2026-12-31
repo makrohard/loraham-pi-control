@@ -558,6 +558,9 @@ class Component:
     # stale while the component's source has not moved. A `config_file.base` or a `run` line resolves the asset fresh,
     # so it is not a build input.
     asset_inputs: tuple[str, ...] = ()
+    # An update to Known working leaves this source where it is when it is at the pin, as on Manual. Only with a
+    # `build_marker` inside the source folder: a source that stays keeps its build, one fetched anew has to read "not built".
+    keep_at_pin: bool = False
     requires: tuple[Requirement, ...] = ()   # external commands needed to run
     optional: bool = False       # an optional dependency component within a stack
     autostart_default: bool = False   # an optional component's auto-start tick when none is saved (its radio's)
