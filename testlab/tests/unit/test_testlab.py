@@ -2069,6 +2069,22 @@ def test_provider_fails_closed_when_active_but_broken(tmp_path, monkeypatch):
     assert provider.build(paths) is None
 
 
+@pytest.mark.parametrize("codespace, hostname", [("demo-cs", "  Hostname: demo-cs-9080.app.github.dev\n"), ("", "")])
+def test_a_codespace_start_tells_meshtasticd_the_forwarded_name_of_its_page(tmp_path, monkeypatch, codespace, hostname):
+    """meshtasticd 2.8.4 answers 403 to a page whose host name it does not know. The lab image was made outside the
+    Codespace, so the name comes with the step of each start, `lhpc-testlab fakes`; everything else stays as shipped."""
+    from lhpc_testlab import cli, data_path
+    make_lab_root(tmp_path, monkeypatch, overlay=True)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    monkeypatch.setenv("CODESPACE_NAME", codespace)
+    monkeypatch.delenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", raising=False)
+    monkeypatch.setattr(ops, "_respawn_gpsd", lambda svc, details: True)
+    monkeypatch.setattr(ops, "_prepare_aprs_sink", lambda svc, details: True)
+    assert cli.main(["fakes"]) == 0
+    above, below = data_path("meshtasticd-sim.yaml").read_text().split("\nWebserver:\n")
+    assert (tmp_path / "state" / "testlab" / "meshtasticd-sim.yaml").read_text() == f"{above}\nWebserver:\n{hostname}{below}"
+
+
 def test_meshtastic_dashboard_link_forwards_to_bridge(monkeypatch):
     """SAFETY/UX: the lab link-rewriter must point meshtastic's self-signed-HTTPS :9443 link
     at the plain-HTTP :9080 socat bridge in the Codespace URL — else the console's Meshtastic

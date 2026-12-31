@@ -660,12 +660,14 @@ def _respawn_gpsd(svc, details: list) -> bool:
 
 
 def start_fakes(svc) -> ActionResult:
-    """Start the fake gpsd and the APRS-IS sink if they are down, and nothing else: a
-    Codespace start ends them (a prebuild keeps files, never processes) while the built
-    stacks stay. Down-only, so a re-attach never restarts a fake under its clients."""
+    """Start the fake gpsd and the APRS-IS sink if they are down: a Codespace start ends
+    them (a prebuild keeps files, never processes) while the built stacks stay. Down-only,
+    so a re-attach never restarts a fake under its clients. The prebuild does not know the
+    Codespace's name either: meshtasticd's yaml gets it here."""
     if not is_active(svc):
         return _refusal(svc)
     details: list[str] = []
+    _stage_meshtasticd_yaml(svc, details)
     ok = True
     if _gpsd_pid(svc):
         details.append("  fake gpsd: running")
@@ -688,12 +690,27 @@ def _prepare_pyshims(svc, details: list) -> None:
         details.append("  rns radio shims: staged (spidev/gpiod fakes)")
     except OSError as exc:
         details.append(f"  rns radio shims: staging failed ({exc})")
-    # meshtasticd sim-radio yaml -> runtime root (the overlay's config_file base points
-    # here; the manifest validator accepts only {runtime}/... paths).
+    _stage_meshtasticd_yaml(svc, details)
+
+
+def codespace_host(port: int) -> str:
+    """The forwarded host name of `port` in this Codespace; "" outside one."""
+    name = os.environ.get("CODESPACE_NAME", "")
+    domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    return f"{name}-{port}.{domain}" if name else ""
+
+
+def _stage_meshtasticd_yaml(svc, details: list) -> None:
+    """The sim-radio yaml under the runtime root, where the overlay's config_file base points (the manifest validator
+    accepts only {runtime}/... paths). meshtasticd refuses a page whose host name it does not know, so in a Codespace the
+    file names the forwarded one of :9080, the bridge to its page (start.sh)."""
+    host = codespace_host(9080)
     try:
+        text = data_path("meshtasticd-sim.yaml").read_text()
+        if host:
+            text = text.replace("\nWebserver:\n", f"\nWebserver:\n  Hostname: {host}\n")
         runtime_fs.ensure_dir(svc.paths, svc.paths.under("state", "testlab"))
-        shutil.copy2(data_path("meshtasticd-sim.yaml"),
-                     svc.paths.under("state", "testlab", "meshtasticd-sim.yaml"))
+        runtime_fs.atomic_write(svc.paths, svc.paths.under("state", "testlab", "meshtasticd-sim.yaml"), text, 0o644)
     except OSError as exc:
         details.append(f"  meshtastic sim yaml: staging failed ({exc})")
 

@@ -76,9 +76,7 @@ _URL_RE = re.compile(rb"https?://([A-Za-z0-9._-]+)(?::(\d{2,5}))?")
 
 
 def _codespace_base(port: int) -> bytes:
-    name = os.environ["CODESPACE_NAME"]
-    domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
-    return f"https://{name}-{port}.{domain}".encode()
+    return f"https://{ops.codespace_host(port)}".encode()
 
 
 _BANNER_CSS = (b".lab-banner{background:#7a2ca0;color:#fff;text-align:center;"
