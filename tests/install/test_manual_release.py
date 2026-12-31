@@ -653,6 +653,18 @@ def test_meshtastic_on_manual_brings_its_parts_to_their_numbers(box):
     assert _follow(box, "") == _follow(box, "pinned") == []                     # not on Manual: as before this lane
 
 
+@pytest.mark.parametrize("damaged", ["", "{}"])
+def test_a_tool_whose_commit_cannot_be_read_is_not_taken_for_the_release_of_its_number(box, monkeypatch, damaged):
+    """Its app then installs the user's release, and does not say that it is there already."""
+    monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))
+    assert box.update("meshtastic-web", "binary") and box.update("meshtastic-cli", "pinned")
+    [record] = (box.svc._paths.runtime_root / VENV).glob("lib/python3*/site-packages/*/direct_url.json")
+    record.write_text(damaged)
+    _pins(box, tool="2.7.11")
+    assert "nothing is downloaded" not in _follow(box, "manual")[1]
+    assert box.fetched[0][0] == "meshtastic==2.7.11" and box.installed("meshtastic-cli") == "2.7.11"
+
+
 def test_the_number_of_today_as_a_pin_becomes_the_users_without_a_download(box, monkeypatch):
     """Else it would leave with LHPC's own, when that moves on. The web client's: the tool of today is a commit, no version."""
     monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))

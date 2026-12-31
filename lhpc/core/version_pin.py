@@ -584,14 +584,18 @@ def _put_in_effect(svc, cid: str, lane: str, have: str, number: str, pins: str) 
 
 def tool_version(paths) -> str:
     """The version of the managed command line tool, from its package record, or the commit when pip installed it from one,
-    since that carries the number of the release before it; "" when it is not installed."""
+    since that carries the number of the release before it; "" when it is not installed. A record of a commit that cannot
+    be read gives the number with "(unknown commit)", which equals no pin."""
     site = paths.under("build", "tools", "meshtastic-cli", ".venv", "lib")
     for d in sorted(site.glob("python3*/site-packages/meshtastic-*.dist-info")):
-        with contextlib.suppress(OSError, PathContainmentError, ValueError, KeyError, TypeError):
+        number, commit = d.name[len("meshtastic-"):-len(".dist-info")], ""
+        try:
             commit = json.loads(runtime_fs.read_text_regular(paths, d / "direct_url.json", max_bytes=4096))["vcs_info"]["commit_id"]
-            if validators.is_hex(commit, 40):
-                return commit
-        return d.name[len("meshtastic-"):-len(".dist-info")]
+        except FileNotFoundError:
+            return number                                      # a release from PyPI
+        except (OSError, PathContainmentError, ValueError, KeyError, TypeError):
+            pass
+        return commit if validators.is_hex(commit, 40) else f"{number} (unknown commit)"
     return ""
 
 
