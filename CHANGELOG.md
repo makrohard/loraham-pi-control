@@ -59,7 +59,20 @@ its HMAC password or build it in another way; otherwise a new node's first start
 lhpc update meshcom --yes
 ```
 
-Do not run it on an older LHPC: MeshCom does not start there with the new firmware.
+Do not run it on an older LHPC: MeshCom does not start there with the new firmware. If you did, update LHPC, then start
+MeshCom.
+
+Back on an older LHPC, stop MeshCom, run this there, then start it. With MeshCom installed from source:
+
+```bash
+lhpc update meshcom --source pinned --yes
+```
+
+With MeshCom installed as a binary, an older binary is not offered there; this builds MeshCom from source instead:
+
+```bash
+lhpc install meshcom --source pinned --yes && lhpc build meshcom --yes
+```
 
 If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
 data to `~/meshchat-before`, then builds MeshChat. If `~/meshchat-before` is there from an earlier upgrade, rename it
