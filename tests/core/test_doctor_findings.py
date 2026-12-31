@@ -14,7 +14,7 @@ from lhpc.core.probes.backends import CommandResult
 
 REPAIR = "lhpc self-update --repair-integration"
 NON_USB_KEYS = {
-    "runtime-root", "operator", "systemctl", "systemctl-user", "clock", "gps-time", "disk", "certs-unreadable",
+    "runtime-root", "operator", "settings-entries", "systemctl", "systemctl-user", "clock", "gps-time", "disk", "certs-unreadable",
     "server-cert", "client-cert", "client-cert-list", "controller-dep", "char-device", "spi-chip-selects", "spi-user",
     "platform-support", "sources", "stack-deps", "deps-satisfied", "deps-note", "binary-receipt",
     "meshtastic-web-client", "maintenance-never", "maintenance-failed", "maintenance-ok", "components", "conflicts",
@@ -75,6 +75,7 @@ def test_warnings_and_infos_alone_keep_doctor_ok(monkeypatch, tmp_path):
 SEVERITY_ROWS = [
     ("H", "runtime-root", "", "system", "ok"), ("R", "runtime-root", "", "system", "warn"),
     ("H", "operator", "", "system", "ok"), ("A", "operator", "", "system", "warn"),
+    ("B", "settings-entries", "[webserver] prot", "system", "warn"),
     ("H", "systemctl", "", "system", "ok"), ("A", "systemctl", "", "system", "warn"),
     ("H", "systemctl-user", "", "system", "ok"), ("A", "systemctl-user", "", "system", "warn"),
     ("H", "clock", "", "system", "ok"), ("B", "clock", "", "system", "info"),

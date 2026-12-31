@@ -31,6 +31,7 @@ from pathlib import Path
 from .ap_subnet import DEFAULT as _AP_SUBNET_DEFAULT
 from .assets import asset_path
 from .paths import PathContainmentError, Paths
+from .provenance import load_trusted_signers
 
 # Tracked defaults shipped with the controller (package data, wheel-safe).
 _DEFAULTS_PATH = asset_path("defaults.toml")
@@ -853,8 +854,9 @@ def _parse_webserver(merged: dict, diagnostics: list) -> WebserverConfig:
     # a config that silently ignores the operator's access mode, fall back to the only mode http can
     # actually honour, and SAY SO.
     if scheme == "http" and mode != "no-auth":
-        diagnostics.append(f"webserver.scheme=http cannot do client-certificate auth; "
-                           f"access_mode {mode!r} downgraded to 'no-auth'")
+        if "access_mode" in ws:                      # else nothing written goes unused
+            diagnostics.append(f"webserver.scheme=http cannot do client-certificate auth; "
+                               f"access_mode {mode!r} downgraded to 'no-auth'")
         mode = "no-auth"
 
     return WebserverConfig(
@@ -925,15 +927,18 @@ def _parse_firewall(merged: dict, diagnostics: list) -> FirewallConfig:
             got = []
             diagnostics.append("ignored unreadable [firewall] open_ports")
         rows, names = [], set()
+        if not isinstance(got, list):
+            diagnostics.append("ignored non-list [firewall] open_ports")
         for r in got if isinstance(got, list) else []:
             try:
                 n = _op.normalize(r)
+                if n["name"].lower() in names:
+                    raise _op.OpenPortError("its name stands twice")
             except _op.OpenPortError as exc:
                 diagnostics.append(f"ignored [firewall] open_ports row: {exc}")
                 continue
-            if n["name"].lower() not in names:
-                names.add(n["name"].lower())
-                rows.append(n)
+            names.add(n["name"].lower())
+            rows.append(n)
         rows = tuple(rows)
     return FirewallConfig(mode=mode, enabled=enabled, allow_endpoints=_csv("allow_endpoints"),
                           ssh_ports=tuple(ssh), ap_enabled=ap_en,
@@ -992,8 +997,9 @@ def _parse_stackweb(merged: dict, diagnostics: list) -> dict:
                                f"using {d.access_mode}")
             access_mode = d.access_mode
         if scheme == "http" and access_mode != "no-auth":
-            diagnostics.append(f"stackweb.{sid}_scheme=http cannot do client-certificate auth; "
-                               f"access_mode {access_mode!r} downgraded to 'no-auth'")
+            if "access_mode" in fields:
+                diagnostics.append(f"stackweb.{sid}_scheme=http cannot do client-certificate auth; "
+                                   f"access_mode {access_mode!r} downgraded to 'no-auth'")
             access_mode = "no-auth"
 
         cidrs = _entries(fields.get("allowed_cidrs", ""), f"stackweb.{sid}_allowed_cidrs", validators.cidr, diagnostics)
@@ -1018,6 +1024,46 @@ def local_stamp(paths: Paths) -> tuple:
             return object()
         return st.st_ino, st.st_ctime_ns
     return one(_LOCAL), one(EXAMPLE)
+
+
+# The names read of each table; "" where they are the user's own. [radio] is an old table with a notice of its own.
+_SETTINGS = {
+    "operator": "callsign", "network": "ap_cidr", "boot": "restore", "web": "update_check_hours",
+    "install": "adopt_search_root", "provenance": "trusted_signers", "stackweb": "", "remotes": "", "pins": "", "radio": "",
+    "webserver": "bind port scheme access_mode remote_exposed allowed_cidrs dns_sans ip_sans server_cert_days client_cert_days",
+    "firewall": "mode enabled allow_endpoints open_ports ssh_ports extra_allow ap_enabled ap_interface ap_cidr",
+    "gps": "source host port device nmea_baud fixed_lat fixed_lon fixed_alt"}
+_PARSERS = {"webserver": _parse_webserver, "stackweb": _parse_stackweb, "firewall": _parse_firewall, "boot": _parse_boot,
+            "provenance": lambda one, notes: notes.extend(load_trusted_signers(Config(values=one))[1])}
+
+
+def _shown(name: str) -> str:
+    """A name in quotes can hold a path or a line break: only a plain one is shown, `@` as in `graywolf@r1_port`."""
+    return name if re.fullmatch(r"[A-Za-z0-9_@-]{1,40}", name) else "a setting with an unusual name"
+
+
+def unused_entries(paths: Paths) -> str:
+    """The tables and settings of local.toml that LHPC does not use as written, by name and never with their value, and the
+    file to compare with. Each is tried alone, a login mode beside its own `scheme = "http"`, over which no login works.
+    "" for none, and while the file cannot be read."""
+    try:
+        local = _load_runtime_toml(paths, paths.runtime_root / _LOCAL)
+    except ConfigError:
+        return ""
+    found = []
+    for table, saved in local.items():
+        names = _SETTINGS.get(table)
+        if names is None or not isinstance(saved, dict):
+            found.append(f"[{_shown(table)}]" if isinstance(saved, dict) else _shown(table))
+            continue
+        for name, value in saved.items():
+            notes = [name] if names and name not in names.split() else []
+            scheme = name.removesuffix("access_mode") + "scheme"
+            http = {scheme: "http"} if name.endswith("access_mode") and saved.get(scheme) == "http" else {}
+            _PARSERS.get(table, lambda one, notes: None)({table: {**http, name: value}}, notes)
+            if notes:
+                found.append(f"[{table}] {_shown(name)}")
+    return f"{', '.join(found)}; {compare_with(paths)}" if found else ""
 
 
 def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:

@@ -231,7 +231,7 @@ commit, else `git verify-commit --raw` on the pinned commit, and parses the GPG 
 signature on anything but the pin never counts.
 A signature counts **only** when git exits 0 **and** a `VALIDSIG` fingerprint matches a
 configured trusted signer. These are full GPG fingerprints, 40 hex digits each, in `config/local.toml`; any other entry
-is ignored:
+is ignored, and [`lhpc doctor`](cli.md#doctor) names the setting then:
 
 ```toml
 [provenance]

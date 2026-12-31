@@ -150,6 +150,8 @@ def doctor_box(monkeypatch, tmp_path, name):
         assert radios.load(Paths(runtime_root=root)).kind == radios.VALID
         for d in present:
             (root / "src" / d).mkdir(parents=True)
+        if name == "B":
+            (root / "config" / "local.toml").write_text('[webserver]\nprot = 1\n')
         if name in ("H", "A"):
             _maintenance(root, "crl-refresh" if name == "A" else "")
     monkeypatch.setattr(maintenance, "STALE_S", 10 ** 12)        # the fixed record times never read stale

@@ -907,7 +907,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         add("system", "runtime-root", "ok" if have_root else "warn",
             f"runtime root: {'present' if have_root else 'absent (run lhpc bootstrap)'} ({root})", prefix="",
             fixes=() if have_root else (Fix("copy", "lhpc bootstrap"),))
-        found += doctor_findings.settings_findings(self.config())
+        found += doctor_findings.settings_findings(self.config(), _cfgmod.unused_entries(self._paths))
         for key, user in (("systemctl", False), ("systemctl-user", True)):
             chk = hardware.check_systemctl(sys, user=user)
             if user and not chk.ok and os.environ.get("INVOCATION_ID") and not self._user_bus_ok():

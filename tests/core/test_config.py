@@ -20,7 +20,8 @@ from lhpc.core.provenance import load_trusted_signers
 from lhpc.core.radio_daemon import Tri, old_config_state
 from lhpc.core.services import ControllerService
 from lhpc.core import config as cfgmod
-from lhpc.core.model import Component, ComponentKind, SourceSpec, FileConfig
+from lhpc.core.manifest import load_manifest
+from lhpc.core.model import Component, ComponentKind, SourceSpec, FileConfig, web_pages
 from lhpc.core.probes.backends import FakeSystem
 from seams import LifecycleSeam, observe_refused_writes, outcomes, seed_built
 
@@ -107,6 +108,59 @@ def test_an_error_of_the_settings_names_the_file_and_a_valid_one(tmp_path, text,
     else:
         named = "config/local.toml", "config/local.toml.default" if example == "as shipped" else "LHPC's own lhpc/data/defaults.toml"
     assert said.startswith(f"{named[0]}: ") and said.endswith(f"; compare with {named[1]}")
+
+
+ODD, SECRET = "a setting with an unusual name", "hunter2-/home/me"
+
+
+@pytest.mark.parametrize("text, named", [
+    ('callsign = "DL9OP"\n[webserver]\nport = "x"\nprot = 1\n[provenence]\n', "callsign, [webserver] port, [webserver] prot, [provenence]"),
+    ('gps = "auto"\n[[firewall]]\n', "gps, firewall"),
+    ('firewall = 1\n[webserver]\nport = 0\n', "firewall, [webserver] port"),
+    ('[boot]\nrestore = "yes"\nvalid = true\nreason = ""\n[gps]\nsorce = "auto"\nauto_listening = true\n',
+     "[boot] restore, [boot] valid, [boot] reason, [gps] sorce, [gps] auto_listening"),
+    ('[provenance]\ntrusted_signers = ["0123"]\n', "[provenance] trusted_signers"),
+    ('[firewall]\nmode = "x"\nopen_ports = [{name = "a", port = 81, proto = "tcp"}, {name = "A", port = 82, proto = "tcp"}]\n',
+     "[firewall] mode, [firewall] open_ports"),
+    ("[firewall]\nopen_ports = 5\n", "[firewall] open_ports"), ("[firewall]\nopen_ports = '{}'\n", "[firewall] open_ports"),
+    ('[webserver]\nscheme = "http"\naccess_mode = "x"\n', "[webserver] access_mode"),
+    ('[webserver]\nscheme = "http"\naccess_mode = "auth-everywhere"\n', "[webserver] access_mode"),
+    ('[stackweb]\n"graywolf@r1_scheme" = "http"\n"graywolf@r1_access_mode" = "auth-everywhere"\n"meshcom@r2_access_mode" = '
+     '"auth-everywhere"\n', "[stackweb] graywolf@r1_access_mode"),
+    ('[stackweb]\nscheme = "http"\n"graywolf@r1_port" = 8451\n"graywolf@r1_access_mode" = "auth-everywhere"\n', "[stackweb] scheme"),
+    ('[stackweb]\n"graywolf@r1_portscheme" = "http"\n"graywolf@r1_port" = 8451\n', "[stackweb] graywolf@r1_portscheme"),
+    (f'"{SECRET}" = 1\n["{SECRET}/x"]\n', f"{ODD}, [{ODD}]"), (f'[boot]\n"{SECRET}" = 1\n', f"[boot] {ODD}"),
+    ('"a\\nb" = 1\n["c\\nd"]\n', f"{ODD}, [{ODD}]"), ('[boot]\n"a\\nb" = 1\n"restore\\n" = true\n', f"[boot] {ODD}, [boot] {ODD}"),
+    (f"[boot]\n{'x' * 40} = 1\n{'x' * 41} = 1\n", f"[boot] {'x' * 40}, [boot] {ODD}"),
+    ("".join(f'[{table}]\n{name} = "{SECRET}"\n' for table, name in (("webserver", "bind"), ("boot", "restore"), ("firewall", "mode"),
+     ("stackweb", '"graywolf@r1_port"'), ("provenance", "trusted_signers"), ("gps", "x"))),
+     "[webserver] bind, [boot] restore, [firewall] mode, [stackweb] graywolf@r1_port, [provenance] trusted_signers, [gps] x"),
+    ('[webserver]\nscheme = "http"\n[stackweb]\n"graywolf@r1_scheme" = "http"\n"graywolf@r1_port" = 8451\n[nope]\n', "[nope]"),
+    ('[webserver]\nscheme = "http"\naccess_mode = "no-auth"\n[nope]\n', "[nope]"), ("[operator\n", ""), ("", "")])
+def test_what_is_not_used_as_written_is_named_and_its_value_never_shown(tmp_path, text, named):
+    local = tmp_path / "config" / "local.toml"
+    local.parent.mkdir()
+    local.write_text(text)
+    line = cfgmod.unused_entries(_paths(tmp_path))
+    assert line == (f"{named}; {cfgmod.compare_with(_paths(tmp_path))}" if named else "")
+    assert SECRET not in line and "\n" not in line
+
+
+def test_a_wrong_setting_of_each_page_is_shown_by_its_name(tmp_path):
+    names = [f"{page.page_id}@r1_allowed_cidrs" for stack in load_manifest() for page in web_pages(stack)]
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text("[stackweb]\n" + "".join(f'"{name}" = ["x"]\n' for name in names))
+    line = cfgmod.unused_entries(_paths(tmp_path))
+    assert len(names) > 3 and line.partition(";")[0].split(", ") == [f"[stackweb] {name}" for name in names]
+
+
+@pytest.mark.parametrize("switched_on", [lambda line: False, lambda line: "# e.g." not in line, lambda line: True],
+                         ids=["as shipped", "all but the examples", "every line"])
+def test_the_shipped_defaults_hold_nothing_that_is_not_used(tmp_path, monkeypatch, switched_on):
+    _shipped(tmp_path, monkeypatch, switched_on)
+    with open(tmp_path / "config" / "local.toml", "a") as local:
+        local.write("\n[nope]\n")                                                # it is read, and this alone is named
+    assert cfgmod.unused_entries(_paths(tmp_path)).startswith("[nope]; ")
 
 
 @pytest.mark.parametrize("text", ["[operator\n", 'boot = "x"\ngps = "x"\n', '[boot]\nrestore = 1\n[gps]\nsource = "x"\n'],

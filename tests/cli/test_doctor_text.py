@@ -131,6 +131,7 @@ Next:
     "B": (0, """\
 OK    doctor: bounded checks only (no init, no RF; contacts only a configured gpsd).
 runtime root: present (<tmp>/rt)
+  settings: not used as written in config/local.toml: [webserver] prot; compare with LHPC's own lhpc/data/defaults.toml
   operator: DL9OP
   systemctl: responds (running)
   systemctl --user: responds (running)

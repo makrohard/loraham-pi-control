@@ -44,11 +44,14 @@ def run_fix(cmd: str) -> Fix:
     return Fix("run", cmd, action=(m[1], m[2])) if m else Fix("copy", cmd)
 
 
-def settings_findings(config) -> list[Finding]:
+def settings_findings(config, unused="") -> list[Finding]:
     """The settings file while it cannot be read, and the operator's callsign, which is not called missing then."""
     op, why = config.operator, config.unreadable
     found = [Finding("system", "settings", "warn", f"settings: cannot be read ({why}); until config/local.toml is repaired, LHPC "
                      "starts, saves and installs nothing; stop, backup, restore, Wi-Fi and its own update go on")] if why else []
+    if unused:
+        found.append(Finding("system", "settings-entries", "warn", "settings: not used as written in "
+                             f"config/local.toml: {unused}"))
     if op.configured:
         found.append(Finding("system", "operator", "ok", f"operator: {op.callsign}"))
     elif not why:

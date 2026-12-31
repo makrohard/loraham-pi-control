@@ -230,6 +230,8 @@ Main features
   **Apply**, nginx lets in the valid networks of such a list
 - `config/local.toml.default` shows what a valid settings file looks like. While `config/local.toml` cannot be read, the
   messages name it, for a repair by hand
+- `lhpc doctor` names misspelled entries and many wrong values of `config/local.toml`, such as a wrong network in the
+  allowed ones
 
 ## 0.17.6
 
