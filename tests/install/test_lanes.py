@@ -3774,6 +3774,18 @@ def test_binary_by_name_after_manual_stays_although_the_pin_is_still_saved(bin_b
     assert rc == 0 and box.now()[0], out
 
 
+def test_status_versions_names_lhpcs_pin_beside_a_binary_also_after_manual(bin_box, capsys):
+    """The user's pin is still saved and the checkout's record still says Manual: the binary follows neither."""
+    box = bin_box
+    box.pins(app=1)
+    assert box.cli("install", "s", "--source", "manual", "--yes") == 0
+    assert f"pin={box.c[1][:12]} " in _versions_line(box, capsys)
+    box.receipt(registry_baseline={REL: source_registry.read_record(Paths(runtime_root=box.rt), REL).txn_id})
+    assert box.cli("install", "s", "--source", "binary", "--yes") == 0
+    line = _versions_line(box, capsys)
+    assert "built_from=" in line and line.endswith(f"pin={box.c[0][:12]}"), line
+
+
 @pytest.mark.parametrize("command", ["update", "auto-install"])
 def test_the_lane_of_the_part_beside_the_binary_is_recorded_also_at_the_same_commit(bin_box, capsys, command):
     box = bin_box

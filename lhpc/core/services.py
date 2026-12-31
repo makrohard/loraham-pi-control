@@ -821,16 +821,16 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 if comp.source is None:
                     continue
                 st = ss.components[comp.id]
-                pin, tag = manual_pin.shown(self, comp)
                 if st.source_state.value == "binary":
                     # Binary channel: the artifact's own provenance is the honest answer —
                     # there is no checkout whose HEAD could be compared to the pin.
                     details.append(
                         f"  {comp.id:24s} {words[comp.id][1]:17s} "
                         f"{st.source_version} built_from={(st.source_head or '-')[:12]} "
-                        f"pin={pin}"
+                        f"pin={comp.source.pin_commit[:12] or '-'}"
                     )
                 else:
+                    pin, tag = manual_pin.shown(self, comp)
                     versions = self._venv_versions(comp) if comp.venv_packages else {}
                     for name, ver in versions.items():
                         if ver != "-":

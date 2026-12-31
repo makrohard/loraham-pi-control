@@ -84,8 +84,8 @@ def record(svc, comp):
 
 
 def shown(svc, comp) -> tuple[str, str]:
-    """(pin, tag) that `lhpc status --versions` names for `comp`, "-" for none: on the lane Manual its target, where a
-    pin of the user's has no tag; on every other lane the manifest's."""
+    """(pin, tag) that `lhpc status --versions` names for the checkout of `comp`, "-" for none: on the lane Manual its
+    target, where a pin of the user's has no tag; on every other lane the manifest's."""
     rec, commit, tag = record(svc, comp), comp.source.pin_commit, comp.source.pin_tag
     if rec is not None and rec.selector == "manual" and (own := target(svc.config(), svc.stacks(), comp)[0]) != commit:
         commit, tag = own, ""
