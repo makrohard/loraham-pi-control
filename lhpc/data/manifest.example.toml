@@ -185,8 +185,8 @@ main = "loraham-daemon"
 
     [stack.component.source]
     path = "src/loraham-daemon"
-    pin_commit = "01296e3750b3e123622ccc8184507a0fc1f57584"
-    pin_tag = "v1.8.0-51-g01296e3"
+    pin_commit = "b9525b186cb11b4fc0dab8db57f7cede79e67815"
+    pin_tag = "v1.8.0-52-gb9525b1"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "loraham-daemon-hardening"
@@ -296,9 +296,9 @@ main = "loraham-daemon"
     [stack.component.source]
     path = "src/libch341-spi-userspace"
     # makrohard's fork of pine64's library (its main: the selection fixes and pinedio_init_at_port,
-    # one poll worker per stick, diagnostics that never block: daemon 1.5.0's lock); untagged, so the commit alone
-    # is the pin.
-    pin_commit = "745bd0671de5ab489c4736a2fc42a3de719b521d"
+    # one poll worker per stick, diagnostics that never block, a pin read without an answer asked once more: the lock
+    # at the daemon pin); untagged, so the commit alone is the pin.
+    pin_commit = "92b68dbdff4219b94dee123cbad86a35281e87ee"
     remote = "https://github.com/makrohard/libch341-spi-userspace"
     branch = "main"
 
@@ -345,8 +345,8 @@ main = "loraham-chat"
 
     [stack.component.source]
     path = "src/LoRaHAM_Daemon"
-    pin_commit = "01296e3750b3e123622ccc8184507a0fc1f57584"
-    pin_tag = "v1.8.0-51-g01296e3"
+    pin_commit = "b9525b186cb11b4fc0dab8db57f7cede79e67815"
+    pin_tag = "v1.8.0-52-gb9525b1"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "LoRaHAM_Daemon"
