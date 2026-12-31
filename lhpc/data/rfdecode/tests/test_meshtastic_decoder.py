@@ -309,6 +309,17 @@ def test_what_a_real_node_saved_opens_its_direct_message_and_names_both_ends(tmp
     assert r["peer"] == f"!11223344 (ANNA) → !{saved['line']['to']:08x} ({own})"
 
 
+def test_a_nodes_name_and_key_come_from_one_record_and_one_layout(tmp_path):
+    db = dec._node_list()
+    both = db.nodes.add(num=1, short_name="NEW")
+    both.user.public_key = b"o" * 32                                     # both layouts in one record: `user` alone counts
+    db.nodes.add(num=2, short_name="ONE")
+    db.nodes.add(num=2, short_name="TWO", public_key=b"t" * 32)          # a number twice: the first, as the node does
+    db.nodes.add(num=3, short_name="C", public_key=b"c" * 32)
+    (tmp_path / "nodes.proto").write_bytes(db.SerializeToString())
+    assert dec._node_db(str(tmp_path)) == ({1: b"o" * 32, 3: b"c" * 32}, {2: "ONE", 3: "C"})
+
+
 def test_an_opened_payload_without_a_summary_is_shown_whole(tmp_path):
     """An application port this decoder has no summary for: the decrypted bytes are shown as
     text or hex, bounded, never reduced to a byte count."""

@@ -150,20 +150,16 @@ def _node_list():
 
 def _node_db(prefs: str) -> tuple:
     """(public keys, short names) by node number from prefs/nodes.proto."""
-    keys, names = {}, {}
-    db = _node_list()
+    db, nodes = _node_list(), {}
     try:
         with open(os.path.join(prefs, "nodes.proto"), "rb") as f:
             db.ParseFromString(f.read())
     except (OSError, ValueError, DecodeError):
-        return keys, names
-    for n in db.nodes:
-        key, name = n.public_key or n.user.public_key, n.short_name or n.user.short_name
-        if len(key) == 32:
-            keys[n.num] = key
-        if name:
-            names[n.num] = name
-    return keys, names
+        return {}, {}
+    for n in db.nodes:      # one layout per node, and of a number that is there twice the first, as the node itself does
+        nodes.setdefault(n.num, n.user if n.HasField("user") else n)
+    return ({num: n.public_key for num, n in nodes.items() if len(n.public_key) == 32},
+            {num: n.short_name for num, n in nodes.items() if n.short_name})
 
 
 def _pkc_open(own_key, peer_pub: bytes, packet_id: int, sender: int, ct: bytes):
