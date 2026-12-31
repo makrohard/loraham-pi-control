@@ -121,8 +121,8 @@ Main features
 - **Decrypt** in Meshtastic's RF log opens direct messages to your node and shows the nodes' names again; with Meshtastic
   2.8 it did neither
 - In LoRa on an SX1262 the daemon keeps receiving after a good packet
-- A USB stick on a busy Pi Zero can lose an answer. The daemon then stands still for about a second, at times three; a
-  packet in that time can be lost or damaged
+- When a USB stick on a busy Pi Zero loses an answer, the daemon now asks again in most cases; before, it opened the
+  stick anew. It still stops for about a second, at times three; a packet in that time can be lost or damaged
 - MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the
   default. It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
 - MeshCore keeps radio values set live when it connects to the radio again; over a start openHop keeps its settings
