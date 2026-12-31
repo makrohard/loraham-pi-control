@@ -1627,7 +1627,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             nv = svc.network_view()
             act, up = nv.get("active") or {}, nv.get("uplink") or {}
             cable = up.get("kind") == "cable"
-            if nv.get("mode") == "client" and not cable:
+            joining = [d["network"] for d in nv.get("devices", ()) if d["kind"] == "wifi" and d.get("joining")]
+            if nv.get("mode") == "client" and not cable and act.get("name") not in joining:
                 return {"kind": "wifi", "pill": "Wi-Fi", "dev": act.get("device", ""),
                         "text": f"{act.get('name', '?')} ({act.get('address', '?')})"}
             if nv.get("mode") == "ap" and not cable:
@@ -1639,7 +1640,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                         "pill": {"cable": "Eth", "wifi": "Wi-Fi", "modem": "Modem", "usb": "USB",
                                  "bluetooth": "Bluetooth"}.get(d["kind"], "Other"),
                         "text": f"{d['network'] or d['device']} ({d['address']})"}
-            return {"kind": "none", "pill": "none", "text": "no active network"}
+            return {"kind": "none", "pill": "none", "text": f"joining {joining[0]}" if joining else "no active network"}
         except Exception:
             return None
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import htmlq
 import pytest
 
+from lhpc.adapters.cli.main import _network_status
 from lhpc.core import net_devices
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
@@ -62,6 +63,17 @@ def test_each_kind_of_device_has_its_row_and_the_boxes_inner_ones_have_none(tmp_
     assert [(r["kind"], r["device"], r["address"]) for r in rows] == [
         ("cable", "enp3s0", "192.168.1.40/24"), ("wifi", "wlp2s0", ""), ("modem", "wwan0", ""),
         ("usb", "enx02", "192.168.42.7/24"), ("vpn", "wg0", "10.8.0.2/24")]
+
+
+@pytest.mark.parametrize("state, joining", [
+    ("30 (disconnected)", False), ("40 (connecting (prepare))", True), ("50 (connecting (configuring))", True),
+    ("90 (connecting (starting secondary connections))", True), ("100 (connected)", False), ("110 (deactivating)", False), ("", False)])
+def test_a_card_that_is_still_connecting_is_told_from_one_that_is_connected(tmp_path, capsys, state, joining):
+    svc, _ = _box(tmp_path, {"wlan0": WLAN}, nm=_nm(("wlan0", state, "HomeNet", "yes")))
+    [row] = net_devices.read(svc)["devices"]
+    assert (row["network"], row["joining"]) == ("HomeNet", joining)
+    assert _network_status(svc) == 0                                                    # `lhpc network`
+    assert ("joining HomeNet" in (out := capsys.readouterr().out)) is joining and "HomeNet" in out
 
 
 def test_a_cable_port_inside_a_bridge_shows_the_bridges_address(tmp_path):

@@ -901,6 +901,10 @@ _UNMANAGED_CABLE = {"kind": "cable", "device": "eth0", "network": "", "address":
     ({"mode": "off", "active": {}, "uplink": None,
       "devices": [{"kind": "wifi", "device": "wlan0", "network": "", "address": "192.0.2.5/24"}]},
      "Wi-Fi", "pill", "wlan0 (192.0.2.5/24)"),
+    # a join that is not done yet: it can fail
+    ({"mode": "client", "active": {**_CLIENT, "address": ""},
+      "devices": [{"kind": "wifi", "device": "wlan0", "network": _CLIENT["name"], "address": "", "joining": True}]},
+     "none", "pill", "joining Suche..."),
     # the order holds for the ones NetworkManager does not manage too
     ({"mode": "client", "active": _CLIENT, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),
     ({"mode": "ap", "active": _CLIENT, "uplink": _UNMANAGED_CABLE}, "Eth", "pill pill-ok", "eth0 (192.0.2.9/24)"),

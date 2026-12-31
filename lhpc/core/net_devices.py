@@ -172,8 +172,9 @@ def only_connection(devices: list, card: str, joins: set) -> dict:
 def read(svc, card: str = "") -> dict:
     """{read: whether NetworkManager answered, devices: rows for the panel, card: the access point's Wi-Fi card or the
     asked one, can: `_able` of that card, uplink: the first row with an address besides Wi-Fi, or None; a VPN runs over
-    one of the others}. A row = {kind, label, device, address, link, network, can_ap, state}; `link` is "1" with a cable
-    plugged in, "0" without, "" while the device is off; `state` is NetworkManager's number, "" without it."""
+    one of the others}. A row = {kind, label, device, address, link, network, can_ap, state, joining}; `link` is "1" with a
+    cable plugged in, "0" without, "" while the device is off; `state` is NetworkManager's number, "" without it;
+    `joining`: it is still trying to connect to `network`, which can fail."""
     fs, known, nm = svc._system.fs, addresses(svc) or {}, _nm_devices(svc)
     rows = []
     for dev in fs.listdir(_SYS, 256):
@@ -187,10 +188,11 @@ def read(svc, card: str = "") -> dict:
         if kind not in ("cable", "wifi") and not address and not (kind in ("modem", "usb") and link == "1"):
             continue
         got = (nm or {}).get(dev, {})
+        state = got.get("GENERAL.STATE", "").split(" ")[0]                      # "30 (disconnected)", "100 (connected)"
         rows.append({"kind": kind, "label": _LABELS[kind], "device": dev, "address": address,
                      "link": link, "network": got.get("GENERAL.CONNECTION", ""),
                      "can_ap": got.get("WIFI-PROPERTIES.AP") == "yes",
-                     "state": got.get("GENERAL.STATE", "").split(" ")[0]})          # "30 (disconnected)"
+                     "state": state, "joining": state.isdigit() and 40 <= int(state) < 100})      # "prepare" to "secondaries"
     order = list(_LABELS)
     rows.sort(key=lambda r: (order.index(r["kind"]), r["device"]))
     cards = [r for r in rows if r["kind"] == "wifi"]

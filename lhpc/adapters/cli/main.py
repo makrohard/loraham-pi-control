@@ -370,7 +370,7 @@ def _network_status(svc) -> int:
     for d in view["devices"]:
         wifi = d["kind"] == "wifi"
         what = ("used by the access point" if on and d["device"] == view["active"].get("device") else
-                " ".join(filter(None, (wifi and d["network"], d["address"])))
+                " ".join(filter(None, (wifi and d.get("joining") and "joining", wifi and d["network"], d["address"])))
                 or ("connected, no address" if not wifi and d["link"] == "1" else "not connected"))
         print(f"  {d['label']:<13} {d['device']:<16} {what}")
     if open_network.counted(svc):
