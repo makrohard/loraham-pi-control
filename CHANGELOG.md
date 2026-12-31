@@ -25,7 +25,7 @@ What breaks
 - Meshtastic 2.8.4's page: by a router's name (`<name>.fritz.box`) it opens on LHPC's https page only; by the box's IP
   address, name or `<name>.local` also on port 9443 and plain http. In the page, enter the address you opened it by
 - `lhpc meshtastic --configure <file>` refuses a file with a key or a setting that Meshtastic's tool does not know, such
-  as `trafficManagement.enabled` in one exported before: take the setting it names out of the file
+  as `trafficManagement.enabled` in one exported before
 - MeshCom's QEMU node on **Manual** at an older commit of yours, its firmware not pinned: the next update or build
   brings the new firmware, on which a new node of it cannot start
 - MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours
@@ -81,6 +81,8 @@ web server on https; port 9443 works.
 
 When LHPC says that `config/local.toml` cannot be read: repair the file, do not remove it. `lhpc doctor` says what is
 wrong, `config/local.toml.default` shows a valid one.
+
+When `lhpc meshtastic --configure <file>` refuses a file exported before: take the setting it names out of the file.
 
 For a headless Pi to join a Wi-Fi from before this release after a restart: Apps, **Network**, **Known networks**,
 switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
