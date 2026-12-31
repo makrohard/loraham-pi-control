@@ -821,8 +821,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 if comp.source is None:
                     continue
                 st = ss.components[comp.id]
-                pin = (comp.source.pin_commit[:12] or "-") if comp.source else "-"
-                tag = comp.source.pin_tag or "-"
+                pin, tag = manual_pin.shown(self, comp)
                 if st.source_state.value == "binary":
                     # Binary channel: the artifact's own provenance is the honest answer —
                     # there is no checkout whose HEAD could be compared to the pin.

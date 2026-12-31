@@ -2976,6 +2976,19 @@ def test_a_source_at_the_users_pin_reads_as_pinned(box, capsys, web):
     _reads(box, capsys, web, "as pinned", "current")
 
 
+def test_status_versions_names_the_pin_that_the_lane_goes_to(box, capsys):
+    """On Manual the user's own pin, which has no tag of LHPC's; on Known working, and on Manual without one, LHPC's."""
+    box.manifest.write_text(box.manifest.read_text().replace('pin_commit = ', 'pin_tag = "v2.7.0"\npin_commit = '))
+    lhpcs, own = f"pin={box.c[0][:12]} tag=v2.7.0", f"pin={box.c[1][:12]} tag=-"
+    assert box.cli("install", "s", "--source", "pinned", "--yes") == 0
+    _pin(box, box.c[1])
+    assert lhpcs in _versions_line(box, capsys)      # the pin is saved, the source still on Known working
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0
+    assert own in _versions_line(box, capsys)
+    (box.rt / "config" / "local.toml").write_text("")
+    assert lhpcs in _versions_line(box, capsys)
+
+
 @pytest.mark.parametrize("to", ["newer", "older", "pull request"])
 def test_another_pin_reads_pin_changed_also_back_to_an_older_commit(box, pull, capsys, web, to):
     _pin(box, box.c[1])
