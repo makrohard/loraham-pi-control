@@ -95,8 +95,8 @@ def _set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     if (conns := net_devices.connections(svc)) is None:
         return unlisted_refusal("change the AP subnet")
     if cfg.unreadable or not cfg.network.valid:
-        return ActionResult(False, "Not changed: the local configuration cannot be read, so network.ap_cidr is "
-                                   "unknown", data={"reason": "config-unreadable"})
+        return ActionResult(False, "Not changed: config/local.toml cannot be read, so network.ap_cidr is unknown; "
+                                   + cfgmod.compare_with(svc._paths), data={"reason": "config-unreadable"})
     previous = cfg.network.ap_cidr
     try:
         wanted = ap_subnet.DEFAULT if value == "default" else str(ap_subnet.validate(value))
@@ -418,7 +418,8 @@ def ap_rules_follow(svc, on: bool, iface: str, cidr: str) -> ActionResult | None
     cfg = svc.config()
     if not on and cfg.unreadable:          # its defaults would say that they are off
         return ActionResult(False, "the firewall's AP rules may still be on, because config/local.toml cannot be read: "
-                                   "repair that file, then switch them off on the Firewall page")
+                                   "repair that file, then switch them off on the Firewall page; "
+                                   + cfgmod.compare_with(svc._paths))
     fw = cfg.firewall
     if not on and fw.ap_cidr == effective(svc):
         cidr = fw.ap_cidr
@@ -467,8 +468,8 @@ def config_refusal(svc) -> ActionResult | None:
     """The refusal while the local configuration cannot be read, else None."""
     if svc.config().network.valid:
         return None
-    return ActionResult(False, "Cannot switch the access point on: the local configuration cannot be read, so the AP subnet is unknown",
-                        data={"reason": "config-unreadable"})
+    return ActionResult(False, "Cannot switch the access point on: config/local.toml cannot be read, so the AP subnet is "
+                               f"unknown; {cfgmod.compare_with(svc._paths)}", data={"reason": "config-unreadable"})
 
 
 def question_warning(svc) -> str:

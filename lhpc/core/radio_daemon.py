@@ -13,6 +13,7 @@ from enum import Enum
 
 from . import commands, known_bands
 from . import radios as radios_mod
+from .config import compare_with
 from .paths import PathContainmentError
 
 SOCKET_PATH_MAX = 107                        # bytes: Linux sun_path holds 108 with its NUL
@@ -252,21 +253,25 @@ def _order(radios):
 # The old-config wording, for the start refusal and the web banner alike.
 OLD_CONFIG_TEXT = ("the old [radio] configuration is present and nothing was converted: set up the radios in the "
                    "hardware list first")
-OLD_CONFIG_UNREADABLE = "the old configuration cannot be read"
+OLD_CONFIG_UNREADABLE = "the old configuration in config/local.toml cannot be read"
 # The wording for a band two radios share; tests/repo/test_radios_named_by_id_not_band holds daemon.md, the Hardware
 # page and the CHANGELOG to it.
 SHARED_BAND_TEXT = ("two radios on one band each run their own daemon: address one by its radio id "
                     "(lhpc stack stop daemon@rN)")
 
 
-def _unstartable(state, old_config) -> Target:
-    """The refusal when the hardware list cannot start anything: absent (old config, unreadable, none) or invalid."""
+def old_config_text(paths) -> str:
+    """What `old_config_state` means, for a refusal and the pages; "" without an old configuration."""
+    state = old_config_state(paths)
+    if state is Tri.UNKNOWN:
+        return f"{OLD_CONFIG_UNREADABLE}; {compare_with(paths)}"
+    return OLD_CONFIG_TEXT if state is Tri.YES else ""
+
+
+def _unstartable(state, old_config: str) -> Target:
+    """The refusal when the hardware list cannot start anything: absent (`old_config` says why, "" for none) or invalid."""
     if state.kind == radios_mod.ABSENT:
-        if old_config is Tri.YES:
-            return _refuse(OLD_CONFIG_TEXT, next_command="lhpc hardware")
-        if old_config is Tri.UNKNOWN:
-            return _refuse(OLD_CONFIG_UNREADABLE, next_command="lhpc hardware")
-        return _refuse("no hardware list", next_command="lhpc hardware")
+        return _refuse(old_config or "no hardware list", next_command="lhpc hardware")
     return _refuse("; ".join(state.reasons) if state.reasons else "the hardware list is invalid")
 
 
@@ -299,7 +304,7 @@ def _pick(cands, scope: str, stack_hint: str = "<stack>") -> Target:
 
 
 def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), fallback_rid=None,
-                   old_config=Tri.NO) -> Target:
+                   old_config="") -> Target:
     """Which radio a radio-stack verb acts on; it never picks the first of several candidates."""
     if not isinstance(state, radios_mod.State):
         return _refuse("state is not a hardware-list state")
@@ -307,8 +312,8 @@ def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), f
         return _refuse("models is not a dict")
     if not callable(can_run):
         return _refuse("can_run is not callable")
-    if not isinstance(old_config, Tri):
-        return _refuse(f"old_config {old_config!r} is not a Tri")
+    if not isinstance(old_config, str):
+        return _refuse(f"old_config {old_config!r} is not a string")
     rid_given, rid_ok = _given(rid)
     band_given, band_ok = _given(band)
     fb_given, fb_ok = _given(fallback_rid)

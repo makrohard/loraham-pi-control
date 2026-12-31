@@ -142,7 +142,9 @@ def test_settings_that_do_not_read_keep_the_marker_and_the_deployed_config(tmp_p
     assert svc().self_update_apply_operator().ok
     assert _deployed(paths) == previous
     why = proxy_rerender.pending(paths)
-    assert why is not None and settings_fixture.LINE in why and "at line" in why
+    # every page shows it until the next Apply, also after the repair, without a login: no fault, nothing of the box
+    assert why is not None and "config/local.toml could not be read" in why and "line" not in why
+    assert str(paths.runtime_root) not in why and "defaults.toml" not in why
     repair()
     assert proxy_rerender.reconcile(svc())[0] and _deployed(paths) != previous
     assert proxy_rerender.pending(paths) is None

@@ -39,7 +39,7 @@ from . import (
 )
 from .assets import asset_text
 from .best_effort import best_effort, stderr_line
-from .config import Config, write_example
+from .config import Config, compare_with, write_example
 from .model import Component, Stack
 from .paths import PathContainmentError, Paths
 from .probes import System
@@ -2678,5 +2678,5 @@ class Installer:
             # 'Known working' truthfulness: why the planned commit is the one (e.g. the dev fallback).
             action.detail += f" [{kw_label}]"
         if signer_diags:
-            action.detail += " | signer-config: " + "; ".join(signer_diags)
+            action.detail += " | signer-config: " + "; ".join([*signer_diags, compare_with(self.paths)])
         return action

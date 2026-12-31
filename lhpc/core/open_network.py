@@ -15,7 +15,7 @@ from .snapshot_memo import invalidates_snapshot
 
 CONSOLE, CONSOLE_ID = "the console", "console"
 NEVER = "LHPC is not open to any network yet. Open it on the Webserver page."
-UNREAD = "The settings (config/local.toml) cannot be read; `lhpc doctor` says why. Repair that file first."
+UNREAD = "The settings (config/local.toml) cannot be read; `lhpc doctor` says why. Repair that file first"
 UNAPPLIED = "Other web server settings are saved and not applied. Press Apply on the Webserver page first."
 ALREADY = "Already open: {} was allowed before (by you, or in another network with the same addresses)."
 KEPT_OUT = "the firewall does not let {} in yet"
@@ -132,7 +132,7 @@ def why_not(svc, first: bool = False) -> str:
     access point's tick: a box without a record of an Apply may be opened."""
     config = svc.config()
     if config.unreadable:                                               # its defaults say nothing about what was opened
-        return UNREAD
+        return f"{UNREAD}; {_config.compare_with(svc._paths)}."
     if not first and not counted(svc):
         return NEVER
     if first and no_record(svc):

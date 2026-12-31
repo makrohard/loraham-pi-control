@@ -6,6 +6,7 @@ radio_daemon.SHARED_BAND_TEXT. It must append it for "two or more radios can run
 the stack can run on it" names the whole band's radios too. One case per kind the daemon's band resolution gives."""
 import types
 
+import pytest
 import radios_fixture
 
 from lhpc.core import radio_daemon, radio_models, radio_start, radios
@@ -60,3 +61,14 @@ def test_the_band_less_path_keeps_the_several_kind(tmp_path):
     svc = _svc(tmp_path, TWO_868)
     t = radio_daemon.resolve_target(radios.load(svc._paths), radio_models.load(), lambda _r, _m: True)
     assert (t.outcome, t.kind, t.candidates) == ("refuse", radio_daemon.SEVERAL, ("r1", "r2")), t
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("local, why", [
+    ('[radio]\nmode = "dual"\n', radio_daemon.OLD_CONFIG_TEXT), ("[radio\n", radio_daemon.OLD_CONFIG_UNREADABLE),
+    ("", "no hardware list")], ids=["old", "unreadable", "none"])
+def test_a_band_without_a_hardware_list_says_why(tmp_path, local, why):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text(local)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    assert why in radio_start.band_rid(svc, "868").reason

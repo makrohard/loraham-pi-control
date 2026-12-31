@@ -51,7 +51,7 @@ def test_a_stack_that_needs_a_radio_links_the_page_that_adds_one(web):
 
 @pytest.mark.no_default_hardware
 @pytest.mark.parametrize("local,want", [('[radio]\nmode = "dual"\n', radio_daemon.OLD_CONFIG_TEXT),       # W12
-                                        ("[radio\n", radio_daemon.OLD_CONFIG_UNREADABLE)],
+                                        ("[radio\n", f"{radio_daemon.OLD_CONFIG_UNREADABLE}; compare with LHPC's own lhpc/data/defaults.toml")],
                          ids=["W12", "unreadable"])
 def test_an_old_radio_config_names_itself_not_the_missing_list(tmp_path, local, want):
     (tmp_path / "config").mkdir()

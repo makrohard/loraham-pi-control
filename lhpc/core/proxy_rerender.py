@@ -252,8 +252,8 @@ def reconcile(svc) -> tuple[bool, str]:
     if deployed is None:
         return _missing(paths)
     config = svc.config()
-    if why := config.unreadable:                   # a render of the defaults says nothing about what is deployed
-        return _keep(paths, f"this release's proxy configuration is not loaded: the settings cannot be read ({why})")
+    if config.unreadable:                          # a render of the defaults says nothing about what is deployed
+        return _keep(paths, "this release's proxy configuration was not loaded because config/local.toml could not be read")
     fresh = _ws.render_nginx_config(paths, config.webserver, svc._stack_web_proxies(config))
     if fresh == deployed:
         clear(paths)

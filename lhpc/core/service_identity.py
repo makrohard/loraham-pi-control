@@ -92,7 +92,7 @@ class IdentityMixin:
                                 affected.append((_instances.key(st.id, i), run_band))
                 # ONE transaction: the [operator] patch + every marker, all-or-recoverable.
                 data = dict(_config._load_runtime_toml(self._paths, local_path))
-                _config._patch_local_table(data, "operator", {"callsign": new_call})
+                _config._patch_local_table(self._paths, data, "operator", {"callsign": new_call})
                 targets = [("local", local_path,
                             _config.render_local_tables(data), 0o600)]
                 for k, run_band in affected:         # exactly the affected instances' own markers

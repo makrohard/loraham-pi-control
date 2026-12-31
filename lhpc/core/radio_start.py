@@ -131,9 +131,7 @@ def no_list_notice(paths) -> str:
     too. With an old [radio] configuration, or one that cannot be read, the line says that."""
     if radios.load(paths).kind != radios.ABSENT:
         return ""
-    old = radio_daemon.old_config_state(paths)
-    return (NO_LIST_TEXT if old is radio_daemon.Tri.NO
-            else radio_daemon.OLD_CONFIG_TEXT if old is radio_daemon.Tri.YES else radio_daemon.OLD_CONFIG_UNREADABLE)
+    return radio_daemon.old_config_text(paths) or NO_LIST_TEXT
 
 
 USB_SETUP_HINT = "set up USB access first: the Hardware section's USB setup (a copy-paste command)"
@@ -848,7 +846,7 @@ def band_rid(svc, band: str) -> radio_daemon.Target:
     the daemon."""
     state = radios.load(svc._paths)
     return radio_daemon.resolve_target(state, radio_models.load(), lambda _r, _m: True, band=band,
-                                       old_config=radio_daemon.old_config_state(svc._paths))
+                                       old_config=radio_daemon.old_config_text(svc._paths))
 
 
 def daemon_radio(svc, rid: str) -> tuple:

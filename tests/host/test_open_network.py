@@ -316,7 +316,8 @@ def test_a_read_that_fails_once_hides_nothing_that_is_open(box, monkeypatch, tol
 def test_nothing_is_said_to_be_closed_while_the_settings_do_not_read(box):
     svc = _opened(box)
     settings_fixture.spoil(box.paths.runtime_root)
-    assert open_network.why_not(svc) == open_network.why_not(svc, first=True) == open_network.UNREAD
+    assert open_network.why_not(svc) == open_network.why_not(svc, first=True)
+    assert open_network.why_not(svc) == f"{open_network.UNREAD}; compare with LHPC's own lhpc/data/defaults.toml."
     assert "stays open to its addresses" in open_network.kept(svc)
 
 

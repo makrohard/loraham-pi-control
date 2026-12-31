@@ -2494,6 +2494,7 @@ def test_signer_config_diagnostics_reach_result(tmp_path, make_repo, installer):
     action = inst.adopt_source(comp, source="pinned")
     assert action.status == "done"
     assert "signer-config" in action.detail and "malformed" in action.detail
+    assert action.detail.endswith("; compare with LHPC's own lhpc/data/defaults.toml")
 
 
 def test_adopt_source_parent_swap_before_staging_blocks(tmp_path, make_repo, installer):

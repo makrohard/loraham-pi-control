@@ -9,10 +9,13 @@ import radios_fixture
 import settings_fixture
 from lhpc.adapters.cli import main as cli
 from lhpc.core import config, webserver
+from lhpc.core.assets import asset_text
+from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import Listener
 from lhpc.core.services import ControllerService
 
 PAGE = "graywolf@r1"
+EXAMPLE = "config/local.toml.default"               # what a valid file looks like
 
 
 @pytest.fixture
@@ -20,6 +23,8 @@ def box(tmp_path):
     """A console and one page that the network reaches."""
     radios_fixture.write(tmp_path)
     b = nginx_fixture.Box(tmp_path)
+    (tmp_path / EXAMPLE).parent.mkdir(exist_ok=True)
+    (tmp_path / EXAMPLE).write_text(asset_text("defaults.toml"))                 # as every start of `lhpc` leaves it
     config.save_webserver_config(b.paths, bind="0.0.0.0", remote_exposed=True, allowed_cidrs=list(nginx_fixture.LAN))
     b.save(PAGE, 8451)
     b.apply()
@@ -43,6 +48,7 @@ def test_a_webserver_command_changes_nothing_and_names_the_file(box, monkeypatch
     assert cli.main(["webserver", command]) == 1
     said = capsys.readouterr().err
     assert settings_fixture.LINE in said and ("(at line " in said) is (how == "syntax")
+    assert str(box.root / EXAMPLE) in said and "The broken file was left untouched" in said
     assert _in_force(box) == before and set(box.nginx.nginx_calls()) <= {"nginx -v"}      # is it installed
     repair()
     assert cli.main(["webserver", command]) == 0 and len(box.nginx.nginx_calls()) > 1
@@ -55,7 +61,7 @@ def test_the_console_answers_with_the_file_and_the_line(box, web, csrf):
     line = len((box.root / "config" / "local.toml").read_text().splitlines())
     r = client.post("/webserver/apply", data={"_csrf": token})
     said = r.get_data(as_text=True)
-    assert r.status_code == 409 and f"(config/local.toml, line {line})" in said
+    assert r.status_code == 409 and f"(config/local.toml, line {line})" in said and EXAMPLE in said
     assert "operator" not in said and str(box.root) not in said                    # nothing of the file, nor of the box
     assert _in_force(box) == before
 
@@ -238,7 +244,43 @@ def test_every_page_names_the_file_and_home_offers_no_change(box, web):
     for url in ("/", "/stacks", "/hardware", "/no-such-page"):
         body = client.get(url).get_data(as_text=True)
         assert 'id="settings-notice"' in body and f"config/local.toml, line {line}:" in body and "disable pending" not in body
+        assert EXAMPLE in body
     assert str(box.root) not in body                                     # a page without a login: nothing of the box
+
+
+@pytest.mark.parametrize("root", ["config", "config/box", "config/stacks"])
+def test_the_short_page_names_no_folder_above_the_runtime_root(web, csrf, tmp_path, root):
+    local = tmp_path / root / "config" / "local.toml"
+    local.parent.mkdir(parents=True)
+    local.write_text("[operator\n")                                              # its error has the whole path
+    client = web(paths=Paths(runtime_root=tmp_path / root))
+    r = client.post("/webserver/apply", data={"_csrf": csrf(client)})
+    said = r.get_data(as_text=True)
+    assert r.status_code == 409 and "(config/local.toml, line 1)" in said and "compare with LHPC's own lhpc/data/defaults.toml" in said
+
+
+@pytest.mark.parametrize("name, broken, url, named", [
+    ("local.toml", 'network = "x"\n', "/", True), ("local.toml", '[network]\nap_cidr = "x"\n', "/", True),
+    ("stacks/kiss@r1.toml", "slip\n", "/stacks/kiss/menu/stack-settings-kiss?radio=r1", False)], ids=["a table", "the subnet", "a stack's file"])
+def test_the_short_page_names_the_valid_example_for_the_settings_only(box, web, name, broken, url, named):
+    file = box.root / "config" / name
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(broken)
+    r = web(service_factory=box.svc).get(url)
+    said = r.get_data(as_text=True)
+    assert r.status_code == 409 and f"(config/{name}" in said and (EXAMPLE in said) is named
+    assert str(box.root) not in said and ("--ap-cidr default" in said.partition(EXAMPLE)[0]) is ("ap_cidr" in broken)
+
+
+def test_a_refused_save_names_both_files_and_nothing_of_the_box(box, web, csrf):
+    client = web(service_factory=box.svc)
+    token, file = csrf(client), box.root / "config" / "local.toml"
+    file.write_text('boot = "x"\n' + file.read_text())
+    before = file.read_text()
+    r = client.post("/boot-restore", data={"_csrf": token, "restore": "on"}, follow_redirects=True)
+    said = r.get_data(as_text=True)
+    assert r.status_code == 200 and "config/local.toml: [boot] is a str" in said and f"compare with {EXAMPLE}" in said
+    assert str(box.root) not in said and file.read_text() == before
 
 
 def test_an_invalid_subnet_leaves_the_page_not_found_as_it_is(box, web):
@@ -254,3 +296,4 @@ def test_the_doctor_names_the_file_and_not_a_missing_callsign(box, monkeypatch, 
     assert cli.main(["doctor"]) == 0
     said = capsys.readouterr().out
     assert settings_fixture.LINE in said and "operator: not configured" not in said
+    assert str(box.root / EXAMPLE) in said and "until config/local.toml is repaired" in said

@@ -13,7 +13,7 @@ import os
 import threading
 from pathlib import Path
 from lhpc.adapters.cli.main import main as cli_main
-from lhpc.core.assets import asset_text
+from lhpc.core.assets import asset_path, asset_text
 from lhpc.core.config import load_config, load_secrets, ConfigError, load_stack_config, _stack_config_path, save_operator_config, save_stack_config, _atomic_write, config_lock, ConfigLockBusy
 from lhpc.core.paths import Paths, PathContainmentError
 from lhpc.core.provenance import load_trusted_signers
@@ -75,6 +75,55 @@ def test_the_shipped_defaults_show_every_setting(tmp_path, monkeypatch):
         assert set(shown[table]) == {f.name for f in dataclasses.fields(kind)} - not_saved, table
     signers, problems = load_trusted_signers(load_config(_paths(tmp_path)))
     assert len(signers) == 1 and problems == [] and set(shown["provenance"]) == {"trusted_signers"}
+
+
+@pytest.mark.parametrize("example", ["as shipped", "from an older LHPC", None])
+@pytest.mark.parametrize("text, act, folder", [
+    ("[operator\n", lambda paths: load_config(paths).strict(), True), (b"\xff\n", lambda paths: load_config(paths).strict(), True),
+    (None, lambda paths: load_config(paths).strict(), True), ("webserver = 1\n", lambda paths: load_config(paths).strict(), True),
+    ('network = "x"\n', load_config, False), ('[network]\nap_cidr = "x"\n', load_config, False),
+    ("[operator\n", lambda paths: save_operator_config(paths, callsign="XX0XXA"), True),
+    ('operator = "x"\n', lambda paths: save_operator_config(paths, callsign="XX0XXA"), False),
+    ('boot = "x"\n', lambda paths: cfgmod.save_boot_restore(paths, True), False),
+    ('gps = "x"\n', lambda paths: cfgmod.save_gps(paths, source="off"), False)],
+    ids=["syntax", "not text", "a link", "wrong table", "wrong network", "wrong subnet", "a save, syntax", "a save, wrong table",
+         "a save, wrong boot table", "a save, wrong gps table"])
+def test_an_error_of_the_settings_names_the_file_and_a_valid_one(tmp_path, text, act, folder, example):
+    """`folder`: with the full path. Without it the error reaches a message on a page, which names nothing of the box."""
+    local = tmp_path / "config" / "local.toml"
+    local.parent.mkdir()
+    if text is None:
+        local.symlink_to("elsewhere.toml")
+    else:
+        local.write_bytes(text if isinstance(text, bytes) else text.encode())
+    valid = local.with_name("local.toml.default")
+    if example:
+        valid.write_text(asset_text("defaults.toml") if example == "as shipped" else "[operator]\n")
+    with pytest.raises(ConfigError) as refused:
+        act(_paths(tmp_path))
+    said = str(refused.value)
+    if folder:
+        named = local, valid if example == "as shipped" else asset_path("defaults.toml")
+    else:
+        named = "config/local.toml", "config/local.toml.default" if example == "as shipped" else "LHPC's own lhpc/data/defaults.toml"
+    assert said.startswith(f"{named[0]}: ") and said.endswith(f"; compare with {named[1]}")
+
+
+@pytest.mark.parametrize("text", ["[operator\n", 'boot = "x"\ngps = "x"\n', '[boot]\nrestore = 1\n[gps]\nsource = "x"\n'],
+                         ids=["syntax", "wrong tables", "wrong values"])
+def test_what_is_off_for_a_fault_in_the_settings_names_a_valid_file(tmp_path, text):
+    local = tmp_path / "config" / "local.toml"
+    local.parent.mkdir()
+    local.write_text(text)
+    svc = ControllerService(system=FakeSystem().system, paths=_paths(tmp_path))        # one running console
+
+    def reasons():
+        return [getattr(svc.config(), table).reason for table in ("boot", "gps")]
+    assert all(r.endswith("; compare with LHPC's own lhpc/data/defaults.toml") for r in reasons())
+    local.with_name("local.toml.default").write_text(asset_text("defaults.toml"))
+    assert all(r.endswith("; compare with config/local.toml.default") for r in reasons())
+    front = ["config/local.toml cannot be read"] * 2 if text == "[operator\n" else ["config/local.toml: ", "config/local.toml: [gps] "]
+    assert all(map(str.startswith, reasons(), front))
 
 
 def test_deeply_nested_extra_allow_is_ignored(tmp_path):

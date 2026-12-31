@@ -121,7 +121,7 @@ def _defer(delay: float, fn: Callable[[], None]) -> None:
 def _file_and_line(error: str) -> str:
     """The settings file that an error of its reading names, and the line of a syntax error. The rest, which can hold a
     piece of the file, is for the log and the box itself."""
-    at = _re.search(r"/(config/[\w@./-]+\.toml): (?:.*\(at (line \d+))?", error)
+    at = _re.search(r"(?:^|/)(config/(?:stacks/)?[\w@.-]+\.toml): (?:.*\(at (line \d+))?", error)
     return ", ".join(filter(None, at.groups())) if at else ""
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
@@ -641,7 +641,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # While config/local.toml cannot be read, a page may show the defaults: every page says so. An invalid subnet of the
         # access point raises here: a page that needs no settings (404) still renders.
         try:
-            return {"settings_unread": _file_and_line(service.config().unreadable)}
+            unread = _file_and_line(service.config().unreadable)
+            return {"settings_unread": unread, "settings_example": _config.compare_with(service.paths) if unread else ""}
         except _config.ConfigError:
             return {}
 
@@ -670,11 +671,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # Tri-state: an unreadable old config is its own notice, never "no old config". Fails closed to a notice.
         from lhpc.core import radio_daemon
         try:
-            st = radio_daemon.old_config_state(service.paths)
+            text = radio_daemon.old_config_text(service.paths)
         except Exception:
-            st = radio_daemon.Tri.UNKNOWN
-        text = {radio_daemon.Tri.YES: radio_daemon.OLD_CONFIG_TEXT,
-                radio_daemon.Tri.UNKNOWN: radio_daemon.OLD_CONFIG_UNREADABLE}.get(st, "")
+            text = radio_daemon.OLD_CONFIG_UNREADABLE
         from lhpc.core import radio_start
         # no list: one line says why the pages are empty
         no_list = "" if text else radio_start.no_list_notice(service.paths)
@@ -801,6 +800,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if getattr(exc, "reason", "") == _config.AP_CIDR_INVALID:   # the recovery needs no console page
             body += ("The access point subnet (network.ap_cidr) is invalid: reset it on the box with\n"
                      f"  lhpc network --ap-cidr default --confirm-phrase {_AP_CIDR_CONFIRM}\n")
+        if where.partition(",")[0] == "config/local.toml":
+            body += f"To repair config/local.toml by hand, {_config.compare_with(service.paths)}.\n"
         return Response(body, status=409, mimetype="text/plain")
 
     def _runtime_root() -> str:

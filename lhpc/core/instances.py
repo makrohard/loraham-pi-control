@@ -840,7 +840,7 @@ def parse_instance(svc, stack, name: str, at: str, rid: str, verb: str):
         state = radios.load(svc._paths)
         if state.kind == radios.ABSENT:          # no hardware list: its reason and next step
             from . import radio_daemon
-            t = radio_daemon._unstartable(state, radio_daemon.old_config_state(svc._paths))
+            t = radio_daemon._unstartable(state, radio_daemon.old_config_text(svc._paths))
             why = f"{name}@{rid}: {t.reason} (next: {t.next_command})"
         else:
             why = f"{name}@{rid}: {rid or '(no radio)'} is not in the hardware list"

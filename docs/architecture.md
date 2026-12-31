@@ -337,13 +337,13 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   non-transactional hardware, GPS, operator and remote saves included), or the lock is refused;
   each `lhpc` process also finishes it eagerly at start, and refreshes `local.toml.default`, a copy of the tracked defaults
   that sets nothing, when it can (`write_example`; a file with another first line is the user's and stays). A malformed
-  `local.toml` is preserved, never overwritten. While it
-  cannot be read, a changing service entry (`@invalidates_snapshot`) is refused before its first step and names the file, and
-  the line of a syntax error. `GOES_ON_UNREAD` lists the entries that go on, with the reason: stopping, backup and restore,
-  LHPC's own update, the network, and what judges the settings itself, as the firewall pass, which keeps the rules in force.
-  Pages and status show the defaults then; a notice on every page, `lhpc webserver status` and `lhpc doctor` name the file.
-  A present-but-malformed per-stack file is a typed error (CLI: clean failure, web: 409, no echo of the bad value) — only
-  an *absent* file means "use defaults".
+  `local.toml` is preserved, never overwritten. While it cannot be read, a changing service entry
+  (`@invalidates_snapshot`) is refused before its first step and names the file, and the line of a syntax error.
+  `GOES_ON_UNREAD` lists the entries that go on, with the reason: stopping, backup and restore, LHPC's own update, the
+  network, and what judges the settings itself, as the firewall pass, which keeps the rules in force.
+  Pages and status show the defaults then; a notice on every page, `lhpc webserver status` and `lhpc doctor` name the file
+  and a valid one (`compare_with`). A present-but-malformed per-stack file is a typed error (CLI: clean failure, web: 409,
+  no echo of the bad value) — only an *absent* file means "use defaults".
 - **Truthful outcomes.** Every component yields one typed `Outcome`; `ActionResult.ok` derives
   entirely from those. `start` fails unless every required component verified ready (a daemon
   start verifies each band's CONF socket); a failed start stops again what it launched — a daemon

@@ -94,7 +94,8 @@ def _local(tmp_path, text):
 @pytest.mark.parametrize("old,want", [
     (lambda t: config.save_hardware_setup(Paths(runtime_root=t), "loraham"), radio_daemon.OLD_CONFIG_TEXT),  # B8b
     (lambda t: _local(t, '[radio]\nmode = "dual"\n'), radio_daemon.OLD_CONFIG_TEXT),                         # B8c
-    (lambda t: _local(t, "[radio\n"), radio_daemon.OLD_CONFIG_UNREADABLE),                                   # B8d
+    (lambda t: _local(t, "[radio\n"),
+     f"{radio_daemon.OLD_CONFIG_UNREADABLE}; compare with LHPC's own lhpc/data/defaults.toml"),      # B8d
 ], ids=["B8b-board-setup", "B8c-pre-0.14-mode", "B8d-unreadable"])
 def test_b8_an_old_or_unreadable_radio_config_refuses_the_first_stick(tmp_path, monkeypatch, old, want):
     _env(tmp_path, monkeypatch, rows=None)

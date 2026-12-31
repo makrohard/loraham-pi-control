@@ -36,6 +36,7 @@ from .paths import PathContainmentError, Paths
 _DEFAULTS_PATH = asset_path("defaults.toml")
 # On the box a copy of them lies beside local.toml: what a valid settings file looks like, for a repair by hand.
 EXAMPLE = "config/local.toml.default"
+_LOCAL = "config/local.toml"
 
 
 class ConfigError(Exception):
@@ -606,25 +607,25 @@ class NetworkConfig:
 
 
 # The reason a bad stored network.ap_cidr VALUE carries: the 409 names `lhpc network --ap-cidr default`, which
-# clears it. A [network] that is not a table gets no hint: that clear refuses it (a hand edit is the way out).
+# clears it. A [network] that is not a table gets no command: that clear refuses it (a hand edit is the way out).
 AP_CIDR_INVALID = "network-ap-cidr-invalid"
 
 
-def _parse_network(local: dict, failed: bool) -> NetworkConfig:
+def _parse_network(paths: Paths, local: dict, failed: bool) -> NetworkConfig:
     """The stored `[network] ap_cidr`, validated by ap_subnet; an invalid value of any type is the loader's
-    ConfigError naming network.ap_cidr (never a silent default)."""
+    ConfigError naming network.ap_cidr (never a silent default). It reaches a message on a page, so it names no folder."""
     from . import ap_subnet
     if failed:
         return NetworkConfig(ap_cidr=ap_subnet.DEFAULT, valid=False)
     raw = local.get("network", {})
     if not isinstance(raw, dict):
-        raise ConfigError(f"network.ap_cidr: [network] is a {type(raw).__name__}, not a table")
+        raise ConfigError(_local_fault(paths, f"[network] is a {type(raw).__name__}, not a table"))
     if "ap_cidr" not in raw:
         return NetworkConfig(ap_cidr=ap_subnet.DEFAULT)
     try:
         return NetworkConfig(ap_cidr=str(ap_subnet.validate(raw["ap_cidr"])))
     except ap_subnet.ApSubnetError as exc:
-        raise ConfigError(f"network.ap_cidr in local.toml is invalid: {exc}", reason=AP_CIDR_INVALID) from None
+        raise ConfigError(_local_fault(paths, str(exc)), reason=AP_CIDR_INVALID) from None
 
 
 @dataclass
@@ -680,21 +681,24 @@ def _load_runtime_toml(paths: Paths, path: Path) -> dict:
     symlinked, escaping, or malformed file raises `ConfigError` so its content can NEVER
     contribute data from outside the runtime root and the caller surfaces a diagnostic."""
     from . import runtime_fs
+
+    def refused(fault) -> ConfigError:
+        return ConfigError(_local_fault(paths, fault, full=True) if path == paths.runtime_root / _LOCAL else f"{path}: {fault}")
     try:
         raw = runtime_fs.read_bytes(paths, path)
     except FileNotFoundError:
         return {}
     except (OSError, PathContainmentError) as exc:
-        raise ConfigError(f"{path}: {exc}") from exc
+        raise refused(exc) from exc
     try:
         return tomllib.loads(raw.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         last = f"at line {len(raw.splitlines())}, the end of the file"           # tomllib names no line there
-        raise ConfigError(f"{path}: {exc}".replace("at end of document", last)) from exc
+        raise refused(str(exc).replace("at end of document", last)) from exc
     except RecursionError as exc:
         # Pathologically deep inline-table nesting makes tomllib recurse past
         # the interpreter limit — a malformed config must be a diagnostic, not a crash.
-        raise ConfigError(f"{path}: config nesting too deep") from exc
+        raise refused("config nesting too deep") from exc
 
 
 def _example_is_ours(paths: Paths) -> bool:
@@ -727,6 +731,19 @@ def write_example(paths: Paths) -> None:
         runtime_fs.create_exclusive_bytes(paths, example, shipped, 0o644, create_dirs=False)
     except (OSError, PathContainmentError):
         pass
+
+
+def compare_with(paths: Paths, full: bool = False) -> str:
+    """What a message about a fault in local.toml says for a repair by hand: a file to compare it with. That is `EXAMPLE`
+    while it is this LHPC's, else the packaged one. `full`: with its path from / on, which a page does not show."""
+    if _example_is_ours(paths):
+        return f"compare with {paths.runtime_root / EXAMPLE if full else EXAMPLE}"
+    return f"compare with {_DEFAULTS_PATH}" if full else "compare with LHPC's own lhpc/data/defaults.toml"
+
+
+def _local_fault(paths: Paths, fault, full: bool = False) -> str:
+    """The one line for a fault in local.toml: the file, the fault, what to compare it with."""
+    return f"{paths.runtime_root / _LOCAL if full else _LOCAL}: {fault}; {compare_with(paths, full)}"
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -988,16 +1005,19 @@ def _parse_stackweb(merged: dict, diagnostics: list) -> dict:
 _APPLIED_TABLES = ("webserver", "stackweb", "firewall", "remotes", "pins")     # what `Config.strict` is asked for
 
 
-def local_stamp(paths: Paths) -> tuple | None:
-    """What changes when local.toml does: the inode and change time of the file, or of a link in its place; None without
-    either. After any other error it equals no earlier one, so the settings are read again."""
-    try:
-        st = os.lstat(paths.runtime_root / "config" / "local.toml")
-    except FileNotFoundError:
-        return None
-    except OSError:
-        return (object(),)
-    return st.st_ino, st.st_ctime_ns
+def local_stamp(paths: Paths) -> tuple:
+    """What changes when local.toml does, or `EXAMPLE`, which the reason for a wrong value names: of each the inode and
+    change time of the file, or of a link in its place; None without either. After any other error it equals no earlier
+    one, so the settings are read again."""
+    def one(name: str):
+        try:
+            st = os.lstat(paths.runtime_root / name)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return object()
+        return st.st_ino, st.st_ctime_ns
+    return one(_LOCAL), one(EXAMPLE)
 
 
 def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
@@ -1060,7 +1080,7 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     webserver = _parse_webserver(merged, diagnostics)
     stackweb = _parse_stackweb(merged, diagnostics)
     firewall = _parse_firewall(merged, diagnostics)
-    network = _parse_network(local, bool(unreadable))
+    network = _parse_network(paths, local, bool(unreadable))
     boot = _parse_boot(merged, diagnostics)
     gps = _parse_gps(merged, diagnostics)
     if not unreadable and gps.source == "auto" and gps.auto_listening is None:       # unreadable: `gps` is replaced below
@@ -1074,18 +1094,20 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     # operator's boot-restore switch is unknown — an autonomous process-starter must not fall
     # back to the default-ON. What applies settings refuses too (`Config.strict`); what shows them keeps the defaults.
     if unreadable:
-        boot = BootConfig(restore=False, valid=False,
-                          reason="local config unreadable/malformed — boot restore disabled")
+        valid = compare_with(paths)
+        boot = BootConfig(restore=False, valid=False, reason=f"{_LOCAL} cannot be read — boot restore disabled; {valid}")
         # `[gps]` lives in that same unreadable layer, so its ABSENCE from `merged` means
         # "could not be read", not "not configured". Reporting a clean `off` would be a lie
         # with consequences: a stack whose GPS is enabled would start believing there is
         # simply no source, instead of refusing because the setting is unknown.
-        gps = GpsConfig(source="off", valid=False,
-                        reason="local config unreadable/malformed — position source unknown")
+        gps = GpsConfig(source="off", valid=False, reason=f"{_LOCAL} cannot be read — position source unknown; {valid}")
+    else:                                                               # a wrong table or value of theirs
+        boot = boot if boot.valid else replace(boot, reason=_local_fault(paths, boot.reason))
+        gps = gps if gps.valid else replace(gps, reason=_local_fault(paths, f"[gps] {gps.reason}"))
     # `[[firewall]]` or `firewall = "x"`: its defaults are not what was saved either
     unread = _APPLIED_TABLES if unreadable else tuple(t for t in _APPLIED_TABLES if not isinstance(local.get(t, {}), dict))
     if unread and not unreadable:
-        unreadable = f"{local_path}: [{unread[0]}] is not a table"
+        unreadable = _local_fault(paths, f"[{unread[0]}] is not a table", full=True)
 
     return Config(
         values=merged,
@@ -1456,7 +1478,7 @@ def update_yaml(text: str, params, values, subst) -> str:
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
-def _patch_local_table(data: dict, table: str, updates: dict) -> None:
+def _patch_local_table(paths: Paths, data: dict, table: str, updates: dict) -> None:
     """Patch ONLY the named keys of a managed local table, IN PLACE on `data`. Contract:
         missing table                -> create a new flat table from `updates`;
         existing flat table           -> patch only the named keys (all other keys preserved);
@@ -1469,8 +1491,7 @@ def _patch_local_table(data: dict, table: str, updates: dict) -> None:
     elif isinstance(cur, dict):
         base = dict(cur)                          # keep every existing key/type
     else:
-        raise ConfigError(f"local.toml [{table}] is a {type(cur).__name__}, not a table; "
-                          f"refused (file unchanged)")
+        raise ConfigError(_local_fault(paths, f"[{table}] is a {type(cur).__name__}, not a table; refused (file unchanged)"))
     for key, value in updates.items():
         if value is None:
             base.pop(key, None)
@@ -1491,7 +1512,7 @@ def _write_local_tables(paths: Paths, path: Path, updates: dict) -> Path:
     existing = _load_runtime_toml(paths, path)   # no-follow read; ConfigError on corrupt
     data = dict(existing)                         # keep root scalars + every other table
     for table, kv in updates.items():
-        _patch_local_table(data, table, kv)      # patch owned keys; ConfigError on non-table shape
+        _patch_local_table(paths, data, table, kv)      # patch owned keys; ConfigError on non-table shape
     # Type-safe + fail-closed render (raises before any write on an unsupported value/key).
     _atomic_write(paths, path, render_local_tables(data), mode=0o600)   # local layer: 0600
     return path

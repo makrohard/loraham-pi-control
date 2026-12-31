@@ -1119,6 +1119,19 @@ def test_the_apply_refuses_an_invalid_value_and_changes_nothing(tmp_path, monkey
     assert _modified(nm) == [] and nm.addr == ""
 
 
+@pytest.mark.parametrize("broken", ["[network\n", '[network]\nap_cidr = "x"\n', 'network = "x"\n'], ids=["syntax", "subnet", "table"])
+def test_the_apply_names_the_valid_example_while_the_settings_do_not_read(tmp_path, monkeypatch, broken):
+    svc, nm, _ = _ap_box(tmp_path, monkeypatch, live_for=TODAY)
+    config_file = tmp_path / "config" / "local.toml"
+    config_file.parent.mkdir(exist_ok=True)
+    config_file.write_text(broken)
+    svc._invalidate_config()
+    res = svc.network_set_ap_cidr("10.43.0.0/24", AP_CIDR_CONFIRM)
+    assert not res.ok and res.data["reason"] == "config-unreadable" and "; compare with LHPC's own lhpc/data/defaults.toml" in res.summary
+    assert str(tmp_path) not in res.summary                                      # it is a message on the page
+    assert config_file.read_text() == broken and _modified(nm) == []
+
+
 @pytest.mark.parametrize("phrase", ["", _WRONG_PHRASE], ids=["missing", "wrong"])
 def test_the_apply_refuses_a_wrong_confirm_phrase_and_changes_nothing(tmp_path, monkeypatch, phrase):
     """N9: the apply needs the confirm phrase of the other network writes: a missing or wrong

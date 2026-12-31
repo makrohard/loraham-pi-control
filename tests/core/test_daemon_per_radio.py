@@ -480,7 +480,7 @@ def test_w1_6e_a_running_rid_that_is_no_candidate_is_ignored():
 
 # type checks: never raising
 @pytest.mark.parametrize("kw", [{"rid": 1}, {"band": 868}, {"running": "r1"}, {"running": {"r1": 1}},
-                                {"running": ("r1", 2)}, {"fallback_rid": 2}, {"old_config": "yes"}])
+                                {"running": ("r1", 2)}, {"fallback_rid": 2}, {"old_config": 1}])
 def test_resolve_target_type_checks_refuse_never_raise(kw):
     """One radio: the bare call would proceed, so each refusal comes from the type check itself."""
     one = _state(_two_868()[1])
@@ -499,14 +499,11 @@ def test_resolve_target_caller_built_inputs_refuse_never_raise(kw):
 
 # W1-8: the list is not startable
 def test_w1_8_the_reasons_of_an_absent_or_invalid_list():
-    rad, rd = _radios(), _rd()
+    rad = _radios()
     absent = _state(kind=rad.ABSENT)
-    r_no = _target(absent, old_config=rd.Tri.NO)
-    r_yes = _target(absent, old_config=rd.Tri.YES)
-    r_unk = _target(absent, old_config=rd.Tri.UNKNOWN)
-    assert all(_refuses(t) for t in (r_no, r_yes, r_unk))
-    assert len({r_no.reason, r_yes.reason, r_unk.reason}) == 3
-    assert r_unk.reason == "the old configuration cannot be read"
+    r_no, r_old = _target(absent), _target(absent, old_config="an old configuration")
+    assert _refuses(r_no) and _refuses(r_old)
+    assert (r_no.reason, r_old.reason) == ("no hardware list", "an old configuration")
     inv = _target(_state(kind=rad.INVALID, reasons=("radio row 1: band is required",)))
     assert _refuses(inv) and "band is required" in inv.reason
     assert _refuses(_target(_state(kind=rad.INVALID)))

@@ -228,6 +228,8 @@ Main features
   settings kept in that file can be saved, for example the callsign and Autostart
 - `allowed_cidrs`, `dns_sans` and `ip_sans` in `config/local.toml` can also be written as TOML lists; after the next
   **Apply**, nginx lets in the valid networks of such a list
+- `config/local.toml.default` shows what a valid settings file looks like. While `config/local.toml` cannot be read, the
+  messages name it, for a repair by hand
 
 ## 0.17.6
 

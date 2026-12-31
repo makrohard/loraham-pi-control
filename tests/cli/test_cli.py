@@ -1870,6 +1870,23 @@ def test_a_command_goes_on_when_the_valid_example_cannot_be_written(tmp_path, mo
     assert tried == ["local.toml.default"] if fault == "full disk" else mine.with_name("local.toml.default").is_symlink()
 
 
+@pytest.mark.parametrize("refresh", ["works", "full disk"])
+def test_autostart_names_the_settings_file_that_does_not_read_and_a_valid_one(tmp_path, monkeypatch, capsys, refresh):
+    from lhpc.core import runtime_fs
+
+    def full(*a, **kw):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text("[operator\n")
+    (tmp_path / "config" / "local.toml.default").write_text(OLDER)
+    if refresh == "full disk":
+        monkeypatch.setattr(runtime_fs, "create_exclusive_bytes", full)
+    assert main(["autostart"]) == 0
+    said, valid = capsys.readouterr().out, "config/local.toml.default" if refresh == "works" else "LHPC's own lhpc/data/defaults.toml"
+    assert "OFF (config/local.toml cannot be read" in said and f"; compare with {valid})" in said
+
+
 def test_hardware_ocp_saves_the_radios_limit_and_refuses_with_a_setup(tmp_path, monkeypatch, capsys):
     _rt(monkeypatch, tmp_path, capsys)
     assert main(["hardware", "waveshare-433"]) == 0

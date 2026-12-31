@@ -1475,7 +1475,7 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         sys.stderr.write(
             f"error: a stored configuration file is unreadable or malformed — {exc}\n"
-            "It was left untouched for inspection; repair it, then retry. A removed file means its defaults: without "
+            "The broken file was left untouched for inspection; repair it, then retry. A removed file means its defaults: without "
             "config/local.toml the firewall lets SSH in from every address.\n")
         return 1
     except KeyboardInterrupt as cut:

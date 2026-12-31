@@ -1267,7 +1267,7 @@ def test_a_join_that_keeps_the_console_is_refused_while_the_settings_do_not_read
     settings_fixture.spoil(tmp_path)
     svc._invalidate_config()
     res = svc.network_connect(ssid="HomeNet2", psk="x", allow_console=True, apply=True)
-    assert not res.ok and open_network.UNREAD in res.summary and "clear the tick" in res.summary
+    assert not res.ok and open_network.UNREAD in res.summary and "; compare with " in res.summary and "clear the tick" in res.summary
     assert svc._net_console_gate()[0] is False                                           # nor by the defaults, which open no port
     assert not svc._net_pending_path().exists() and not any("add" in c for c in calls)     # the access point stays
     svc.network_connect(ssid="HomeNet2", psk="x", allow_console=False, apply=True)

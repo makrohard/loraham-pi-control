@@ -269,7 +269,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
     def config(self) -> Config:
         """The settings. While they cannot be read, what shows them gets the defaults, an entry that acts on them a ConfigError."""
         with self._config_lock:
-            # Reloaded when local.toml changed (edited by hand, other rights, a link in its place), and while it does not read.
+            # Reloaded when local.toml or its example changed (text, rights, link), and while local.toml does not read.
             stamp = _cfgmod.local_stamp(self._paths)
             if self._config is None or self._config.unreadable or stamp != self._config_stamp:
                 self._config = load_config(self._paths)

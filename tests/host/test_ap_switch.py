@@ -2141,6 +2141,7 @@ def test_off_and_remove_name_what_stays_open_while_the_settings_do_not_read(pc, 
     assert out["ok"] and nm.on != HOTSPOT and (HOTSPOT in nm.profiles) is not remove
     assert "AP rules may still be on" in out["note"] and ("10.42.0.0/24 could not be taken out" in out["note"]) is remove
     assert out["note"].count("config/local.toml cannot be read") == 1 + remove and "at line" not in out["note"]      # a page shows it
+    assert out["note"].count("ompare with LHPC's own lhpc/data/defaults.toml") == 1 + remove
     repair()
     after = config.load_config(svc._paths)
     assert (after.webserver, after.stackweb, after.firewall) == (before.webserver, before.stackweb, before.firewall)
@@ -2175,6 +2176,7 @@ def test_an_access_point_waits_while_the_settings_do_not_read(pc, monkeypatch, h
     settings_fixture.spoil(svc._paths.runtime_root, how)
     res = svc.network_ap_on(apply=True, ssid="shack-pc", psk=PSK, allow_console=tick)
     assert not res.ok and all(word in res.summary for word in says) and list(nm.profiles) == [HOME] and not svc._net_pending_path().exists()
+    assert "ompare with " in res.summary
     assert "switch them off" not in res.summary                                 # this start saved no firewall rules
 
 

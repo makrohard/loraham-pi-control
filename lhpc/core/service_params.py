@@ -583,7 +583,7 @@ class ParamsConfigMixin:
                 # The named components' keys alone (None clears). A `remotes` or `pins` that is no table raises.
                 for table, asked, patch in (("remotes", remotes, remote_patch), ("pins", pins, pin_patch)):
                     if asked is not None:
-                        _patch_local_table(data, table, {vid: (val or None) for vid, val in patch.items()})
+                        _patch_local_table(self._paths, data, table, {vid: (val or None) for vid, val in patch.items()})
                 return render_local_tables(data)          # type-safe, preserves root scalars
             targets.append(("local", local_path, _render_local, 0o600))
         # The apply modes for the hints: the marker decision fills them in inside the transaction

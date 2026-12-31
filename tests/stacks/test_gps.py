@@ -960,7 +960,7 @@ def test_a_malformed_local_config_makes_the_position_source_unknown_not_off(tmp_
     from lhpc.core.paths import Paths
     g = load_config(Paths(runtime_root=tmp_path)).gps
     assert g.source == "off" and g.valid is False
-    assert "unreadable" in g.reason or "malformed" in g.reason
+    assert "config/local.toml cannot be read" in g.reason
 
 
 def test_a_malformed_stack_config_is_a_named_diagnostic_not_a_traceback(tmp_path):

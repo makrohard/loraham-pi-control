@@ -161,7 +161,7 @@ def _refusal(svc, allow_console: bool, can: str, without_login) -> ActionResult 
                             next_commands=["sudo apt install -y dnsmasq-base"], data={"reason": "dnsmasq-missing"})
     if allow_console and (why := open_network.refusal(svc, ap_network.effective(svc), without_login, first=True)):
         return ActionResult(False, f"Cannot open the console to the access point: {why}"
-                                   + (" Or clear the tick" if why in (open_network.UNAPPLIED, open_network.UNREAD) else
+                                   + (" Or clear the tick" if why.startswith((open_network.UNAPPLIED, open_network.UNREAD)) else
                                       ". Change that on the Webserver page, or clear the checkbox"),
                             data={"reason": ap_network.REASON_CONSOLE})
     if allow_console and (why := open_network.busy(svc)):
@@ -688,7 +688,7 @@ def _close_pages(svc, net: str) -> list[str]:
         with config.config_lock(svc._paths):
             cfg = config.load_config(svc._paths)
             if cfg.unreadable:                                          # its defaults do not name `net`
-                raise config.ConfigError("config/local.toml cannot be read")
+                raise config.ConfigError(f"config/local.toml cannot be read; {config.compare_with(svc._paths)}")
             if net in cfg.webserver.allowed_cidrs:
                 left, changed = [c for c in cfg.webserver.allowed_cidrs if c != net], True
                 config.save_webserver_config(svc._paths, allowed_cidrs=left, hold_lock=False,
