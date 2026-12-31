@@ -153,11 +153,12 @@ def test_a_hang_ends_what_the_lab_started_outside_its_group(tmp_path, monkeypatc
                 pass
 
 
-@pytest.mark.wallclock("an outer timeout kills a real caller after 2 s; waits bounded at 5 s")
+@pytest.mark.wallclock("a real caller and its real children are killed; waits bounded at 5 s and 30 s")
 def test_an_outer_kill_of_the_caller_ends_the_lab_and_its_children(tmp_path):
     """G2-TESTSA B5 read R3: a lab command in a process group of its own outlived an outer kill of its caller's group (a
     lane's `timeout`, Ctrl-C): the lab and its children ran on after their pytest ended. They end with the caller, and so
-    do a setsid child and an orphaned grandchild (N-d), which no group kill reaches."""
+    do a setsid child and an orphaned grandchild (N-d), which no group kill reaches. The kill comes once all of them run:
+    the lab command names them in a FIFO."""
     exe = tmp_path / "lhpc-testlab"
     exe.write_text(f"#!{sys.executable}\nimport os, subprocess, time\n"
                    "a = subprocess.Popen(['sleep', '60'])\n" + _STRAYS +
@@ -166,18 +167,26 @@ def test_an_outer_kill_of_the_caller_ends_the_lab_and_its_children(tmp_path):
     exe.chmod(0o755)
     caller = ("import pathlib, sys\nfrom lhpc_testlab import testing\n"
               "testing.lab_bin = lambda: pathlib.Path(sys.argv[1])\ntesting.run_lab({}, 'reset', timeout=100)\n")
-    outer = subprocess.run(["timeout", "-k", "2", "2", sys.executable, "-c", caller, str(exe)], timeout=30, check=False,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    kids = [int(p) for p in (tmp_path / "kids").read_text().split()]
-    try:
-        assert outer.returncode == 124, outer.stderr          # the outer timeout's kill ended the caller
-        assert [_ended(k) for k in kids] == [True] * 5, kids
-    finally:
-        for k in kids:
-            try:
-                os.kill(k, 9)
-            except ProcessLookupError:
-                pass
+    os.mkfifo(tmp_path / "kids")
+    named = os.open(tmp_path / "kids", os.O_RDONLY | os.O_NONBLOCK)
+    kids = []
+    with subprocess.Popen([sys.executable, "-c", caller, str(exe)], start_new_session=True, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as outer:
+        try:
+            assert select.select([named], [], [], 30)[0], "the lab command did not name its children"
+            kids = [int(p) for p in os.read(named, 200).split()]
+            os.killpg(outer.pid, signal.SIGTERM)              # the outer kill: the caller's whole group
+            err = outer.communicate(timeout=30)[1]
+            assert outer.returncode == -signal.SIGTERM, err
+            assert [_ended(k) for k in kids] == [True] * 5, kids
+        finally:
+            os.close(named)
+            outer.kill()
+            for k in kids:
+                try:
+                    os.kill(k, 9)
+                except ProcessLookupError:
+                    pass
 
 
 @pytest.mark.wallclock("a real child that ends at once, its background child holds its output; bounded at 5 s")
