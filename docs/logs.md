@@ -44,8 +44,8 @@ the console stopped nothing cuts them.
 
 ## RF logs
 
-The RF logs are per radio: what a stack's radio heard and sent, one line per frame, written by the
-stack's own process at its radio boundary, kept across restarts. Meshtastic's node logs what it
+The RF logs are per radio: what a stack's radio heard and sent, one line per frame (Meshtastic differs, see below),
+written by the stack's own process at its radio boundary, kept across restarts. Meshtastic's node logs what it
 receives: a frame it sent shows only when a neighbour repeats it, and a frame it opens gets a second line with
 the content. The daemon's file is
 `logs/<rid>/rf-daemon.log`, an instance's `logs/<rid>/rf-<stack>.log`. The registry in
