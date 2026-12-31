@@ -454,9 +454,9 @@ jobs:
           python -c 'import repeater.main'   # fail here, never as a silent importorskip in the tests
           retry 3 python -m pip install -q --no-deps ./lhpc/data/meshcore_host
       - name: LHPC MeshCore host tests
-        run: pytest -q -rs lhpc/data/meshcore_host/tests
+        run: python -m pytest -q -rs lhpc/data/meshcore_host/tests
       - name: MeshCore RF-log decoder (openHop's own crypto, generated keys)
-        run: pytest -q -rs lhpc/data/rfdecode/tests/test_meshcore_decoder.py
+        run: python -m pytest -q -rs lhpc/data/rfdecode/tests/test_meshcore_decoder.py
 
   rfdecode-meshtastic:
     # The meshtastic RF-log decoder runs under the managed Meshtastic CLI venv on a box; here it
@@ -481,7 +481,7 @@ jobs:
           # shellcheck disable=SC2086  # a word list: the CLI and the library of its decoder
           retry 3 python -m pip install -q $cli pytest
       - name: Meshtastic RF-log decoder tests
-        run: pytest -q -rs lhpc/data/rfdecode/tests/test_meshtastic_decoder.py
+        run: python -m pytest -q -rs lhpc/data/rfdecode/tests/test_meshtastic_decoder.py
 
   rfdecode-reticulum:
     # The reticulum RF-log decoder runs under src/reticulum/.venv on a box; here under the same
@@ -529,4 +529,4 @@ jobs:
           # the decoder reassembles RNode-framed frames with the driver module itself
           retry 3 python -m pip install -q --no-deps /tmp/rnsif
       - name: Reticulum RF-log decoder tests
-        run: pytest -q -rs lhpc/data/rfdecode/tests/test_reticulum_decoder.py
+        run: python -m pytest -q -rs lhpc/data/rfdecode/tests/test_reticulum_decoder.py
