@@ -505,8 +505,8 @@ def _tool_step():
 
 
 def test_policy_version_matches_manifest_pin():
-    [pin] = [t.rpartition("@")[2] for t in _tool_step() if t.startswith("meshtastic@")]
-    assert pin == mt.MESHTASTIC_CLI_VERSION, (
+    [pin] = [t for t in _tool_step() if t.startswith("meshtastic@")]
+    assert pin == f"meshtastic@git+https://github.com/meshtastic/python.git@{mt.MESHTASTIC_CLI_VERSION}", (
         f"meshtastic_tool policy is pinned to {mt.MESHTASTIC_CLI_VERSION} but the manifest installs "
         f"{pin}; on an upstream bump re-review the transport / owned-setting / factory-reset "
         f"aliases, then update MESHTASTIC_CLI_VERSION."
