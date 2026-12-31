@@ -22,7 +22,7 @@
     <header><h2>{{ question }}</h2></header>
     <div class="body{{ ' net' if op_target == 'password' or (plan and plan.own) }}">
       {% if refused %}
-        <div class="depnote depnote-bad" id="network-refused">{{ refused.summary }}.
+        <div class="depnote depnote-bad" id="network-refused">{{ refused.summary.rstrip('.') }}.
           {% if refused.next_commands %} Run this on the box, then {{ 'type the name and the password again' if plan and plan.make else 'try again' }}:
           {{ cmdbox('network-refused', refused.next_commands|join('\n')) }}{% endif %}</div>
       {% endif %}

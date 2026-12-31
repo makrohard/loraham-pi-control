@@ -325,12 +325,13 @@ def test_a_typed_network_can_be_ticked_as_hiding_its_name_and_the_question_carri
         assert calls[-1] == (True, ticked)
 
 
-def test_a_refusal_asks_again_with_its_command_and_an_empty_password(ask):
-    refused = ActionResult(False, "The rules are not live", next_commands=["sudo apply-the-firewall"])
+@pytest.mark.parametrize("dot", ["", "."])                    # some refusals end with a full stop
+def test_a_refusal_asks_again_with_its_command_and_an_empty_password(ask, dot):
+    refused = ActionResult(False, "The rules are not live" + dot, next_commands=["sudo apply-the-firewall"])
     page = ask({"confirmed": "yes", "ssid": "Shack", "psk": "a pass word"}, refused=refused).get_data(as_text=True)
     doc, fields = parse(page), _inputs(parse(page))
     text = " ".join(doc.by_id("network-refused").text.split())
-    assert "The rules are not live" in text and "sudo apply-the-firewall" in page and "password again" in page
+    assert "The rules are not live. " in text and "sudo apply-the-firewall" in page and "password again" in page
     assert (fields["ssid"]["value"], fields["psk"]["value"], fields["allow_console"].has_attr("checked")) == ("Shack", "", False)
     assert "a pass word" not in page
 
