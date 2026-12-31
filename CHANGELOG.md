@@ -26,6 +26,8 @@ What breaks
   needs. One that is built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
 - MeshCom's QEMU node that your own pin on **Manual** holds at an older commit, its firmware not pinned: the next update
   or build brings the new firmware, on which a new node of it cannot start. See the step for MeshCom below
+- MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours
+  sends; by default, messages are not affected
 
 How to fix
 
@@ -244,7 +246,7 @@ Main features
 - An update on Known working or Latest stable leaves a Meshtastic from source that is at that version where it is;
   before, it fetched and built it again each time
 - MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
-- MeshCom firmware updated to v4.41a.12.24-32-gc009a43, with compatible emulator files
+- MeshCom firmware updated to the development snapshot v4.41a.12.24-32-gc009a43, with compatible emulator files
 - MeshCom's node on **Manual** takes LHPC's firmware along when that moves; before, an update left the old one in it
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
