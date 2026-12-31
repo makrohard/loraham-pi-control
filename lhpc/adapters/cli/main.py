@@ -1304,7 +1304,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_su = sub.add_parser("self-update", help="Check for / apply lhpc's own update")
     p_su.add_argument("--apply", action="store_true",
-                      help="Apply the update (fast-forward); restart the console afterwards")
+                      help="Apply the update (fast-forward); a running console service (lhpc-web) is stopped for it "
+                           "and started again")
     p_su.add_argument("--overwrite", action="store_true",
                       help="Reset the checkout to upstream: discard local changes (modified + "
                            "non-ignored untracked files) or a diverged history that can't fast-forward")

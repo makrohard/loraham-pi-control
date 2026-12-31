@@ -1,8 +1,9 @@
 """Self-update: lhpc's own version / git / upstream state.
 
 lhpc is normally installed as an EDITABLE git checkout, so it updates ITSELF by fast-forwarding that
-checkout (`git fetch` + `git merge --ff-only`); the console restart is systemd's on the one-click path (helper unit's `OnSuccess=/OnFailure=lhpc-web.service`, see `updater_units`) and the operator's on the CLI `--apply` path —
-a flow kept deliberately separate from the managed-component update machinery (installer / clone).
+checkout (`git fetch` + `git merge --ff-only`); the console restart is systemd's on the one-click path (helper unit's
+`OnSuccess=/OnFailure=lhpc-web.service`, see `updater_units`) and `self_update_apply_operator`'s on the CLI `--apply`
+path — a flow kept deliberately separate from the managed-component update machinery (installer / clone).
 
 Design rules:
   * LOCAL git (`rev-parse`, `status`, `show`, `merge`, `reset`) is not a network call; the UPSTREAM
@@ -920,7 +921,7 @@ def _venv_sync_steps(runner, python: str, root, timeout: float):
     return result
 
 def restart_instructions(deps_changed: bool = False, deps_sync_cmd: str = "") -> dict:
-    """How the operator restarts the web console after an update (lhpc never restarts itself).
+    """How the operator restarts the web console by hand after an update.
     Detects a systemd user-service context via `INVOCATION_ID`. When dependencies changed,
     `deps_sync_cmd` (if given by the caller) is the EXACT editable-install command for the
     deployment — the self-hosted controller passes its deployment interpreter + checkout,

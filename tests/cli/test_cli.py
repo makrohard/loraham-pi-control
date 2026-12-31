@@ -1055,6 +1055,15 @@ def test_update_source_help_names_the_real_default(capsys):
     assert "binary where published, else pinned" in auto, auto
 
 
+def test_self_update_help_leaves_the_console_restart_to_the_command(capsys):
+    # The help once told the reader to restart the console after `--apply`, which stops and starts it itself.
+    with pytest.raises(SystemExit):
+        main(["self-update", "--help"])
+    said = " ".join(capsys.readouterr().out.split())
+    assert "restart the console" not in said and "stopped" in said and "started again" in said, said
+    assert "a running console" in said, said                      # a console that does not run is not started
+
+
 # --- auto-install --recover / --status (item R: headless recovery parity) -------------------------
 # After an interrupted run the leftover reservation/lease/marker block a new run, and ack was
 # exposed ONLY in the web console. The CLI now recovers in one command, and every refusal names it.
