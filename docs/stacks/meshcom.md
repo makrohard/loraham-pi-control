@@ -119,6 +119,14 @@ test facility, never started by a normal start (`lhpc stack start meshcom-gps-re
   ```
   lhpc pin meshcom-firmware <commit>
   ```
+- **A new build once a year.** 365 days after its firmware was built (not installed), by the date it gets from the
+  network or GPS, MeshCom receives nothing by radio any more and its page takes no message, though its beacons still go
+  out; the page warns in the last month. Stop, update and start it as above: that brings a newer package where one is
+  published. From source with unchanged pins, build it in place of the update:
+
+  ```
+  lhpc build meshcom --yes
+  ```
 - Back on an older LHPC, MeshCom may not start with the newer firmware: stop it, bring its node to that LHPC's version
   there, then start it. Installed from source:
 
