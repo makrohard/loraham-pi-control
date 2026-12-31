@@ -57,12 +57,12 @@ Pi's SPI bus** — `lhpc` drives the chip itself, so there is no LoRaWAN concent
 radio and no RNode firmware in between. Three HATs ship with a ready-made hardware preset:
 
 <p>
-<a href="https://www.loraham.de/produkt/loraham-pi/"><img src="docs/img/readme/hw-loraham.jpg" width="240" alt="LoRaHAM Pi HAT"></a>
+<a href="https://www.longrangeham.de/produkt/longrangeham-pi/"><img src="docs/img/readme/hw-loraham.jpg" width="240" alt="LoRaHAM Pi HAT"></a>
 <a href="https://store.uputronics.com/products/raspberry-pizero-loratm-expansion-board"><img src="docs/img/readme/hw-uputronics.jpg" width="240" alt="Uputronics Raspberry Pi Zero LoRa Expansion Board"></a>
 <a href="https://www.waveshare.com/sx1262-lorawan-hat.htm"><img src="docs/img/readme/hw-waveshare.jpg" width="240" alt="Waveshare SX1262 LoRaWAN/GNSS HAT"></a>
 </p>
 
-- **LoRaHAM Pi HAT** — the [LoRaHAM project's](https://www.loraham.de/produkt/loraham-pi/) own
+- **LoRaHAM Pi HAT** — the [LoRaHAM project's](https://www.longrangeham.de/produkt/longrangeham-pi/) own
   dual-module board (SX1278 for 433 MHz + RFM95 for 868 MHz).
 - **Uputronics Raspberry Pi Zero LoRa Expansion Board**
   ([Uputronics](https://store.uputronics.com/products/raspberry-pizero-loratm-expansion-board))
