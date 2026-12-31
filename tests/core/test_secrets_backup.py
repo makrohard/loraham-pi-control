@@ -223,6 +223,7 @@ def test_a_socket_left_behind_is_left_out_and_the_rest_is_backed_up(tmp_path):
     _backup(svc, out)
     assert [n for n in _names(out) if n.startswith("state/openhop")] == ["state/openhop", "state/openhop/repeater.db"]
     assert stat.S_ISSOCK(os.lstat(sock).st_mode)                 # the backup only reads
+    (a / "state/openhop/repeater.db").write_bytes(b"newer")
     assert svc.secrets_restore(str(out), choice="overwrite").ok  # onto the box where it lies
     assert (a / "state/openhop/repeater.db").read_bytes() == b"db" and not os.path.lexists(sock)
 
