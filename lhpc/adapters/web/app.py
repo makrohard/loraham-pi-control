@@ -3786,10 +3786,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _apply_wait_page(token: str, entry: dict, pending: bool) -> str:
         # While the restart is still to run (`pending`), this address is the one that can tell that it failed. The caller
-        # says so: the worker may set the result at any moment.
-        here = url_for("webserver_applied", token=token)
-        return render_template("updating.html", version=__version__, moved=entry["moved"],
-                               pending=pending, here=here, nginx_back=entry["moved"] + here)
+        # says so: the worker may set the result at any moment. The same address with http can tell it too: nginx sends
+        # http on to https while it still has that (`webserver._HTTP_TO_HTTPS`).
+        here, moved = url_for("webserver_applied", token=token), entry["moved"]
+        return render_template("updating.html", version=__version__, moved=moved, pending=pending,
+                               stay=pending and moved != f"http://{request.host}", here=here, nginx_back=moved + here)
 
     @app.post("/new-network")
     def new_network():

@@ -409,8 +409,9 @@ success only once the listeners match the desired exposure.
   port changes, or it closes to loopback while the browser is not on the box, the page links the new address, which
   shows the result too; it also does when the record of the last Apply is lost. Until the restart is done, the button
   stays on the old address: if the console still opens there, it shows the result, and why if the change is not in
-  force. After a move that worked, the old address no longer opens the console, except after a change from HTTP to
-  HTTPS on the same port: there it leads to the new one.
+  force. From HTTPS to HTTP on the same host and port it takes the new address at once, which opens the console whether
+  the change is in force or not. After a move that worked, the old address no longer opens the console, except after a
+  change from HTTP to HTTPS on the same port: there it leads to the new one.
 - **A radio change in the console**: Disable, Enable and Remove on the Hardware page apply the change of the radio's web
   pages themselves, through the same checks, when it changes nginx's config. They do so only when every saved webserver
   setting was in an earlier Apply and the console did not restart nginx three times in the last minute; else nginx stays
