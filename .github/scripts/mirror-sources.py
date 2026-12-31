@@ -53,8 +53,13 @@ NOT_MIRRORED = {
 }
 
 
+# The submodules of a repository that a build step has pip install from: pip clones them with it.
+SUBMODULES = {"https://github.com/meshtastic/python.git": ["http://github.com/meshtastic/protobufs"]}
+
+
 def lane_remotes(manifest: Path) -> list[str]:
-    """Every distinct remote of a component not in NOT_MIRRORED. An exclusion naming a component
+    """Every distinct remote of a component not in NOT_MIRRORED, and every one that a build step names as
+    `<package>@git+<remote>@<commit>`, with its SUBMODULES. An exclusion naming a component
     the manifest no longer has is an error, so the table cannot silently go stale."""
     found, ids = set(), set()
     for stack in tomllib.loads(manifest.read_text())["stack"]:
@@ -66,6 +71,9 @@ def lane_remotes(manifest: Path) -> list[str]:
     stale = sorted(set(NOT_MIRRORED) - ids)
     if stale:
         raise SystemExit(f"NOT_MIRRORED names components {manifest} no longer has: {', '.join(stale)}")
+    for tok in (t for argv in _build_steps(manifest) for t in argv):
+        if m := re.fullmatch(r"[\w.-]+@git\+(\S+)@[0-9a-f]{40}", tok):
+            found.update([m[1], *SUBMODULES.get(m[1], ())])
     return sorted(found)
 
 
@@ -78,8 +86,9 @@ def mirror_name(remote: str) -> str:
 
 def git_config(remotes: list[str], directory: str) -> str:
     """`insteadOf` for every remote, and `safe.directory = *`: the mirrors are mounted read-only
-    and owned by the runner's user, not by the lab user who clones from them."""
-    out = ["[safe]\n\tdirectory = *\n"]
+    and owned by the runner's user, not by the lab user who clones from them. `protocol.file.allow`:
+    without it git refuses a submodule that resolves to a directory."""
+    out = ["[safe]\n\tdirectory = *\n", '[protocol "file"]\n\tallow = always\n']
     for remote in remotes:
         out.append(f'[url "file://{directory}/{mirror_name(remote)}"]\n\tinsteadOf = {remote}\n')
     return "".join(out)
@@ -102,11 +111,11 @@ def graywolf_version(manifest: Path) -> str:
 
 
 def cli_requirements(manifest: Path) -> str:
-    """The requirements of the `pip install … meshtastic==<v> …` build step, space-separated."""
+    """The requirements of the build step that has pip install `meshtastic`, space-separated."""
     for argv in _build_steps(manifest):
-        if "install" in argv and any(a.startswith("meshtastic==") for a in argv):
+        if "install" in argv and any(re.match(r"meshtastic(==|@)", a) for a in argv):
             return " ".join(a for a in argv[argv.index("install") + 1:] if not a.startswith("-"))
-    raise SystemExit(f"no `pip install meshtastic==…` step in {manifest}")
+    raise SystemExit(f"no `pip install meshtastic…` step in {manifest}")
 
 
 def _home_with(gitconfig: Path, home: str) -> dict:

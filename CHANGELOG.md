@@ -24,6 +24,7 @@ What breaks
   `daemon` see *How to fix*. One that is not built: `lhpc update meshtastic --source binary --yes`
 - Meshtastic 2.8.4's page: by a router's name (`<name>.fritz.box`) it opens on LHPC's https page only; by the box's IP
   address, name or `<name>.local` also on port 9443 and plain http. In the page, enter the address you opened it by
+- `lhpc meshtastic --configure <file>` refuses a file with a key or a setting that Meshtastic's tool does not know
 - MeshCom's QEMU node on **Manual** at an older commit of yours, its firmware not pinned: the next update or build
   brings the new firmware, on which a new node of it cannot start
 - MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours
@@ -121,8 +122,8 @@ Main features
   default. It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
 - MeshCore keeps radio values set live when it connects to the radio again; over a start openHop keeps its settings
   that are not LHPC's, but in mode `repeater` not those of the chat node
-- New Known working: Meshtastic 2.8.4, its development version of 2026-12-31, and MeshCom's firmware
-  v4.41a.12.24-32-gc009a43, a development snapshot
+- New Known working: Meshtastic 2.8.4, its development version of 2026-12-31, its command line tool at that of
+  2026-12-22, and MeshCom's firmware v4.41a.12.24-32-gc009a43, a development snapshot
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live. `internet_announces = contacted` holds back
   announces of unknown internet stations nobody here asked for, so MeshChat does not write them to the SD card
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails

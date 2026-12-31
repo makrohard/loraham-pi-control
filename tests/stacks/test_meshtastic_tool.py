@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from lhpc.core import meshtastic_tool as mt
+from lhpc.core.manifest import default_manifest_path, load_manifest
 
 import repo_paths
 
@@ -504,12 +505,19 @@ def test_keyboardinterrupt_during_reconvergence_is_clean_130(tmp_path, monkeypat
 
 def test_policy_version_matches_manifest_pin():
     manifest = (ROOT / "lhpc/data/manifest.example.toml").read_text()
-    pins = set(re.findall(r"meshtastic==([0-9][^\"'\s]+)", manifest))
+    pins = set(re.findall(r"meshtastic@git\+https://github\.com/meshtastic/python\.git@([0-9a-f]{40})\"", manifest))
     assert mt.MESHTASTIC_CLI_VERSION in pins, (
         f"meshtastic_tool policy is pinned to {mt.MESHTASTIC_CLI_VERSION} but the manifest installs "
         f"{pins}; on an upstream bump re-review the transport / owned-setting / factory-reset "
         f"aliases, then update MESHTASTIC_CLI_VERSION."
     )
+
+
+def test_the_build_replaces_an_installed_tool_of_the_same_number():
+    """A commit carries the version number of the release before it: without the option pip keeps what is installed."""
+    comp = next(c for st in load_manifest(default_manifest_path()) for c in st.components if c.id == "meshtastic")
+    [step] = [st["argv"] for st in comp.build_steps if any(str(t).startswith("meshtastic@git+") for t in st["argv"])]
+    assert step[1] == "install" and "--force-reinstall" in step
 
 
 # ---------------------------------------------------------------------------

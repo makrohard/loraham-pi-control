@@ -27,9 +27,9 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
-# Kept in lockstep with the manifest's `meshtastic==<ver>` pin — the drift test enforces it, so an
+# Kept in lockstep with the commit the manifest installs the CLI at — the drift test enforces it, so an
 # upstream bump forces a review of the transport / owned-setting / factory-reset aliases below.
-MESHTASTIC_CLI_VERSION = "2.7.11"
+MESHTASTIC_CLI_VERSION = "3ad7c992c820376af6a74342337924f704e51393"
 MANAGED_CLI_REL = ("build", "tools", "meshtastic-cli", ".venv", "bin", "meshtastic")
 LOCAL_API = "127.0.0.1:4403"
 
@@ -49,7 +49,7 @@ def instance_api(target: str, running: list, argv=()) -> tuple[str, str]:
     rid = Instance(key.partition("@")[2]).rid if key else ""      # CommandError for a bad radio id
     return key, (f"127.0.0.1:{rid_port(4403, rid)}" if rid else LOCAL_API)
 
-# Connection selectors (meshtastic 2.7.11 connection group). Every long flag takes an OPTIONAL
+# Connection selectors (the CLI's connection group). Every long flag takes an OPTIONAL
 # value (nargs="?"), so `--host`, `--host foo`, `--host=foo` and the `-t`/`-s`/`-b` short aliases
 # (optionally with an attached value, e.g. `-tfoo`) all select a transport. A token that is a
 # non-empty prefix of one of these long flags either resolves to it (argparse abbreviation) or is
@@ -311,7 +311,7 @@ def resolve_managed_cli(runtime_root) -> str | None:
 
 
 def split_wrapper_args(argv: list[str]) -> tuple[bool, list[str]]:
-    """Extract the ONLY LHPC wrapper option (`--yes`) — upstream 2.7.11 has none — and return
+    """Extract the ONLY LHPC wrapper option (`--yes`) — upstream has none — and return
     (yes, forwarded). `--yes` is never passed upstream. A `--yes` AFTER a `--` end-of-options
     marker is data, not the flag, so it is forwarded verbatim."""
     yes = False

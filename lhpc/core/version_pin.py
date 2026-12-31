@@ -2,7 +2,8 @@
 
 A number is looked up before it is saved, at the place its download is checked against: the registry's sha256 of the web
 client's files (for a version without a container GitHub's of its archive), Graywolf's own checksums.txt, PyPI's list of
-files. A release without a checksum is refused.
+files. A release without a checksum is refused. Known working has Meshtastic's command line tool at a commit, not at a
+release: what is said of its number here holds for that commit, which `tool_version` reads from pip's record.
 
 The number IN EFFECT is a record of its own (`RECORD`), written once a build on the lane Manual has succeeded and removed by
 every other lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the
@@ -265,13 +266,18 @@ def effective(stacks: tuple, numbers: dict) -> tuple:
         if any(c.id in by_carrier for c in st.components) else st for st in stacks)
 
 
+def _required(cid: str, token: str) -> str:
+    """The number, or the commit, at which the pip requirement `token` installs the part `cid`; "" for any other token."""
+    found = re.fullmatch(re.escape(_PYPI.get(cid, "")) + r"(?:==|@git\+https://[^@\s]+@)([^@\s]+)", token)
+    return found[1] if found and cid in _PYPI else ""
+
+
 def known_working(comp, cid: str) -> str:
-    """The number that the manifest names for the part `cid`, which the build of `comp` installs."""
+    """The number, or the commit, that the manifest names for the part `cid`, which the build of `comp` installs."""
     for step in comp.build_steps:
         argv = [str(t) for t in step.get("argv", ())]
-        for tok in argv if cid in _PYPI else ():
-            if tok.startswith(_PYPI[cid] + "=="):
-                return tok.partition("==")[2]
+        if number := next(filter(None, (_required(cid, tok) for tok in argv)), ""):
+            return number
         if cid in (GRAYWOLF, WEB) and len(argv) > 3 and argv[1].endswith((f"/{cid}-fetch.sh", f"/{cid}-assets.sh")):
             return argv[3]
     return ""
@@ -289,8 +295,8 @@ def _at(comp, cid: str, entry: dict):
         if not name:                           # a part that is its own component has one step, the fetch
             argv[3:] = [new, entry["sha256"] if cid == WEB else "--from-upstream"]
             env = {"GRAYWOLF_BASE_URL": ""} if cid == GRAYWOLF else {}     # a local copy would bring its own checksums
-        elif f"{name}=={old}" in argv:
-            argv = [f"{name}=={new}" if t == f"{name}=={old}" else t for t in argv]
+        elif any(_required(cid, t) for t in argv):
+            argv = [f"{name}=={new}" if _required(cid, t) else t for t in argv]
         else:
             return step
         out = {**step, "argv": argv, **({"env": {**step.get("env", {}), **env}} if env else {})}
@@ -577,10 +583,16 @@ def _put_in_effect(svc, cid: str, lane: str, have: str, number: str, pins: str) 
 # ---- the Meshtastic command line tool alone -----------------------------------------------------
 
 def tool_version(paths) -> str:
-    """The version of the managed command line tool, from its package record; "" when it is not installed."""
+    """The version of the managed command line tool, from its package record, or the commit when pip installed it from one,
+    since that carries the number of the release before it; "" when it is not installed."""
     site = paths.under("build", "tools", "meshtastic-cli", ".venv", "lib")
-    return next((d.name[len("meshtastic-"):-len(".dist-info")]
-                 for d in sorted(site.glob("python3*/site-packages/meshtastic-*.dist-info"))), "")
+    for d in sorted(site.glob("python3*/site-packages/meshtastic-*.dist-info")):
+        with contextlib.suppress(OSError, PathContainmentError, ValueError, KeyError, TypeError):
+            commit = json.loads(runtime_fs.read_text_regular(paths, d / "direct_url.json", max_bytes=4096))["vcs_info"]["commit_id"]
+            if validators.is_hex(commit, 40):
+                return commit
+        return d.name[len("meshtastic-"):-len(".dist-info")]
+    return ""
 
 
 def update_tool(svc, source: str, apply: bool, on_admit=None, expected=None) -> ActionResult:

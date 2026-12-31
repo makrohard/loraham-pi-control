@@ -121,7 +121,11 @@ def box(tmp_path, monkeypatch, capsys, binary_receipt):
         b.in_the_middle()
         if b.fails:
             return CommandResult(1, "", "could not find a version")
-        (venv / "lib/python3.13/site-packages" / f"meshtastic-{argv[-2].partition('==')[2]}.dist-info").mkdir(parents=True)
+        address, commit = argv[-2].partition("git+")[2].rpartition("@")[::2]
+        record = venv / "lib/python3.13/site-packages" / f"meshtastic-{'2.7.11' if commit else argv[-2].partition('==')[2]}.dist-info"
+        record.mkdir(parents=True)
+        if commit:                                             # upstream's number stays that of the last release
+            (record / "direct_url.json").write_text(json.dumps({"url": address, "vcs_info": {"vcs": "git", "commit_id": commit}}))
         (venv / "bin/meshtastic").write_text("#!/bin/sh\necho ok\n")
         (venv / "bin/meshtastic").chmod(0o755)
         return CommandResult(0, "", "")
@@ -408,6 +412,21 @@ def test_an_update_of_the_tool_that_was_stopped_is_finished_or_undone_by_the_nex
     assert not (tmp_path / "state/binary/install.journal.json").exists()
 
 
+def test_the_tool_at_a_commit_is_told_from_the_release_whose_number_it_has(box, monkeypatch):
+    """Known working is a commit that calls itself 2.7.11. The user who pins 2.7.11 gets that release, and back."""
+    monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", ""))
+    assert box.update("meshtastic-cli", "pinned")
+    known = box.installed("meshtastic-cli")
+    assert known == box.known("meshtastic-cli") and len(known) == 40
+    box.pin("meshtastic-cli", "2.7.11")
+    assert box.update("meshtastic-cli", "manual"), box.said
+    assert box.fetched[0][0] == "meshtastic==2.7.11" and box.installed("meshtastic-cli") == "2.7.11"
+    assert stackupdates.fetched_releases(box.svc, "meshtastic-cli") == {"meshtastic-cli": stackupdates.UP_TO_DATE}
+    box.pin("meshtastic-cli", "")
+    assert stackupdates.fetched_releases(box.svc, "meshtastic-cli") == {"meshtastic-cli": stackupdates.BEHIND}
+    assert box.update("meshtastic-cli", "pinned") and box.installed("meshtastic-cli") == known
+
+
 class _Cut(BaseException):
     """The power goes: no handler of the code under test runs."""
 
@@ -635,14 +654,15 @@ def test_meshtastic_on_manual_brings_its_parts_to_their_numbers(box):
 
 
 def test_the_number_of_today_as_a_pin_becomes_the_users_without_a_download(box, monkeypatch):
-    """Else it would leave with LHPC's own, when that moves on."""
+    """Else it would leave with LHPC's own, when that moves on. The web client's: the tool of today is a commit, no version."""
     monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))
-    known = [box.known(p) for p in BOTH]
-    assert box.update(BOTH[0], "manual") and box.update(BOTH[1], "manual")
-    for web, tool, origin in ((*known, "your pin"), ("", "", "Known working")):
-        _pins(box, web=web, tool=tool)
-        assert _names(_follow(box, ""), known, origin)
-        assert [version_pin.in_effect(box.svc._paths)[p]["version"] for p in BOTH] == [web, tool]
+    web, known = BOTH[0], box.known(BOTH[0])
+    assert box.update(web, "manual") and box.update(BOTH[1], "manual")
+    for pin, origin in ((known, "your pin"), ("", "Known working")):
+        _pins(box, web=pin)
+        [line] = _follow(box, "")
+        assert web in line and known in line and origin in line
+        assert version_pin.in_effect(box.svc._paths)[web]["version"] == pin
         assert box.fetched == [] and _follow(box, "") == []
 
 

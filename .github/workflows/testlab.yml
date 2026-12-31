@@ -690,9 +690,10 @@ jobs:
           timed "wheels: requirements.txt" crun --user root \
             -e PIP_ROOT_USER_ACTION=ignore -v "$PWD":/repo:ro -v "$PWD/xfer":/xfer "$IMG" bash -lc \
             ". /repo/.github/scripts/retry.sh && backoff python3 -m pip download -q --require-hashes --no-deps -r /repo/requirements.txt -d /xfer/wheels"
-          timed "wheels: $cli setuptools>=68 ./ (this checkout)" crun --user root \
+          # poetry-core builds the Meshtastic CLI, which its venv installs from a commit.
+          timed "wheels: $cli poetry-core setuptools>=68 ./ (this checkout)" crun --user root \
             -e PIP_ROOT_USER_ACTION=ignore -v "$PWD":/repo:ro -v "$PWD/xfer":/xfer "$IMG" bash -lc \
-            ". /repo/.github/scripts/retry.sh && cp -r /repo /tmp/src && backoff python3 -m pip download -q -d /xfer/wheels $cli 'setuptools>=68' /tmp/src /tmp/src/testlab pytest"
+            ". /repo/.github/scripts/retry.sh && cp -r /repo /tmp/src && backoff python3 -m pip download -q -d /xfer/wheels $cli poetry-core 'setuptools>=68' /tmp/src /tmp/src/testlab pytest"
           # The pip install of every timed build (build-wheels.py times each component itself).
           # Both fetch from a COPY of the checkout: setuptools writes egg-info into a source tree
           # it builds, and /repo is mounted read-only.

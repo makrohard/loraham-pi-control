@@ -214,7 +214,8 @@ def test_the_terminal_sets_shows_and_clears_a_number(box, monkeypatch, capsys, s
     assert cli.main(["pin", part, "--clear"]) == 0 and box.pins() == {}
     capsys.readouterr()
     known = version_pin.wanted(box.svc, part)[0]
-    assert cli.main(["pin", part]) == 0 and f"none (Known working: version {known})\n" in capsys.readouterr().out
+    kind = "commit" if part == "meshtastic-cli" else "version"
+    assert cli.main(["pin", part]) == 0 and f"none (Known working: {kind} {known})\n" in capsys.readouterr().out
 
 
 def test_the_terminal_names_the_part_that_builds_the_meshcom_firmware(box, monkeypatch, capsys):

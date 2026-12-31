@@ -399,8 +399,8 @@ After a move, `lhpc stack restart meshcore@<rid>` on a box must log "Plugin mana
 warning after it that the plugin-manager marker could not be cleared. "Plugin manager exited (code -15)" is classified as
 unclean: check the handler first. Plugins stay blocked until a reboot.
 
-**Two pins are not commits**, and the bot moves both: the Meshtastic web client (meshtastic/web
-release version + a sha256) and the Meshtastic CLI (a pip version in a build step). The sha256 is the
+**The Meshtastic web client's pin is not a commit**, and the bot moves it: a meshtastic/web
+release version + a sha256. The sha256 is the
 digest of one layer of upstream's container `ghcr.io/meshtastic/web:v<version>` (linux/arm64): the one that
 its history names `ADD ./apps/web/dist .`. By hand: this prints it, in a checkout of this repository, as the second value;
 put version and digest into the `meshtastic-web-assets.sh` step.
@@ -413,12 +413,15 @@ Then open the UI through the proxy on the box before tagging, also its map
 and a node's page: what it loads from another site must still show.
 The web client is its own component (`meshtastic-web`, [provenance](provenance.md#the-web-client)):
 its move changes only that step, republishes nothing, and a box on `binary` reads *behind* until
-`lhpc update meshtastic-web`. A CLI move also requires:
+`lhpc update meshtastic-web`.
+
+**The Meshtastic CLI's pin is a commit in a build step.** Upstream's version number stays the same over many commits, and
+pip keeps an installed package of the same number: that step needs its `--force-reinstall`. A move also requires:
 
 - **Republishing the meshtastic binary** (step 4); the artifact ships the CLI's marker.
 - **Moving the matching `build_inputs` entry** on the meshtastic component. Each entry names the
   build step that consumes it (`command = "pip"`) and the argv token it fills
-  (`token = "meshtastic=={value}"`); the loader requires that token in that command's steps and
+  (`token = "pycryptodomex=={value}"`); the loader requires that token in that command's steps and
   every other copy of the requirement there to carry the same value, so moving one without the
   other fails to load. Sideband records its `sbapp` pin the same way (two pip steps, one value), and its Pillow and urllib3 pins.
   The values are recorded in a sidecar file beside the built artifact, so a built box offers a rebuild and still starts

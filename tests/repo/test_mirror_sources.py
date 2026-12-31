@@ -8,8 +8,10 @@ runner, which keeps HOME and drops GIT_CONFIG_GLOBAL. A new invariant (new tooli
 cases instead of a parent-red.
 """
 import os
+import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -70,6 +72,15 @@ def test_a_remote_added_to_the_manifest_is_mirrored_by_default(tmp_path):
     assert _run("list", manifest).stdout.split() == [new]
 
 
+def test_a_repository_that_pip_clones_is_mirrored_with_its_submodules():
+    """The Meshtastic command line tool is installed from a commit: no component has that remote."""
+    [tool] = [t for t in _run("cli-requirements", MANIFEST).stdout.split() if t.startswith("meshtastic@")]
+    remote = tool.partition("git+")[2].rpartition("@")[0]
+    assert remote not in {c["source"]["remote"] for s in tomllib.loads(MANIFEST.read_text())["stack"]
+                          for c in s["component"] if "remote" in c.get("source", {})}
+    assert {remote, "http://github.com/meshtastic/protobufs"} <= set(_run("list", MANIFEST).stdout.split())
+
+
 def test_a_new_component_on_an_excluded_components_remote_is_mirrored(tmp_path):
     """The twin: exclusion is by component, so a lane component reusing the remote of an
     excluded one (here the MeshCom firmware) does not escape the mirror."""
@@ -92,7 +103,7 @@ def test_the_git_config_is_exact(tmp_path):
     remotes = tmp_path / "remotes.txt"
     remotes.write_text("https://github.com/a/b.git\nhttps://example.invalid/c\n")
     assert _run("config", remotes, "/srcmirror").stdout == (
-        "[safe]\n\tdirectory = *\n"
+        '[safe]\n\tdirectory = *\n[protocol "file"]\n\tallow = always\n'
         '[url "file:///srcmirror/github.com_a_b.git"]\n\tinsteadOf = https://github.com/a/b.git\n'
         '[url "file:///srcmirror/example.invalid_c.git"]\n\tinsteadOf = https://example.invalid/c\n')
 
@@ -164,7 +175,8 @@ def test_the_slow_build_acquisition_reads_its_versions_from_the_manifest():
     assert gw.returncode == 0 and gw.stdout.strip().count(".") == 2
     assert f'"{gw.stdout.strip()}"' in MANIFEST.read_text()
     reqs = cli.stdout.split()
-    assert cli.returncode == 0 and [r.split("==")[0] for r in reqs] == ["meshtastic", "pycryptodomex"]
+    assert cli.returncode == 0 and [re.split("==|@", r)[0] for r in reqs] == ["meshtastic", "pycryptodomex"]
+    assert all(f'"{r}"' in MANIFEST.read_text() for r in reqs)
 
 
 def test_a_manifest_without_those_steps_is_an_error(tmp_path):
@@ -172,7 +184,7 @@ def test_a_manifest_without_those_steps_is_an_error(tmp_path):
     manifest.write_text('[[stack]]\nid = "s"\n[[stack.component]]\nid = "c"\n')
     gw, cli = _run("graywolf-version", manifest), _run("cli-requirements", manifest)
     assert gw.returncode == 1 and f"no graywolf-fetch.sh step in {manifest}" in gw.stderr
-    assert cli.returncode == 1 and f"no `pip install meshtastic==…` step in {manifest}" in cli.stderr
+    assert cli.returncode == 1 and f"no `pip install meshtastic…` step in {manifest}" in cli.stderr
 
 
 # The product resolves a dev lane by `git ls-remote <remote> refs/heads/<dev_branch>` through its own runner

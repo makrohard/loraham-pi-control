@@ -2,7 +2,7 @@
 console's page (`save_config_bundle`), with its lookup and its refusals."""
 from __future__ import annotations
 
-from . import manual_pin, source_registry, version_pin
+from . import manual_pin, source_registry, validators, version_pin
 from .firmware_pin import FIRMWARE, NODE
 from .service_base import ActionResult
 
@@ -27,6 +27,7 @@ def _lines(svc, group: list) -> list:
         pin = f"{kind} {own}"
     else:
         known = version_pin.wanted(svc, comp.id)[0] if version_pin.is_numbered(comp.id) else comp.source.pin_commit
+        kind = "commit" if validators.is_hex(known, 40) else kind        # also of a part whose own pin is a version
         pin = f"none (Known working: {kind} {known})" if known else "none (the newest commit of its default branch)"
     lines = [f"  {', '.join(c.id for c in group)}", f"      pin:     {pin}"]
     addresses: dict = {}                                      # one, until parts that have their own are saved again
