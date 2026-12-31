@@ -653,7 +653,7 @@ def test_meshtastic_on_manual_brings_its_parts_to_their_numbers(box):
     assert _follow(box, "") == _follow(box, "pinned") == []                     # not on Manual: as before this lane
 
 
-@pytest.mark.parametrize("damaged", ["", "{}"])
+@pytest.mark.parametrize("damaged", ["", "{}", '{"vcs_info": {"commit_id": "2.7.11"}}'])
 def test_a_tool_whose_commit_cannot_be_read_is_not_taken_for_the_release_of_its_number(box, monkeypatch, damaged):
     """Its app then installs the user's release, and does not say that it is there already."""
     monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))
