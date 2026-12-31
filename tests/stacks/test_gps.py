@@ -3102,13 +3102,13 @@ def test_meshcore_cli_build_byte_compiles_the_pinned_source():
     the BUILD with file and line instead of a SyntaxError at first run. This test pins both
     halves of that contract: the guard step exists, and the pin is never BELOW the vetted
     release. A lower bound, not an equality: the release bot moves this pin forward on its
-    own (meshcore-cli is tag-tracked), and an equality on one commit turned the bot's first
+    own, also to a commit after a release, and an equality on one commit turned the bot's first
     0.8.2 candidate red on 2026-09-22 with every moved stack otherwise proven."""
     from lhpc.core.manifest import load_manifest
     mc = next(c for s in load_manifest() for c in s.components if c.id == "meshcore-cli")
     tag = mc.source.pin_tag
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", tag), tag          # a release, never a describe-style snapshot
-    assert tuple(int(x) for x in tag[1:].split(".")) >= (1, 6, 3), tag   # v1.6.3 = first 3.11-clean release
+    release = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-\d+-g[0-9a-f]+)?", tag)   # a release, or commits after one
+    assert release and tuple(map(int, release.groups())) >= (1, 6, 3), tag   # v1.6.3 = first 3.11-clean release
     compile_steps = [st for st in mc.build_steps
                      if "compileall" in " ".join(st.get("argv", []))]
     assert len(compile_steps) == 1

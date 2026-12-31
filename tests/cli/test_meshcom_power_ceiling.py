@@ -187,9 +187,10 @@ def test_the_bridge_is_launched_with_the_instances_power_as_its_ceiling(box):
     box((dataclasses.replace(R1, dp=(("POWER", "12"),)),))
     svc = cli.ControllerService()
     comp = next(c for c in svc.stack("meshcom").components if c.id == "meshcom-bridge")
-    # the contract, not the pin: a full commit and a release at or above 0.3.0, whose --max-power is required
+    # the contract, not the pin: a full commit, at or after a release from 0.3.0 on, whose --max-power is required
     assert re.fullmatch(r"[0-9a-f]{40}", comp.source.pin_commit), comp.source.pin_commit
-    assert tuple(int(x) for x in re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", comp.source.pin_tag).groups()) >= (0, 3, 0)
+    release = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-\d+-g[0-9a-f]+)?", comp.source.pin_tag)
+    assert release and tuple(map(int, release.groups())) >= (0, 3, 0), comp.source.pin_tag
     r1 = commands.Instance("r1", band="433")
     daemon = radio_start.daemon_values(svc, "meshcom", r1)
     argv = commands.expand_argv(comp.run_argv, comp, svc.stack_config(comp.id, "433", r1), _Op(), "/rt", "/src",
