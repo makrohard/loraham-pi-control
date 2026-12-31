@@ -26,6 +26,7 @@ join it — [Radios of one node](#radios-of-one-node).
 - [Hardware](#hardware)
 - [Position (GPS)](#position-gps)
 - [Clients](#clients)
+- [A copy of MeshChat's data](#a-copy-of-meshchats-data)
 - [Internet and transport](#internet-and-transport)
 - [Band limits](#band-limits)
 - [Notes](#notes)
@@ -195,6 +196,49 @@ against PyPI's own checksum. A version that is gone changes nothing. The checkou
 MeshChat's own **propagation-node** switch (off by default) lives in its SQLite settings and is
 reachable over its WebSocket, so no proxy rule covers it. On while `lxmd` runs, the node has two
 propagation nodes — duplicate storage and announces.
+
+## A copy of MeshChat's data
+
+Before a build that brings another LXMF, copy MeshChat's data, for the case that MeshChat does not work with it
+afterwards. Stop MeshChat (`lhpc stack stop meshchat@<rid> --yes`), run this, then start it. It copies the data to
+`~/meshchat-before`, then builds MeshChat. If `~/meshchat-before` is there from an earlier time, rename it first. With
+LHPC in another folder than `~/loraham-pi-control`, change that path here and below. If there is no
+`~/loraham-pi-control/state/meshchat`, MeshChat has no data yet, as its first start makes that folder: run only the last
+line.
+
+```bash
+mkdir -m 700 ~/meshchat-before &&
+cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before/part && sync &&
+mv -T ~/meshchat-before/part ~/meshchat-before/meshchat &&
+lhpc build meshchat --yes
+```
+
+If it breaks off and there is no `~/meshchat-before/meshchat`, the copy is not complete: remove `~/meshchat-before` and
+run all of it again (on a full disk, make room first). If it is there, the copy is good: run only the last line again.
+After a power cut or restart of the box, stop MeshChat again first, here and below: the box can start it by itself.
+
+**Put it back.** Stop MeshChat, run this once, then start it. Messages and contacts that came after the copy are not in
+it; what MeshChat had until then stays in `~/meshchat-after`:
+
+```bash
+ls -d ~/meshchat-before/meshchat &&
+mv -T ~/loraham-pi-control/state/meshchat ~/meshchat-after &&
+mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
+```
+
+If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. Else, if `~/meshchat-after` is there
+already, rename it and run this again.
+
+**Back on an LHPC with an older LXMF**, stop MeshChat, build it there, then start it. Without that, its settings do not
+load:
+
+```bash
+lhpc build meshchat --yes
+```
+
+The older LXMF does not see what the newer one stored: tickets, lists of received messages, most stamp costs, and most
+messages that MeshChat's own propagation node took in. Until a contact announces again, a message to it can read
+"delivered" though the contact dropped it.
 
 ## Internet and transport
 
