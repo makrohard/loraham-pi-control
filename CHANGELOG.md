@@ -1,195 +1,90 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
 
 Breaking release!
 
 What breaks
 
-- Joining a Wi-Fi does not open LHPC to it any more: tick it at the **Join**, answer **Open** on Home, or run
-  `lhpc network --open`
-- What opens then is LHPC and the stack pages that you had opened to a network before; one that only this box or single
-  devices could open stays closed
-- With LHPC's firewall on, its access point rules off and `0.0.0.0/0` beside another network in **Allowed CIDRs**, a new
-  network is kept out. To let it in, put that network in the place of `0.0.0.0/0`, **Apply**, then **Join** again
-- **Join** switches a network's **Auto-join** on, so a headless Pi is in it again after a restart. Its access point
-  starts by itself when no such network can be joined
-- Reticulum: a `PREAMBLE` saved by hand no longer counts, and none can be saved; Reticulum calculates it
+- **Join** no longer opens LHPC to that Wi-Fi: tick it there, answer **Open** on Home, or run `lhpc network --open`. It
+  opens LHPC and the stack pages opened to a network before, not one that only this box or single devices could open
+- Firewall on, its access point rules off, `0.0.0.0/0` beside another network in the Webserver's **Allowed CIDRs**: a
+  new network is kept out. Put its range, such as `192.168.0.0/24`, in place of `0.0.0.0/0`, **Apply**, **Join** again
+- **Join** switches **Auto-join** on, so a headless Pi is in that network again after a restart. Its access point starts
+  by itself when no such network can be joined
+- Reticulum calculates its `PREAMBLE`: one saved by hand no longer counts, and none can be saved
 - MeshChat needs Reticulum 1.6.2 or newer; a contact with LXMF 1.3.0 and Reticulum 1.6.1 may drop its messages. Its own
-  propagation node asks for 22.5, not 16
+  propagation node asks for a stamp cost of 22.5, not 16
 - MeshCore repeater: a policy rule of openHop with an empty `all` list, or with both `all` and `any`, matches no packet
 - openHop's adaptive advert limit uses the thresholds saved on its page; with it and the advert rate limit on, both off
   by default, more adverts can be dropped
-- `meshcore-cli` 1.6.20 ends with an exit code other than 0 when it reaches no node, and takes no contact name that fits
-  several contacts: give the key then
-- Meshtastic on Latest stable no longer builds from a fresh source: PlatformIO dropped a library it needs. One that is
-  built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
-- Meshtastic 2.8.4: by a router's name (`<name>.fritz.box`) the page does not open on port 9443 or on plain http. Use
-  LHPC's page on https, its default, or the IP address, the box's name or `<name>.local`
-- Meshtastic 2.8.4: in its page, enter the address that you opened the page by. The node may refuse another one
-- MeshCom's QEMU node that your own pin on **Manual** holds at an older commit, its firmware not pinned: the next update
-  or build brings the new firmware, on which a new node of it cannot start. See the step for MeshCom below
+- `meshcore-cli` ends with an exit code other than 0 when it reaches no node: a script of yours has to expect that. For
+  a contact name that fits several contacts, give the key
+- Meshtastic on Latest stable no longer builds from a fresh source. One that is built can stay on backend `spi`; on
+  `daemon` see *How to fix*. One that is not built: `lhpc update meshtastic --source binary --yes`
+- Meshtastic 2.8.4's page: by a router's name (`<name>.fritz.box`) it opens on LHPC's https page only; by the box's IP
+  address, name or `<name>.local` also on port 9443 and plain http. In the page, enter the address you opened it by
+- MeshCom's QEMU node on **Manual** at an older commit of yours, its firmware not pinned: the next update or build
+  brings the new firmware, on which a new node of it cannot start
 - MeshCom nodes nearby with the firmware v4.41a.12.24 or older no longer take in the list of neighbours that yours
   sends; by default, messages are not affected
+- While `config/local.toml` cannot be read, as after a typing error, LHPC starts, saves, installs, builds and applies
+  nothing and names the file. Stop, backup, restore, Wi-Fi and its own update go on
 
 How to fix
 
-Upgrading from 0.17.5 or older:
+Upgrading from 0.17.5 or older (from 0.17.4 or older, also do the steps under 0.17.5 below):
 
-From 0.17.4 or older: also do the steps under 0.17.5 below.
+Close LHPC's programs in your terminals, such as Chat or NomadNet. Update LHPC first: `lhpc self-update --apply`, or
+**Apps → LoRaHAM Pi Control → Install → LHPC-Update → Check for updates → Update now**; both restart a running console.
+On 0.17.5 MeshCom does not start with the new firmware, and Meshtastic 2.8.4's page stays empty behind LHPC's web server
+on https (port 9443 works there, by the box's IP address or its name).
 
-Before the steps here, close every program of LHPC's stacks that you run in a terminal, such as Chat or NomadNet: with
-one open, a stop or an update can be refused.
+Then do the steps for what you use, in this order, each with its stack stopped on every radio
+(`lhpc stack stop <stack>@<radio> --yes`). Go on only when a step has worked, and start nothing before the last one,
+also where a page linked here says so:
 
-If a start or an **Apply** is refused with "Firewall integration is partially installed": once LHPC itself is updated,
-run this once (with LHPC in another folder than `~/loraham-pi-control`, change that path here and below):
+- Only if a start or an **Apply** says "Firewall integration is partially installed" (LHPC elsewhere: change the path):
+  `lhpc firewall --script > /dev/null && sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh`
+- Radios on the daemon: `lhpc update daemon --yes`. While the daemon runs, this is refused and prints a stop line for
+  each radio: run those, then this again. They stop the stacks on these radios too
+- Chat: `lhpc update chat --yes`
+- Meshtastic's web page: `lhpc update meshtastic-web --yes`; until then messages are still lost at a reload
+- Meshtastic on the daemon (`lhpc config meshtastic@<radio> backend` names it): `lhpc update meshtastic --yes`
+- The same from source: on Latest stable add `--source binary`, or it does not start. On Known working this builds the
+  new version, about 2¾ hours on a Pi Zero 2W; to change to the binary instead, you can add `--source binary`
+- MeshCom's QEMU node on **Manual** with your own pin, and none for its firmware: move that pin first, or keep the
+  firmware that fits it: `lhpc pin meshcom-firmware 2d81b305d9deb5a622622c026133b196317507f1`
+- MeshCom: `lhpc update meshcom --yes`, before you change its HMAC password or build it in another way; if you updated
+  it on an older LHPC, do it again. From source this builds the node again, which takes long on a Raspberry Pi
+- Your own policy rules in openHop with an empty `all` list, or with both `all` and `any`: change them before the next
+  step, as under [Policy rules](docs/openhop-on-lhpc.md#policy-rules)
+- MeshCore: `lhpc update meshcore --yes && lhpc build meshcore --yes`; until then it does not have what is new below
+- MeshChat, if it is installed, also when you no longer use it: copy its data and build it, one command
+  [here](docs/stacks/reticulum.md#a-copy-of-meshchats-data); until then a message that needs a stamp above 20 fails
+- Reticulum, which builds MeshChat too: `lhpc update reticulum --yes && lhpc build reticulum --yes`; until then a packet
+  that waits to be sent can be dropped early when the box's time is set
 
-```bash
-lhpc firewall --script > /dev/null && sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
-```
-
-If you use a radio with the daemon: once LHPC itself is updated, run this. While the daemon runs, it is refused and
-prints a stop line for each radio it runs on: run those, then this again. A stop also ends the stacks on that radio;
-start them again after the other steps here:
-
-```bash
-lhpc update daemon --yes
-```
-
-If you use Chat, also run this once:
-
-```bash
-lhpc update chat --yes
-```
-
-If you use Meshtastic's web page: once LHPC itself is updated, run this once. It fetches the missing files; until then
-messages are still lost at a reload:
-
-```bash
-lhpc update meshtastic-web --yes
-```
-
-If you use Meshtastic on the daemon: once LHPC itself is updated, stop Meshtastic, run this once, then start it. If it
-is installed from source on Latest stable, add `--source binary`, or it does not start afterwards. From source on Known
-working, this builds the new version, about 2¾ hours on a Pi Zero 2W; `--source binary` saves that:
-
-```bash
-lhpc update meshtastic --yes
-```
-
-If you use MeshCom and its QEMU node is on **Manual** with your own pin: once LHPC itself is updated, move that pin
-first, or keep the firmware that fits it:
-
-```bash
-lhpc pin meshcom-firmware 2d81b305d9deb5a622622c026133b196317507f1
-```
-
-If you use MeshCom: once LHPC itself is updated, stop MeshCom, run this once, then start it. Do it before you change
-its HMAC password or build it in another way; otherwise a new node's first start can fail after 20 minutes:
-
-```bash
-lhpc update meshcom --yes
-```
-
-If MeshCom is installed from source, this builds its node again, which takes long on a Raspberry Pi. Do not run it on
-an older LHPC: MeshCom does not start there with the new firmware. If you did, update LHPC, then do this step again.
-
-Back on an older LHPC, stop MeshCom, run this there, then start it. With MeshCom installed from source:
-
-```bash
-lhpc update meshcom --source pinned --yes
-```
-
-With MeshCom installed as a binary, an older binary is not offered there; this builds MeshCom from source instead:
-
-```bash
-lhpc install meshcom --source pinned --yes && lhpc build meshcom --yes
-```
-
-If you use MeshChat: once LHPC itself is updated, stop MeshChat, run this once, then start it. It copies MeshChat's
-data to `~/meshchat-before`, then builds MeshChat. If `~/meshchat-before` is there from an earlier upgrade, rename it
-first. With LHPC in another folder than `~/loraham-pi-control`, change that path here and below. Until the build,
-MeshChat keeps the LXMF it has, and a message that needs a stamp with a cost above 20 fails (a propagation node with
-LXMF 1.3.2 asks for 22.5 by default):
-
-```bash
-mkdir -m 700 ~/meshchat-before &&
-cp -a ~/loraham-pi-control/state/meshchat ~/meshchat-before/part && sync &&
-mv -T ~/meshchat-before/part ~/meshchat-before/meshchat &&
-lhpc build meshchat --yes
-```
-
-If it breaks off and there is no `~/meshchat-before/meshchat`, the copy is not complete: remove `~/meshchat-before` and
-run all of it again (on a full disk, make room first). If it is there, the copy is good: run only the last line again.
-After a power cut or restart of the box, stop MeshChat again first, here and below: the box can start it by itself.
-
-Back on an older LHPC, stop MeshChat, run this there, then start it; without it, its settings do not load:
-
-```bash
-lhpc build meshchat --yes
-```
-
-The older LXMF does not see what the newer one stored: tickets, lists of received messages, most stamp costs, and most
-messages that MeshChat's own propagation node took in. Until a contact announces again, a message to it can read
-"delivered" though the contact dropped it.
-
-The copy is for the case that MeshChat does not work with its data there. Then stop MeshChat, run this once, then start
-it. Messages and contacts that came after the copy are not in it; what MeshChat had until then stays in
-`~/meshchat-after`:
-
-```bash
-ls -d ~/meshchat-before/meshchat &&
-mv -T ~/loraham-pi-control/state/meshchat ~/meshchat-after &&
-mv -T ~/meshchat-before/meshchat ~/loraham-pi-control/state/meshchat
-```
-
-If `~/loraham-pi-control/state/meshchat` is not there, run only the last line. Else, if `~/meshchat-after` is there
-already, rename it and run this again.
-
-If you use Reticulum: once LHPC itself is updated, run this once, with the radio you started it on. It builds MeshChat
-and Sideband too; if you use MeshChat, do its step above first. Until then Reticulum keeps the old `PREAMBLE`, its log
-names no airtime limit when it drops a packet on the radio daemon, and Sideband keeps its older libraries:
-
-```bash
-lhpc stack stop reticulum@<radio> --yes
-lhpc update reticulum --yes
-lhpc build reticulum --yes
-lhpc stack start reticulum@<radio> --yes
-```
-
-The stop also ends what you started by name, such as Sideband or `lxmd`: start that again. It takes joined radios off:
-connect each again, and then restart MeshChat, if you use it; it lists them only after that
-([Clients](docs/stacks/reticulum.md#clients)):
+Now start the stacks that ran before, Reticulum on the radio it was started on, and what you had started by name, such
+as Sideband or `lxmd`. Then connect each joined radio again, and restart MeshChat, if you use it, so it lists them:
 
 ```bash
 lhpc stack start reticulum@<joined radio> --join --yes
 lhpc stack restart meshchat@<radio> --yes
 ```
 
-If you wrote policy rules for openHop's repeater: before the step for MeshCore below, change them in the file
-`~/loraham-pi-control/state/<radio>/openhop/policy.yaml`, not in the table on openHop's page, which shows only one of
-two lists. Take the `any` list out of each rule that has both lists. Then replace each `all: []` with these two lines,
-indented as it was. The rules then do what they did before:
+Back on an older LHPC, two stacks need a step there: [MeshCom](docs/stacks/meshcom.md#notes) and
+[MeshChat](docs/stacks/reticulum.md#a-copy-of-meshchats-data). Meshtastic 2.8.4's page stays empty there behind the
+web server on https; port 9443 works.
 
-```yaml
-all:
-- {field: payload_type, op: not_equals, value: -1}
-```
+When LHPC says that `config/local.toml` cannot be read: repair the file, do not remove it. `lhpc doctor` says what is
+wrong, `config/local.toml.default` shows a valid one.
 
-For radio values set live to stay with MeshCore, and for its newer parts, backend `spi`, noise floor, kept openHop
-settings, login link and repaired first advert: once LHPC itself is updated, stop MeshCore on each radio it runs on, run
-this once, then start it there again:
+For a headless Pi to join a Wi-Fi from before this release after a restart: Apps, **Network**, **Known networks**,
+switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
 
-```bash
-lhpc update meshcore --yes &&
-lhpc build meshcore --yes
-```
-
-A script of yours that runs `meshcore-cli` has to expect an exit code other than 0 when no node is reached.
-
-So that **Scan for networks** finds networks that are new, and when the Network panel says "Not authorized" (a Desktop or
-PC image made before this release): run this once, in a terminal on the box, as the user LHPC runs as (`$USER` puts its
-name in):
+For **Scan for networks** to find new networks, or when the Network panel says "Not authorized" (a Desktop or PC image
+made before this release), run this once in a terminal on the box, as the user LHPC runs as:
 
 ```bash
 sudo apt install -y polkitd
@@ -207,99 +102,28 @@ polkit.addRule(function(action, subject) {
 NETWORKRULE
 ```
 
-Only if a headless Pi shall join a Wi-Fi after a restart that you joined before this release: Apps, **Network**, **Known
-networks**, switch its **Auto-join** on. The one that was set to **Prefer** has it on already.
-
 Main features
 
 - **Network** (Apps) and `lhpc network`, on every box: its network devices, the known Wi-Fi networks and an access
   point, off on a PC or a Desktop box until you switch it on (`--ap on`)
-- While its access point runs, a box looks for its networks after a restart and then every 10 minutes, but not while a
-  cable is in; **Look now** looks at once, cable or not
-- **Scan for networks** really looks for networks; a box from before this release needs the command under *How to fix*
-- A Wi-Fi that hides its name: with the tick beside it, **Auto-join** finds it at a new router or a second access point
-  too
-- **Join** takes a password with a backslash, or with a space at an end, as typed, waits longer for an address, and says
-  in most cases when the network did not let the box in, as with a wrong password
-- After a failed join LHPC tries to take the box back to its access point or the Wi-Fi it was on, also when the new
-  network gives no IPv4 address or LHPC cannot be opened to it as you ticked; one exception stands under *What breaks*
-- Buttons that can cut the box's connection, such as **Off**, **Forget** and Reboot, warn first, also when you could
-  lose the console
-- Home says in red when others in a network the box is in can open LHPC or a stack page without a login. LHPC names what
-  stays open, for example after **Forget**
-- Changing the AP subnet is refused while the console would not answer on the new one
-- Webserver, **Apply**: a port that another program on the box uses is refused, with the next free one on a button. When
-  the certificate for a new address cannot be made, nothing is applied, and the message says so
-- A console port that needs root rights, such as 443, is refused with the reason
-- Applies close together each put their own settings in place, and the console shows the settings that nginx really runs
-- An old Webserver, stack or Firewall page saves nothing, and says so, when its settings changed meanwhile
-- With https on, an address typed with `http://` leads to `https://`. After the next `https://` visit a browser opens
-  plain-http pages of other programs on the box again
+- While its access point runs and no cable is in, a box looks for its networks after a restart and then every 10
+  minutes; **Look now** looks at once. **Scan for networks** really looks for networks
+- **Join** says in most cases when the network did not let the box in, as with a wrong password. After a failed one LHPC
+  tries to take the box back to where it was
+- Home says in red when others in a network can open LHPC or a stack page without a login
+- Webserver: a port that another program uses is refused, with the next free one on a button
 - Behind LHPC's web server Meshtastic's page keeps messages and drafts over a reload (on https, in a browser that can
   store them), Graywolf's **Terminal** connects, and uploads of more than 1 MB go through
-- Login tokens in web addresses, as openHop's dashboard sends them, are cut from the web server's access log
-- Web server switched from `https` to `http`: the console's buttons work without restarting the console
-- A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
-- Install › Dependencies gives no direct command to install gpsd while `[gps]` cannot be read or holds a wrong value
-- Firewall: a port open from `0.0.0.0/0` gets the red **open to anywhere** warning
-- Firewall: **Use recommended settings** keeps the rules of the box's own access point, and LHPC names the command when
-  the saved ones are off or do not fit it
-- The firewall command works from a shell with a strict umask (027, 077) too
-- In LoRa on an SX1262 the daemon keeps receiving after a good packet. A pin briefly busy no longer ends the daemon.
-  Chat's config menu (Ctrl-K) opens in a small terminal too, and Enter alone keeps the old value
-- A radio daemon started again while a stack still runs on its radio gets the settings of that stack
-- With daemon 1.5.0 or later, a `MODE` set live leaves the radio on its `POWER` and `FREQ`
-- With two radios on one band, a live value and a start, restart or stop of a stack on the same radio do not run at
-  once: the second waits or is refused as busy
+- In LoRa on an SX1262 the daemon keeps receiving after a good packet
 - MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the
   default. It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
-- MeshCore keeps radio values set live, `POWER` too, when it connects to the radio again
-- MeshCore apps show the radio's noise floor. With the newer openHop they wait for a receipt as long as the radio values
-  need, and a policy rule can hold a regular expression and be tried on stored packets
-- openHop keeps its settings that are not LHPC's over a start (GPS precision, database retention, web server limits, a
-  separate password file); a start in mode `repeater` drops the chat node's own
-- "Open it logged in" on openHop's Web Proxies panel opens the dashboard without the password
-- A MeshCore repeater's first advert after a start waits for the link to the daemon, up to 5 s by default. Starting one
-  that already runs says so
-- A restart is refused, and the node keeps running, when a secret that MeshCore's mode needs, or `config/secrets.toml`
-  for Reticulum, cannot be used
-- Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm, and a start with another one names it and the limit. It sends
-  again once you take back a LoRa setting that its bridge refuses, such as another region
-- Meshtastic's Known working is now 2.8.4, its development version of 2026-12-31
-- An update on Known working or Latest stable leaves a Meshtastic from source that is at that version where it is;
-  before, it fetched and built it again each time
-- MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
-- MeshCom firmware updated to the development snapshot v4.41a.12.24-32-gc009a43, with compatible emulator files
-- MeshCom's node on **Manual** takes LHPC's firmware along when that moves; before, an update left the old one in it
-- Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
+- MeshCore keeps radio values set live when it connects to the radio again; over a start openHop keeps its settings
+  that are not LHPC's, but in mode `repeater` not those of the chat node
+- New Known working: Meshtastic 2.8.4, its development version of 2026-12-31, and MeshCom's firmware
+  v4.41a.12.24-32-gc009a43, a development snapshot
+- Reticulum's `PREAMBLE` follows SF and BW, also when you set them live. `internet_announces = contacted` holds back
+  announces of unknown internet stations nobody here asked for, so MeshChat does not write them to the SD card
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
-- Reticulum: `internet_announces = contacted` holds back announces of unknown internet stations nobody here asked for,
-  so MeshChat no longer writes them to the SD card; the default, `all`, changes nothing
-- Reticulum's long-term airtime limit: its text gives the legal value (German and EU rules) by frequency. When a packet
-  is dropped after 120 s, the node's log names the last airtime limit seen while it waited
-- Sideband gets newer libraries, Pillow 13 and urllib3 2.8.1. A stack's page says "Rebuild available" also for parts
-  built from source that do not start with the stack
-- A stack's opened row on Apps says when the radio daemon it needs is offline, as Home does. Boot restore names each
-  stack it skipped, with the reason
-- On a full or read-only disk the forms of the web server, the firewall, the hardware list and the daemon's values say
-  so, and a backup's download too, instead of an internal error on the page
-- When LHPC finds nothing listening for a console or page for this box only, as with nginx stopped, `lhpc webserver status`
-  and the Webserver panels say so; before, they said *listening on loopback only*
-- **Global RF Logging** saves faster
-- On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it
-- With `trusted_signers` set, a change from **Manual** to Known working at the same commit asks for the signature of the
-  pin's tag, as a download does; before, for the commit's own
-- Every field for a password has an eye that shows what you typed, and the warning buttons are yellow on every page
-- While `config/local.toml` cannot be read, LHPC starts, saves and installs nothing and names the file; stop, backup,
-  restore, Wi-Fi and its own update go on. Before, it took the defaults, which could open SSH to every address
-- With a list in `config/local.toml`, such as `[provenance] trusted_signers` or firewall ports written by hand, the
-  settings kept in that file can be saved, for example the callsign and Autostart
-- `allowed_cidrs`, `dns_sans` and `ip_sans` in `config/local.toml` can also be written as TOML lists; after the next
-  **Apply**, nginx lets in the valid networks of such a list
-- `config/local.toml.default` shows what a valid settings file looks like. While `config/local.toml` cannot be read, the
-  messages name it, for a repair by hand
-- `lhpc doctor` names misspelled entries and many wrong values of `config/local.toml`, such as a wrong network in the
-  allowed ones
 
 ## 0.17.6
 
