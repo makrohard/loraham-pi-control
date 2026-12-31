@@ -547,7 +547,7 @@ class Installer:
                 or not manual_pin.stands_at(rec, want, remote)):
             return False
         proof = provenance.evaluate(self.system.runner, prior.pinned_path(), spec, source,
-                                    provenance.load_trusted_signers(self.config)[0], expected_commit=want)
+                                    provenance.load_trusted_signers(self.config)[0], expected_commit=expected[0])
         action.provenance = proof.status
         if not proof.ok:
             action.status, action.detail = "failed", f"provenance blocked, nothing changed: {proof.detail} [{proof.status}]"

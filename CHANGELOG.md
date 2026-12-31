@@ -223,6 +223,8 @@ Main features
   so, and a backup's download too, instead of an internal error on the page
 - **Global RF Logging** saves faster
 - On a Pi, a new prebuilt MeshCom or Meshtastic binary is offered only after the test lab passed it
+- With `trusted_signers` set, a change from **Manual** to Known working at the same commit asks for the signature of the
+  pin's tag, as a download does; before, for the commit's own
 - Every field for a password has an eye that shows what you typed, and the warning buttons are yellow on every page
 - With a list in `config/local.toml`, such as `[provenance] trusted_signers` or firewall ports written by hand, the
   settings kept in that file can be saved, for example the callsign and Autostart

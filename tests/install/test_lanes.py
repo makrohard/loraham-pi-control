@@ -3034,6 +3034,39 @@ def test_back_to_known_working_from_a_pull_request_warns_of_nothing(box, pull, c
     assert "warning" not in out and "  app: this update fetches the pinned version" in out, out
 
 
+@pytest.mark.parametrize("command, ok", [("verify-tag", True), ("verify-commit", False)], ids=["the tag is signed", "the commit is signed"])
+@pytest.mark.parametrize("start", ["manual at the pin", "pinned below it"])
+def test_known_working_asks_for_the_signature_of_the_pins_tag(box, monkeypatch, start, command, ok):
+    """An annotated `pin_tag` on the pin carries the signature, also when nothing is fetched as the source is there already."""
+    if start == "manual at the pin":
+        _manual(box, box.c[1])
+    else:
+        assert box.cli("install", "s", "--yes") == 0
+    before = (box.head(), box.selector())
+    box.manifest.write_text(box.manifest.read_text().replace(
+        f'pin_commit = "{box.c[0]}"\n', f'pin_commit = "{box.c[1]}"\npin_tag = "v2.8.0.7239fe8"\n'))
+    signer, asked, git_run = "A" * 40, [], backends.RealCommandRunner.run
+    _local(box, f'[provenance]\ntrusted_signers = ["{signer}"]\n')
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        if argv[0] != "git" or len(argv) < 4 or argv[3] not in ("verify-tag", "verify-commit"):
+            return git_run(self, argv, timeout, cwd=cwd, env=env)
+        asked.append(argv[3])
+        return CommandResult(0, "", f"[GNUPG:] VALIDSIG {signer}\n") if argv[3] == command else CommandResult(1, "", "error: no signature found")
+    monkeypatch.setattr(backends.RealCommandRunner, "run", run)
+    assert (box.cli("update", "s", "--source", "pinned", "--yes") == 0) is ok
+    assert (box.head(), box.selector()) == ((box.c[1], "pinned") if ok else before) and set(asked) == {"verify-tag"}
+
+
+def test_a_checkout_that_stands_at_your_own_pin_goes_to_manual_without_a_fetch(box):
+    """The commit is not Known working's: the check gets the one that the lane planned."""
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    _pin(box, box.c[2])
+    box.git_calls.clear()
+    assert box.cli("update", "s", "--source", "manual", "--yes") == 0
+    assert (box.head(), box.selector()) == (box.c[2], "manual") and not [c for c in box.git_calls if "clone" in c]
+
+
 @pytest.mark.parametrize("to", ["the same pin", "another pin"])
 def test_manual_names_the_commit_made_on_the_box_before_it_replaces_it(box, git, pull, capsys, to):
     _manual(box, pull)                               # on no branch: only the commit on top of it is the user's
