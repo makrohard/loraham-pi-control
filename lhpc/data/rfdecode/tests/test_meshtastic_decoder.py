@@ -2,10 +2,12 @@
 LongFast (public key) pins the nonce and channel-hash layout; a generated channel key proves the
 general path; an unknown hash is `no-key`; a header-only trace line is `meta`."""
 
+import base64
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import decode_meshtastic as dec
 import pytest
@@ -119,8 +121,8 @@ def test_a_text_that_is_not_utf8_damages_a_file_for_pure_python_protobuf_too(tmp
     """Without its compiled part protobuf raises UnicodeDecodeError for it, not DecodeError. It is chosen when protobuf is
     imported, so the decoder runs as its own process, as LHPC runs it."""
     prefs = _prefs(tmp_path, [("", b"\x01", channel_pb2.Channel.Role.PRIMARY)])
-    config, nodes, device = localonly_pb2.LocalConfig(), deviceonly_pb2.NodeDatabase(), deviceonly_pb2.DeviceState()
-    config.network.wifi_ssid = nodes.nodes.add().user.short_name = device.owner.short_name = "ABCD"
+    config, nodes, device = localonly_pb2.LocalConfig(), dec._node_list(), deviceonly_pb2.DeviceState()
+    config.network.wifi_ssid = nodes.nodes.add().short_name = device.owner.short_name = "ABCD"
 
     def damage(name, message):
         (tmp_path / "prefs" / name).write_bytes(message.SerializeToString().replace(b"ABCD", b"\xff\xfe\xfd\xfc"))
@@ -242,12 +244,9 @@ def _pkc_prefs(tmp_path, own_priv, peers):
     cfg = localonly_pb2.LocalConfig()
     cfg.security.private_key = own_priv
     (d / "config.proto").write_bytes(cfg.SerializeToString())
-    db = deviceonly_pb2.NodeDatabase()
+    db = dec._node_list()       # the decoder's own numbers: the files that real nodes saved pin them, below
     for num, pub, short in peers:
-        n = db.nodes.add()
-        n.num = num
-        n.user.public_key = pub
-        n.user.short_name = short
+        db.nodes.add(num=num, public_key=pub, short_name=short)
     (d / "nodes.proto").write_bytes(db.SerializeToString())
     return d
 
@@ -297,6 +296,17 @@ def test_public_key_direct_messages_open_both_ways_and_name_the_nodes(tmp_path):
     tampered = to_us[:-13] + bytes([to_us[-13] ^ 1]) + to_us[-12:]
     r = decode("k", line % (tampered.hex(), G2, len(tampered), OWN))
     assert r["status"] == "no-key" and "did not open" in r["decoded"]
+
+
+@pytest.mark.parametrize("version, own", [("2.7.26", "4327"), ("2.8.4", "LAB")])
+def test_what_a_real_node_saved_opens_its_direct_message_and_names_both_ends(tmp_path, version, own):
+    """2.8 moved a node's name and public key out of `user`. The installed library knows one of the two layouts."""
+    saved = json.loads((Path(__file__).parent / "saved_nodes.json").read_text(encoding="utf-8"))[version]
+    for name, data in saved["prefs"].items():
+        (tmp_path / name).write_bytes(base64.b64decode(data))
+    r = dec.make_decoder(str(tmp_path))("k", json.dumps(saved["line"]))
+    assert (r["status"], r["kind"], r["decoded"]) == ("ok", "text", "[direct] direkt von ANNA")
+    assert r["peer"] == f"!11223344 (ANNA) → !{saved['line']['to']:08x} ({own})"
 
 
 def test_an_opened_payload_without_a_summary_is_shown_whole(tmp_path):

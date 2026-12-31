@@ -20,6 +20,12 @@ try:
     from Cryptodome.Hash import SHA256
     from Cryptodome.Protocol.DH import key_agreement
     from Cryptodome.PublicKey import ECC
+    from google.protobuf import (
+        descriptor_pb2,
+        descriptor_pool,
+        message_factory,
+        text_format,
+    )
     from google.protobuf.message import DecodeError
     from meshtastic.protobuf import (
         channel_pb2,
@@ -121,20 +127,42 @@ def _own_key(cfg):
         return None
 
 
+# The fields read from prefs/nodes.proto. Up to 2.7 the firmware keeps a node's name and public key in `user`, from 2.8 on
+# in the node itself. The library's own class knows one of the two, which one depends on its version; this has both.
+_NODE_LIST = """
+name: "lhpc_node_list.proto" syntax: "proto3"
+message_type { name: "User" field { name: "short_name" number: 3 type: TYPE_STRING }
+                            field { name: "public_key" number: 7 type: TYPE_BYTES } }
+message_type { name: "Node" field { name: "num" number: 1 type: TYPE_UINT32 }
+                            field { name: "user" number: 2 type_name: "User" }
+                            field { name: "short_name" number: 15 type: TYPE_STRING }
+                            field { name: "public_key" number: 18 type: TYPE_BYTES } }
+message_type { name: "NodeList" field { name: "nodes" number: 2 type_name: "Node" label: LABEL_REPEATED } }
+"""
+
+
+def _node_list():
+    """An empty message of the layout above."""
+    pool = descriptor_pool.DescriptorPool()
+    pool.AddSerializedFile(text_format.Parse(_NODE_LIST, descriptor_pb2.FileDescriptorProto()).SerializeToString())
+    return message_factory.GetMessageClass(pool.FindMessageTypeByName("NodeList"))()
+
+
 def _node_db(prefs: str) -> tuple:
     """(public keys, short names) by node number from prefs/nodes.proto."""
     keys, names = {}, {}
+    db = _node_list()
     try:
         with open(os.path.join(prefs, "nodes.proto"), "rb") as f:
-            db = deviceonly_pb2.NodeDatabase()
             db.ParseFromString(f.read())
     except (OSError, ValueError, DecodeError):
         return keys, names
     for n in db.nodes:
-        if len(n.user.public_key) == 32:
-            keys[int(n.num)] = bytes(n.user.public_key)
-        if n.user.short_name:
-            names[int(n.num)] = str(n.user.short_name)
+        key, name = n.public_key or n.user.public_key, n.short_name or n.user.short_name
+        if len(key) == 32:
+            keys[n.num] = key
+        if name:
+            names[n.num] = name
     return keys, names
 
 
