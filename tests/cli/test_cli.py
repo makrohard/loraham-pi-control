@@ -12,6 +12,7 @@ import sys
 import pytest
 
 from lhpc.adapters.cli.main import main
+from lhpc.core.assets import asset_text
 from lhpc.core.services import ActionResult, ControllerService
 
 import repo_paths
@@ -1788,6 +1789,85 @@ def test_a_pending_config_journal_is_cleaned_up_when_lhpc_starts(capsys, monkeyp
     assert main(["list"]) == 0
     assert not journal.exists()
     assert "recovered an unfinished config save" in capsys.readouterr().err
+
+
+SETTINGS = '# mine\n[operator]\ncallsign = "XX0XXA"\n'
+
+
+# LHPC's own copy is known by this line: with another one, the copies on every box would stay as they are.
+OLDER = "# LoRaHAM Pi Control: the settings of config/local.toml, with the values that hold without it.\n# from an older LHPC\n"
+
+
+def test_every_start_brings_the_valid_example_beside_the_settings_up_to_date(tmp_path, monkeypatch):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    example, mine = tmp_path / "config" / "local.toml.default", tmp_path / "config" / "local.toml"
+    assert main(["list"]) == 0 and not example.parent.exists()                    # nothing is installed here
+    example.parent.mkdir()
+    mine.write_text(SETTINGS)
+    assert main(["list"]) == 0 and example.is_file() and example.read_text() == asset_text("defaults.toml")
+    as_written = example.stat().st_ctime_ns
+    assert main(["list"]) == 0 and example.stat().st_ctime_ns == as_written         # a second start writes nothing
+    example.write_text(OLDER)
+    assert main(["list"]) == 0 and example.read_text() == asset_text("defaults.toml")
+    assert mine.read_text() == SETTINGS and len(list(example.parent.iterdir())) == 2
+
+
+@pytest.mark.parametrize("text, mode", [(SETTINGS, 0o400), (SETTINGS, 0o000), ("", 0o644), (OLDER + "#" * (1 << 23), 0o644)],
+                         ids=["read-only", "no rights", "empty", "over the 8 MiB of a read"])
+def test_a_file_of_the_users_own_in_the_valid_examples_place_stays(tmp_path, monkeypatch, text, mode):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    own = tmp_path / "config" / "local.toml.default"
+    own.parent.mkdir()
+    own.write_text(text)
+    own.chmod(mode)
+
+    def written():                                # not the time of the last reading: LHPC reads it to see whose it is
+        return own.stat().st_ino, own.stat().st_ctime_ns
+    before = written()
+    assert main(["list"]) == 0 and written() == before
+    own.chmod(0o600)
+    assert own.read_text() == text
+
+
+@pytest.mark.parametrize("moment, there", [("fsync", None), ("fsync", OLDER), ("read", OLDER)],
+                         ids=["while the first is written", "while a newer is written", "after LHPC read its older one"])
+def test_a_file_of_the_users_own_that_comes_during_a_start_stays(tmp_path, monkeypatch, moment, there):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    example, call = tmp_path / "config" / "local.toml.default", getattr(os, moment)
+    example.parent.mkdir()
+    if there:
+        example.write_text(there)
+
+    def then_the_users(fd, *a):                    # on LHPC's file in that place, or the new one it writes beside it
+        done = call(fd, *a)
+        if example.name in os.path.basename(os.readlink(f"/proc/self/fd/{fd}")):
+            (tmp_path / "own").write_text(SETTINGS)
+            (tmp_path / "own").replace(example)
+        return done
+    monkeypatch.setattr(os, moment, then_the_users)
+    assert main(["list"]) == 0
+    assert example.read_text() == SETTINGS and [p.name for p in example.parent.iterdir()] == [example.name]
+
+
+@pytest.mark.parametrize("fault", ["full disk", "a link in its place"])
+def test_a_command_goes_on_when_the_valid_example_cannot_be_written(tmp_path, monkeypatch, capsys, fault):
+    from lhpc.core import runtime_fs
+    tried = []
+
+    def full(paths, path, *a, **kw):
+        tried.append(path.name)
+        raise OSError(28, "No space left on device")
+    if fault == "full disk":
+        monkeypatch.setattr(runtime_fs, "create_exclusive_bytes", full)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    mine = tmp_path / "config" / "local.toml"
+    mine.parent.mkdir()
+    mine.write_text(SETTINGS)
+    if fault != "full disk":
+        mine.with_name("local.toml.default").symlink_to("local.toml")
+    assert main(["list"]) == 0 and "meshcore" in capsys.readouterr().out
+    assert mine.read_text() == SETTINGS
+    assert tried == ["local.toml.default"] if fault == "full disk" else mine.with_name("local.toml.default").is_symlink()
 
 
 def test_hardware_ocp_saves_the_radios_limit_and_refuses_with_a_setup(tmp_path, monkeypatch, capsys):

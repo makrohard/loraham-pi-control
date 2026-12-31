@@ -335,7 +335,9 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   files are journalled and atomically replaced, and a mid-write failure rolls back; a journal a
   crashed process left behind is finished under the config lock before ANY writer runs (the
   non-transactional hardware, GPS, operator and remote saves included), or the lock is refused;
-  each `lhpc` process also finishes it eagerly at start. A malformed `local.toml` is preserved, never overwritten. While it
+  each `lhpc` process also finishes it eagerly at start, and refreshes `local.toml.default`, a copy of the tracked defaults
+  that sets nothing, when it can (`write_example`; a file with another first line is the user's and stays). A malformed
+  `local.toml` is preserved, never overwritten. While it
   cannot be read, a changing service entry (`@invalidates_snapshot`) is refused before its first step and names the file, and
   the line of a syntax error. `GOES_ON_UNREAD` lists the entries that go on, with the reason: stopping, backup and restore,
   LHPC's own update, the network, and what judges the settings itself, as the firewall pass, which keeps the rules in force.

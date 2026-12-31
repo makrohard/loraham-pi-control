@@ -198,6 +198,9 @@ Three things are not regenerable; a default `uninstall.sh` keeps them (plus `bac
 
 - **`config/`** — every setting: `local.toml`, `stacks/*.toml`, `secrets.toml` (`0600`),
   `secrets/`, and the webserver PKI (`tls/` — CAs, certificates, private keys, CRL).
+  `local.toml.default` beside it is no setting: it shows what a valid `local.toml` looks like, for a
+  repair by hand. LHPC refreshes it from its own `lhpc/data/defaults.toml` when it can and knows its copy by the
+  first line; a file of your own with that name stays.
 - **`profiles/`** — unused; safe to remove.
 - **App data under `state/`** — the stacks' databases, identities and message stores:
   `state/graywolf state/meshcom state/meshcore state/meshcore-webui state/openhop state/meshtasticd

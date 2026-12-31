@@ -23,7 +23,7 @@ import re
 import sys
 import threading
 import tomllib
-from contextlib import contextmanager, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -34,6 +34,8 @@ from .paths import PathContainmentError, Paths
 
 # Tracked defaults shipped with the controller (package data, wheel-safe).
 _DEFAULTS_PATH = asset_path("defaults.toml")
+# On the box a copy of them lies beside local.toml: what a valid settings file looks like, for a repair by hand.
+EXAMPLE = "config/local.toml.default"
 
 
 class ConfigError(Exception):
@@ -693,6 +695,38 @@ def _load_runtime_toml(paths: Paths, path: Path) -> dict:
         # Pathologically deep inline-table nesting makes tomllib recurse past
         # the interpreter limit — a malformed config must be a diagnostic, not a crash.
         raise ConfigError(f"{path}: config nesting too deep") from exc
+
+
+def _example_is_ours(paths: Paths) -> bool:
+    """Whether `EXAMPLE` holds what this LHPC ships, byte for byte."""
+    from . import runtime_fs
+    try:
+        return runtime_fs.read_bytes(paths, paths.runtime_root / EXAMPLE) == _DEFAULTS_PATH.read_bytes()
+    except (OSError, PathContainmentError):
+        return False
+
+
+def write_example(paths: Paths) -> None:
+    """Bring `EXAMPLE` up to date, on a box that has its config/. LHPC knows its own copy by the first line; any other
+    file there stays, also one that cannot be read or comes meanwhile. Nothing reads a setting from it, so a failed write
+    stops nothing."""
+    from . import runtime_fs
+    example = paths.runtime_root / EXAMPLE
+    try:
+        shipped = _DEFAULTS_PATH.read_bytes()
+        try:
+            old = runtime_fs.open_existing_marker(paths, example)
+        except FileNotFoundError:
+            pass
+        else:
+            with closing(old):
+                there = old.read(runtime_fs._DEFAULT_READ_MAX)
+                if there == shipped or there.splitlines()[:1] != shipped.splitlines()[:1]:
+                    return
+                old.remove()                         # only while it is still the file read here
+        runtime_fs.create_exclusive_bytes(paths, example, shipped, 0o644, create_dirs=False)
+    except (OSError, PathContainmentError):
+        pass
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

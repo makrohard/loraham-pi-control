@@ -16,10 +16,12 @@ the same service layer ([architecture](architecture.md#package-layout)).
 - Setting commands (`config <stack> <param> <value>`, `pin`, `hardware`, `gps`, `autostart on|off`) apply at
   once; `firewall` and `webserver` save at once: the firewall is applied by LHPC or its command
   ([firewall](#firewall)), the webserver by its own apply step ([webserver](#webserver)).
-- Read-only commands (`list`, `status`, `explain`, `doctor`, `config <stack>`) change nothing;
-  `source-check` writes only its cache, `state/stackupdates.json`.
-- Fast and bounded (no build, no RF; no mutation except rolling an oversized Meshtastic trace when
-  its log is read): `status`, `explain`, `doctor`, `logs` and the console's page loads. No network
+- Read-only commands (`list`, `status`, `explain`, `doctor`, `config <stack>`) change no setting;
+  `source-check` writes its cache, `state/stackupdates.json`.
+- Each `lhpc` start checks `config/local.toml.default` and refreshes it when it can
+  ([what it is](operations.md#backup--restore)).
+- Fast and bounded (no build, no RF; no mutation except that file and rolling an oversized Meshtastic
+  trace when its log is read): `status`, `explain`, `doctor`, `logs` and the console's page loads. No network
   I/O, except one bounded gpsd query when the position source is `gpsd` ([gps](gps.md)).
 - Exit codes: `0` success, `1` a command error (`ERR`), `2` a usage error, also a refused command form
   printed as `ERR` (e.g. a bare `<stack>` that must name its radio, `<stack>@<rid>`).

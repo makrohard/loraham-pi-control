@@ -6,6 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from lhpc.core.assets import asset_text
 from lhpc.core.config import Config
 from lhpc.core.install import RUNTIME_SUBDIRS, Installer
 from lhpc.core.model import (
@@ -52,6 +53,8 @@ def test_bootstrap_creates_layout(tmp_path):
     for sub in RUNTIME_SUBDIRS:
         assert (rt / sub).is_dir()
     assert "config/local.toml.default" in (rt / "config" / "local.toml").read_text()
+    example = rt / "config" / "local.toml.default"
+    assert example.is_file() and example.read_text() == asset_text("defaults.toml")
     secrets = rt / "config" / "secrets.toml"
     assert secrets.exists()
     assert (secrets.stat().st_mode & 0o777) == 0o600

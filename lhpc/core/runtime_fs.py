@@ -187,7 +187,8 @@ def _create_temp_leaf(parent_fd: int, name: str, mode: int, path) -> tuple[str, 
     raise OSError(f"could not create a unique temp file for {path}")
 
 
-def create_exclusive_bytes(paths: Paths, path: Path, data: bytes, mode: int = 0o600) -> None:
+def create_exclusive_bytes(paths: Paths, path: Path, data: bytes, mode: int = 0o600, *,
+                           create_dirs: bool = True) -> None:
     """Create a contained runtime leaf that must NOT already exist, descriptor-anchored.
 
     Unlike `atomic_write_bytes` — whose `O_EXCL` guards only its TEMP leaf before renaming
@@ -203,8 +204,9 @@ def create_exclusive_bytes(paths: Paths, path: Path, data: bytes, mode: int = 0o
     with `FileExistsError` rather than clobbering. So the visible name never exists in a
     half-written state: creating the target first and writing into it afterwards leaves a
     window in which the racing loser reads an EMPTY file and mistakes it for a corrupt one.
+    `create_dirs=False`: a missing folder is a FileNotFoundError, not made.
     """
-    with _walk_parent(paths, path, create=True) as (parent_fd, name):
+    with _walk_parent(paths, path, create=create_dirs) as (parent_fd, name):
         tmp, fd = _create_temp_leaf(parent_fd, name, mode, path)
         try:
             with os.fdopen(fd, "wb") as fh:
@@ -269,13 +271,15 @@ class OwnedMarker:
                 raise OSError("short write to owned marker")
             mv = mv[n:]
 
-    def read(self) -> bytes:
+    def read(self, max_bytes: int | None = None) -> bytes:
         """Read the FULL journal payload through the RETAINED file fd, ONLY while the visible
         leaf is still our inode. Raises OSError on a mismatch/read error (the caller treats it
-        as an unreadable/replaced journal)."""
+        as an unreadable/replaced journal), and on a file over `max_bytes` when that is given."""
         if not self._visible_matches():
             raise OSError("owned marker identity lost before read")
         os.lseek(self.file_fd, 0, os.SEEK_SET)
+        if max_bytes is not None:
+            return _read_fd_bounded(self.file_fd, max_bytes, self.name)
         chunks = []
         while True:
             b = os.read(self.file_fd, 65536)

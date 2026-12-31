@@ -96,7 +96,7 @@ def test_a_setup_outside_the_catalog_is_refused_by_the_cli_and_writes_nothing(tm
     (tmp_path / "config").mkdir()
     rc, out = _cli(tmp_path, monkeypatch, capsys, arg)
     assert rc == 2 and "invalid choice" in out.err                                    # measured: argparse choices
-    assert sorted(p.name for p in (tmp_path / "config").iterdir()) == []
+    assert sorted(p.name for p in (tmp_path / "config").iterdir()) == ["local.toml.default"]     # every start leaves that one
 
 
 @pytest.mark.parametrize("value", ["", " uputronics", "UPUTRONICS", "uputronics\n", "../x", "u" * 4096, 1, True, 0.5,

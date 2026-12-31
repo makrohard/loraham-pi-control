@@ -1520,19 +1520,21 @@ def _cmd_meshtastic(target: str, passthrough: list[str]) -> int:
     )
 
 
-def _recover_config_journal() -> None:
+def _settle_config() -> None:
     """Every `lhpc` process starts in `_run` — each command, the console (`lhpc web --socket`), the
     boot-restore and self-update units — so a config journal a crashed process left behind is
-    finished here, once, before anything writes config."""
+    finished here, once, before anything writes config, and the example beside the settings is refreshed."""
     from lhpc.core import config as _config
     from lhpc.core.paths import resolve_paths
-    note = _config.recover_config_journal_at_startup(resolve_paths())
+    paths = resolve_paths()
+    note = _config.recover_config_journal_at_startup(paths)
     if note:
         sys.stderr.write(f"note: {note}\n")
+    _config.write_example(paths)
 
 
 def _run(argv: list[str] | None = None) -> int:
-    _recover_config_journal()
+    _settle_config()
     # `meshtastic` forwards arbitrary upstream argv (including --help/--version and its own flags),
     # so it is intercepted BEFORE the main parser — which would otherwise claim --help or reject
     # unknown upstream options. Everything after `meshtastic` is passed through untouched.

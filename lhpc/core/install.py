@@ -39,7 +39,7 @@ from . import (
 )
 from .assets import asset_text
 from .best_effort import best_effort, stderr_line
-from .config import Config
+from .config import Config, write_example
 from .model import Component, Stack
 from .paths import PathContainmentError, Paths
 from .probes import System
@@ -311,6 +311,7 @@ class Installer:
             dest = Path(action.target)
             if not dest.exists():       # preserve an existing operator config
                 runtime_fs.atomic_write(self.paths, dest, _LOCAL_STARTER, 0o644)
+            write_example(self.paths)   # a new box's own command started before there was a config/
             action.status = "done"
         elif action.kind == "secret":
             dest = Path(action.target)
