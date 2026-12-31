@@ -23,11 +23,8 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
         path, remote = c.source.path, svc._effective_remote(c)
         if path in kept:
             continue
-        rec, pin, (commit, label) = manual_pin.record(svc, c), c.source.pin_commit, ("", "")
-        if sel[path] == "manual":
-            commit, label = manual_pin.target(svc.config(), svc.stacks(), c)
-        elif sel[path] == "pinned" and c.keep_at_pin and manual_pin.stands_at(rec, pin, remote):       # it stays
-            commit, label = pin, f"Known working {pin[:9]}"
+        rec = manual_pin.record(svc, c)
+        commit, label = manual_pin.target(svc.config(), svc.stacks(), c) if sel[path] == "manual" else _target(c, sel, refs)
         # The check answers for the lane of the record: with Manual on one side only, its words would name the wrong target.
         words = f"{stackupdates.entry_words(svc._update_probe(c, planned=refs.get(path)))} — " if (
             sel[path] == "manual") == (rec is not None and rec.selector == "manual") else ""   # planned: no second read
@@ -42,12 +39,23 @@ def details(svc, items, sel: dict, refs: dict, kept: dict, warned: dict) -> list
     return out
 
 
-def pins(svc, config, items, sel: dict, numbers) -> str:
-    """What an update of `items` on the lanes `sel`, with `numbers` (`version_pin.app_moves`), is confirmed for
-    (`manual_pin.confirmation`). The dry run takes `config` before it reads what it shows: a pin saved in between is then
-    refused, never confirmed unseen."""
+def _target(comp, sel: dict, refs: dict) -> tuple:
+    """The commit, with its label, that an update to its lane in `sel` brings a source with `keep_at_pin` to: the pin, or on
+    Latest stable the version in `refs`. ("", "") on another lane, and for another source."""
+    path, pin = comp.source.path, comp.source.pin_commit
+    lanes = {"pinned": (pin, f"Known working {pin[:9]}"), "stable": refs[path].frozen()[0] if path in refs else ("", "")}
+    return lanes.get(sel[path], ("", "")) if comp.keep_at_pin else ("", "")
+
+
+def pins(svc, config, items, sel: dict, refs: dict, kept: dict, numbers) -> str:
+    """What an update of `items` on the lanes `sel`, with `refs` (Latest stable's versions), `kept` (`update_gate`) and `numbers`
+    (`version_pin.app_moves`), is confirmed for (`manual_pin.confirmation`). The dry run takes `config` before it reads what it
+    shows: a pin saved in between is then refused, never confirmed unseen."""
     parts = [c for _, c in items if sel[c.source.path] == "manual"]
     back = manual_pin.taken_back(svc, [c for _, c in items if sel[c.source.path] != "manual"])
+    back += [f"{c.id} from {getattr(rec, 'resolved_commit', '')} of {getattr(rec, 'remote', '')} to {commit} of "
+             f"{config.remotes.get(c.id) or c.source.remote}, kept {c.source.path in kept}"
+             for _, c in items if (commit := _target(c, sel, refs)[0]) for rec in [manual_pin.record(svc, c)]]
     return manual_pin.confirmation(config, svc.stacks(), [
         *parts, *firmware_pin.with_node(svc, parts)], back + version_pin.confirmed(svc, config, numbers))
 
@@ -114,8 +122,8 @@ def heads_refusal(target: str, retry: str, affected: set, warned: dict, expected
 
 
 def pins_refusal(op: str, target: str, retry: str, lines: list) -> ActionResult:
-    """The refusal when a pin or an address is another one than the confirmed plan had; `lines`: the plan of now."""
-    return ActionResult(False, f"Refusing to {op} '{target or 'all'}': a pin, its address or the lane of a part changed after the plan you "
+    """The refusal when a version or an address is another one than the confirmed plan had; `lines`: the plan of now."""
+    return ActionResult(False, f"Refusing to {op} '{target or 'all'}': a version, its address or the lane of a part changed after the plan you "
                         "confirmed; nothing was changed.", details=lines, next_commands=[retry], data={"pins_changed": True})
 
 

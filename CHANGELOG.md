@@ -22,7 +22,7 @@ What breaks
   by default, more adverts can be dropped
 - `meshcore-cli` 1.6.19 ends with an exit code other than 0 when it reaches no node
 - Meshtastic, Known working or Latest stable, no longer builds from a fresh source: PlatformIO dropped a library it
-  needs. One built on Known working can stay (*How to fix*). Else: `lhpc update meshtastic --source binary --yes`
+  needs. One that is built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
 
 How to fix
 
@@ -209,8 +209,8 @@ Main features
   for Reticulum, cannot be used
 - Meshtastic on the daemon takes a `POWER` of 1 to 17 dBm, and a start with another one names it and the limit. It sends
   again once you take back a LoRa setting that its bridge refuses, such as another region
-- An update on Known working leaves a Meshtastic from source that is at its pin where it is; before, it fetched and
-  built it again each time
+- An update on Known working or Latest stable leaves a Meshtastic from source that is at that version where it is;
+  before, it fetched and built it again each time
 - MeshCom's start sees a node with the firmware v4.41a.12.24 as booted too: it knows the new form of its console line
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live, so it hears RNodes after a change of them
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails

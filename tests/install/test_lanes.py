@@ -4092,7 +4092,7 @@ def test_an_install_that_leaves_the_bridge_where_it_is_does_not_ask_for_its_lane
     assert rc == 0 and box.now() == (False, (box.c[0], "pinned"), (box.c[1], "manual")), out
 
 
-# --- on Known working an update leaves a source at its pin where it is (`keep_at_pin`) ---
+# --- on Known working and Latest stable an update leaves a source at that version where it is (`keep_at_pin`) ---
 
 @pytest.fixture
 def staying(bin_box):
@@ -4147,42 +4147,42 @@ def _plan(box, capsys, *argv):
     return {cid: ln for ln in out.splitlines() for cid in ("app", "br") if ln.startswith(f"  {cid}: ")}
 
 
-def test_an_update_leaves_the_app_at_its_pin_where_it_is(staying, capsys):
+@pytest.mark.parametrize("lane", ["pinned", "stable"])
+def test_an_update_leaves_the_app_at_its_version_where_it_is(staying, capsys, lane):
     box = staying
-    box.start("pinned")
+    box.start(lane)
     plan = _plan(box, capsys)
     assert "nothing is fetched" in plan["app"] and "this update fetches" in plan["br"], plan
     (box.dest / "mine.txt").write_text("a file that upstream does not have\n")
-    assert [box.update(), box.update(), box.update("s", "--source", "pinned")] == [BRIDGE] * 3
-    assert (box.dest / "mine.txt").exists() and box.selector() == "pinned"
+    assert [box.update(), box.update(), box.update("s", "--source", lane)] == [BRIDGE] * 3
+    assert (box.dest / "mine.txt").exists() and box.selector() == lane
 
 
-def test_the_lane_that_an_update_goes_to_decides_whether_the_app_stays(staying, capsys):
-    """Manual, Latest stable and Known working at one commit: only the lane in the record follows, or it is fetched."""
+def test_an_app_that_goes_to_another_lane_at_the_same_commit_stays(staying, capsys):
+    """Manual, Latest stable and Known working at one commit: only the lane in the record follows."""
     box = staying
     box.start("pinned")
     assert box.update("s", "--source", "manual") == (set(), set())
     assert box.update("s", "--source", "pinned") == (set(), {"page"}) and box.selector() == "pinned"
-    assert "this update fetches" in _plan(box, capsys, "s", "--source", "stable")["app"]
-    assert box.update("s", "--source", "stable") == ALL and box.head() == box.c[0]
+    assert "nothing is fetched" in _plan(box, capsys, "s", "--source", "stable")["app"]
+    assert box.update("s", "--source", "stable") == BRIDGE and (box.head(), box.selector()) == (box.c[0], "stable")
     assert "nothing is fetched" in _plan(box, capsys, "s", "--source", "pinned")["app"]
     assert box.update("s", "--source", "pinned") == BRIDGE and box.selector() == "pinned"
 
 
-@pytest.mark.parametrize("lane", ["stable", "dev"])
-def test_on_a_lane_that_moves_an_update_fetches_the_app_each_time(staying, lane):
-    staying.start(lane)
+def test_on_development_an_update_fetches_the_app_each_time(staying):
+    staying.start("dev")
     assert staying.update() == ALL
 
 
 def test_an_app_at_its_pin_stays_when_development_does_not_answer(staying, monkeypatch):
-    """The update falls back to Known working, where the app stands: a fresh source might not build any more."""
+    """The update falls back to Known working, where the app stands: a fresh source might not build any more, nor this one again."""
     box, adopt = staying, Installer.adopt_source
     box.start("dev")
     box.known(app=box.c.index(box.head()))
     monkeypatch.setattr(Installer, "adopt_source", lambda self, comp, **kw: PlanAction("adopt", "", "x", status="failed", detail="no answer")
                         if kw["source"] == "dev" else adopt(self, comp, **kw))
-    assert box.update() == IN_PLACE and box.selector() == "pinned"
+    assert box.update() == BRIDGE and box.selector() == "pinned"
 
 
 def test_a_bridge_that_moves_is_built_beside_the_app_that_stays(staying):
@@ -4225,16 +4225,85 @@ def test_an_app_at_its_pin_without_a_finished_build_is_built_where_it_is(staying
     assert box.update() == IN_PLACE and (box.dest / "libs").exists()
 
 
-@pytest.mark.parametrize("change", ["a new pin", "another address"])
-def test_an_app_that_is_not_at_its_pin_is_fetched_and_built(staying, capsys, change):
+MOVES = {"a new pin": lambda box: box.known(app=1), "a new release": lambda box: box.push_tag("v2.9.0", box.c[1]),
+         "another address": lambda box: _local(box, f'[remotes]\napp = "{BR_HOME}"\n')}
+MOVED = [("pinned", "a new pin"), ("pinned", "another address"), ("stable", "a new release"), ("stable", "another address")]
+
+
+@pytest.mark.parametrize("lane, change", MOVED)
+def test_an_app_that_is_not_at_its_version_is_fetched_and_built(staying, capsys, lane, change):
     box = staying
-    box.start("pinned")
-    if change == "a new pin":
-        box.known(app=1)
-    else:
-        _local(box, f'[remotes]\napp = "{BR_HOME}"\n')
-    assert "this update fetches the pinned version" in _plan(box, capsys)["app"]
-    assert box.update() == ALL and box.head() == box.c[int(change == "a new pin")]
+    box.start(lane)
+    MOVES[change](box)
+    at, source = (box.c[0], BR_HOME) if change == "another address" else (box.c[1], GH)
+    plan = _plan(box, capsys)["app"]
+    assert at[:9] in plan.partition(" to ")[2] and plan.endswith(f", fetched from {source}"), plan
+    assert box.update() == ALL and box.head() == at
+
+
+@pytest.mark.parametrize("lane, change", [*MOVED, ("pinned", ""), ("stable", "")])
+def test_an_app_that_the_plan_leaves_is_not_replaced_by_what_changed_before_the_yes(staying, web, csrf, monkeypatch, lane, change):
+    """Its build may be one that cannot be made again: the plan is shown once more, and the next yes is for that one."""
+    box = staying
+    box.start(lane)
+    monkeypatch.setattr(ControllerService, "spawn_web_job", lambda self, op, target, *a, **k: (f"build-{target}.log", "admitted", ""))
+    console = lambda: web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))  # noqa: E731
+    app = lambda doc: next(pre.text for pre in doc.find("pre", class_="next") if pre.text.startswith("app: ")).partition(" br: ")[0]  # noqa: E731
+    shown = _press(console())
+    assert "nothing is fetched" in app(shown)
+    if change:
+        MOVES[change](box)
+    (box.rt / BR / ".git/seen").touch()
+    client = console()                                             # LHPC starts it again when it updates itself
+    yes = {k: v for k, v in _sent(shown).items() if k != "_csrf"}
+    after = htmlq.parse(_action(client, csrf, **yes).get_data(as_text=True))
+    assert box.results["app"].exists() and box.head() == box.c[0]
+    assert ("nothing was changed" in after.text) == (box.rt / BR / ".git/seen").exists() == bool(change)
+    if change:
+        assert ", fetched from " in app(after)
+        _action(client, csrf, **_sent(after))
+        assert not box.results["app"].exists()
+
+
+def _ahead(box, git):
+    box.push_tag("v2.7.1", box.c[1])
+    box.start("stable")
+    box.drop_tags("v2.7.1")
+
+
+def _ahead_by_hand(box, git):
+    box.start("stable")
+    box.push_tag("v2.7.1", box.c[1])
+    git(box.dest, "fetch", "-q", str(box.work), "main")
+    git(box.dest, "checkout", "-q", "--detach", box.c[2])
+
+
+def _update_app(box, *argv, remotes=""):
+    """Another update before the yes, with these `[remotes]`; they are gone again after it."""
+    _local(box, remotes)
+    assert box.cli("update", "app", *argv, "--yes") == 0
+    _local(box, "")
+
+
+BETWEEN = {"another release": (lambda box, git: (box.start("stable"), box.push_tag("v2.7.1", box.c[1])),
+                               lambda box, git: box.push_tag("v2.9.0", box.c[2])),
+           "a first newer release": (_ahead, lambda box, git: box.push_tag("v2.9.0", box.c[2])),
+           "its checkout, back at the recorded commit": (_ahead_by_hand, lambda box, git: git(box.dest, "checkout", "-q", "--detach", box.c[0])),
+           "an update to another lane": (lambda box, git: (box.known(app=1), box.start("pinned")),
+                                         lambda box, git: _update_app(box, "--source", "stable")),
+           "an update from another address": (lambda box, git: box.start("pinned"),
+                                              lambda box, git: _update_app(box, remotes=f'[remotes]\napp = "{BR_HOME}"\n'))}
+
+
+@pytest.mark.parametrize("change", BETWEEN)
+def test_a_yes_on_the_terminal_holds_only_for_the_app_that_its_plan_showed(staying, git, capsys, monkeypatch, change):
+    """The plan names a release to fetch, keeps an app that is ahead of the release, or leaves one at its version."""
+    box, seen = staying, [staying.rt / rel / ".git/seen" for rel in (REL, BR)]
+    before, move = BETWEEN[change]
+    before(box, git)
+    monkeypatch.setattr(cli, "_confirm", lambda prompt: (move(box, git), [path.touch() for path in seen]))
+    rc, out = _run(box, capsys, "update", "s", *(["--source", "pinned"] if "lane" in change else []))
+    assert rc != 0 and "nothing was changed" in out and all(path.exists() for path in seen), out
 
 
 def test_an_app_that_goes_from_manual_to_a_new_pin_is_built_whole(staying):

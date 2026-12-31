@@ -147,7 +147,7 @@ def test_an_update_of_the_node_alone_is_confirmed_for_the_firmware_too(box):
 
     def plan(lane):
         sel = {box.node().source.path: lane}
-        return update_plan.pins(box.svc, box.svc.config(), parts, sel, ()), update_plan.details(box.svc, parts, sel, {}, {}, {})[1:]
+        return update_plan.pins(box.svc, box.svc.config(), parts, sel, {}, {}, ()), update_plan.details(box.svc, parts, sel, {}, {}, {})[1:]
     box.lane("manual")
     box.save(pin=PIN)
     first, lines = plan("manual")

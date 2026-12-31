@@ -538,13 +538,13 @@ class Installer:
                 prior.close()
 
     def _at_target(self, action, comp, spec, source: str, rec, prior, expected: tuple, accept_head: str) -> bool:
-        """With Manual as the recorded or the asked lane, or to Known working for a source with `keep_at_pin`, also when
-        Development falls back to the pin: is the checkout, whose origin and HEAD the caller proved against `rec`, already the
-        wanted commit from the wanted address? Then nothing is fetched, only the lane in the record follows; the outcome
-        stands in `action`. The transaction id stays, so a binary's receipt still holds."""
+        """With Manual as the recorded or the asked lane, or to Known working or Latest stable for a source with `keep_at_pin`,
+        also when Development falls back to the pin: is the checkout, whose origin and HEAD the caller proved against `rec`,
+        already the wanted commit from the wanted address? Then nothing is fetched, only the lane in the record follows; the
+        outcome stands in `action`. The transaction id stays, so a binary's receipt still holds."""
         want = expected[0] or (spec.pin_commit if source in ("pinned", "manual") else "")
         remote = self.config.remotes.get(comp.id) or spec.remote or ""
-        stays = "manual" in (rec.selector, source) or (source == "pinned" and comp.keep_at_pin)
+        stays = "manual" in (rec.selector, source) or (source in ("pinned", "stable") and comp.keep_at_pin)
         if not stays or spec.artifact or accept_head not in ("", want) or not manual_pin.stands_at(rec, want, remote):
             return False
         proof = provenance.evaluate(self.system.runner, prior.pinned_path(), spec, source,
