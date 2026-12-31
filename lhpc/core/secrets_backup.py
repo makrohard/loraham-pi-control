@@ -109,8 +109,9 @@ _RFLOG_JOBS = frozenset(j for e in _rflog.REGISTRY for _band, j in e.jobs)
 
 
 def _walk(root: Path, rel: str, out: list) -> None:
-    """Append `rel` and everything below it (directories first, then their entries, sorted);
-    anything but a directory or a regular file is a refusal. Never follows a symlink."""
+    """Append `rel` and everything below it (directories first, then their entries, sorted). A socket is left out:
+    it holds no data, and one stays behind when its program had no time to remove it. Anything else but a directory
+    or a regular file is a refusal. Never follows a symlink."""
     st = os.lstat(root / rel)
     if stat.S_ISDIR(st.st_mode):
         out.append(Member(rel, "dir", stat.S_IMODE(st.st_mode)))
@@ -122,7 +123,7 @@ def _walk(root: Path, rel: str, out: list) -> None:
             _walk(root, f"{rel}/{n}", out)
     elif stat.S_ISREG(st.st_mode):
         out.append(Member(rel, "file", stat.S_IMODE(st.st_mode), size=st.st_size))
-    else:
+    elif not stat.S_ISSOCK(st.st_mode):
         raise SecretsError(f"{rel} is a symlink or a special file; the backup takes directories "
                            "and regular files only")
 

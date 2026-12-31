@@ -130,6 +130,7 @@ Main features
 - Reticulum's `PREAMBLE` follows SF and BW, also when you set them live. `internet_announces = contacted` holds back
   announces of unknown internet stations nobody here asked for, so MeshChat does not write them to the SD card
 - MeshChat works out stamps much faster, with LXMF 1.3.2; a message that needs a stamp with a cost above 26 fails
+- `lhpc backup` is no longer refused after a power cut while MeshCore ran as a repeater
 
 ## 0.17.6
 

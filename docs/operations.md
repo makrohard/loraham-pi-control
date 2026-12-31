@@ -226,6 +226,7 @@ previous segment under `logs/`) and each stack's declared state folder, a radio'
 (`state/<rid>/<name>`) included; a restore onto a box without that radio makes its `state/<rid>/` and
 `logs/<rid>/`, and leaves an RF log that is not in the file as it is. Of an openHop plugin it holds
 the settings, not the program ([reinstall after a restore](openhop-on-lhpc.md#backup-restore-purge)).
+A socket file in a state folder is left out.
 A setting you never changed is not stored, so after a restore on a newer LHPC it follows that LHPC's
 default.
 

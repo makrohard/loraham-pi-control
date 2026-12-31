@@ -211,6 +211,22 @@ def test_a_start_attempted_during_the_backup_is_refused(tmp_path, monkeypatch):
     _assert_busy_refusal(seen, other)
 
 
+def test_a_socket_left_behind_is_left_out_and_the_rest_is_backed_up(tmp_path):
+    # A program that ended without a stop, as in a power cut, leaves its socket file in its state folder.
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+    (a / "state/openhop").mkdir()
+    (a / "state/openhop/repeater.db").write_bytes(b"db")
+    sock = a / "state/openhop/plugin-manager.sock"
+    os.mknod(sock, stat.S_IFSOCK | 0o660)
+    out = tmp_path / "b.tar"
+    _backup(svc, out)
+    assert [n for n in _names(out) if n.startswith("state/openhop")] == ["state/openhop", "state/openhop/repeater.db"]
+    assert stat.S_ISSOCK(os.lstat(sock).st_mode)                 # the backup only reads
+    assert svc.secrets_restore(str(out), choice="overwrite").ok  # onto the box where it lies
+    assert (a / "state/openhop/repeater.db").read_bytes() == b"db" and not os.path.lexists(sock)
+
+
 def test_a_symlink_or_fifo_among_the_members_is_refused(tmp_path):
     a = _root(tmp_path, "a")
     svc = _seed(a)
