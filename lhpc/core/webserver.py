@@ -514,12 +514,13 @@ class StackWebProxy:
     page_id: str = ""                # the page served; `swc.stack_id` is the id its settings are saved under
     start_page: bool = False         # an address that names no file gets the start page (see _START_PAGE)
     isolated: bool = False           # its answers carry the two headers of _ISOLATED
+    own_page: bool = False           # its server is told which requests come from this page (see _own_page)
 
     @classmethod
     def of(cls, swc, page) -> StackWebProxy:
         """The proxy of `page` (model.WebPage) under its saved settings."""
         return cls(swc, page.address, page.scheme, page.deny_paths, page.deny_notice, page.page_id,
-                   page.start_page, page.isolated)
+                   page.start_page, page.isolated, page.own_page)
 
 
 def nginx_token(stack_id: str) -> str:
@@ -889,6 +890,20 @@ _ISOLATED = ('        add_header Cross-Origin-Opener-Policy "same-origin" always
 _START_PAGE = "            rewrite ^/(?!api/)(.*/)?[^/.]*$ /index.html break;\n"
 
 
+def _own_page(s: StackWebProxy, tok: str) -> tuple:
+    """(map, Host, Origin) for a server that refuses a page whose address is not one of its own (`proxy_own_page`).
+
+    The sender is the page itself when `Origin` is the address the browser asked: only then the server gets its own
+    scheme there. Any other sender goes on as it came, so the server still refuses another site's page.
+    On https the server also gets its own address as `Host`: a site that points its name at this box fails at the
+    certificate. Plain http has no such guard, so there the server judges the name that was typed."""
+    host = s.upstream_address if s.swc.scheme == "https" else "$http_host"
+    return (f'    map "$http_origin $scheme://$http_host" $lhpc_origin_{tok} {{\n'
+            f'        default $http_origin;\n'
+            f'        "~^(\\S+) \\1$" "{s.upstream_scheme}://{host}";\n'
+            f'    }}', host, f"            proxy_set_header Origin $lhpc_origin_{tok};\n")
+
+
 def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
     """(http_prelude, server_blocks) for the per-stack web-UI proxies. ('', '') when none are
     enabled — which is what keeps a default deployment's config byte-identical."""
@@ -911,6 +926,11 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
         swc, tok = s.swc, tokens[s.swc.stack_id]
         prelude.append(f"    upstream lhpc_ui_{tok} {{ server {s.upstream_address}; }}")
         prelude.append(f"    {_stack_need_auth_map(swc, tok)}")
+        # With the port, as the browser typed it: an app may compare it with the page's own address.
+        host, origin = "$http_host", ""
+        if s.own_page:
+            own, host, origin = _own_page(s, tok)
+            prelude.append(own)
         # LISTENER scheme is the operator's choice; UPSTREAM scheme comes from the manifest
         # endpoint. They are independent: a cleartext upstream must never disable outside TLS.
         #
@@ -962,9 +982,8 @@ def _stack_blocks(paths: Paths, cfg: WebserverConfig, stack_webs) -> tuple:
 
             proxy_pass {s.upstream_scheme}://lhpc_ui_{tok};
 {proxy_ssl}            proxy_http_version 1.1;
-            # With the port, as the browser typed it: an app may compare it with the page's own address (meshtasticd 2.8.4).
-            proxy_set_header Host $http_host;
-            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Host {host};
+{origin}            proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $lhpc_conn_upgrade;
 
             proxy_set_header X-Forwarded-For "";

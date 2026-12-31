@@ -337,6 +337,32 @@ def test_a_stack_page_gets_the_address_with_its_port_and_the_console_without():
     assert hosts == [{"proxy_set_header Host $host;"}] + [{"proxy_set_header Host $http_host;"}] * 2
 
 
+OWN, TYPED = "127.0.0.1:9443", "box.lan:8447"      # the server's address, and the one in the browser
+
+
+@pytest.mark.parametrize("scheme, origin, host, passed", [
+    ("https", f"https://{TYPED}", OWN, f"https://{OWN}"),
+    ("http", f"http://{TYPED}", TYPED, f"https://{TYPED}"),
+    ("https", "", OWN, ""),                                        # a page load names no sender
+    *((scheme, sender, OWN if scheme == "https" else TYPED, sender) for scheme, sender in (
+        ("https", "https://evil.example"), ("http", "https://evil.example"),
+        ("https", f"http://{TYPED}"), ("http", f"https://{TYPED}"),
+        ("https", "https://box.lan:81"), ("http", "http://box.lan"),
+        ("https", f"https://{TYPED}.evil.example"), ("http", f"http://evil.example/{TYPED}"), ("https", "null"))),
+])
+def test_a_server_that_knows_only_its_own_addresses_is_told_its_page_and_no_other_sender(tmp_path, scheme, origin, host, passed):
+    """meshtasticd 2.8.4 answers 403 to a page opened by a router's name, and to one on plain http. On plain http the typed
+    name still goes on: a foreign name that points at this box is refused by that check alone."""
+    radios_fixture.write(tmp_path, (radios_fixture.R1,))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    save_stackweb_config(svc._paths, "meshtastic@r1", port=8447, scheme=scheme, access_mode="no-auth")
+    conf = webserver.render_nginx_config(svc._paths, WebserverConfig(), svc._stack_web_proxies())
+    sent = dict(re.findall(r"proxy_set_header (Host|Origin) \$?(\S+);", conf.split("# meshtastic@r1 web UI")[1]))
+    assert sent["Host"].replace("http_host", TYPED) == host
+    got = _mapped(conf, sent["Origin"], http_origin=origin, scheme=scheme, http_host=TYPED) if "Origin" in sent else origin
+    assert got == passed
+
+
 # HSTS covers every port of the host name, also the plain-http pages of programs LHPC does not manage. So no listener
 # sets a policy: each TLS one sends max-age=0, which a browser obeys on its next https visit by dropping a policy it
 # kept (RFC 6797 6.1.1).

@@ -183,12 +183,15 @@ A `client = true` endpoint with `scheme = "http"` or `"https"` makes the compone
 **page** behind the console's nginx TLS/mTLS gate ([webserver](webserver.md#stack-web-ui-proxies)).
 Optional `proxy_deny_paths` lists request paths the proxy refuses, spelling-tolerant (`/api/set_mode`
 also refuses `/api/set_mode/…`, `/api/set-mode`, `/api/set.mode`). The app gets the `Host` that the browser typed,
-with the port. Two more values are for a web UI that needs them:
+with the port. Three more values are for a web UI that needs them:
 
 - `proxy_start_page = true`: one page with addresses of its own (`/nodes`). An address whose last part has no dot,
   outside `/api/`, gets `/index.html`, so a reload works.
 - `proxy_isolated = true`: a database in the browser (SQLite in `OPFS`). On HTTPS the page gets the two headers that a
   browser asks for.
+- `proxy_own_page = true`: a server that refuses a page whose address it does not know (meshtasticd 2.8.4). The proxy
+  names the server's own address as the sender when the request comes from the page itself, and leaves any other
+  sender as it is. On https the `Host` is the server's own address too, on plain http the one that the browser typed.
 
 A stack's first page is addressed by `<stack>@<rid>`,
 any further one by `<stack>-<component>@<rid>`; "first" is manifest order with `main` sorted last. Page

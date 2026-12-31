@@ -1767,6 +1767,8 @@ main = "meshtastic"
     proxy_isolated = true
     # meshtasticd serves the client's files only: a reload of /messages or /map/… is a 404 there.
     proxy_start_page = true
+    # From 2.8.4 on it answers 403 to a page whose address it does not know: a router's name, plain http before its TLS.
+    proxy_own_page = true
     # Managed Firewall DENY-DEFAULT (see 4403): the stack web proxy (suggested :8447) is the sanctioned path.
     firewall = { auth = "none", deny = true }
     role = "listener"

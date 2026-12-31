@@ -1124,6 +1124,7 @@ def _parse_endpoint(raw: dict) -> EndpointSpec:
         proxy_deny_notice=_proxy_flag(raw, "proxy_deny_notice"),
         proxy_isolated=_proxy_flag(raw, "proxy_isolated"),
         proxy_start_page=_proxy_flag(raw, "proxy_start_page"),
+        proxy_own_page=_proxy_flag(raw, "proxy_own_page"),
         proxy_name=str(raw.get("proxy_name", "")),
         card_component=str(raw.get("card_component", "")),
     )

@@ -576,12 +576,18 @@ def test_an_address_of_the_page_gets_the_start_page_and_a_file_or_the_api_does_n
     assert (start if re.search(rule, address) else None, flag) == (asked, "break")
 
 
-@pytest.mark.parametrize("name, value", [("proxy_start_page", '"/index.html"'), ("proxy_isolated", "1")])
+@pytest.mark.parametrize("name, value", [
+    ("proxy_start_page", '"/index.html"'), ("proxy_isolated", "1"), ("proxy_own_page", "1")])
 def test_a_yes_or_no_of_the_proxy_takes_nothing_else(tmp_path, name, value):
     m = tmp_path / "pages.toml"
     m.write_text(_TWO_PAGES.replace('proxy_deny_paths = [', f'{name} = {value}\n  proxy_deny_paths = ['))
     with pytest.raises(ManifestError, match=f"{name} must be true or false"):
         load_manifest(m)
+
+
+def test_only_meshtastics_server_is_told_which_requests_are_its_pages_own(tmp_path):
+    blocks = _shipped_blocks(tmp_path)
+    assert [p for p, block in blocks.items() if "proxy_set_header Origin " in block] == ["meshtastic@r1"]
 
 
 def test_only_meshtastics_page_is_isolated_on_every_answer(tmp_path):
