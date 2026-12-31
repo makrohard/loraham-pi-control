@@ -119,6 +119,18 @@ test facility, never started by a normal start (`lhpc stack start meshcom-gps-re
   ```
   lhpc pin meshcom-firmware <commit>
   ```
+- Back on an older LHPC, MeshCom may not start with the newer firmware: stop it, bring its node to that LHPC's version
+  there, then start it. Installed from source:
+
+  ```
+  lhpc update meshcom --source pinned --yes
+  ```
+
+  Installed as a binary: an older binary is not offered, so this builds MeshCom from source instead:
+
+  ```
+  lhpc install meshcom --source pinned --yes && lhpc build meshcom --yes
+  ```
 
 ## Conflicts
 
