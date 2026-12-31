@@ -10,6 +10,7 @@ the clock and its own chat node. Everything else is set in openHop, the upstream
 - [Where the settings live](#where-the-settings-live)
 - [Who owns what](#who-owns-what)
 - [Name, behaviour, password, identity, duty cycle](#name-behaviour-password-identity-duty-cycle)
+- [Policy rules](#policy-rules)
 - [Automatic login](#automatic-login)
 - [Position (GPS)](#position-gps)
 - [MQTT](#mqtt)
@@ -103,6 +104,19 @@ without a duty-cycle limit, and keeping your band's legal duty cycle is up to yo
 
 **Vanity key.** openHop's vanity key generator runs inside the repeater. Long prefixes can block
 it; prefer one to four hex characters.
+
+## Policy rules
+
+A rule of openHop's policy with an empty `all` list, or with both `all` and `any`, matches no packet. With MeshCore
+stopped, change such a rule in the file `state/<rid>/openhop/policy.yaml`, not in the table on openHop's page, which
+shows only one of two lists. Take the `any` list out of a rule that has both. Then put this `all` list, which matches
+every packet, in the place of each empty `all`, indented as it was; a rule written for an older openHop then does what
+it did there:
+
+```yaml
+all:
+- {field: payload_type, op: not_equals, value: -1}
+```
 
 ## Automatic login
 
