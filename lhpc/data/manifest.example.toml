@@ -3447,8 +3447,8 @@ main = "meshcore-node"
     # (-t -p -j -D) are all present; it byte-compiles under Python 3.11 (LHPC supports >=3.11),
     # and the byte-compile build step above fails the BUILD with file+line if a future pin
     # regresses on 3.11.
-    pin_commit = "ab6a3052104ad1392de5055c4d1c137641ce2cf9"
-    pin_tag = "v1.6.19"
+    pin_commit = "6648f54466fd0c512297cbd1279acde37258e0a3"
+    pin_tag = "v1.6.20"
     remote = "https://github.com/meshcore-dev/meshcore-cli.git"
     branch = "main"
 

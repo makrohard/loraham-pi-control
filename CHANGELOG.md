@@ -20,7 +20,8 @@ What breaks
 - MeshCore repeater: a policy rule of openHop with an empty `all` list, or with both `all` and `any`, matches no packet
 - openHop's adaptive advert limit uses the thresholds saved on its page; with it and the advert rate limit on, both off
   by default, more adverts can be dropped
-- `meshcore-cli` 1.6.19 ends with an exit code other than 0 when it reaches no node
+- `meshcore-cli` 1.6.20 ends with an exit code other than 0 when it reaches no node, and takes no contact name that fits
+  several contacts: give the key then
 - Meshtastic, Known working or Latest stable, no longer builds from a fresh source: PlatformIO dropped a library it
   needs. One that is built can stay; on the daemon: *How to fix*. Else: `lhpc update meshtastic --source binary --yes`
 - MeshCom's QEMU node that your own pin on **Manual** holds at an older commit, its firmware not pinned: the next update
