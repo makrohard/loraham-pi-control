@@ -7,7 +7,9 @@
 //  - Never kept: passwords, keys, passphrases (type=password or a name SECRET matches), consents (AFRESH), and what
 //    sits in an element with `data-no-keep`. A new field of that kind needs such a name, or `data-no-keep`.
 //  - A control gets its typed value back only while the stored value under it is the one typed over: a newer stored
-//    value wins. The draft of the form that was just sent is dropped when the page's action results are all green.
+//    value wins. The draft of the form that was just sent is dropped when the page's action results are all green, and
+//    on a page with `data-keep-saved`: its values are saved, and the result may come at another address, whose
+//    storage is another one.
 //  - A form whose fields are named by position gives its rows as the value of `data-keep`: other rows, no draft.
 //  - Changed controls carry the class `unsaved`; one line after the form says so and offers "Discard changes".
 //  - A button or form with `data-keep-reset` (its value: the id of the form it resets, empty: its own form) drops that
@@ -152,7 +154,8 @@
       var sent = sessionStorage.getItem(SENT);
       sessionStorage.removeItem(SENT);
       var green = Array.prototype.every.call(results, function (r) { return r.classList.contains("depnote-ok"); });
-      if (sent && results.length && green) sessionStorage.removeItem(sent);      // the save worked
+      var saved = document.querySelector("[data-keep-saved]") || (results.length && green);
+      if (sent && saved) sessionStorage.removeItem(sent);
     } catch (x) { /* private mode */ }
     restoreAll(document);
   }

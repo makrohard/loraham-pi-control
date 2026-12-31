@@ -18,6 +18,7 @@ NOTE = ".unsaved-note"
 CALLSIGN = "/stacks/controller/menu/operator-callsign"
 FIREWALL = "/stacks/controller/menu/firewall-row--configure"
 GPS = "/stacks/controller/menu/gps-settings"
+WEBSERVER = "/stacks/controller/menu/webserver-row--lhpc-webgui"
 
 
 def _open(flask_page, path=KISS, **kw):
@@ -275,6 +276,26 @@ def test_a_full_storage_is_said_and_leaves_no_older_draft(flask_page):
     assert page.input_value(PORT) == "8001" and page.locator(NOTE).count() == 0
 
 
+def test_an_apply_that_restarts_the_web_server_leaves_no_draft_at_this_address(flask_page, monkeypatch):
+    """The settings are saved, but the result may come at another address (http in place of https): back at this one, with
+    the old settings in force again, their form showed the values of that Apply as not saved."""
+    from lhpc.adapters.web import app
+    from lhpc.core.services import ActionResult, ControllerService
+    monkeypatch.setattr(app, "_defer", lambda delay, fn: None)                  # the restart is still to run
+    monkeypatch.setattr(ControllerService, "webserver_configure_apply", lambda self, **kw: ActionResult(
+        True, "saved", data={"restart": lambda: ActionResult(True, "applied")}))
+    page = _open(flask_page, path=WEBSERVER)
+    form = page.locator('form[action="/webserver/configure"]')
+    form.locator('[name="scheme"]').select_option("http")
+    form.locator('[name="access_mode"]').select_option("no-auth")
+    assert _not_saved(page) == 2
+    form.get_by_role("button", name="Apply").click()
+    page.get_by_text("The web server settings are being applied").wait_for()
+    page.goto(ORIGIN + WEBSERVER)                                               # the stored settings are the old ones
+    assert form.locator('[name="scheme"]').input_value() == "https" and page.locator(NOTE).count() == 0
+    assert "lhpc:draft" not in _tab_storage(page)
+
+
 def test_apply_beside_one_value_leaves_the_other_typed_values(flask_page):
     rid = "r3"
     direct = {f"/fake/state/loraham/loraconf-{rid}.sock": f"STATUS RADIO=READY ID={rid} BOUND=- TXMODE=DIRECT\n".encode()}
@@ -293,8 +314,7 @@ def test_apply_beside_one_value_leaves_the_other_typed_values(flask_page):
 
 def test_every_reset_button_names_a_form_that_keeps_a_draft(flask_page):
     page = _open(flask_page)
-    for path in (KISS, FIREWALL, "/stacks/controller/menu/webserver-row--lhpc-webgui",
-                 "/stacks/daemon/menu/stack-daemon-params-daemon?radio=r1"):
+    for path in (KISS, FIREWALL, WEBSERVER, "/stacks/daemon/menu/stack-daemon-params-daemon?radio=r1"):
         page.goto(ORIGIN + path)
         resets = page.evaluate("""() => [...document.querySelectorAll('[data-keep-reset]')].map(e => {
             const id = e.getAttribute('data-keep-reset'), f = id ? document.getElementById(id) : e.form;

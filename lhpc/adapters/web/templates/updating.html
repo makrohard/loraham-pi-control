@@ -10,7 +10,7 @@
     <header><h2>Restarting <span class="pill">LoRaHAM Pi Control</span></h2></header>
     <div class="body">
       {% if nginx_back %}
-      <p class="depnote depnote-warn"><strong>The web server settings are being applied.</strong>
+      <p class="depnote depnote-warn" data-keep-saved><strong>The web server settings are being applied.</strong>
         The web server may restart or move its address for that; it is back shortly, usually well under a minute.</p>
       {% if moved %}
       <p>The console's address {{ "after the restart is" if pending else "is now" }}
