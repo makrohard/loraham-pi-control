@@ -903,8 +903,8 @@ TIME_SOURCE_NMEA_REFUSAL = (
 
 
 TIME_SOURCE_UNKNOWN_REFUSAL = (
-    "not offered: lhpc could not read its own [gps] configuration, so it cannot tell whether this "
-    "box reads the receiver directly (source = nmea). Installing gpsd would take the device, and a "
+    "not offered: lhpc's own [gps] configuration cannot be read or holds a wrong value, so lhpc cannot tell "
+    "whether this box reads the receiver directly (source = nmea). Installing gpsd would take the device, and a "
     "u-blox stays in UBX binary mode after gpsd stops. Fix the configuration, or run "
     "`sudo bash bootstrap-deps.sh --spi-mode skip` which performs the same check as root."
 )
@@ -920,7 +920,7 @@ def time_source_offer(gps_source: str, user: str = "") -> tuple[bool, str]:
     """(offer, text) for the dependency panel's time-source copybox.
 
     Returns the paste-ready command, or a refusal. Two things are refused, for the same reason:
-    a box configured for direct NMEA, and a box whose configuration could not be read at all.
+    a box configured for direct NMEA, and a box whose [gps] cannot be read or holds a wrong value.
 
     The second case is refused because the copybox runs `apt install` directly, not the standalone
     script that would catch it: unknown receiver ownership fails safe here as in the bootstrap pre-flight.

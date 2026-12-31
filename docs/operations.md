@@ -524,7 +524,8 @@ chronyc tracking       # the selected source and the current error estimate
 
 **GPS for position too:** the time source needs `[gps] source = gpsd`. With `source = nmea`, LHPC
 reads the receiver directly, so bootstrap skips the time source rather than give gpsd the device
-([gps](gps.md)).
+([gps](gps.md)), and Dependencies shows the reason in place of the command that installs gpsd. It does the same while
+`[gps]` cannot be read or holds a wrong value.
 
 **Boot floor.** `/usr/lib/clock-epoch` makes systemd advance a clock below that date at startup, so
 a box that comes up in 1970 is plausible before the first certificate is written. systemd takes the

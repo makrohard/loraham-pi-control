@@ -316,13 +316,13 @@ class SelfUpdateOpsMixin:
         check builds one from a plain string), and a dependency LISTING must never be the thing
         that raises.
 
-        A failure returns the UNKNOWN sentinel, not "". Those are different states: "" is an
-        absent [gps] section, which legitimately means `auto` and is the fresh-image case;
-        unknown means ownership cannot be determined, and `time_source_offer` refuses to render
-        an installable command for it."""
+        A failure returns the UNKNOWN sentinel, and so does a [gps] that is not valid: it reads "off", whatever its file
+        says. An absent [gps] section is another state: `auto`, the fresh-image case. Unknown means ownership cannot be
+        determined, and `time_source_offer` refuses to render an installable command for it."""
         from . import deps as _d
         try:
-            return self.config().gps.source or ""
+            gps = self.config().gps
+            return gps.source if gps.valid else _d.TIME_SOURCE_SOURCE_UNKNOWN
         except Exception:
             return _d.TIME_SOURCE_SOURCE_UNKNOWN
 

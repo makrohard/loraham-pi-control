@@ -1321,7 +1321,7 @@ def test_an_unreadable_gps_config_refuses_the_copybox():
     from lhpc.core import deps
     offer, text = deps.time_source_offer(deps.TIME_SOURCE_SOURCE_UNKNOWN, "op")
     assert offer is False and "apt install" not in text
-    assert "could not read" in text
+    assert "holds a wrong value" in text
     # and an ABSENT section is still the fresh-image case, still offered
     assert deps.time_source_offer("", "op")[0] is True
 
@@ -1332,6 +1332,20 @@ def test_a_failed_config_read_reaches_the_panel_as_unknown(tmp_path, monkeypatch
     monkeypatch.setattr(type(svc), "config",
                         lambda self: (_ for _ in ()).throw(RuntimeError("unreadable")))
     assert svc._gps_source_for_offer() == deps.TIME_SOURCE_SOURCE_UNKNOWN
+
+
+@pytest.mark.parametrize("saved, why", [
+    ('[gps]\nsource = "nmea"\ndevice = "/dev/ttyACM0"\n[webserver\n', "holds a wrong value"),
+    ('[gps]\nsource = "nmea"\n', "holds a wrong value"), ('gps = "nmea"\n', "holds a wrong value"),
+    ('[gps]\nsource = "nmea"\ndevice = "/dev/ttyACM0"\n', "reads the receiver directly"), ('[gps]\nsource = "off"\n', "")],
+    ids=["a broken line elsewhere", "no device", "no table", "in order", "off"])
+def test_the_saved_gps_settings_decide_whether_gpsd_is_offered(tmp_path, saved, why):
+    """gpsd takes the receiver from a box that reads it directly. Settings that cannot be read, or do not hold, say nothing."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text(saved)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    [text] = [d["install"] for g in svc.controller_system_deps() if g["title"] == "Time source" for d in g["deps"]]
+    assert ("apt install" in text) is (not why) and why in text, text
 
 
 def test_a_half_finished_setup_does_not_read_as_satisfied(tmp_path, monkeypatch):

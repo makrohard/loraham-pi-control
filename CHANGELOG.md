@@ -185,6 +185,7 @@ Main features
 - Login tokens in web addresses, as openHop's dashboard sends them, are cut from the web server's access log
 - Web server switched from `https` to `http`: the console's buttons work without restarting the console
 - A PC whose hardware clock keeps local time can issue certificates again once its time is synchronised
+- Install › Dependencies gives no direct command to install gpsd while `[gps]` cannot be read or holds a wrong value
 - Firewall: a port open from `0.0.0.0/0` gets the red **open to anywhere** warning
 - Firewall: **Use recommended settings** keeps the rules of the box's own access point, and LHPC names the command when
   the saved ones are off or do not fit it
