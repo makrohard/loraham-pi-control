@@ -53,11 +53,11 @@ another browser starts without them. meshtasticd's own page on 9443 keeps none, 
 `/messages` is an error page there.
 From 2.8.4 on meshtasticd knows the box by its IP addresses, `localhost`, its name and `<name>.local`. Opened by another
 name, such as a router's `<name>.fritz.box`, the page does not open ("origin not allowed") on 9443, or on the web server
-when it is set to plain http there. On https, the default there, it opens by every name. The page connects only to the
-address that it was opened by: enter that one there. On the `daemon` backend that takes about 10 s with a few known
-nodes and 20 s with 100, for the node hands out its list one entry at a time, each up to 100 ms; the CLI, on another
-connection, takes about 1 s. Known working is such a 2.8.4, though the Stacks page shows a build from source as
-`v2.8.3.…`: its pin is named after the last tag before it.
+when it is set to plain http there. On https, the default there, it opens by every name. In the page, enter the address
+that you opened it by: the node may refuse another one. On the `daemon` backend connecting takes about 10 s with a few
+known nodes and 20 s with 100, for the node hands out its list one entry at a time, about 100 ms each in the lab; the
+CLI, on another connection, takes about 1 s. Known working is such a 2.8.4, though the Stacks page shows a build from
+source as `v2.8.3.…`: its pin is named after the last tag before it.
 
 A hand edit of the generated YAML is lost at the next start; change a setting with
 `lhpc config meshtastic@<rid> <param> <value>` or the stack's Settings (effective at the next start).

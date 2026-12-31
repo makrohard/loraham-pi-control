@@ -342,9 +342,9 @@ OWN, TYPED = "127.0.0.1:9443", "box.lan:8447"      # the server's address, and t
 
 @pytest.mark.parametrize("scheme, origin, host, passed", [
     ("https", f"https://{TYPED}", OWN, f"https://{OWN}"),
-    ("http", f"http://{TYPED}", TYPED, f"https://{TYPED}"),
+    ("http", f"http://{TYPED}", "$http_host", f"https://{TYPED}"),
     ("https", "", OWN, ""),                                        # a page load names no sender
-    *((scheme, sender, OWN if scheme == "https" else TYPED, sender) for scheme, sender in (
+    *((scheme, sender, OWN if scheme == "https" else "$http_host", sender) for scheme, sender in (
         ("https", "https://evil.example"), ("http", "https://evil.example"),
         ("https", f"http://{TYPED}"), ("http", f"https://{TYPED}"),
         ("https", "https://box.lan:81"), ("http", "http://box.lan"),
@@ -357,9 +357,9 @@ def test_a_server_that_knows_only_its_own_addresses_is_told_its_page_and_no_othe
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     save_stackweb_config(svc._paths, "meshtastic@r1", port=8447, scheme=scheme, access_mode="no-auth")
     conf = webserver.render_nginx_config(svc._paths, WebserverConfig(), svc._stack_web_proxies())
-    sent = dict(re.findall(r"proxy_set_header (Host|Origin) \$?(\S+);", conf.split("# meshtastic@r1 web UI")[1]))
-    assert sent["Host"].replace("http_host", TYPED) == host
-    got = _mapped(conf, sent["Origin"], http_origin=origin, scheme=scheme, http_host=TYPED) if "Origin" in sent else origin
+    sent = dict(re.findall(r"proxy_set_header (Host|Origin) (\S+);", conf.split("# meshtastic@r1 web UI")[1]))
+    assert sent["Host"] == host
+    got = _mapped(conf, sent["Origin"][1:], http_origin=origin, scheme=scheme, http_host=TYPED) if "Origin" in sent else origin
     assert got == passed
 
 
