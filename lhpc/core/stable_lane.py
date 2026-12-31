@@ -416,8 +416,9 @@ def keeps(run, paths, src, comp, remote: str, selector: str, frozen: str) -> str
     if how == "forward":
         return ""
     why = {"sideways": f"the {selector} target {target[:9]} is on another line than the installed version",
-           "own": f"the installed commit {installed[:9]} is not on the configured branch or a tag upstream"}.get(how or "") or _unplaced(
-               run, mirror, selector, target, remote, branch)
+           "own": f"the installed commit {installed[:9]} is not on the configured branch or a tag upstream"}.get(how or "")
+    if not why:
+        return _unplaced(run, mirror, selector, target, remote, branch)      # the command would be refused as well
     return f"{why}; auto-install never moves it (to move it: lhpc update <stack> --source {selector})"
 
 

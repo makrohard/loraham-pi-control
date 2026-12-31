@@ -1049,9 +1049,13 @@ def test_a_pin_that_its_upstream_does_not_have_is_named_and_moves_once_it_is_the
         assert all(w in line for w in (f"the pin {pin[:9]}", "'main'", GH, "update LHPC")) and "try again" not in line, line
         assert box.head() == box.c[0]
     comp = box.svc().stack("s").components[0]
-    keeps = lambda lane, to: stable_lane.keeps(RealSystem().runner.run, Paths(runtime_root=box.rt), box.dest, comp, GH, lane, to)  # noqa: E731
-    assert f"the pin {pin[:9]}" in keeps("pinned", "") and "auto-install never moves it" in keeps("pinned", "")
+    real = RealSystem().runner.run
+    keeps = lambda lane, to, run=real: stable_lane.keeps(run, Paths(runtime_root=box.rt), box.dest, comp, GH, lane, to)  # noqa: E731
+    why = keeps("pinned", "")                         # auto-install's reason: no command that is refused as well
+    assert f"the pin {pin[:9]}" in why and "--source" not in why, why
     assert "try again later" in keeps("dev", pin)     # the branch moved between its two reads: no pin
+    assert "try again later" in keeps("pinned", "", lambda argv, *a, **kw: CommandResult(128, "", "fatal") if argv[3:4] == [
+        "cat-file"] else real(argv, *a, **kw))        # the read broke off
     box.fail_fetch = True
     assert box.cli("update", "s", "--yes") != 0
     out = capsys.readouterr().out
