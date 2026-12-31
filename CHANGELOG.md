@@ -59,8 +59,8 @@ its HMAC password or build it in another way; otherwise a new node's first start
 lhpc update meshcom --yes
 ```
 
-Do not run it on an older LHPC: MeshCom does not start there with the new firmware. If you did, update LHPC, then start
-MeshCom.
+Do not run it on an older LHPC: MeshCom does not start there with the new firmware. If you did, update LHPC, then do
+this step again.
 
 Back on an older LHPC, stop MeshCom, run this there, then start it. With MeshCom installed from source:
 
