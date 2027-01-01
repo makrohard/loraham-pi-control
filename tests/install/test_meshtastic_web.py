@@ -6,6 +6,7 @@ extraction seams stubbed, so the real index parser, selection and record run."""
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 import stores_fixture
@@ -14,6 +15,7 @@ from htmlq import parse
 from lhpc.core import binary_install as bi
 from lhpc.core import stackupdates, version_pin
 from lhpc.core import web_client as wc
+from lhpc.core.assets import asset_path
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -363,6 +365,25 @@ def test_a_source_check_names_a_client_older_than_the_pin(tmp_path, monkeypatch,
     before, after = doc["data"], current["data"]
     assert after["checked"] == before["checked"] >= 1, current
     assert after["counts"]["up_to_date"] == before["counts"]["up_to_date"] + 1, current
+
+
+@pytest.mark.parametrize("installed, pinned, offered", [
+    ("9.9.9", "9.9.9.8-gabc1234", True), ("9.9.9.8-gabc1234", "9.9.9.12-g0123abc", True),
+    ("9.9.9.8-gabc1234", "9.9.10", True), ("9.9.9.8-gabc1234", "9.9.9", False),
+    ("9.9.9.12-g0123abc", "9.9.9.8-gabc1234", False)])
+def test_a_commit_as_the_pin_is_newer_than_the_release_before_it(tmp_path, monkeypatch, binary_receipt, capsys,
+                                                                 installed, pinned, offered):
+    """The pin's label counts the commits after that release: a dash there would read as a version before it."""
+    manifest = tmp_path / "manifest.toml"
+    manifest.write_text(re.sub(r'(?<=meshtastic-web-assets\.sh", "{runtime}/build/tools/meshtastic-web/web", ")[^"]+', pinned,
+                               asset_path("manifest.example.toml").read_text()))
+    svc = _svc(tmp_path, monkeypatch, manifest)
+    _daemon(svc, binary_receipt, DAEMON_A)
+    _serve(monkeypatch, [])
+    _binary_client(svc, installed)
+    said = _source_check(svc, monkeypatch, capsys, "meshtastic-web")["data"]
+    assert (said["stacks_behind"], said["counts"]["behind"], said["counts"]["up_to_date"]) == (
+        ["meshtastic-web"] * offered, offered, not offered)
 
 
 @pytest.mark.parametrize("target", [(), ("meshtastic",), ("meshtastic-web",)])

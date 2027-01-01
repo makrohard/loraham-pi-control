@@ -70,7 +70,7 @@ def test_meshtastic_builds_the_server_only_env_and_never_native_tft(tmp_path):
     # files (verified on every install), and no longer depends on the firmware checkout.
     web_comp = _svc(tmp_path).stack("meshtastic").component("meshtastic-web")
     web = next(s for s in web_comp.build_steps if "meshtastic-web-assets.sh" in " ".join(s.get("argv", [])))
-    assert re.fullmatch(r"\d+\.\d+\.\d+", web["argv"][-2]) and re.fullmatch(r"[0-9a-f]{64}", web["argv"][-1])
+    assert re.fullmatch(r"\d+\.\d+\.\d+(\.\d+-g[0-9a-f]{7,40})?", web["argv"][-2]) and re.fullmatch(r"[0-9a-f]{64}", web["argv"][-1])
     assert "{source}" not in " ".join(web["argv"])
 
 

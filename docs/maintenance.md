@@ -371,6 +371,9 @@ predating pin).
    three targets, dispatches a missing PC target by hand and repairs the images. The builder rejects a
    binary whose `components` differ from the manifest pins, so the pin lands first. The meshcom firmware is not bit-reproducible (a new sha per build is expected). Until
    the binary is published, installs of that stack take the newest one already published.
+   Once a new `meshtastic` is public, build the two packages of its web client (`meshtastic-web`, stable and dev) at once:
+   until they are public, a box with the new meshtasticd is refused *Latest stable* and *Development* of the web client;
+   what is installed stays.
 5. **Images**: tag `loraham-images` only after every moved binary is published; a stale index
    fails the image build.
 6. **On the box**: `lhpc install <stack> --source binary` (or `update` + `build`), smoke; for a
@@ -399,11 +402,32 @@ After a move, `lhpc stack restart meshcore@<rid>` on a box must log "Plugin mana
 warning after it that the plugin-manager marker could not be cleared. "Plugin manager exited (code -15)" is classified as
 unclean: check the handler first. Plugins stay blocked until a reboot.
 
-**The Meshtastic web client's pin is not a commit**, and the bot moves it: a meshtastic/web
-release version + a sha256. The sha256 is the
-digest of one layer of upstream's container `ghcr.io/meshtastic/web:v<version>` (linux/arm64): the one that
-its history names `ADD ./apps/web/dist .`. By hand: this prints it, in a checkout of this repository, as the second value;
-put version and digest into the `meshtastic-web-assets.sh` step.
+**The Meshtastic web client's pin is a version and a sha256** in the `meshtastic-web-assets.sh` step, for a commit of
+meshtastic/web or for a release. It is moved by hand.
+
+*A commit* is pinned as a pair: the full commit and the sha256 of its public Development package in lhpc-binaries, never a
+commit without a package. Both stand in the package's entry in `index-v3.json` (`components` and `sha256`). In a checkout of
+this repository this looks the pair up; it fails unless exactly one package fits:
+
+```bash
+python3 -c 'import sys; from lhpc.core import binary_install as b
+index = b.fetch_index("https://github.com/makrohard/lhpc-binaries/releases/download/binaries/index-v3.json")
+[e] = [e for e in b.index_entries(index, "meshtastic-web")
+       if [e.provenance["channel"], e.components["meshtastic-web"], e.sha256] == ["dev", *sys.argv[1:]]]
+print(e.url, e.provenance["web_version"])' <commit> <sha256>
+```
+
+- The address has to be the one that the script puts together. The script names our release `binaries`: when the address
+  has `binaries-2`, write that name into the script.
+- The version comes from `git describe --tags --abbrev=8 <commit>` in a clone of meshtastic/web, without the `v` and with a
+  dot for the first dash: `v2.8.3-8-gc78abda7` becomes `2.8.3.8-gc78abda7`. With the dash LHPC takes it for older than 2.8.3.
+- Its release and its commit have to be those of the printed label (`nightly-v2.8.3-c78abda74588`). Nothing checks later
+  that version and sha256 belong together.
+- An answer of `git describe` without a dash is a release: pin that.
+- Withdrawing the package's index entry leaves the pin as it is: to keep a package from being installed, move the pin too.
+
+*A release's* sha256 is the digest of one layer of upstream's container `ghcr.io/meshtastic/web:v<version>` (linux/arm64):
+the one that its history names `ADD ./apps/web/dist .`. This prints it as the second value:
 
 ```bash
 python3 -c 'from lhpc.core import version_pin as v; from lhpc.core.probes.backends import RealCommandRunner as R; print(v.lookup(R().run, "meshtastic-web", "2.8.3"))'

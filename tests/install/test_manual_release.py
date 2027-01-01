@@ -5,6 +5,7 @@ build around them is the real one."""
 import dataclasses
 import json
 import os
+import re
 import shutil
 import threading
 
@@ -24,6 +25,7 @@ from lhpc.core import (
     web_client,
 )
 from lhpc.core import binary_receipt as binary_receipt_mod
+from lhpc.core.assets import asset_path
 from lhpc.core.install import PlanAction
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
@@ -666,9 +668,15 @@ def test_a_tool_whose_commit_cannot_be_read_is_not_taken_for_the_release_of_its_
 
 
 def test_the_number_of_today_as_a_pin_becomes_the_users_without_a_download(box, monkeypatch):
-    """Else it would leave with LHPC's own, when that moves on. The web client's: the tool of today is a commit, no version."""
+    """Else it would leave with LHPC's own, when that moves on. The web client's, on a manifest that names a release of it: a
+    commit is no version that a user can pin, and the tool of today is one."""
     monkeypatch.setattr(version_pin, "lookup", lambda run, cid, number: ("", SHA))
-    web, known = BOTH[0], box.known(BOTH[0])
+    web, known = BOTH[0], "8.1.1"
+    copy = box.svc._paths.runtime_root / "manifest.toml"
+    copy.write_text(re.sub(r'(?<=meshtastic-web-assets\.sh", "{runtime}/build/tools/meshtastic-web/web", ")[^"]+', known,
+                           asset_path("manifest.example.toml").read_text()))
+    box.svc = ControllerService(system=RealSystem(), paths=box.svc._paths, manifest_path=copy)
+    assert box.known(web) == known
     assert box.update(web, "manual") and box.update(BOTH[1], "manual")
     for pin, origin in ((known, "your pin"), ("", "Known working")):
         _pins(box, web=pin)
