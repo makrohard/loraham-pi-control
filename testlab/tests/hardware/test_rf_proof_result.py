@@ -173,9 +173,10 @@ def test_a_stop_after_the_table_was_written_turns_its_verdict_to_stopped(tmp_pat
 
 
 @pytest.mark.parametrize("passed, rc, verdict", [
-    (False, 3, "NOT COMPLETE: 2 of 2 directions not run"),
+    ((), 3, "NOT COMPLETE: 2 of 2 directions not run"),
+    (("box -> peer",), 3, "NOT COMPLETE: 1 of 2 directions not run"),
     # the same whole run with both results put in before the table: a PASS alone ends with 0
-    (True, 0, "PASS: all 2 directions passed"),
+    (("box -> peer", "peer -> box"), 0, "PASS: all 2 directions passed"),
 ])
 def test_a_live_run_ends_with_0_only_when_every_direction_passed(tmp_path, passed, rc, verdict):
     # red-before (245dbda69): a run whose rows were all NOT RUN ended with 0. The script's own live run, both password
@@ -192,7 +193,7 @@ def test_a_live_run_ends_with_0_only_when_every_direction_passed(tmp_path, passe
         text = (hw / "rf-proof.sh").read_text()
         row = '"== ROW RS"; row_RS;'
         assert text.count(row) == 1
-        both = "printf '%s\\n' '6|box -> peer|PASS' '6|peer -> box|PASS' >> \"$EVD/results.txt\";"
+        both = "printf '%s\\n' " + " ".join(f"'6|{d}|PASS'" for d in passed) + " >> \"$EVD/results.txt\";"
         (hw / "rf-proof.sh").write_text(text.replace(row, f"{row} {both}"))
     lab = tmp_path / "lab.env"
     lab.write_text(re.sub(r"(?m)^EVD_ROOT=.*", f"EVD_ROOT={tmp_path}/evd", (HW / "lab.example.env").read_text()))
