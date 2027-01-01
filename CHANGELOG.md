@@ -32,6 +32,8 @@ What breaks
   sends; by default, messages are not affected
 - While `config/local.toml` cannot be read, as after a typing error, LHPC starts, saves, installs, builds and applies
   nothing and names the file. Stop, backup, restore, Wi-Fi and its own update go on
+- A USB stick on a very busy Pi Zero can lose an answer, more often than with 0.17.5. In most cases the daemon then asks
+  again; it stops for about a second, at times three or more, and a packet in that time can be lost or damaged
 
 How to fix
 
@@ -121,8 +123,6 @@ Main features
 - **Decrypt** in Meshtastic's RF log opens direct messages to your node and shows the nodes' names again; with Meshtastic
   2.8 it did neither
 - In LoRa on an SX1262 the daemon keeps receiving after a good packet
-- A USB stick on a very busy Pi Zero can lose an answer, more often than with 0.17.5. In most cases the daemon then asks
-  again; it stops for about a second, at times three or more, and a packet in that time can be lost or damaged
 - MeshCore can drive an SX1262 radio itself, a HAT or a USB stick, with its new backend `spi`; `daemon` stays the
   default. It sends with 22 dBm until you lower `spi_txpower`, and is not yet proven on hardware
 - MeshCore keeps radio values set live when it connects to the radio again; over a start openHop keeps its settings
