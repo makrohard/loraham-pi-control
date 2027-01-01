@@ -1859,6 +1859,28 @@ def test_reset_names_the_applied_proxy_port_that_nginx_keeps(tmp_path, saved_por
     assert [p["port"] for p in webserver.read_applied(svc._paths)["proxies"]] == [8444]
 
 
+def test_a_reset_that_nginx_did_not_follow_hides_no_open_page(tmp_path, monkeypatch):
+    # The console's unit can't read nginx's sockets. nginx keeps its config, with Meshtastic's page on 8445 and MeshCom's on
+    # 9300, both open to the network. The record of the last Apply is behind: it has MeshCom's on 9100.
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    svc = _reset_svc(tmp_path)
+    lan = {"mode": "lan", "cidrs": ["192.168.0.0/24"], "confirm": True}
+    assert svc.stack_web_configure("meshtastic@r1", port=8445, **lan).ok
+    assert svc.stack_web_configure("meshcom@r1", port=9100, **lan).ok
+    config = svc.config()
+    webserver.write_evidence(svc._paths, {"applied_snapshot": svc._ws_policy(svc._stack_web_proxies(config), config)})
+    assert svc.stack_web_configure("meshcom@r1", port=9300, **lan).ok
+    held = {8443: "127.0.0.1", 8445: "0.0.0.0", 9300: "0.0.0.0"}
+    svc._paths.under(*webserver.NGINX_CONF).parent.mkdir(parents=True, exist_ok=True)
+    svc._paths.under(*webserver.NGINX_CONF).write_text("".join(f"  listen {ip}:{port} ssl;\n" for port, ip in held.items()))
+    svc = ControllerService(paths=svc._paths, system=FakeSystem(commands=dict(svc._system.runner.commands), owner_incomplete=set(held),
+                            listeners=[Listener("ipv4", ip, port, port) for port, ip in held.items()]).system)
+    res = svc.webserver_reset_defaults()
+    assert not res.ok and all(any(f"port {port}" in d for d in res.details) for port in (8445, 9300)), (res.summary, res.details)
+    view = svc.stack_web_view("meshtastic@r1")
+    assert (view["live_port"], view["listen_scope"], view["pending"]) == (8445, "exposed", True)
+
+
 def test_reset_restarts_nginx_when_it_keeps_the_console_on_its_old_port(tmp_path, monkeypatch):
     monkeypatch.delenv("INVOCATION_ID", raising=False)
     svc, fake = _exposed_reset_svc(tmp_path)
