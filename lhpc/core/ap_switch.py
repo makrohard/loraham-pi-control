@@ -212,7 +212,7 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
     if not now:
         return _stand_by(svc, uuid, psk, allow_console, without_login, pages, act.get("name") == name)
     home, restart = name == svc.AP_PROFILE, act.get("name") == name
-    url, joins = svc._console_url(ap_network.first_host(svc)), ap_network.ssid(svc) if home or restart else ""
+    joins = ap_network.ssid(svc) if home or restart else ""
     why = svc._net_hand_over({"op": "ap", "uuid": uuid, "ssid": name, "allow_console": allow_console,
                               "without_login": list(without_login) if allow_console else [], "made": made, "cidr": cidr, "was": was,
                               "pages": pages}, psk)
@@ -220,9 +220,9 @@ def _start(svc, name: str, uuid: str, *, psk: str = "", allow_console: bool = Fa
         return ActionResult(False, f"Cannot switch the access point on: {why} — the box stays on its current network")
     if joins:
         return ActionResult(True, ("Restarting the access point" if restart else "Switching the access point on")
-                                  + f" NOW — reconnect your device to '{joins}' and open {url}")
+                                  + f" NOW — reconnect your device to '{joins}' and {ap_network.way_in(svc)}")
     return ActionResult(True, "Switching the access point on NOW — join its Wi-Fi"
-                              + (f" and open {url}" if allow_console else ""))
+                              + (f" and open {svc._console_url(ap_network.first_host(svc))}" if allow_console else ""))
 
 
 def _stand_by(svc, uuid: str, psk: str, allow_console: bool, without_login, pages, runs: bool) -> ActionResult:

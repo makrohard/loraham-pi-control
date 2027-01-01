@@ -526,6 +526,15 @@ def _new_subnet_notes(svc) -> list[str]:
     return notes
 
 
+def way_in(svc) -> str:
+    """`open <the console's address>` for a device on the access point, with the condition while nginx was not last proven
+    to let any device there in."""
+    there = ap_subnet.ap_address(ap_subnet.validate(effective(svc)))
+    return f"open {svc._console_url(first_host(svc))}" + (
+        "" if console_open_to(svc, there, any_device=True) else
+        " (only once the console is open to it: see the Webserver page)")
+
+
 SHARES = "  [note] devices on the access point also reach the networks this box is in, for example over its cable"
 
 
@@ -537,8 +546,8 @@ def question(svc) -> ActionResult:
     details = [*(["  [warn] the box's own Wi-Fi goes off while it restarts, longer if it has to go back — your "
                   "session on it ends"] if restart else
                  ["  [warn] this box leaves the Wi-Fi NOW — your session on this network ends"] if act else []),
-               f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and open "
-               f"{svc._console_url(first_host(svc))}", *device_notes(svc.network_view())[int(restart):]]     # a restart shares nothing new
+               f"  [your device] reconnect your phone/PC to the box's own Wi-Fi ('{ssid(svc)}') and {way_in(svc)}",
+               *device_notes(svc.network_view())[int(restart):]]     # a restart shares nothing new
     details += _new_subnet_notes(svc)
     if warning := question_warning(svc):
         details.append(f"  [warn] {warning}")
