@@ -631,7 +631,7 @@ def test_a_log_that_cannot_be_counted_stops_the_run_at_its_start(tmp_path, log, 
         (box / "rt" / name).write_text(text)
     r, _ = source_only(tmp_path, setup + 'EVD="$EVD/run"; OUT=$EVD; row_R0; echo WENT-ON', **env)
     assert "WENT-ON" not in r.stdout and r.returncode == 2, r.stdout + r.stderr
-    assert stop_lines(r) == [f"STOP: R0 H: a line in logs/r1/{Path(log).name} cannot be counted, so RS could not count this "
+    assert stop_lines(r) == [f"STOP: R0 H: a line in {log} cannot be counted, so RS could not count this "
                              "run's frames: clear that log first"]
 
 

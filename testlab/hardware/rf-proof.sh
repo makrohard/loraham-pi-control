@@ -1133,7 +1133,7 @@ row_R0() {
     grep -qE '^CAP [a-z0-9-]+ [0-9]+$' "$OUT/R0-$b-caps.txt" || stop "R0 $b: no model power cap read (R0-$b-caps.txt)"
     while read -r _ m c; do [ -n "${KITCAP[$m]:-}" ] && [ "$c" -gt "${KITCAP[$m]}" ] && c=${KITCAP[$m]}; keep "CAP_${b}_$m" "$c"; done < <(grep -E '^CAP ' "$OUT/R0-$b-caps.txt")
     must $b "R0-$b-tx.txt" "$(txcount $b)"   # each radio's RF-log and run-log facts at T0 (TXC_PY), for RS
-    [ "$MODE" = dry ] || { w=$(body "R0-$b-tx.txt" | awk '$1 == "F" && $7 !~ /^[0-9]+$/ {print "logs/" $2 "/" $4}' | paste -sd ,)
+    [ "$MODE" = dry ] || { w=$(body "R0-$b-tx.txt" | awk '$1 == "F" && $7 !~ /^[0-9]+$/ {print "logs/" ($7 == "LEGACY" ? "" : $2 "/") $4}' | sort -u | paste -sd ,)
       [ -z "$w" ] || stop "R0 $b: a line in $w cannot be counted, so RS could not count this run's frames: clear that log first"; }
     must $b "R0-$b-status.txt" "{LH} status"; must $b "R0-$b-runset.txt" "$RUNSET"
     [ "$MODE" = dry ] && continue
