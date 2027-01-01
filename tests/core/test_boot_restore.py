@@ -1518,6 +1518,23 @@ def test_boot_restore_run_honors_stop_intent_end_to_end(tmp_path, monkeypatch):
     assert not list((tmp_path / "state" / "owned").glob("*.json"))
 
 
+def test_the_skip_line_is_true_when_a_program_alone_was_started_after_the_stop(tmp_path, monkeypatch):
+    """That start leaves the stack's stop standing, and its record is later than the stop."""
+    svc = _drv(tmp_path, monkeypatch)
+    assert svc.stop("kiss", apply=True).ok
+    calls = []
+    with monkeypatch.context() as m:
+        m.setattr(ControllerService, "_start_impl",
+                  lambda self, target, **kw: calls.append(target) or ActionResult(True, "started"))
+        assert svc.start("loraham-kiss-tnc", apply=True).ok
+    assert calls == ["loraham-kiss-tnc"] and svc._stop_intent_stacks() == {"kiss@r1"}
+    _write_record(tmp_path, _v1(requested_target="loraham-kiss-tnc", start_scope="component"))
+    monkeypatch.setattr(ControllerService, "start", _stub_start(calls))
+    res = svc.boot_restore_run()
+    assert res.ok and len(calls) == 1 and len(res.details) == 1
+    assert "kiss@r1: skipped" in res.details[0] and "whole stack not started since" in res.details[0]
+
+
 @pytest.mark.slow
 def test_stop_intent_scope_is_exactly_the_named_operator_stack_stop(tmp_path, monkeypatch):
     """REVIEW-FOUND rescoping: only a DIRECT, WHOLE-STACK operator stop tombstones — with or
