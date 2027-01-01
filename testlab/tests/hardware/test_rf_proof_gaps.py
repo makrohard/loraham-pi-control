@@ -538,10 +538,10 @@ MTPRE_ALL = ["3-mtbe-pre-Z.txt", "3-mtpow-pre-Z.txt", "14-mtbe-pre-H.txt", "15-m
 
 
 @pytest.mark.parametrize("run, skip, power, read", [
-    ("3 14 15", "", "lora.tx_power: 14", MTPRE_ALL), ("3 14 15", "", "NONE", MTPRE_ALL),
+    ("3 14 15", "", "lora.tx_power: 14", MTPRE_ALL),
     ("3 14 15", "15", "lora.tx_power: 17", MTPRE_ALL[:3]), ("7 1 2 4", "", "lora.tx_power: 27", [])])
 def test_the_check_before_the_rows_reads_each_meshtastic_radio_of_the_run(tmp_path, run, skip, power, read):
-    # a node that never started has no file (NONE): nothing to say; only a radio on spi sends with the node's own power
+    # only a radio on spi sends with the node's own power
     r, evd = source_only(tmp_path, MTPRE, RUN=run, SKIP=skip, POW=power, ZBE="spi", Z4BE="spi")
     assert r.returncode == 0, r.stdout + r.stderr
     made = (evd / "read.txt").read_text().split() if (evd / "read.txt").exists() else []
@@ -551,7 +551,8 @@ def test_the_check_before_the_rows_reads_each_meshtastic_radio_of_the_run(tmp_pa
 @pytest.mark.parametrize("env, stop", [
     ({"POW": "lora.tx_power: 27"}, ("row 3", "box Z", "r1", "'27'")), ({"POW": "lora.tx_power: 0"}, ("row 3", "box Z", "r1", "'0'")),
     ({"POW": "lora.tx_power: 16", "CAP": "14"}, ("row 3", "box Z", "r1", "power 16 above 14 dBm")),
-    ({"POW": ""}, ("row 3", "box Z", "r1", "''")), ({"ZBE": "daemon"}, ("row 3", "'daemon', not spi")),
+    ({"POW": ""}, ("row 3", "box Z", "r1", "''")),
+    ({"POW": "NONE"}, ("row 3", "box Z", "r1", "never started")), ({"ZBE": "daemon"}, ("row 3", "'daemon', not spi")),
     ({"Z4BE": "daemon"}, ("row 15", "'daemon', not spi"))])
 def test_a_wrong_backend_or_stored_power_ends_the_run_before_its_first_row(tmp_path, env, stop):
     r, evd = source_only(tmp_path, MTPRE, **{"RUN": "3 14 15", "SKIP": "", "POW": "lora.tx_power: 14", "ZBE": "spi", "Z4BE": "spi", **env})

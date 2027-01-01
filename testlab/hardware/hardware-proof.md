@@ -141,7 +141,8 @@ Rows 14 and 15 run Meshtastic through the daemon, row 3 on SPI. Each Meshtastic 
 would run (the start's plan, unanswered: it writes nothing; row 3 `spi`, row 14 `daemon`, row 15 `daemon` on box H and
 `spi` on the Zero), else STOP; the kit sets nothing. After R1, before the first row starts, the kit makes this read for
 every Meshtastic row of the run. For a radio on `spi` it then also reads the power its node has stored: outside 1..17 dBm,
-or above its model's cap, is a STOP. Lower it on the running node first (`lhpc meshtastic@<rid> --set lora.tx_power 14`).
+or above its model's cap, is a STOP, and so is a node that never started (its first start takes the region's maximum).
+Set it on the running node first (`lhpc meshtastic@<rid> --set lora.tx_power 14`).
 A USB radio starts on the daemon, so the Meshstick needs nothing. A board with no saved `backend` starts on the daemon
 once its meshtasticd has the transparent radio, else on `spi`
 ([Backends](../../docs/stacks/meshtastic.md#backends)). The prerequisites (operator steps before the run, once): box

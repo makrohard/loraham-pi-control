@@ -1183,7 +1183,7 @@ row_R1() { local b i keys rev; for b in $BOXES; do   # instance keys; starts jou
   for i in $rev; do undo_push $b "$(gstart "$i")"; done          # newest first in recovery = the daemon first, dependents after
   for i in $rev; do must $b "R1-$b-stop-$i.txt" "$(gstop "$i")"; done; done; }
 
-row_MT() {   # after R1, before any row: what would STOP a Meshtastic row of this run later is read now, read only: each radio's backend
+row_MT() {   # after R1, before any row: two things that would STOP a Meshtastic row of this run later, read only: each radio's backend
   # (mtread) and, on spi, the power its node has stored (1..17 and within its model's cap; the daemon's power is the daemon's)
   local r eps ep be b rid f o CURROW
   for r in $RUN; do
@@ -1192,9 +1192,10 @@ row_MT() {   # after R1, before any row: what would STOP a Meshtastic row of thi
     [ -z "$(getk "SKIP_$r")" ] || continue; CURROW=$r
     for ep in $eps; do be=${ep#*=}; ep=${ep%=*}; b=${ep%%:*}; rid=$(getk "${ep#*:}"); f=$r-mtpow-pre-$b.txt
       mtread "$r" "$b" "$rid" "$be" "-pre-$b"; [ "$be" = spi ] || continue
-      pmust "$b" "$f" mt_spow "$rid"; [ "$MODE" = live ] && [ "$(body "$f")" != NONE ] || continue
+      pmust "$b" "$f" mt_spow "$rid"; [ "$MODE" = live ] || continue
+      [ "$(body "$f")" != NONE ] || stop "row $r: box $b, meshtastic@$rid never started, and its first start takes the region's maximum: start it once, set 1..17 dBm on the node, then start the kit again: no TX"
       o=$(jspower mt_pget "$(pnum "$f" mt_pget)") && o=$(jmodel "$b" "$rid" "$o") \
-        || stop "row $r: box $b, meshtastic@$rid, the power its node has stored: $o ($f): set it lower on the node, then start again: no TX"
+        || stop "row $r: box $b, meshtastic@$rid, the power its node has stored: $o ($f): set 1..17 dBm on the node, within its model's cap, then start the kit again: no TX"
     done; done; }
 
 row_M() {   # the pre-step M, after R1 (nothing of ours runs): one mcset.py job per stack row of this run; its changes are KEPT
