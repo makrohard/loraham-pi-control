@@ -53,7 +53,7 @@
                              placeholder="{{ r.identity_hint or r.default }}">
                     {% endif %}
                   </td>
-                  <td class="dphelp muted">{{ r.label }}{% if r.identity_note %}<br><em>{{ r.identity_note }}</em>{% endif %}</td>
+                  <td class="dphelp muted">{{ r.label }}{% if r.identity_note %}<br><em>{{ r.identity_note }}</em>{% endif %}{% if r.note %}<br><em>{{ r.note }}</em>{% endif %}</td>
                 </tr>
               {% endfor %}
               {% if g.rule_after %}<tr class="cfgrule"><td colspan="3"><hr></td></tr>{% endif %}

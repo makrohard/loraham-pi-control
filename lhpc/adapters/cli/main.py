@@ -344,7 +344,7 @@ def _config_list(svc, stack: str, inst=None) -> int:
             if r["value"] == "" and r.get("identity_hint"):
                 val = f"(empty — {r['identity_hint']})"
             dflt = "" if r["value"] == r["default"] else f"   [default: {r['default'] or '(empty)'}]"
-            print(f"    {r['name']}{mark} = {val}{dflt}")
+            print(f"    {r['name']}{mark} = {val}{dflt}" + (f"   ({r['note']})" if r["note"] else ""))
     if has_identity:
         print("\n  * identity — required to start (a callsign for licensed stacks; a "
               "local node name for Meshtastic/MeshCore)")
@@ -742,7 +742,7 @@ def _cmd_config(svc, args) -> int:
     if args.value is None:                                  # show
         print(f"OK    {target} · {fld['component']} · {fld['name']}")
         if row is not None:
-            print(f"  value   = {row['value'] or '(empty)'}")
+            print(f"  value   = {row['value'] or '(empty)'}" + (f"   ({row['note']})" if row["note"] else ""))
             print(f"  default = {row['default'] or '(empty)'}")
             if row.get("choices"):
                 print(f"  choices = {', '.join(row['choices'])}")

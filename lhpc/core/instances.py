@@ -271,8 +271,8 @@ def first_start_backend(svc, sid: str, rid: str) -> str:
     """The backend the start of `<sid>@<rid>` saves first ("" = nothing to save): only for an instance that does not
     run and has NO saved `backend`, whose keyed component declares `backend_marker`: the param's default when the
     radio's static default is another one (an SPI-model radio) and the default's marker is in the binary. Otherwise
-    the static default is what it reads, and that is never stored (overrides-only). The binary is read only here and
-    in marker_refusal (both in the start path)."""
+    the static default is what it reads, and that is never stored (overrides-only). The binary is read only here (for
+    a start and for first_start_note) and in marker_refusal (the start path)."""
     from .config import ConfigError
     comp = _marker_comp(svc.stack(sid)) if rid else None
     if comp is None:
@@ -285,6 +285,13 @@ def first_start_backend(svc, sid: str, rid: str) -> str:
         return ""
     static = static_default(svc._paths, prm, rid)
     return prm.default if static != prm.default and _marker_present(svc, comp, prm.default) else ""
+
+
+def first_start_note(svc, sid: str, prm, rid: str) -> str:
+    """What the settings say beside the value of `prm`, a backend that is not saved ("" = the start runs the one shown)."""
+    shown = getattr(prm, "spi_radio_default", "")
+    first = first_start_backend(svc, sid, rid) if shown else ""
+    return first and f"not saved: the next start takes {first}; to keep {shown}: lhpc config {sid}@{rid} {prm.name} {shown}"
 
 
 @contextlib.contextmanager

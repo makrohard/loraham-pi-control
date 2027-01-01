@@ -223,8 +223,8 @@ class ParamsConfigMixin:
                 key = self._param_key(target, kind, c.id, p.name)
                 id_hint, id_note = self._identity_note(idrec, value)
                 row = self._param_row(p, field, kind, value, value, default,
-                                      idrec is not None, c.name, key, c.id,
-                                      identity_hint=id_hint, identity_note=id_note)
+                                      idrec is not None, c.name, key, c.id, identity_hint=id_hint, identity_note=id_note,
+                                      note=_instances.first_start_note(self, self._owner_stack_id(target), p, commands.own_rid(inst)))
                 by_group.setdefault(getattr(p, "group", "") or "", []).append(row)
             is_dep = c.id != main_id
             common = {"is_dep": is_dep, "optional": bool(c.optional),
@@ -855,7 +855,7 @@ class ParamsConfigMixin:
     def _param_row(p, field: str, kind: str, value, saved: str, default: str, is_identity: bool,
                    comp_name: str = "", key: str = "", component: str = "",
                    locked: bool = False, locked_hint: str = "",
-                   identity_hint: str = "", identity_note: str = "") -> dict:
+                   identity_hint: str = "", identity_note: str = "", note: str = "") -> dict:
         return {"field": field, "name": p.name, "key": key, "component": component,
                 "kind": p.kind, "comp_name": comp_name,
                 "group": getattr(p, "group", "") or "",      # the Settings card's sub-heading
@@ -866,7 +866,7 @@ class ParamsConfigMixin:
                 "advanced": bool(getattr(p, "advanced", False)),
                 "validator": getattr(p, "validator", ""),
                 "is_identity": bool(is_identity),
-                "identity_hint": identity_hint, "identity_note": identity_note,
+                "identity_hint": identity_hint, "identity_note": identity_note, "note": note,
                 "min": getattr(p, "min", None), "max": getattr(p, "max", None)}
 
     @invalidates_snapshot

@@ -494,6 +494,32 @@ def test_spi_set_in_the_cli_before_the_first_start_is_kept_and_runs(box, tmp_pat
         0, ["meshtastic"], "spi"), out
 
 
+@pytest.mark.parametrize("build, keep, want", [(CAPABLE, False, "daemon"), (CAPABLE, True, "spi"), (OLDER, False, None)],
+                         ids=["transparent-build", "spi-kept", "older-build"])
+def test_the_settings_say_what_the_next_start_takes_while_no_backend_is_saved(
+        box, tmp_path, monkeypatch, capsys, build, keep, want):
+    """The value shown for an unsaved SPI radio is `spi`; the note beside it names the other backend its next start
+    saves and the command that keeps `spi`. Nothing is noted where the start runs what is shown."""
+    run = _meshtastic_box(box, tmp_path, monkeypatch, build)
+
+    def shown():
+        capsys.readouterr()
+        assert cli.main(["config", "meshtastic@r2", "backend"]) == 0
+        value = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("  value"))
+        assert cli.main(["config", "meshtastic@r2"]) == 0
+        listed = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("    backend = "))
+        assert ("next start takes daemon" in value) == ("next start takes daemon" in listed), (value, listed)
+        return value.split()[2], "next start takes daemon" in value, value
+    backend, noted, line = shown()
+    assert (backend, noted) == ("spi", build == CAPABLE), line
+    if keep:
+        assert cli.main(line.rstrip(")").split("lhpc ")[1].split()) == 0             # the command as the note gives it
+        assert shown()[:2] == ("spi", False)
+    rc, out, _launches = run("start", "meshtastic@r2")
+    assert (rc, _saved_backend(tmp_path, "r2")) == (0, want), out
+    assert shown()[:2] == (want or "spi", False)
+
+
 def test_spi_set_in_the_cli_on_an_older_build_is_kept_when_a_transparent_build_comes(box, tmp_path, monkeypatch):
     # A1g: the CLI's `backend spi` on an unsaved SPI radio is a choice on any build, so a later transparent build's
     # next start keeps running spi
