@@ -305,17 +305,23 @@ def test_an_ap_start_says_when_the_console_is_not_open_to_it(tmp_path, monkeypat
         assert "open https://10.42.0.1:8443" in text and ("only once the console is open to it" in text) == shut, text
 
 
-@pytest.mark.parametrize("allowed, lost, url", [
-    ("10.42.0.0/24", "", "https://10.42.0.1:8443"), ("192.168.0.0/24", "", "http://10.42.0.1:9100"),
-    ("10.42.0.0/24", "port", "http://10.42.0.1:9100"), ("10.42.0.0/24", "scheme", "http://10.42.0.1:9100")],
-    ids=["open", "not-open", "record-without-port", "record-without-scheme"])
-def test_an_ap_start_names_the_address_where_the_console_answers_now(tmp_path, allowed, lost, url):
+@pytest.mark.parametrize("allowed, lost, wrong, url", [
+    ("10.42.0.0/24", "", {}, "https://10.42.0.1:8443"), ("192.168.0.0/24", "", {}, "http://10.42.0.1:9100"),
+    ("10.42.0.0/24", "", {"port": 1}, "https://10.42.0.1:1"), ("10.42.0.0/24", "", {"port": 65535}, "https://10.42.0.1:65535"),
+    ("10.42.0.0/24", "", {"scheme": "http"}, "http://10.42.0.1:8443"),
+    *[("10.42.0.0/24", lost, wrong, "http://10.42.0.1:9100") for lost, wrong in [
+        ("port", {}), ("", {"port": None}), ("", {"port": "8443"}), ("", {"port": True}), ("", {"port": 0}),
+        ("", {"port": 65536}), ("scheme", {}), ("", {"scheme": None}), ("", {"scheme": "ftp"})]]],
+    ids=["open", "not-open", "lowest-port", "highest-port", "http", "no-port", "port-null", "port-text", "port-bool", "port-0",
+         "port-65536", "no-scheme", "scheme-null", "scheme-unknown"])
+def test_an_ap_start_names_the_address_where_the_console_answers_now(tmp_path, allowed, lost, wrong, url):
     # 9100 with http is saved and not applied. Open to the access point, the console is still on https and 8443, and another
     # program may have 9100. Not open yet, the address is the one after the Apply that opens it.
     svc = _svc(tmp_path)
     nginx_fixture.console_open(svc, allowed)
     ran = webserver.read_applied(svc._paths)
     ran["console"].pop(lost, None)
+    ran["console"].update(wrong)
     webserver.write_evidence(svc._paths, {"applied_snapshot": ran})
     config.save_webserver_config(svc._paths, scheme="http", port=9100, access_mode="no-auth")
     svc._invalidate_config()

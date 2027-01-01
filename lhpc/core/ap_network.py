@@ -531,8 +531,10 @@ def way_in(svc) -> str:
     device there in, else the saved one, with the condition."""
     there, applied = ap_subnet.ap_address(ap_subnet.validate(effective(svc))), webserver.read_applied(svc._paths)
     ran = applied.get("console", {})
-    if {"scheme", "port"} <= ran.keys() and console_open_to(svc, there, any_device=True, applied=applied):
-        return f"open {ran['scheme']}://{first_host(svc)}:{ran['port']}"
+    scheme, port = ran.get("scheme"), ran.get("port")
+    known = scheme in cfgmod.WEBSERVER_SCHEMES and type(port) is int and 1 <= port <= 65535
+    if known and console_open_to(svc, there, any_device=True, applied=applied):
+        return f"open {scheme}://{first_host(svc)}:{port}"
     return f"open {svc._console_url(first_host(svc))} (only once the console is open to it: see the Webserver page)"
 
 
