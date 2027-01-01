@@ -154,17 +154,20 @@ def resolved(directory: Path) -> int:
 
 def web_tarball(manifest: Path) -> str:
     """`<url> <sha256>` of the `meshtastic-web-assets.sh <dest> <version> <sha256>` step: the URL
-    is the script's own (its `URL="…${EXPECTED}"` line), so it is written in one place. The script
-    is found next to the manifest (lhpc/data/scripts), never from this file's location: the
-    proof steps run this file alone, with only .github/scripts mounted."""
+    is the script's own, so it is written in one place: of its two `URL="…${EXPECTED}…"` lines the
+    one that fits the version, a release or a commit. The script is found next to the manifest
+    (lhpc/data/scripts), never from this file's location: the proof steps run this file alone,
+    with only .github/scripts mounted."""
     script = manifest.resolve().parent / "scripts" / "meshtastic-web-assets.sh"
-    m = re.search(r'^\s*URL="(https://[^"]*\$\{EXPECTED\})"', script.read_text(), re.MULTILINE)
-    if not m:
-        raise SystemExit(f"no URL=\"…${{EXPECTED}}\" line in {script}")
+    urls = re.findall(r'^\s*URL="(https://[^"]*\$\{EXPECTED\}[^"]*)"', script.read_text(), re.MULTILINE)
     for argv in _build_steps(manifest):
         for i, tok in enumerate(argv):
             if tok.endswith("meshtastic-web-assets.sh") and len(argv) > i + 3:
-                return f"{m.group(1).replace('${EXPECTED}', argv[i + 3])} {argv[i + 3]}"
+                version, sha = argv[i + 2:i + 4]
+                for url in urls:
+                    if ("/lhpc-binaries/" in url) == ("-g" in version):
+                        return f"{url.replace('${EXPECTED}', sha)} {sha}"
+                raise SystemExit(f"no URL=\"…${{EXPECTED}}…\" line for version {version} in {script}")
     raise SystemExit(f"no meshtastic-web-assets.sh step in {manifest}")
 
 

@@ -90,17 +90,21 @@ def test_the_slow_build_lane_reads_the_web_client_from_a_copy():
     assert '-v "$PWD/xfer":/xfer:ro' in lane
 
 
-def test_the_web_tarball_is_the_scripts_own_url_and_the_manifests_pin():
-    r = subprocess.run([sys.executable, str(REPO / ".github" / "scripts" / "mirror-sources.py"),
-                        "web-tarball", str(REPO / "lhpc" / "data" / "manifest.example.toml")],
+@pytest.mark.parametrize("version, place", [("8.1.1", "ghcr.io"), ("8.1.1.5-gabcdef12", "github.com/makrohard/lhpc-binaries")])
+def test_the_web_tarball_is_the_scripts_own_url_and_the_manifests_pin(tmp_path, version, place):
+    """A release and a commit have a place each: the lab fetches from the one that the script itself would ask."""
+    sha = "5a" * 32
+    (tmp_path / "scripts").mkdir()
+    script = (REPO / "lhpc" / "data" / "scripts" / "meshtastic-web-assets.sh").read_text()
+    (tmp_path / "scripts" / "meshtastic-web-assets.sh").write_text(script)
+    manifest = tmp_path / "manifest.toml"
+    manifest.write_text(re.sub(r'(meshtastic-web-assets\.sh", "[^"]+"), "[^"]+", "[0-9a-f]{64}"', rf'\1, "{version}", "{sha}"',
+                               (REPO / "lhpc" / "data" / "manifest.example.toml").read_text()))
+    r = subprocess.run([sys.executable, str(REPO / ".github" / "scripts" / "mirror-sources.py"), "web-tarball", str(manifest)],
                        capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
-    url, sha = r.stdout.split()
-    script = (REPO / "lhpc" / "data" / "scripts" / "meshtastic-web-assets.sh").read_text()
-    template = re.search(r'URL="([^"]+)"', script).group(1)
-    manifest = (REPO / "lhpc" / "data" / "manifest.example.toml").read_text()
-    step = re.search(r'meshtastic-web-assets\.sh", "[^"]+", "([^"]+)", "([0-9a-f]{64})"', manifest)
-    assert url == template.replace("${EXPECTED}", step.group(2)) and sha == step.group(2)
+    [line] = [u for u in re.findall(r'URL="([^"]+)"', script) if f"//{place}/" in u]
+    assert r.stdout.split() == [line.replace("${EXPECTED}", sha), sha]
 
 
 def test_mirror_sources_runs_alone_as_the_proof_steps_run_it():
