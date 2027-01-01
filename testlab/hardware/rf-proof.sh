@@ -96,6 +96,8 @@ dirtext() { case $1 in box-\>peer) echo "box -> peer";; peer-\>box) echo "peer -
   *) echo "$1";; esac; }
 
 # ---- 3. FORMS: the box-side commands ({RT} = the box's runtime path, {LH} = its lhpc) ---------------------------------------
+# The transmit power a Meshtastic node has stored, from its own file (read only); NONE = no file: it never started.
+MTSPOW_PY='import os, sys; from meshtastic.protobuf import localonly_pb2; f = "state/" + sys.argv[1] + "/meshtasticd/prefs/config.proto"; c = localonly_pb2.LocalConfig(); os.path.exists(f) or sys.exit(print("NONE")); c.ParseFromString(open(f, "rb").read()); print("lora.tx_power:", c.lora.tx_power)'
 # A Reticulum radio on the daemon backend: its txpower as its section renders it (the panel's one function; the CLI has no read
 # of a daemon panel). A refusal (no panel, POWER below the interface's floor) prints no number: no TX.
 RTPOW_PY='import sys; from lhpc.core import radio_start; from lhpc.core.services import ControllerService; s, why = radio_start.panel_section(ControllerService(), "reticulum", sys.argv[1]); print(s.get("txpower") or "NO txpower: " + why)'
@@ -212,6 +214,7 @@ declare -A F=(
   # the backend the radio's start would run: its plan, unanswered (stdin closed: "Aborted.", nothing written); the heading and
   # meshtasticd's own [start] line are needed, then the bridge line = daemon, none = spi; anything else reads ''
   [mt_be]="{LH} stack start meshtastic@{rid} </dev/null | awk '/Run plan for /{p=1} /\\[start\\] meshtastic-bridge /{b=1} /\\[start\\] meshtastic /{m=1} END{if (p && m) print (b ? \"daemon\" : \"spi\")}'"
+  [mt_spow]="cd {RT} && build/tools/meshtastic-cli/.venv/bin/python -c '$MTSPOW_PY' {rid}"
   # Meshtastic on the daemon: the bridge logs the daemon's answer to each frame meshtasticd queued (its TX_RESULT) as
   # `QueueStatus res=<n> free=..` (loraham-meshtastic-bridge 0.1.2 node.py:234) in that start's log (radio_start.start_log_name)
   [mt_qsn]="cat {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | wc -l"
@@ -255,8 +258,8 @@ declare -A F=(
 CHAT_READY='Ctrl-K: Konf'   # the chat client's footer
 # The forms each row needs (rt_send is optional in rows 5 and 12: their box -> peer is NOT RUN without it; row 13's member leg is
 # its two bounded sends, so it needs it).
-declare -A RFORMS=([1]="start stop tx_mcom rx_mcom rx_mcom_app" [2]="start stop" [3]="start stop mt_be mt_cap mt_send mt_pget rx_mt rx_mt_app"
-  [14]="start stop mt_be mt_send rx_mt rx_mt_app mt_qsn mt_qs" [15]="start stop mt_be mt_brv mt_cap mt_pget mt_send rx_mt rx_mt_app mt_qsn mt_qs"
+declare -A RFORMS=([1]="start stop tx_mcom rx_mcom rx_mcom_app" [2]="start stop" [3]="start stop mt_be mt_spow mt_cap mt_send mt_pget rx_mt rx_mt_app"
+  [14]="start stop mt_be mt_send rx_mt rx_mt_app mt_qsn mt_qs" [15]="start stop mt_be mt_spow mt_brv mt_cap mt_pget mt_send rx_mt rx_mt_app mt_qsn mt_qs"
   [4]="start stop mc_send mc_pget rx_mc rx_mc_app"
   [5]="start stop rt_get rt_pget rx_mchat" [6]="start stop chat_client rx_rf" [12]="start stop rt_get rt_dpget rx_mchat rt_announce"
   [13]="start stop rt_get rt_dpget rt_pget rx_mchat rt_join rt_own rt_dfreq rt_rfseen rt_zfreq rt_announce rt_send")
@@ -734,7 +737,7 @@ rnsinst() {   # rnsinst <name> <the key's fields>: the RNS shared instance of an
 pread() {   # pread <box|PC> <file> <name> [<rid>]: THE one power reader: a fixed read form, rendered here from its name
   local w=$1 f=$2 n=$3 r=${4:-} c PCTX=read PAUTH=   # PAUTH: the one command the guard lets through under PCTX
   case "$n" in
-    mt_pget|rt_pget|rt_dpget|mt_cap) c=$(form "$n" rid="$r");;
+    mt_pget|mt_spow|rt_pget|rt_dpget|mt_cap) c=$(form "$n" rid="$r");;
     radios) c="cd {RT} && ./venv/lhpc/bin/python -c '$RADIOS_PY'";;
     caps) c="cd {RT} && ./venv/lhpc/bin/python -c '$CAPS_PY'";;
     hpower) w=PC; c="python3 -I $(shq "$SCRATCH/hpower.py") $(shq "$RNSCFG") $(shq "$VRNS") $(shq "$SCRATCH/rnsrpc.py")";;
@@ -1179,6 +1182,20 @@ row_R1() { local b i keys rev; for b in $BOXES; do   # instance keys; starts jou
   rev=$(printf '%s\n' $keys | tac | tr '\n' ' ')
   for i in $rev; do undo_push $b "$(gstart "$i")"; done          # newest first in recovery = the daemon first, dependents after
   for i in $rev; do must $b "R1-$b-stop-$i.txt" "$(gstop "$i")"; done; done; }
+
+row_MT() {   # after R1, before any row: what would STOP a Meshtastic row of this run later is read now, read only: each radio's backend
+  # (mtread) and, on spi, the power its node has stored (1..17 and within its model's cap; the daemon's power is the daemon's)
+  local r eps ep be b rid f o CURROW
+  for r in $RUN; do
+    case $r in 3) eps="$(rowf 3 a)=spi";; 14) eps="$(rowf 14 a)=$(rflag 14 abe)";;
+      15) eps="$(rowf 15 a)=$(rflag 15 abe) $(rowf 15 b)=$(rflag 15 bbe)";; *) continue;; esac
+    [ -z "$(getk "SKIP_$r")" ] || continue; CURROW=$r
+    for ep in $eps; do be=${ep#*=}; ep=${ep%=*}; b=${ep%%:*}; rid=$(getk "${ep#*:}"); f=$r-mtpow-pre-$b.txt
+      mtread "$r" "$b" "$rid" "$be" "-pre-$b"; [ "$be" = spi ] || continue
+      pmust "$b" "$f" mt_spow "$rid"; [ "$MODE" = live ] && [ "$(body "$f")" != NONE ] || continue
+      o=$(jspower mt_pget "$(pnum "$f" mt_pget)") && o=$(jmodel "$b" "$rid" "$o") \
+        || stop "row $r: box $b, meshtastic@$rid, the power its node has stored: $o ($f): set it lower on the node, then start again: no TX"
+    done; done; }
 
 row_M() {   # the pre-step M, after R1 (nothing of ours runs): one mcset.py job per stack row of this run; its changes are KEPT
   # row 4 runs only after a J4 PASS (it reads MeshCore's mode, chat only: a repeater relays frames no tx counts): fail closed
@@ -2128,7 +2145,7 @@ grpleft() {   # grpleft <pgid>: a process of that group still runs; a zombie doe
     set -- $s; [ "$3" = "$g" ] && [ "$1" != Z ] && return 0; done; return 1; }
 rowgate() { [ -n "$(pst "$$")" ] || exit 2; }   # in the worker, $$ is the main shell: a KILLed one (gone or a zombie) ends the run here
 runall() {   # the run's rows, in the worker
-  local r; for r in R0 R1 M; do rowgate; echo "== ROW $r"; "row_$r"; done
+  local r; for r in R0 R1 MT M; do rowgate; echo "== ROW $r"; "row_$r"; done
   for r in $RUN; do rowgate; echo "== ROW $r"; runrow "$r"; done
   rowgate; echo "== ROW RS"; row_RS; coverage; echo "== RESULT"; restable || stop "RESULT.md: not written"; rowgate; echo "== ROW RE"; row_RE
   [ "$MODE" = live ] || selfcheck; }

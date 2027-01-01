@@ -196,7 +196,8 @@ def test_m_runs_one_job_per_stack_row_after_r1_in_the_full_lane(tmp_path):
     # red-before (fe33ead8): there was no pre-step
     d = dry(tmp_path)
     assert d.rc == 0, d.err[-2000:]
-    assert d.out.index("== ROW R1") < d.out.index("== ROW M") < d.out.index("== ROW 7")
+    assert d.out.index("== ROW R1") < d.out.index("== ROW MT") < d.out.index("== ROW M\n") < d.out.index("== ROW 7")
+    assert "3-mtbe-pre-Z.txt" in block(d.out, "MT") and "3-mtpow-pre-Z.txt" in block(d.out, "MT")
     b = block(d.out, "M")
     assert "M J1 meshcom@r1: NOT RUN: no per-radio callsign given (MCSET_J1)" in b
     want = [("H", "M-J2-graywolf@r1.txt", "J2 graywolf graywolf@433.toml r1 call 8443"),
@@ -528,6 +529,60 @@ def test_row_3_goes_on_when_its_radio_starts_on_spi(tmp_path):
 
 
 # the start's plan as `lhpc stack start meshtastic@<rid>` prints it unanswered (heading, steps, the question, "Aborted.")
+# row_MT with every box read answered from ZBE/Z4BE (the Zero's backends) and POW (each node's stored power); READ: the reads made
+MTPRE = ('keep H433 r2; keep Z433 r3; keep HMS r5; keep Z868 r1; for k in H_r2 Z_r3 H_r5 Z_r1; do keep "MODEL_$k" m; done; '
+         'keep CAP_H_m 17; keep CAP_Z_m "${CAP:-17}"; [ -z "$SKIP" ] || keep "SKIP_$SKIP" "box Z: absent"; '
+         'X() { echo "$2" >> "$EVD/read.txt"; case $2 in *mtbe-pre-H.txt) echo daemon;; 3-mtbe*) echo "$ZBE";; 15-mtbe*) echo "$Z4BE";; '
+         '*mtpow*) printf "%b\\n" "$POW";; *) echo "X $*" >> "$EVD/other.txt";; esac > "$OUT/$2"; XRC=0; }; row_MT')
+MTPRE_ALL = ["3-mtbe-pre-Z.txt", "3-mtpow-pre-Z.txt", "14-mtbe-pre-H.txt", "15-mtbe-pre-H.txt", "15-mtbe-pre-Z.txt", "15-mtpow-pre-Z.txt"]
+
+
+@pytest.mark.parametrize("run, skip, power, read", [
+    ("3 14 15", "", "lora.tx_power: 14", MTPRE_ALL), ("3 14 15", "", "NONE", MTPRE_ALL),
+    ("3 14 15", "15", "lora.tx_power: 17", MTPRE_ALL[:3]), ("7 1 2 4", "", "lora.tx_power: 27", [])])
+def test_the_check_before_the_rows_reads_each_meshtastic_radio_of_the_run(tmp_path, run, skip, power, read):
+    # a node that never started has no file (NONE): nothing to say; only a radio on spi sends with the node's own power
+    r, evd = source_only(tmp_path, MTPRE, RUN=run, SKIP=skip, POW=power, ZBE="spi", Z4BE="spi")
+    assert r.returncode == 0, r.stdout + r.stderr
+    made = (evd / "read.txt").read_text().split() if (evd / "read.txt").exists() else []
+    assert (made, (evd / "other.txt").exists()) == (read, False)
+
+
+@pytest.mark.parametrize("env, stop", [
+    ({"POW": "lora.tx_power: 27"}, ("row 3", "box Z", "r1", "'27'")), ({"POW": "lora.tx_power: 0"}, ("row 3", "box Z", "r1", "'0'")),
+    ({"POW": "lora.tx_power: 16", "CAP": "14"}, ("row 3", "box Z", "r1", "power 16 above 14 dBm")),
+    ({"POW": ""}, ("row 3", "box Z", "r1", "''")), ({"ZBE": "daemon"}, ("row 3", "'daemon', not spi")),
+    ({"Z4BE": "daemon"}, ("row 15", "'daemon', not spi"))])
+def test_a_wrong_backend_or_stored_power_ends_the_run_before_its_first_row(tmp_path, env, stop):
+    r, evd = source_only(tmp_path, MTPRE, **{"RUN": "3 14 15", "SKIP": "", "POW": "lora.tx_power: 14", "ZBE": "spi", "Z4BE": "spi", **env})
+    assert r.returncode == 2 and len(stop_lines(r)) == 1, r.stdout + r.stderr
+    assert all(part in stop_lines(r)[0] for part in stop), stop_lines(r)
+    assert not (evd / "other.txt").exists()
+
+
+@pytest.mark.parametrize("stored, line", [(b"27", "lora.tx_power: 27\n"), (None, "NONE\n")])
+def test_the_stored_power_is_read_from_the_nodes_own_file(tmp_path, stored, line):
+    # a stand-in library: a LocalConfig whose lora.tx_power is the file's text
+    rt = tmp_path / "rt"
+    pkg = rt / "lib/meshtastic/protobuf"
+    pkg.mkdir(parents=True)
+    (pkg / "localonly_pb2.py").write_text("import types\n\n\nclass LocalConfig:\n    def ParseFromString(self, b):\n"
+                                          "        self.lora = types.SimpleNamespace(tx_power=int(b))\n")
+    py = rt / "build/tools/meshtastic-cli/.venv/bin/python"
+    py.parent.mkdir(parents=True)
+    py.write_text(f'#!/bin/sh\nPYTHONPATH="{rt}/lib" exec "{sys.executable}" "$@"\n')
+    py.chmod(0o755)
+    prefs = rt / "state/r9/meshtasticd/prefs"
+    prefs.mkdir(parents=True)
+    if stored is not None:
+        (prefs / "config.proto").write_bytes(stored)
+    r, _ = source_only(tmp_path, "form mt_spow rid=r9")
+    assert r.returncode == 0 and r.stdout, r.stderr
+    out = subprocess.run(["bash", "-c", r.stdout.replace("{RT}", str(rt))], stdin=subprocess.DEVNULL, cwd=tmp_path,
+                         capture_output=True, text=True, timeout=60, check=False)
+    assert (out.returncode, out.stdout) == (0, line), out.stderr[-1500:]
+
+
 PLAN = ("OK    Run plan for 'meshtastic@r9': {n} component(s) in order.\n{steps}\nNext:\n  lhpc stack start meshtastic@r9 --yes\n\n"
         "Apply these changes? [y/N] Aborted.\n")
 BRIDGE_STEPS = "  [daemon] start/ensure --radio 868\n  [start] meshtastic-bridge (band 868)\n  [start] meshtastic (band 868)\n"
