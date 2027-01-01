@@ -35,7 +35,7 @@
 #  - Every capture goes through the one redactor before it is written (the passwords, the PIN, the operator's call with any
 #    SSID); the RX judges write marker lines only; the end scan (RE) checks the evidence again. A box password EXACTLY equal
 #    to that box's login name (a lab box) is neither masked nor scanned: REPORT.md's header says so (pweq).
-# EXIT: 0 = every run row PASS or NOT RUN; 1 = a FAIL; 2 = a STOP. Dry exits 0 or 2.
+# EXIT: 0 = every direction of the chosen rows PASS; 1 = a FAIL; 2 = a STOP; 3 = no FAIL, but a direction NOT RUN. Dry exits 0 or 2.
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2; REPO=$(cd "$HERE/../.." && pwd) || exit 2
 readonly PCAP=17 TXMAX=10   # THE power cap (dBm) and the frames per physical radio: constants, never an input
@@ -2202,4 +2202,5 @@ runtraps
 supervise runall
 trap - EXIT; rm -rf "$SCRATCH"
 if [ "$MODE" = live ] && [ -s "$EVD/FAILED.txt" ]; then echo "FAIL rows, for the coordinator: $(tr '\n' '|' < "$EVD/FAILED.txt")" >&2; exit 1; fi
+if [ "$MODE" = live ] && ! grep -q '^RESULT: ✅ PASS' "$EVD/RESULT.md"; then echo "NOT COMPLETE: not every direction ran ($EVD/RESULT.md)" >&2; exit 3; fi
 echo "DONE ($MODE)"

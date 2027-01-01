@@ -4,6 +4,7 @@ after a run one table for people: the verdict on top, one line per row with each
 no radio: the boxes are a shell with a fake tmux whose panes are files."""
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -169,6 +170,41 @@ def test_a_stop_after_the_table_was_written_turns_its_verdict_to_stopped(tmp_pat
     text = (evd / "RESULT.md").read_text()
     assert text.splitlines()[0] == "RESULT: ⛔ STOPPED: the run ended early (2 passed, 0 failed, 0 not run)"
     assert "| 6 | chat | box -> peer ✅ PASS · peer -> box ✅ PASS |" in text
+
+
+@pytest.mark.parametrize("passed, rc, verdict", [
+    (False, 3, "NOT COMPLETE: 2 of 2 directions not run"),
+    # the same whole run with both results put in before the table: a PASS alone ends with 0
+    (True, 0, "PASS: all 2 directions passed"),
+])
+def test_a_live_run_ends_with_0_only_when_every_direction_passed(tmp_path, passed, rc, verdict):
+    # red-before (245dbda69): a run whose rows were all NOT RUN ended with 0. The script's own live run, both password
+    # lines empty: no box is there, so row 6 is NOT RUN. gh and journalctl are stand-ins on PATH.
+    head = "a" * 40
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name, out in (("gh", f"{head} success"), ("journalctl", "")):
+        (bin_ / name).write_text(f"#!/bin/sh\necho '{out}'\n")
+        (bin_ / name).chmod(0o755)
+    hw = tmp_path / "testlab" / "hardware"
+    shutil.copytree(HW, hw)
+    if passed:
+        text = (hw / "rf-proof.sh").read_text()
+        row = '"== ROW RS"; row_RS;'
+        assert text.count(row) == 1
+        both = "printf '%s\\n' '6|box -> peer|PASS' '6|peer -> box|PASS' >> \"$EVD/results.txt\";"
+        (hw / "rf-proof.sh").write_text(text.replace(row, f"{row} {both}"))
+    lab = tmp_path / "lab.env"
+    lab.write_text(re.sub(r"(?m)^EVD_ROOT=.*", f"EVD_ROOT={tmp_path}/evd", (HW / "lab.example.env").read_text()))
+    forms = " ".join(re.findall(r"(?m)^ *\[([a-z_0-9]+)\]=", (HW / "rf-proof.sh").read_text()))
+    r = subprocess.run(["bash", str(hw / "rf-proof.sh"), "live"], input="\n\n", timeout=60, check=False,
+                       env=_env(tmp_path, LAB_ENV=str(lab), LANE="full", ROWS_ONLY="6", OPERATOR_CALL="AB1CD",
+                                INTHEAD=head, INTCI="1", FORMS_OK=forms, FORMS_HEAD=head,
+                                PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}"), capture_output=True, text=True)
+    subprocess.run(["chmod", "-R", "u+w", str(tmp_path / "evd")], check=True)   # the kit closes its evidence read-only
+    assert verdict in r.stdout, r.stdout[-2000:] + r.stderr
+    assert r.returncode == rc, r.stdout[-2000:] + r.stderr
+    assert ("DONE (live)" in r.stdout) == (rc == 0)
 
 
 def test_a_dry_run_ends_with_the_table_of_a_rehearsal(tmp_path):

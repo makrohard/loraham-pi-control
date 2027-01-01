@@ -279,7 +279,8 @@ every `<...>` before you run the command. The head of `rf-proof.sh` lists every 
 
 Dry prints every command it would run (`[dry] <H|Z|PC> > <file>: <command>`), the `REPORT`, `COVERAGE`, `BUDGET` and
 `TX` lines and one `FRAME` line per frame a real run would send; it ends with its self-checks
-(`dry self-check: all <n> OK`). Exit status: 0 = every row PASS or NOT RUN, 1 = a FAIL, 2 = a STOP (dry: 0 or 2). CI runs
+(`dry self-check: all <n> OK`). Exit status: 0 = every direction PASS, 1 = a FAIL, 2 = a STOP,
+3 = no FAIL, but a direction NOT RUN (dry: 0 or 2). CI runs
 every lane dry on every push to `main` and `dev` and on every pull request (`testlab/tests/hardware`): the dry
 inventory, the NOT RUN cases, the frame coverage of every `tx`, the lhpc calls parsed at the head (`cliforms.py`)
 and the redaction.
