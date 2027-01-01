@@ -607,22 +607,17 @@ def test_a_run_log_not_continuous_since_r0_is_unreadable(tmp_path, before, after
 OLD = _mt(0) * 69   # packets without a time that an earlier Meshtastic left in the log
 
 
-@pytest.mark.parametrize("before, after, want", [
-    (_mt(PRE) + OLD, _mt(PRE) + OLD, "r1 0|"),
-    (_mt(PRE) + OLD, _mt(PRE) + OLD + _mt(0) * 3, "r1 3|"),         # this run's own, without a time as well
-    (OLD, OLD + _mt(RUN) * 2, "r1 2|"),                             # no dated line at all at the start
-    (OLD, OLD + _mt(RUN) * 11, "FAIL r1 11|"),
-    (OLD, _mt(0) * 3, "FAIL r1 UNREADABLE|"),                       # a Clear in the run
-], ids=["none-new", "three-new", "no-dated-line", "too-many-new", "cleared"])
-def test_a_line_without_a_time_from_before_the_run_is_not_this_runs(tmp_path, before, after, want):
-    # red-before (245dbda69): each old line counted as a frame of the run (69 on box H), a FAIL after every row had passed
-    _rs(tmp_path, {**BASE, MT: before}, {MT: after}, "", want)
+def test_lines_without_a_time_before_a_dated_one_are_not_this_runs(tmp_path):
+    _rs(tmp_path, {**BASE, MT: OLD + _mt(PRE)}, {MT: OLD + _mt(PRE) + _mt(0) * 3}, "", "r1 3|")
 
 
-@pytest.mark.parametrize("log, line", [(MT, '{"timestamp":\n'), ("logs/rf-reticulum.log", _l(RUN))],
-                         ids=["cut-line", "old-products-log"])
+@pytest.mark.parametrize("log, line", [
+    (MT, '{"timestamp":\n'), ("logs/rf-reticulum.log", _l(RUN)),
+    (MT, _mt(PRE) + OLD), (MT, _mt(0)),                              # one line may be a stack's that runs until R1
+], ids=["cut-line", "old-products-log", "no-time-after-a-dated-line", "no-dated-line"])
 def test_a_log_that_cannot_be_counted_stops_the_run_at_its_start(tmp_path, log, line):
-    # red-before (245dbda69): the start went on, and the closing count failed after every row had sent
+    # red-before (245dbda69): the start went on, and the closing count failed after every row had sent: a line without a time
+    # counts as a frame of the run (69 old ones on box H)
     box, setup, env = box_stand_in(tmp_path)
     with open(box / "env.sh", "a") as f:
         f.write(_clock(NOW - 700))
