@@ -604,6 +604,37 @@ def test_a_run_log_not_continuous_since_r0_is_unreadable(tmp_path, before, after
     _rs(tmp_path, before, after, "", "FAIL r1 UNREADABLE|")
 
 
+OLD = _mt(0) * 69   # packets without a time that an earlier Meshtastic left in the log
+
+
+@pytest.mark.parametrize("before, after, want", [
+    (_mt(PRE) + OLD, _mt(PRE) + OLD, "r1 0|"),
+    (_mt(PRE) + OLD, _mt(PRE) + OLD + _mt(0) * 3, "r1 3|"),         # this run's own, without a time as well
+    (OLD, OLD + _mt(RUN) * 2, "r1 2|"),                             # no dated line at all at the start
+    (OLD, OLD + _mt(RUN) * 11, "FAIL r1 11|"),
+    (OLD, _mt(0) * 3, "FAIL r1 UNREADABLE|"),                       # a Clear in the run
+], ids=["none-new", "three-new", "no-dated-line", "too-many-new", "cleared"])
+def test_a_line_without_a_time_from_before_the_run_is_not_this_runs(tmp_path, before, after, want):
+    # red-before (245dbda69): each old line counted as a frame of the run (69 on box H), a FAIL after every row had passed
+    _rs(tmp_path, {**BASE, MT: before}, {MT: after}, "", want)
+
+
+@pytest.mark.parametrize("log, line", [(MT, '{"timestamp":\n'), ("logs/rf-reticulum.log", _l(RUN))],
+                         ids=["cut-line", "old-products-log"])
+def test_a_log_that_cannot_be_counted_stops_the_run_at_its_start(tmp_path, log, line):
+    # red-before (245dbda69): the start went on, and the closing count failed after every row had sent
+    box, setup, env = box_stand_in(tmp_path)
+    with open(box / "env.sh", "a") as f:
+        f.write(_clock(NOW - 700))
+    for name, text in {**BASE, log: line}.items():
+        (box / "rt" / name).parent.mkdir(parents=True, exist_ok=True)
+        (box / "rt" / name).write_text(text)
+    r, _ = source_only(tmp_path, setup + 'EVD="$EVD/run"; OUT=$EVD; row_R0; echo WENT-ON', **env)
+    assert "WENT-ON" not in r.stdout and r.returncode == 2, r.stdout + r.stderr
+    assert stop_lines(r) == [f"STOP: R0 H: a line in logs/r1/{Path(log).name} cannot be counted, so RS could not count this "
+                             "run's frames: clear that log first"]
+
+
 def test_a_frame_in_the_second_of_t0_counts(tmp_path):
     # the box clock at R0 is T0 (whole seconds): a frame within that second counts (the safe side), one before it does not
     t0 = NOW - 600

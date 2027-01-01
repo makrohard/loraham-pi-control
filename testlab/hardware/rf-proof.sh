@@ -297,7 +297,7 @@ RUNSET="cd {RT} && ./venv/lhpc/bin/python -c '$RUNSET_PY'"
 # TXC_PY <T0> <rid>:<band>:<head bytes>...: the facts of each radio's TX since T0 (the box clock at R0), for txjudge. Each RF
 # log is read with the product's one parser (rflog.parse_line: the common line and the meshtastic JSON), <log>.1 + <log>
 # (the copy-truncate roll): F <rid> <kind> <file> <records> <oldest record|-> <TX records with ts >= T0, plus every line
-# that does not parse after the last record before T0 (safe side)>. kind: daemon (rf-daemon.log: the frames the radio
+# that does not parse after the last record before T0 (safe side)> <how many such lines>. kind: daemon (rf-daemon.log: the frames the radio
 # aired), mirror (rf-kiss/-meshcom/-meshcore.log: the same frames again, logged on the daemon result), rns (rf-reticulum.log:
 # each radio of the node its own, product 85fa9df5; a TX since T0 in the node-wide logs/rf-reticulum.log of an older product
 # makes every radio's count LEGACY: UNREADABLE), direct (any other rf-*.log of the radio: meshtastic over SPI). L <rid> <size>
@@ -357,7 +357,7 @@ def count(rid, kind, path, out=True):
                 elif r["dir"] == "TX" and not (own and (jline(ln) or {}).get("to") in own):
                     tx += 1
     if seen and out:
-        print("F", rid, kind, os.path.basename(path), recs, "-" if old is None else old, "UNREADABLE" if bad else tx + loose)
+        print("F", rid, kind, os.path.basename(path), recs, "-" if old is None else old, "UNREADABLE" if bad else tx + loose, loose)
     return tx + loose
 for a in sys.argv[2:]:
     rid, band, hb = a.split(":"); d = "logs/" + rid
@@ -1130,6 +1130,8 @@ row_R0() {
     grep -qE '^CAP [a-z0-9-]+ [0-9]+$' "$OUT/R0-$b-caps.txt" || stop "R0 $b: no model power cap read (R0-$b-caps.txt)"
     while read -r _ m c; do [ -n "${KITCAP[$m]:-}" ] && [ "$c" -gt "${KITCAP[$m]}" ] && c=${KITCAP[$m]}; keep "CAP_${b}_$m" "$c"; done < <(grep -E '^CAP ' "$OUT/R0-$b-caps.txt")
     must $b "R0-$b-tx.txt" "$(txcount $b)"   # each radio's RF-log and run-log facts at T0 (TXC_PY), for RS
+    [ "$MODE" = dry ] || { w=$(body "R0-$b-tx.txt" | awk '$1 == "F" && $7 !~ /^[0-9]+$/ {print "logs/" $2 "/" $4}' | paste -sd ,)
+      [ -z "$w" ] || stop "R0 $b: a line in $w cannot be counted, so RS could not count this run's frames: clear that log first"; }
     must $b "R0-$b-status.txt" "{LH} status"; must $b "R0-$b-runset.txt" "$RUNSET"
     [ "$MODE" = dry ] && continue
     body "R0-$b-status.txt" | zs_check || stop "R0 $b: an incomplete status"
@@ -1815,11 +1817,12 @@ rnsrids() { sed -n "s/^RNS_$1_\(r[1-9][0-9]*\)=\(daemon\|spi\)$/\1=\2/p" "$OUT/s
 mtrids() { sed -n "s/^MT_$1_\(r[1-9][0-9]*\)=\(daemon\|spi\)$/\1=\2/p" "$OUT/state.env" | sort -u | tr '\n' ' '; }
 # txjudge <R0 facts> <RS facts> <T0> <reticulum backends> <kit radios> <running radios> <the kit's Meshtastic sends> <meshtastic
 # backends>: "<rid> <frames>" per radio, else "<rid>
-# UNREADABLE". frames = max(the daemon's TX + its transmit ERRORs of the run, the mirrors' TX) + the direct TX. A radio's own
+# UNREADABLE". A line without a time that was there at R0 is not this run's: not counted. frames = max(the daemon's TX + its transmit ERRORs of the run, the mirrors' TX) + the direct TX. A radio's own
 # Reticulum log is a mirror where the kit read its backend as daemon (the frames went through the daemon), else direct (spi,
 # or a backend not read: the safe side); the same for its Meshtastic log (mtrids), whose kit sends (mtled) are then the daemon's
 # frames too, not added. UNREADABLE (fail closed: no evidence is never 0): a count not a number; an RF log present at R0 (even
-# empty) gone at RS; a file with records at R0 that keeps none from before T0 (lost lines: two rolls, a Clear); a run log
+# empty) gone at RS; a file with records at R0 that keeps none from before T0, or with fewer lines without a time than at R0 (lost
+# lines: two rolls, a Clear); a run log
 # smaller, with another head, ERRORs gone, or its cut file changed (any cut loses lines: runtime_fs.cap_start_log); a radio of
 # R0 without its facts at RS; a radio that could send (the kit sent on it: TXR > 0, an instance ran on it at R0, or the kit
 # started one there) with no RF
@@ -1828,10 +1831,10 @@ mtrids() { sed -n "s/^MT_$1_\(r[1-9][0-9]*\)=\(daemon\|spi\)$/\1=\2/p" "$OUT/sta
 txjudge() {
   awk -v t0="$3" -v rr="$4" -v kr="${5:-}" -v ar="${6:-}" -v ml="${7:-}" -v mr="${8:-}" '
     function n(v) {return v ~ /^[0-9]+$/}
-    FNR == NR {if ($1 == "F") {f0[$2 " " $4] = 1; cov[$2] = 1; if (n($5) && $5 > 0) had[$2 " " $4] = 1}
+    FNR == NR {if ($1 == "F") {f0[$2 " " $4] = 1; cov[$2] = 1; if (n($5) && $5 > 0) had[$2 " " $4] = 1; old[$2 " " $4] = $8 + 0}
       if ($1 == "L") l0[$2] = $3 " " $4 " " $5 " " $6; next}
     $1 == "F" {k = $2 " " $4; seen[k] = 1; cov[$2] = 1; id[$2] = 1; if ($4 == "rf-meshtastic.log") mf[$2] = 1
-      if (!n($5) || !n($7) || (k in had && ($6 == "-" || $6 > t0))) u[$2] = 1; else c[$2, ($4 == "rf-meshtastic.log" ? "mt" : $3)] += $7; next}
+      if (!n($5) || !n($7) || (k in had && ($6 == "-" || $6 > t0)) || $8 + 0 < old[k] + 0) u[$2] = 1; else c[$2, ($4 == "rf-meshtastic.log" ? "mt" : $3)] += $7 - old[k]; next}
     $1 == "L" {id[$2] = 1; ls[$2] = 1; split(l0[$2], a, " ")
       if (($2 in l0) && n($3) && n($5) && n(a[1]) && n(a[3]) && $3 >= a[1] && $4 "" == a[2] "" && $5 >= a[3] && $6 "" == a[4] "") e[$2] = $5 - a[3]; else u[$2] = 1}
     END {for (k in f0) if (!(k in seen)) {split(k, p, " "); u[p[1]] = 1}

@@ -246,7 +246,8 @@ is the next line, read only when row 4 runs. Stdin is then closed.
   above 10 is a STOP before any transmission. After the run, each radio's frames sent since the start (its RF logs,
   each frame counted once, the stack's own included, plus a send the daemon reported as failed; a radio's Reticulum log
   counts as the daemon's frames again where the row read its backend as `daemon`) must also be at most 10.
-  A count that cannot be proven complete (a log cut or cleared in the run) is a FAIL as well.
+  A log line without a time that was there at the start does not count. A count that cannot be proven complete (a log cut
+  or cleared in the run) is a FAIL as well; a log that already cannot be counted at the start is a STOP that names it.
 - Every change is undone after its row, the undo recorded before the change. An unplanned reboot stops the run.
 - Every captured output is redacted before it is written: the passwords, the PIN and the operator's call with any SSID;
   the raw bytes of the Meshtastic library's dump of a corrupt frame (a node's id and names) are dropped.
