@@ -117,8 +117,8 @@ PlatformIO venv (the version the manifest pins) → `pio run -e native` → the 
 (`meshtastic-link-gate.sh`: `readelf -d` + `ldd` must show no SDL, X11,
 Wayland, Mesa/GL, LLVM, PulseAudio, ALSA, libinput, xkbcommon or GTK; fail-closed) → the CLI venv.
 The stack's build then installs the **web client** as its own component on its recorded line
-([the web client](../provenance.md#the-web-client)) — by default the meshtastic/web release LHPC pins by
-version and sha256 (`meshtastic-web-assets.sh`, verified on every install,
+([the web client](../provenance.md#the-web-client)) — by default the commit or release of meshtastic/web that
+LHPC pins by version and sha256 (`meshtastic-web-assets.sh`, verified on every install,
 independent of the firmware's `bin/web.version`, which is upstream's ESP32 last-known-good). The completion marker lives in the checkout and
 is written after the last step, so an updated checkout reads *Build required to start* until rebuilt. A
 native build takes about 2¾ h on a Pi Zero 2W.

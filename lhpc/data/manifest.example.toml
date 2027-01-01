@@ -1453,7 +1453,7 @@ main = "meshtastic"
     exec_name = "meshtasticd"
 
     [[stack.component.require]]
-    # curl + ca-certificates fetch the web client's release (HTTPS, sha256-verified).
+    # curl + ca-certificates fetch the web client (HTTPS, sha256-verified).
     cmd = "curl"
     install = "sudo apt install -y ca-certificates curl"
     note = "TLS certs + curl — used to fetch the sha256-verified Meshtastic web UI archive."
@@ -1893,8 +1893,8 @@ main = "meshtastic"
 
   # The browser UI meshtasticd serves (`RootPath`), as its OWN component (lhpc/core/web_client.py):
   # outside build/tools/meshtasticd, which a binary install replaces, so switching the client never
-  # touches meshtasticd. The build step is the `binary` selector (LHPC's pin: the newest
-  # meshtastic/web release, verified by sha256 on every install, not the firmware's
+  # touches meshtasticd. The build step is the `binary` selector (LHPC's pin: a commit or a
+  # release of meshtastic/web, verified by sha256 on every install, not the firmware's
   # bin/web.version); on `manual` it runs with the user's version number and that release's sha256
   # (version_pin.py). `lhpc update meshtastic-web --source stable|dev` installs a lab-smoked
   # index-v3 client instead, and a bare update or rebuild keeps the recorded selector. The marker is
@@ -1908,7 +1908,7 @@ main = "meshtastic"
   # fetches it, and meshtastic's binary install installs it in the same run.
   optional = true
   build_steps = [
-    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.3", "c411a5d7e32898fb7af46031b62d2203bc9987f1a0689314a79f5e15fb961395"], announce = "[fetch] Meshtastic web client v2.8.3 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
+    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.3.8-gc78abda7", "1c3bd542af9e4defedbe837044b1d90c9aa7874c8f4414e92f449dabe462d3d6"], announce = "[fetch] Meshtastic web client v2.8.3.8-gc78abda7 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
   ]
   bin = "build/tools/meshtastic-web/web"
   build_marker = "build/tools/meshtastic-web/.lhpc-built"

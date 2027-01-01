@@ -3,11 +3,11 @@
 `meshtastic-web` is served by meshtasticd from `RootPath` (`build/tools/meshtastic-web/web`), outside
 the meshtasticd tree a binary install replaces. Four selectors:
 
-- `binary` (default, known-working): the manifest pin's upstream release, from upstream's container, fetched and verified
-  by the component's own build step (`meshtastic-web-assets.sh <dest> <version> <sha256>`);
+- `binary` (default, known-working): the manifest's pin, a commit from lhpc-binaries or a release from upstream's container,
+  fetched and verified by the component's own build step (`meshtastic-web-assets.sh <dest> <version> <sha256>`);
 - `stable` / `dev`: an index-v3 entry (stack `meshtastic-web`) whose `channel` is the selector and
   whose recorded meshtasticd commit is the installed one, lab-smoked against that daemon;
-- `manual`: the release that the user pinned, without a pin the manifest's, by the same build step as `binary`
+- `manual`: the release that the user pinned, without a pin the manifest's pin, by the same build step as `binary`
   (version_pin.py).
 
 `web.provenance`, beside the served root, records what is installed: version, sha256, the selector
@@ -37,14 +37,14 @@ PROVENANCE_REL = ROOT_REL + "/web.provenance"
 _PROVENANCE_MAX = 4096
 # The meshtastic stack's refusal of a source channel on a binary install names the way to the web GUI alone.
 SWITCH_HINT = "  to change only the web GUI's version, use the Web client control (binary / stable / dev / manual) on this page"
-# Set while `install(binary | manual)` runs the component's build: the build fetches the release even when a
+# Set while `install(binary | manual)` runs the component's build: the build fetches the pinned client even when a
 # stable/dev client is recorded, and `web.provenance` changes only when that build succeeded.
 _FORCE_FETCH = contextvars.ContextVar("lhpc_web_force_fetch", default=False)
 
 
 def pin(comp) -> tuple[str, str]:
     """(version, sha256) of the known-working client: the arguments of the build step that runs
-    the fetch script (the one place the bot moves the pin). ("", "") when there is no such step."""
+    the fetch script (the one place that holds the pin). ("", "") when there is no such step."""
     for st in comp.build_steps:
         argv = st.get("argv", ())
         if len(argv) == 5 and str(argv[1]).endswith("/" + SCRIPT):
@@ -205,7 +205,7 @@ def install(svc, selector_: str = "", apply: bool = False, on_admit=None, expect
     binary_cmd = f"lhpc update {COMPONENT} --source binary --yes"
     if sel == "pinned":
         return ActionResult(False, f"'{COMPONENT}' has no compiled lane: it is a fetched "
-                                   "release (binary, stable, dev or manual).",
+                                   "package (binary, stable, dev or manual).",
                             next_commands=[binary_cmd], data={"refusal": "no_compiled_lane"})
     if sel not in SELECTORS or comp is None:
         return ActionResult(False, f"invalid source '{sel}' for '{COMPONENT}' (choose "

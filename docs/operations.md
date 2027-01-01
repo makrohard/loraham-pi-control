@@ -410,7 +410,7 @@ starts) waits until no other one runs, across Builds too (its log says
 `waiting: this box runs one build job at a time`); a box with more (a Pi 5) runs them side by side.
 Work outside those jobs does not wait: auto-install
 ("Install and Build Stacks") and HMAC apply build in their own process, and the Meshtastic web
-client's release fetch (its Update, and a binary Install of Meshtastic) runs inside that request or
+client's fetch (its Update, and a binary Install of Meshtastic) runs inside that request or
 install. Swap is not counted. The page still returns at once.
 
 **Maintenance pass.** While the console runs, it does the box's housekeeping every 60 s (300 s on

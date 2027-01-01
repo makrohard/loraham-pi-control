@@ -2,8 +2,9 @@
 
 A number is looked up before it is saved, at the place its download is checked against: the registry's sha256 of the web
 client's files (for a version without a container GitHub's of its archive), Graywolf's own checksums.txt, PyPI's list of
-files. A release without a checksum is refused. Known working has Meshtastic's command line tool at a commit, not at a
-release: what is said of its number here holds for that commit, which `tool_version` reads from pip's record.
+files. A release without a checksum is refused. Known working has Meshtastic's web client and command line tool at a
+commit, not at a release. The client's number there names the commit (2.8.3.8-gc78abda7). What is said of the tool's number
+here holds for its commit, which `tool_version` reads from pip's record.
 
 The number IN EFFECT is a record of its own (`RECORD`), written once a build on the lane Manual has succeeded and removed by
 every other lane: for a downloaded part it is what the checkout is for a repository. `effective` puts it into the build steps, the

@@ -202,7 +202,7 @@ class MaintenanceOpsMixin:
                     excused_counts[entry["status"]] += 1
                 note += " (optional, not installed — not counted)"
             details.append(f"  {c.id}: {note}")
-        if results:                      # a fetched release has no entry: its check does not date the sources' ones
+        if results:                      # a fetched package has no entry: its check does not date the sources' ones
             stackupdates.record(self._paths, results)
         n = len(comps) + len(fetched)
         behind, uptodate, first = (counts[v] for v in (stackupdates.BEHIND, stackupdates.UP_TO_DATE, stackupdates.LHPC_FIRST))
@@ -1360,7 +1360,7 @@ class MaintenanceOpsMixin:
         apply refuses when the plan's `warned_heads` and `pins`, back as `expect_heads` and `expect_pins`, no longer hold."""
         if (_r := self._controller_refusal(target)) is not None:
             return _r
-        if target == web_client.COMPONENT:     # a fetched release by selector
+        if target == web_client.COMPONENT:     # a fetched package by selector
             return web_client.install(self, source, apply=apply, expected=expect_pins)
         if target == version_pin.TOOL:
             return version_pin.update_tool(self, source, apply, expected=expect_pins)

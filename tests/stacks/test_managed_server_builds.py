@@ -66,8 +66,8 @@ def test_meshtastic_builds_the_server_only_env_and_never_native_tft(tmp_path):
     env = dict(run_step.get("env") or {})
     assert env.get("PLATFORMIO_RUN_JOBS") == "1"
     assert env.get("PLATFORMIO_CORE_DIR") == "{runtime}/build/tools/platformio/core"
-    # The web client is LHPC's own pin: the step names a release version and the sha256 of its
-    # files (verified on every install), and no longer depends on the firmware checkout.
+    # The web client is LHPC's own pin: the step names a version, a release or a commit after it, and the
+    # sha256 of its files (verified on every install), and does not depend on the firmware checkout.
     web_comp = _svc(tmp_path).stack("meshtastic").component("meshtastic-web")
     web = next(s for s in web_comp.build_steps if "meshtastic-web-assets.sh" in " ".join(s.get("argv", [])))
     assert re.fullmatch(r"\d+\.\d+\.\d+(\.\d+-g[0-9a-f]{7,40})?", web["argv"][-2]) and re.fullmatch(r"[0-9a-f]{64}", web["argv"][-1])

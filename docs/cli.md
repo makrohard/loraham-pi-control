@@ -131,7 +131,7 @@ this script: [what CI enforces](maintenance.md#what-ci-enforces).
 `lhpc source-check [<target>] [--json]` — check managed sources for upstream updates (network;
 refreshes only `state/stackupdates.json`). `--json` prints `{"ok", "summary", "data"}`; `data` names
 `stacks_behind`, `stacks_lhpc_first` and `stacks_unchecked` (lists of stack ids; a later release may add keys),
-the stacks a self-update reports. A fetched release (graywolf, `meshtastic-web`) is compared with LHPC's pinned
+the stacks a self-update reports. A fetched package (graywolf, `meshtastic-web`) is compared with LHPC's pinned
 version, on the lane `manual` with your pin, without network; `meshtastic-cli` only on that lane. In `stacks_behind`
 `meshtastic-web` and `meshtastic-cli` have their component names, which `lhpc update` takes as well. A refused target (unknown, exit 1) prints no lists.
 
@@ -471,7 +471,7 @@ is a host test too; it runs against the pinned upstream in the built environment
   installed stack it updates from source) refuses, as `install` does, while a mandatory system dependency is
   missing, and names its install command.
 - Without a target it updates the checkouts of every installed stack, but not what a binary covers or shares a folder
-  with, nor a fetched release (Graywolf, the Meshtastic web client): name those.
+  with, nor a fetched package (Graywolf, the Meshtastic web client): name those.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (the
   exceptions: [selections](provenance.md#selections)); the console's list beside Update starts on the installed
   lane, for an app on its binary on **Binary**, and on **As installed** when the parts are on several lanes or one beside
@@ -479,7 +479,7 @@ is a host test too; it runs against the pinned upstream in the built environment
   commits not on the configured branch or a tag upstream ([selections](provenance.md#selections)).
 - A fetched release (graywolf) has no checkout; its lanes:
   [keeping stacks current](operations.md#keeping-stacks-current).
-- For a fetched package (`meshtastic-web`) `--source` picks the release, not a checkout:
+- For a fetched package (`meshtastic-web`) `--source` picks the version, not a checkout:
   `binary` (default), `stable`, `dev` or `manual`; a bare update keeps the recorded one
   ([the web client](provenance.md#the-web-client)). `meshtastic-cli` takes `pinned` (default; `binary` is the same) or `manual`
   ([Meshtastic's command line](stacks/meshtastic.md#command-line-lhpc-meshtastic)).

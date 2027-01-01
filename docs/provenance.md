@@ -72,7 +72,7 @@ A component with no configured pin cannot be installed as `pinned` (`unverified-
 source (`artifact = true`) resolves every selector to the same declared artifact
 (`artifact-head`); no shipped component declares it.
 
-For a fetched package (the Meshtastic web client) `--source` picks the release, not a checkout:
+For a fetched package (the Meshtastic web client) `--source` picks the version, not a checkout:
 [the web client](#the-web-client).
 
 Every source lives under the runtime root as a managed clone. `lhpc status`, `lhpc status --versions`
@@ -171,10 +171,10 @@ replaces, so switching the client never touches meshtasticd.
 
 | `--source` | what is installed | trust anchor |
 |---|---|---|
-| `binary` (default, Known working) | the manifest pin's meshtastic/web release, from the container that upstream publishes with it: the release's `build.tar` lacks files that the client asks for | the manifest's sha256 |
+| `binary` (default, Known working) | the manifest's pin: a commit of meshtastic/web, built by lhpc-binaries, or a release, from the container that upstream publishes with it (the release's `build.tar` lacks files that the client asks for) | the manifest's sha256 |
 | `stable` | the newest upstream release, republished by lhpc-binaries | the index-v3 sha256 and the entry's lab smoke against that meshtasticd |
 | `dev` | the latest lab-built snapshot of upstream `main` | as `stable` |
-| `manual` | the meshtastic/web release that you pinned by its version number; without a pin, as `binary` | the sha256 that upstream's container registry (`ghcr.io`) states for the client's files, for a version without a container GitHub's for its `build.tar`, asked for at the update |
+| `manual` | the meshtastic/web release that you pinned by its version number; without a pin, as `binary` | the sha256 that upstream's container registry (`ghcr.io`) states for the client's files, for a version without a container GitHub's for its `build.tar`, asked for at the update; without a pin, the manifest's |
 | `pinned` | refused: the web client has no compiled lane | — |
 
 The checksum of a release you pinned comes from the same place as the file: it proves a complete, unchanged download, not
@@ -269,5 +269,7 @@ is the ready-made one that lhpc ships.
 
 Four parts take a release's **version number** as your pin (`2.7.1`, a `v` in front is dropped): Graywolf,
 Meshtastic's web client and command line tool, and Sideband's program. The number is looked up where the download is
-checked: the releases on GitHub for the first two, PyPI for the others. A GitHub release without a checksum is refused.
-Known working has that command line tool at a commit instead, which carries the version number of the release before it.
+checked: the releases on GitHub for Graywolf, PyPI for the command line tool and Sideband, and for the web client the
+places that [its table](#the-web-client) names at `manual`. A GitHub release without a checksum is refused.
+Known working has Meshtastic's two at a commit instead: the command line tool carries the version number of the release
+before it, the web client that number and the commit (`2.8.3.8-gc78abda7`).
