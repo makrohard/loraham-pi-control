@@ -1338,19 +1338,19 @@ WEB_CLIENT_CHECK = Path(__file__).with_name("smoke_web.py")      # lhpc-binaries
 WEB_CLIENT_CHECK_S = 150.0               # s: the check's own limit is 120, the rest is the browser's start and end
 
 
-def assert_web_client_connects(env: dict, url: str, *, limit: float = WEB_CLIENT_CHECK_S) -> None:
+def assert_web_client_connects(env: dict, url: str, info: str, *, limit: float = WEB_CLIENT_CHECK_S) -> None:
     """Meshtastic's web client works: a browser opens it at `url`, adds the node behind the same address in the
-    client's own dialog, and the client shows the node as connected, by the name that the node wrote into its start log.
-    The check reads a log's first name, and a slow start writes the name from before LHPC set it: it gets the last one.
+    client's own dialog, and the client shows the node as connected, by the name in `info`, the node's answer to
+    `lhpc meshtastic --info`. The check wants it as the node's log writes it. The log itself will not do: a node that
+    wrote its name before LHPC set another one does not write the new one for 30 minutes.
 
     Call it after the node answered its CLI and `assert_web_ui`. Then a red is the client's own, and the mark names it,
-    also when a step is not done in time. Without the node's name in a log there is nothing to compare: unmarked.
+    also when a step is not done in time. Without a name in `info` there is nothing to compare: unmarked.
     The browser is SMOKE_BROWSER's, which the lane starts once before its cases."""
-    logs = sorted(Path(env["LHPC_RUNTIME_ROOT"], "logs").glob("start-meshtastic-[0-9]*.log"), key=lambda p: p.stat().st_mtime)
-    names = [line for p in logs for line in p.read_text(errors="replace").splitlines() if "Send owner " in line]
-    assert names, f"no start log of meshtasticd has the node's name: {[p.name for p in logs]}"
+    owner = re.search(r"^Owner: (.+) \(.*\)\s*$", info, re.MULTILINE)
+    assert owner, f"the node's answer to its CLI has no line with its name: {info[-1500:]}"
     name = Path(env["LHPC_RUNTIME_ROOT"], "logs", "web-client-check.log")
-    name.write_text(names[-1] + "\n")
+    name.write_text(f"Send owner !0/{owner[1]}/\n")
     r = subprocess.run(["timeout", "-k", "5", str(limit), sys.executable, str(WEB_CLIENT_CHECK), url,
                         urllib.parse.urlsplit(url).netloc, str(name)],
                        env=env, capture_output=True, text=True, check=False)

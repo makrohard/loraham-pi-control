@@ -2050,7 +2050,7 @@ def test_the_web_client_is_blamed_for_its_files_and_not_for_its_version(web_clie
 def test_the_meshtastic_case_opens_the_page_in_a_browser_once_the_node_and_the_page_answered(tmp_path):
     (tmp_path / "index.html").write_bytes(b"<html>")
     done, noop = [], lambda *a, **k: None
-    answered = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    answered = types.SimpleNamespace(returncode=0, stdout="Owner: LHPC Lab (LAB)", stderr="")
     case = _rv_function(
         "test_release_meshtastic", install_build=noop, _artifact_intact=noop, _start=noop, readiness_failed=noop,
         wait_tcp=lambda *a: done.append("port") or True, run_lhpc=lambda *a, **k: done.append("cli") or answered,
@@ -2058,8 +2058,8 @@ def test_the_meshtastic_case_opens_the_page_in_a_browser_once_the_node_and_the_p
         MESHTASTIC_API=rel.MESHTASTIC_API, MESHTASTIC_WEB=rel.MESHTASTIC_WEB,
         _web_client_is_the_pinned_one=lambda env: tmp_path, _artifact_records_the_manifest_inputs=noop,
         assert_web_ui=lambda env, stack, component, url, **k: done.append(("page", url)),
-        assert_web_client_connects=lambda env, url: done.append(("browser", url)),
+        assert_web_client_connects=lambda env, url, info: done.append(("browser", url, info)),
         stop=lambda *a: done.append("stop"))
     case({}, None)
     url = f"https://127.0.0.1:{rel.MESHTASTIC_WEB}/"
-    assert done == ["port", "cli", ("page", url), ("browser", url), "stop"]
+    assert done == ["port", "cli", ("page", url), ("browser", url, "Owner: LHPC Lab (LAB)"), "stop"]

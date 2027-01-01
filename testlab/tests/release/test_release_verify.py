@@ -553,7 +553,7 @@ def test_release_meshtastic(env, svc):
     url = f"https://127.0.0.1:{port_of(env, 'meshtastic', MESHTASTIC_WEB)}/"
     assert_web_ui(env, "meshtastic", "meshtastic", url, timeout=180, page=(web / "index.html").read_bytes(),
                   api=("/api/v1/fromradio?all=false", None), tls=True)
-    assert_web_client_connects(env, url)
+    assert_web_client_connects(env, url, info.stdout)
     _artifact_records_the_manifest_inputs(svc, "meshtastic")
     stop(env, "meshtastic")
 
