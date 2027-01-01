@@ -731,7 +731,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     details.append(f"  ! RESTART REQUIRED (safe-side): '{sid}' — "
                                    f"{marker.get('reason', 'marker unreadable')}")
                 else:
-                    details.append(f"  ! RESTART REQUIRED: '{sid}' — saved settings differ from the running stack (" + (
+                    details.append(f"  ! RESTART REQUIRED: '{sid}' — saved settings differ from those of its last start (" + (
                         "; ".join(f"lhpc stack restart {k}" for k in ([sid] if "@" in sid else instances.stop_keys(self, sid)))
                         or "restart it by name") + ")")
         # Source updates that are not finished.

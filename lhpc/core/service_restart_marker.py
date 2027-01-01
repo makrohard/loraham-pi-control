@@ -51,7 +51,7 @@ class RestartMarkerMixin:
                 """Which stored value a launch value belongs to: the store's band, the component, the param."""
                 return f"{_cfg or ''}|{c.id}|{p.name}"
 
-            # The marker claims "saved settings differ from the running stack", so a
+            # The marker claims "saved settings differ from those of its last start", so a
             # save that brings a value BACK to its recorded launch value takes that param
             # off the marker, and the marker goes when nothing is left. Only a value the
             # marker recorded itself can be restored (see restart_required.merged_payload).

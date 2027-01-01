@@ -348,7 +348,7 @@
   {% else %}
     <span class="ver ver-yellow">Restart required</span> — saved
     {{ 'compile-time' if rr.mode == 'build' else 'start-time' }} settings
-    ({{ rr.params|join(', ') }}) differ from what the running stack uses.
+    ({{ rr.params|join(', ') }}) differ from those of its last start.
     {% if rr.mode == 'build' %}Run <strong>Build</strong>, then restart.{% endif %}
   {% endif %}
 {% endmacro %}

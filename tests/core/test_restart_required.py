@@ -8,6 +8,7 @@ import os
 
 import pytest
 
+from lhpc.core import instances as _instances
 from lhpc.core.config import ConfigError, apply_config_transaction
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -45,7 +46,7 @@ def test_marker_not_set_when_stopped_or_unchanged(tmp_path):
 
 
 def test_restoring_the_launched_value_clears_the_marker(tmp_path):
-    # F-M1: the marker says "saved settings differ from the running stack", so a save that brings
+    # F-M1: the marker says "saved settings differ from those of its last start", so a save that brings
     # the value back to what the stack was launched with must take it away again.
     assert _svc(tmp_path).save_config_bundle("chat", values={"file_tx_freq": "434.500"}).ok
     svc = _svc(tmp_path, cmdlines={555: ["loraham_chat"]})           # launched with 434.500
@@ -344,6 +345,21 @@ def test_cli_status_reports_restart_required(tmp_path):
     assert svc.save_config_bundle("chat", values={"file_tx_freq": "434.500"}).ok
     res = svc.status()
     assert any("RESTART REQUIRED" in d and "chat" in d for d in res.details)
+
+
+def test_the_notice_is_true_for_an_app_whose_terminal_was_closed_after_its_start(tmp_path):
+    """Chat's prepared command still opens it with the settings of that start, so the notice stays; it speaks of the
+    last start, as no stack runs."""
+    from lhpc.adapters.web.app import create_app
+    svc = _svc(tmp_path)
+    assert svc.mark_shown("chat", _instances.copy_of(svc, "chat", "r1")[0], "433") and not svc.stack_running("chat")
+    assert svc.save_config_bundle("chat", values={"file_tx_freq": "434.500"}).ok
+    said = [d for d in svc.status().details if "RESTART REQUIRED" in d]
+    home = create_app(service_factory=lambda: svc).test_client().get("/").get_data(as_text=True)
+    assert len(said) == 1 and "Restart chat@r1 now" in home
+    for text in (said[0], home):
+        assert "settings differ from those of" in text and "last start" in text and "running stack" not in text
+    assert svc.stop("chat", apply=True).ok and _marker(tmp_path) is None
 
 
 # ---- the marker module itself (path, tri-state read, merge, clear) ------------------------------

@@ -35,8 +35,8 @@ def test_a_copys_marker_shows_on_its_settings_with_its_own_restart_button_and_no
     doc = parse(c.get("/stacks?cfg=kiss&radio=r3&open=kiss").get_data(as_text=True))
     notes = [e for e in doc.find("div", class_="depnote") if "Restart required" in e.text]
     assert [n["id"] for n in notes] == ["copy-restart-required"]           # the copy's own; kiss@r1's row carries none
-    assert _text(notes[0]) == ("Restart required — saved start-time settings (kiss_port) differ from what the running "
-                               "stack uses. Restart now")
+    assert _text(notes[0]) == ("Restart required — saved start-time settings (kiss_port) differ from those of its last "
+                               "start. Restart now")
     form = doc.within(doc.within(notes[0]).find("form", action="/action")[0])
     assert (form.field_default("op"), form.field_default("target")) == ("restart", "kiss@r3")   # W325: this copy
 

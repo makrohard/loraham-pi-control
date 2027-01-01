@@ -109,7 +109,7 @@
   {% if restart_required %}
     {# Durable restart-required flags: yellow, explicit — the action restarts the stack at once (a confirm page appears only when a dependent or another stack's owner would be stopped). #}
     {% call(part) banner('warn', title='Restart required') %}
-      {%- if part == 'body' %}Saved settings differ from the running stack{{ 's' if restart_required|length > 1 }}.
+      {%- if part == 'body' %}Saved settings differ from those of the last start.
       {%- else %}
       {% for sid in restart_required %}
         {# Every instance (`<stack>@<rid>`) gets the same button; /action restarts exactly it #}
