@@ -74,6 +74,10 @@ def test_a_card_that_is_still_connecting_is_told_from_one_that_is_connected(tmp_
     assert (row["network"], row["joining"]) == ("HomeNet", joining)
     assert _network_status(svc) == 0                                                    # `lhpc network`
     assert ("joining HomeNet" in (out := capsys.readouterr().out)) is joining and "HomeNet" in out
+    # the two card pickers of the Network panel: Join's, and the one in the question before the access point starts
+    view = {**net_devices.read(svc), "mode": "client", "active": {}, "card": "wlan0"}
+    assert [c["label"] for ap in (False, True) for c in net_devices.choice(view, for_ap=ap)] == [
+        "joining HomeNet" if joining else "connected to HomeNet"] * (2 if state else 0)      # no state: not NetworkManager's
 
 
 def test_a_cable_port_inside_a_bridge_shows_the_bridges_address(tmp_path):

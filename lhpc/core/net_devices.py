@@ -239,7 +239,7 @@ def choice(view: dict, *, for_ap: bool) -> list[dict]:
     rows = [r for r in view["devices"] if r["kind"] == "wifi" and r["state"] not in _UNMANAGED and (r["can_ap"] or not for_ap)]
     rows.sort(key=lambda r: (r["device"] == ap_on, for_ap and r["device"] != view["card"], bool(r["network"])))
     return [{"device": r["device"], "label": "has the access point" if r["device"] == ap_on else
-             f"connected to {r['network']}" if r["network"] else "free"} for r in rows]
+             f"{'joining' if r['joining'] else 'connected to'} {r['network']}" if r["network"] else "free"} for r in rows]
 
 
 def join_card(svc, asked: str, uuid: str, confirmed: bool) -> tuple[str, str]:

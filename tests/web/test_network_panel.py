@@ -75,6 +75,9 @@ def test_a_network_that_the_box_only_tries_to_join_is_not_called_connected(panel
     text = " ".join(seg.text.split())
     assert _table(seg)["Wi-Fi"].replace(" ,", ",") == row and stored in text
     assert ("connected now" in text) is not joining and ("HomeWiFi stays connected" in text) is not joining
+    auto = panel(_view(mode="client", active={"uuid": "U1", "name": "HomeWiFi", "device": "wlan0", "address": ""}, home=True, ap="lhpc-ap", ap_auto=True,
+                       uplink=(port or [None])[0], devices=[*port, {**_row("wifi", "wlan0", network="HomeWiFi"), "joining": joining}]))
+    assert ("HomeWiFi is lost" in " ".join(auto.text.split())) is not joining
 
 
 def test_two_cards_have_a_row_each_and_the_access_points_card_says_so(panel):
