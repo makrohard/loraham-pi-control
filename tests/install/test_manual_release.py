@@ -235,9 +235,9 @@ def test_a_failed_update_leaves_the_part_its_lane_and_its_number(box, part, lane
     assert not box.update(part, lane)
     assert (box.installed(part), box.lane(part), version_pin.in_effect(box.svc._paths)) == before
     if lane == "manual" and fails == "gone":
-        assert f"has no version {GONE}" in box.said and box.fetched == [] and box.built(part)
-    if part != "meshtastic-web":
-        assert box.built(part)                    # the web client's one marker goes with the first step of any build
+        assert f"has no version {GONE}" in box.said and box.fetched == []
+    # The web client's one marker goes before its fetch: the page stays where it is served, the part reads as not built.
+    assert box.built(part) == (part != "meshtastic-web" or (lane, fails) == ("manual", "gone"))
 
 
 def _newest(box, number):

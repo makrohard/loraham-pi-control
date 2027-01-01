@@ -6,6 +6,7 @@ and green/yellow banner colouring.
 """
 
 
+import shutil
 from dataclasses import replace
 
 import htmlq
@@ -351,9 +352,10 @@ GATE = {
 
 
 @pytest.mark.parametrize("arch, sid", sorted(GATE))
-def test_the_install_gate_is_unchanged(tmp_path, arch, sid):
+def test_the_install_gate_is_unchanged(tmp_path, monkeypatch, arch, sid):
     """characterization: the install gate reads the same device reason as the dependency rows, and says what it
     said before (reason, command, mandatory per missing row)."""
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: f"/usr/bin/{n}")     # every command is here
     svc = _arch_svc(tmp_path, arch + "\n")
     rows = sorted((d["what"].partition(" — ")[0] if d["what"].startswith("unsupported") else "", d["install"],
                    d["mandatory"]) for d in svc.missing_system_deps(sid))

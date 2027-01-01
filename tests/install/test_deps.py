@@ -989,11 +989,69 @@ def test_the_web_client_is_taken_whole_out_of_the_containers_layer(tmp_path):
         name: name for name in ("index.html", "fonts/a.woff2", "sqlite3-x.wasm")}
 
 
-def test_web_client_mismatch_fails_and_keeps_the_old_ui(tmp_path):
+WEB_COMMIT = "2.7.2.5-gabcdef12"          # a pin at a commit: the fifth after its release
+
+
+@pytest.mark.requires_zstd
+def test_the_web_client_of_a_commit_is_taken_whole_out_of_lhpcs_package(tmp_path):
+    """The package has the client in the folder that it has on the box. Whatever is there is a file of the client, also under
+    a name that a release's archives use for something else."""
+    import hashlib
+    import subprocess
+    files = ("index.html", "fonts/a.woff2", "sqlite3-x.wasm", "notes.gz", "output/file.js", "build.tar")
+    web = tmp_path / "pkg" / "build" / "tools" / "meshtastic-web" / "web"
+    for name in files:
+        (web / name).parent.mkdir(parents=True, exist_ok=True)
+        (web / name).write_text(name)
+    pkg = tmp_path / "pkg.tar.zst"
+    subprocess.run(["tar", "--zstd", "-cf", str(pkg), "-C", str(tmp_path / "pkg"), "build"], check=True, timeout=60)
+    dest = tmp_path / "web"
+    digest = hashlib.sha256(pkg.read_bytes()).hexdigest()
+    r = _run_web(tmp_path, dest, pkg, version=WEB_COMMIT, sha=digest)
+    assert r.returncode == 0, r.stderr
+    assert {str(f.relative_to(dest)): f.read_text() for f in dest.rglob("*") if f.is_file()} == {name: name for name in files}
+    prov = (tmp_path / "web.provenance").read_text().splitlines()
+    assert f"web_version={WEB_COMMIT}" in prov and f"web_sha256={digest}" in prov
+
+
+@pytest.mark.requires_zstd
+def test_a_releases_archive_is_refused_as_the_web_client_of_a_commit(tmp_path):
+    """Its checksum is right and it has a start page: the label beside the checksum is the wrong one."""
+    dest = tmp_path / "web"
+    dest.mkdir(); (dest / "index.html").write_text("PREVIOUS")
+    tar, digest = _fake_tar(tmp_path)
+    r = _run_web(tmp_path, dest, tar, version=WEB_COMMIT, sha=digest)
+    assert r.returncode == 3 and "VERIFIED" in r.stdout, r.stderr
+    assert "build/tools/meshtastic-web/web" in r.stderr
+    assert (dest / "index.html").read_text() == "PREVIOUS"
+    assert not (tmp_path / "web.provenance").exists()
+
+
+@pytest.mark.parametrize("version, rc, asked", [(WEB_COMMIT, 4, False), ("2.7.2", 7, True)])
+def test_without_zstd_a_commits_web_client_is_refused_before_its_download(tmp_path, version, rc, asked):
+    """The package could not be unpacked. A release does not need zstd: on the same box its download starts."""
+    import shutil
+    import subprocess
+    bin_dir, dest = tmp_path / "bin", tmp_path / "web"
+    bin_dir.mkdir()
+    for tool in ("bash", "grep", "mktemp", "rm", "sha256sum", "cut", "tar", "find", "gunzip", "mkdir", "mv", "dirname", "cat", "cp"):
+        (bin_dir / tool).symlink_to(shutil.which(tool))
+    (bin_dir / "curl").write_text(f"#!/bin/bash\n: > '{tmp_path}/asked'\nexit 7\n")
+    (bin_dir / "curl").chmod(0o755)
+    dest.mkdir(); (dest / "index.html").write_text("PREVIOUS")
+    r = subprocess.run([shutil.which("bash"), str(_scripts() / "meshtastic-web-assets.sh"), str(dest), version, "5a" * 32],
+                       env={"PATH": str(bin_dir), "TMPDIR": str(tmp_path)}, capture_output=True, text=True, timeout=60)
+    assert (r.returncode, (tmp_path / "asked").exists()) == (rc, asked), r.stderr
+    assert asked or "sudo apt install -y zstd" in r.stderr
+    assert (dest / "index.html").read_text() == "PREVIOUS"
+
+
+@pytest.mark.parametrize("version", ["2.7.2", pytest.param(WEB_COMMIT, marks=pytest.mark.requires_zstd)])
+def test_web_client_mismatch_fails_and_keeps_the_old_ui(tmp_path, version):
     dest = tmp_path / "web"
     dest.mkdir(); (dest / "index.html").write_text("PREVIOUS")
     tar, _digest = _fake_tar(tmp_path)
-    r = _run_web(tmp_path, dest, tar, sha="0" * 64)
+    r = _run_web(tmp_path, dest, tar, version=version, sha="0" * 64)
     assert r.returncode == 3
     assert "checksum mismatch" in r.stderr
     assert (dest / "index.html").read_text() == "PREVIOUS"            # never half-swapped
@@ -1024,11 +1082,13 @@ def test_a_web_client_that_does_not_come_whole_keeps_the_old_ui(tmp_path, files)
 
 
 def test_web_client_refuses_a_malformed_pin(tmp_path):
-    # No sha, or a version that is not MAJOR.MINOR.PATCH: nothing is fetched, nothing written.
+    # No sha, or a version that is neither a release's nor a commit's: nothing is fetched, nothing written. With a dash
+    # before the count (as git describes it) LHPC would read the commit as older than its release.
     dest = tmp_path / "web"
     tar, digest = _fake_tar(tmp_path)
     assert _run_web(tmp_path, dest, tar, sha="notahash").returncode == 2
-    assert _run_web(tmp_path, dest, tar, version="latest", sha=digest).returncode == 2
+    for version in ("latest", "2.7.2-5-gabcdef12", "2.7.2.5", "2.7.2.5-gabc", "v2.7.2"):
+        assert (version, _run_web(tmp_path, dest, tar, version=version, sha=digest).returncode) == (version, 2)
     assert not dest.exists()
 
 

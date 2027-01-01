@@ -97,7 +97,7 @@ markers = [
   "slow: a genuinely slow test (real bash sub-process building a real venv, or a timed retry loop, or a timed wait: the test spends less than half its wall time on CPU and runs at least 1.0 s serially). Excluded by the fast lane `-m 'not slow'`; always run by the complete suite.",
   "needs_session: requires a real POSIX session (sid>0) — the product's procident.identity_complete refuses sid==0, so these tests fail in a sandbox whose processes have session id 0 (run them under `setsid`).",
   "needs_nonroot: requires a non-root euid — a chmod-based permission fixture does not bind for root.",
-  "requires_zstd: crosses the production extraction boundary (`zstd -dc`), so it needs the host `zstd` binary. Skipped (with reason) where it is absent; the target and CI install it, so it normally runs.",
+  "requires_zstd: unpacks a real package, so it needs the host `zstd` binary. Skipped (with reason) where it is absent; the target and CI install it, so it normally runs.",
   "no_default_hardware: opt OUT of the test-baseline hardware setup so the test sees the true fresh-install default (no radio hardware configured).",
   "no_default_display: opt OUT of the test-baseline graphical session, so the test sees the real compositor-socket detection (headless).",
   "no_default_user_bus: opt OUT of the test-baseline user D-Bus package (dbus-user-session), so the test sees the real socket-unit probe.",

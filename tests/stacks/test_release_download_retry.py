@@ -80,40 +80,73 @@ def _shim(dirpath, name, body):
 RELEASE = "/meshtastic/web/releases/download/v2.7.2/build.tar"
 
 
-def _web_fetch(tmp_path, server, tar):
-    """The script's run for a pin of `tar` -> (its result, the pin's path in the registry). Its two addresses are fixed: the
+COMMIT = "2.7.2.5-gabcdef12"             # LHPC's own package of a commit, by its checksum
+
+
+def _web_path(version, tar):
+    sha = hashlib.sha256(tar).hexdigest()
+    return (f"/makrohard/lhpc-binaries/releases/download/binaries/meshtastic-web-{sha}.tar.zst" if version == COMMIT
+            else f"/v2/meshtastic/web/blobs/sha256:{sha}")
+
+
+def _web_archive(version):
+    """The page as its place has it: a release's start page alone, a commit's package with LHPC's folder, packed by zstd."""
+    member, data = io.BytesIO(), b"<html>ok</html>"
+    with tarfile.open(fileobj=member, mode="w") as tf:
+        info = tarfile.TarInfo("build/tools/meshtastic-web/web/index.html" if version == COMMIT else "index.html")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    if version != COMMIT:
+        return member.getvalue()
+    return subprocess.run(["zstd", "-qc"], input=member.getvalue(), capture_output=True, check=True, timeout=60).stdout
+
+
+def _web_fetch(tmp_path, server, tar, version="2.7.2"):
+    """The script's run for a pin of `tar` -> (its result, the pin's path at its place). Its two addresses are fixed: the
     shim hands the real curl the same arguments, both moved to the server and the stall limit's minute cut to a second."""
     shims = tmp_path / "shims"
     _shim(shims, "curl", '#!/bin/bash\na=()\nfor x in "$@"; do x="${x/#https:\\/\\/github.com/$FAKE_GH}"; '
                          'x="${x/#https:\\/\\/ghcr.io/$FAKE_GH}"; [ "$x" = 60 ] && x=1; a+=("$x"); done\n'
                          'exec "$REAL_CURL" "${a[@]}"\n')
     sha = hashlib.sha256(tar).hexdigest()
-    r = subprocess.run(["bash", str(asset_path("scripts/meshtastic-web-assets.sh")), str(tmp_path / "web"), "2.7.2", sha],
+    r = subprocess.run(["bash", str(asset_path("scripts/meshtastic-web-assets.sh")), str(tmp_path / "web"), version, sha],
                        capture_output=True, text=True, check=False, timeout=60,
                        env={"PATH": f"{shims}:/usr/bin:/bin", "REAL_CURL": REAL_CURL, "FAKE_GH": server["base"],
                             "TMPDIR": str(tmp_path)})
-    return r, f"/v2/meshtastic/web/blobs/sha256:{sha}"
+    return r, _web_path(version, tar)
 
 
 @pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (2.8 s; 9.6 s with the stall)
 @pytest.mark.wallclock("curl --retry-delay waits 2 s in real time before the retry; curl ends a stall after about 7 s")
 @pytest.mark.parametrize("trouble", ["fail_once", "stall_once"])
-def test_the_web_client_download_survives_one_broken_answer(tmp_path, flaky_server, trouble):
+@pytest.mark.parametrize("version", ["2.7.2", pytest.param(COMMIT, marks=pytest.mark.requires_zstd)])
+def test_the_web_client_download_survives_one_broken_answer(tmp_path, flaky_server, version, trouble):
     assert REAL_CURL, "curl is needed: every supported install has it"
-    member = io.BytesIO()
-    with tarfile.open(fileobj=member, mode="w") as tf:
-        data = b"<html>ok</html>"
-        info = tarfile.TarInfo("index.html")
-        info.size = len(data)
-        tf.addfile(info, io.BytesIO(data))
-    tar = member.getvalue()
-    path = f"/v2/meshtastic/web/blobs/sha256:{hashlib.sha256(tar).hexdigest()}"
+    tar = _web_archive(version)
+    path = _web_path(version, tar)
     flaky_server["files"][path] = tar
     flaky_server[trouble] = path
-    r, asked = _web_fetch(tmp_path, flaky_server, tar)
+    r, asked = _web_fetch(tmp_path, flaky_server, tar, version)
     assert r.returncode == 0, (r.returncode, r.stderr)
     assert (tmp_path / "web" / "index.html").read_text() == "<html>ok</html>"
     assert asked == path and flaky_server["hits"] == {path: 2}
+
+
+@pytest.mark.slow                   # timed wait: curl's --retry-delay 2, three times (6 s)
+@pytest.mark.wallclock("curl --retry-delay waits 2 s in real time before each retry")
+@pytest.mark.requires_zstd
+@pytest.mark.parametrize("code", [404, 503])
+def test_a_commits_package_that_is_refused_keeps_the_old_page_and_asks_nobody_else(tmp_path, flaky_server, code):
+    """Upstream has no file of a commit: asked there, a fault of our server would be told as a missing page."""
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "index.html").write_text("PREVIOUS")
+    tar = _web_archive(COMMIT)
+    flaky_server["refused"][_web_path(COMMIT, tar)] = code
+    flaky_server["files"][RELEASE] = tar
+    r, asked = _web_fetch(tmp_path, flaky_server, tar, COMMIT)
+    assert (r.returncode, flaky_server["hits"]) == (22, {asked: 4}), r.stderr
+    assert re.match(rf"curl: \(22\) .*\b{code}\b", r.stderr.splitlines()[-1]), r.stderr
+    assert (tmp_path / "web" / "index.html").read_text() == "PREVIOUS"
 
 
 @pytest.mark.slow                   # timed wait: curl's --retry-delay 2, three times (6 s)
@@ -134,7 +167,7 @@ def test_only_a_pin_that_the_registry_does_not_know_is_fetched_as_the_releases_a
     assert (r.returncode == 0, (tmp_path / "web" / "index.html").exists()) == (second, second), r.stderr
     assert (RELEASE in flaky_server["hits"], asked in flaky_server["hits"]) == (second, True)
     # curl's own line is the last one: by it the test lab tells an outage from a failure of ours.
-    assert second or r.stderr.splitlines()[-1] == f"curl: (22) The requested URL returned error: {code}"
+    assert second or re.match(rf"curl: \(22\) .*\b{code}\b", r.stderr.splitlines()[-1]), r.stderr
 
 
 @pytest.mark.slow                   # timed wait: curl's --retry-delay 2 (2.8 s; 9.6 s with the stall)

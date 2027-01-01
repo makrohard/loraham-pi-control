@@ -372,7 +372,17 @@
       "mandatory": true
      }
     ],
-    "warn": []
+    "warn": [
+     {
+      "what": "zstd — unpacks the Meshtastic web client when LHPC pins it at a commit.",
+      "install": "sudo apt install -y zstd",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
    },
    "stable": {
     "block": [
@@ -404,7 +414,17 @@
       "mandatory": true
      }
     ],
-    "warn": []
+    "warn": [
+     {
+      "what": "zstd — unpacks the Meshtastic web client when LHPC pins it at a commit.",
+      "install": "sudo apt install -y zstd",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
    },
    "dev": {
     "block": [
@@ -436,7 +456,17 @@
       "mandatory": true
      }
     ],
-    "warn": []
+    "warn": [
+     {
+      "what": "zstd — unpacks the Meshtastic web client when LHPC pins it at a commit.",
+      "install": "sudo apt install -y zstd",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
    }
   },
   "meshcom": {

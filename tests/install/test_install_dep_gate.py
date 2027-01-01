@@ -56,10 +56,11 @@ def test_optional_dep_of_optional_component_only_warns(tmp_path, _socat_absent):
     assert any("socat" in (d["what"] or "").lower() for d in gate["warn"])
 
 
-def test_runtime_group_capability_is_excluded_from_the_gate(tmp_path):
-    # Build headers + spidev present so only the spi/gpio GROUP capability is unmet; group caps gate
+def test_runtime_group_capability_is_excluded_from_the_gate(tmp_path, monkeypatch):
+    # Build headers, commands + spidev present so only the spi/gpio GROUP capability is unmet; group caps gate
     # start, not install -> they appear in neither block nor warn. (meshtasticd itself is a managed
     # build now, so its presence is not an apt dependency at all.)
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: f"/usr/bin/{n}")
     svc = _svc(tmp_path, paths=("/usr/include/yaml-cpp/yaml.h", "/usr/include/jsoncpp/json/json.h", "/dev/spidev0.0"),
                groups=())
     gate = svc.install_dep_gate("meshtastic")
@@ -379,11 +380,13 @@ def test_manual_needs_the_packages_of_known_working(tmp_path, monkeypatch, stack
 ])
 def test_meshtastic_install_gate_asks_jsoncpp_only_on_its_lanes(tmp_path, monkeypatch, lane, blocked):
     # Every source lane asks for jsoncpp: develop (the pin's branch, and dev) builds against the system jsoncpp, stable
-    # installs upstream's newest release; a binary install is not gated. The yaml-cpp set is present, so only curl
-    # and jsoncpp can be missing.
+    # installs upstream's newest release; a binary install is not gated. The yaml-cpp set is present, so only curl,
+    # jsoncpp and zstd can be missing. zstd unpacks the web client, a part that Meshtastic runs without: a warning.
     svc = _lane_box(tmp_path, monkeypatch, "meshtastic", lane, paths=("/usr/include/yaml-cpp/yaml.h",),
-                    absent_cmds={"curl"})
-    assert [d["install"] for d in svc.install_dep_gate("meshtastic")["block"]] == blocked
+                    absent_cmds={"curl", "zstd"})
+    gate = svc.install_dep_gate("meshtastic")
+    assert [d["install"] for d in gate["block"]] == blocked
+    assert [d["install"] for d in gate["warn"]] == ["sudo apt install -y zstd"]
 
 
 def test_install_gate_holds_a_lane_keyed_row_of_a_component_without_a_source(tmp_path):

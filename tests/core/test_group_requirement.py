@@ -6,6 +6,8 @@ Group membership is read through the injectable System seam, so tests drive it w
 """
 
 
+import shutil
+
 import pytest
 
 from lhpc.core.services import ControllerService
@@ -90,7 +92,8 @@ def test_system_deps_shows_group_capability_with_grant_command(tmp_path):
     assert grp2[0]["satisfied"] is True
 
 
-def test_group_capability_is_excluded_from_the_install_gate(tmp_path):
+def test_group_capability_is_excluded_from_the_install_gate(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: f"/usr/bin/{n}")     # every command is here
     # NOT in the groups, but meshtasticd installs fine without them -> the install gate must be empty.
     svc = _svc(tmp_path, set())
     assert svc.missing_system_deps("meshtastic") == []      # install/build not blocked by the group

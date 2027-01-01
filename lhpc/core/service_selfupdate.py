@@ -197,9 +197,9 @@ class SelfUpdateOpsMixin:
                  "satisfied": have_cmd("zstd", "/usr/bin/zstd", "/bin/zstd"),
                  "install": "sudo apt install -y zstd",
                  # OPTIONAL controller capability: without it the binary CHANNEL cannot unpack a
-                 # published artifact (the source channels are unaffected), so its absence
-                 # degrades one install path rather than blocking the controller.
-                 "purpose": "unpack prebuilt binary artifacts (binary install channel)"},
+                 # published artifact, nor any channel Meshtastic's web page that LHPC pins at a commit,
+                 # so its absence degrades these installs rather than blocking the controller.
+                 "purpose": "unpack prebuilt binary artifacts (binary install channel) and Meshtastic's web page"},
                 {"what": "nftables", "required": False,
                  "satisfied": have_cmd("nft", "/usr/sbin/nft", "/sbin/nft"),
                  "install": "sudo apt install -y nftables",

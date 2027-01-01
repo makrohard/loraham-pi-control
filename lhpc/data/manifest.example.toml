@@ -1914,6 +1914,11 @@ main = "meshtastic"
   build_marker = "build/tools/meshtastic-web/.lhpc-built"
   build_root = "build/tools/meshtastic-web"
 
+    [[stack.component.require]]
+    cmd = "zstd"
+    install = "sudo apt install -y zstd"
+    note = "zstd — unpacks the Meshtastic web client when LHPC pins it at a commit."
+
   # The managed Meshtastic CLI (`lhpc meshtastic …`, see docs/stacks/meshtastic.md) as an
   # ON-DEMAND component: the Dashboard lists it under the running stack with the copyable
   # launch line — the operator runs it in a terminal; the controller never starts it and it
