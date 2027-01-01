@@ -17,8 +17,8 @@ A case name is not evidence of WHICH stack broke: a case also stops the previous
 the lab's fake daemon and shares one radio pair. So a failure at a genuine per-stack step —
 that stack's own install, build, start or readiness — additionally carries the one-line
 `STACK-REGRESSION` marker documented in `lhpc_testlab.release.stack_regression`, and every
-other failure deliberately carries none: an automated release freezes a stack only on a marked
-failure, and reports an unmarked one as an ordinary failure.
+other failure deliberately carries none: it is reported as an ordinary failure, and the release
+bot goes by the case's name.
 
 The lane runs EVERY case and reports every failure; the job still fails when any case does, and
 the publication gate needs every required case to pass. Three things keep a later case's

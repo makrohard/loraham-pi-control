@@ -243,7 +243,7 @@ def test_only_a_build_step_the_recipe_declares_its_own_is_attributable(marker_la
     the remote, a build the runner ran out of time on, a refusal that executed no build step, a
     prerequisite an earlier case should have left running and a stop of ANOTHER stack are the same
     kind of "may equally be the environment" failure, and carry none either: an unattributed
-    failure is reported as an ordinary failure and freezes nothing.
+    failure is reported as an ordinary failure.
     """
     failures = marker_lane_failures
     attributable = {"test_a_build_lhpc_typed_as_the_components_own",

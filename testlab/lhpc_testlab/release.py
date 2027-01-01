@@ -100,8 +100,7 @@ def stack_regression(stack: str, phase: str) -> str:
     **What its presence means.** At THIS assertion the named stack's own install, build, start
     or readiness failed, so an automated release may freeze that one stack and let the others
     advance. Its absence means only "this case failed" — the conservative answer everywhere the
-    failure may belong to something else. Nothing may infer a stack from a CASE NAME:
-    `test_release_chat` also stops kiss and starts the lab's fake daemon.
+    failure may belong to something else. The release bot then goes by the case's name.
 
     **Why first.** The `<failure>` element's `message` attribute and pytest's own short summary
     both LEAD with the assertion message, and these messages carry hundreds of lines of command
@@ -127,13 +126,13 @@ def stack_regression(stack: str, phase: str) -> str:
       the node's interface list naming Reticulum's LoRa interface.
     - Meshtastic's web client, under its own name (`phase=readiness`): a file that its scripts
       name is missing, or a browser does not get it connected (`assert_web_client_connects`).
-      There the node has answered its CLI and its API before.
+      Before the browser check the node has answered its CLI and its API.
     - `pty_readiness()` when the caller names the stack (`phase=readiness`) and the program
       shows it is broken: it exited on its own, or drew a traceback or an exception line
       (`_DREW_AN_ERROR`).
 
     **Deliberately UNMARKED, and why** — an unattributed failure is reported as an ordinary
-    failure and freezes nothing, which is the right outcome for all of these:
+    failure, and the release bot goes by the case's name:
 
     - `stop()`: teardown, and usually of a DIFFERENT stack than the case is named for. A
       failed stop is nobody's regression, and it must never be swallowed either: the automated
@@ -1345,7 +1344,8 @@ def assert_web_client_connects(env: dict, url: str, info: str, *, limit: float =
     wrote its name before LHPC set another one does not write the new one for 30 minutes.
 
     Call it after the node answered its CLI and `assert_web_ui`. Then a red is the client's own, and the mark names it,
-    also when a step is not done in time. Without a name in `info` there is nothing to compare: unmarked.
+    also when a step is not done in time. A browser that does not start never saw the page: no mark, but the line that
+    has the release bot run the job again. Without a name in `info` there is nothing to compare: unmarked.
     The browser is SMOKE_BROWSER's, which the lane starts once before its cases."""
     owner = re.search(r"^Owner: (.+) \(.*\)\s*$", info, re.MULTILINE)
     assert owner, f"the node's answer to its CLI has no line with its name: {info[-1500:]}"
@@ -1354,7 +1354,9 @@ def assert_web_client_connects(env: dict, url: str, info: str, *, limit: float =
     r = subprocess.run(["timeout", "-k", "5", str(limit), sys.executable, str(WEB_CLIENT_CHECK), url,
                         urllib.parse.urlsplit(url).netloc, str(name)],
                        env=env, capture_output=True, text=True, check=False)
-    assert r.returncode == 0, (f"{stack_regression('meshtastic-web', 'readiness')}\n"
+    blame = ("EXTERNAL-UNAVAILABLE what=browser" if "at 'start the browser'" in r.stderr else
+             stack_regression("meshtastic-web", "readiness"))
+    assert r.returncode == 0, (f"{blame}\n"
                                f"a browser did not get the web client connected (rc {r.returncode}): "
                                f"{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
 

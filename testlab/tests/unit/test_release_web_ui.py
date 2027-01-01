@@ -340,12 +340,14 @@ def test_a_web_client_that_names_files_it_does_not_have_is_found(tmp_path):
 # ---- a browser in Meshtastic's web client: lhpc-binaries' own check, run by the release lane
 
 
-def test_the_web_clients_check_is_the_one_that_its_builder_runs():
+def test_the_web_clients_check_is_the_one_that_its_builder_runs(monkeypatch):
     """A copy of https://github.com/makrohard/lhpc-binaries/blob/main/builders/smoke_web.py, never edited here: change it
     there, copy it, and put its sha256 here."""
     assert hashlib.sha256(rel.WEB_CLIENT_CHECK.read_bytes()).hexdigest() == \
         "b4d21dfc192db84361db9c9f75bbb10af11356dadaa78cc324442e82aa9945aa"
-    assert "else 120.0" in rel.WEB_CLIENT_CHECK.read_text() and rel.WEB_CLIENT_CHECK_S > 120   # so it can name its step
+    limits = []
+    monkeypatch.setattr(smoke_web, "run", lambda *a: limits.append(a[3]))
+    assert smoke_web.main(["", "url", "host", "log"]) == 0 and limits[0] < rel.WEB_CLIENT_CHECK_S   # to name its step
 
 
 WEB_CLIENT_MARK = "STACK-REGRESSION stack=meshtastic-web phase=readiness\n"
@@ -386,6 +388,13 @@ def test_a_web_client_that_does_not_connect_is_blamed_by_its_own_name(client_che
     with pytest.raises(AssertionError) as exc:
         client_check(body, limit=limit)
     assert str(exc.value).startswith(WEB_CLIENT_MARK) and said in str(exc.value)
+
+
+def test_a_browser_that_does_not_start_blames_no_page_and_has_the_job_run_again(client_check):
+    """The check itself runs, with the fixture's browser, which does not exist."""
+    with pytest.raises(AssertionError) as exc:
+        client_check(f"import runpy; runpy.run_path({str(rel.WEB_CLIENT_CHECK)!r}, run_name='__main__')")
+    assert str(exc.value).startswith("EXTERNAL-UNAVAILABLE what=browser\n") and "STACK-REGRESSION" not in str(exc.value)
 
 
 def test_without_the_nodes_name_nobody_is_blamed(client_check):

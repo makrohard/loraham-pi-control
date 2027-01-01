@@ -198,7 +198,8 @@ the job there). The product's own pip steps, a
 pinned release download and a build step's packages still fetch, as for a user: an install or a
 build whose decisive error line is a failed transfer is repeated with the same backoff, and one
 still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
-`testlab/lhpc_testlab/release.py`), never with a stack-regression marker.
+`testlab/lhpc_testlab/release.py`), never with a stack-regression marker. A browser that does not start
+in the check of Meshtastic's web client leads with that line too (`what=browser`).
 
 `testlab/tests/unit` tests the simulator itself and `testlab/tests/hardware` the hardware test line in dry mode
 ([hardware proof](../testlab/hardware/hardware-proof.md)); the four opt-in lanes:
@@ -240,10 +241,10 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
     an interactive program exited or drew a traceback or an exception line; otherwise it is unmarked, carries the logs'
     tails and is never retried (`readiness_failed`); its timeout captures the program's stack (SIGABRT
     with Python's faulthandler), and NomadNet's case also records every Reticulum process's stack
-    (`reticulum_peers_snapshot`). A regression that only hangs is therefore unmarked: the release stops at its proof, nothing is released and nothing frozen.
+    (`reticulum_peers_snapshot`). A regression that only hangs is therefore unmarked, and the release stops at its proof.
     One part has a name of its own there, for it moves by itself: `stack=meshtastic-web` marks Meshtastic's web client when a
-    file that it names is missing or when the browser does not get it connected, a step that is not done in 120 s included. An automation
-    may freeze a stack only on a marked failure.
+    file that it names is missing or when the browser does not get it connected, a step that is not done in 120 s included. Without
+    a mark the release bot goes by the name of the case.
   - **No fail-fast (`-x`):** every case is evaluated; the cases chain over one radio pair, so a case
     that depends on an earlier one is skipped when that one did not pass. A failing case's cleanup
     stops what it holds and proves the lab clean, or raises an unmarked teardown error. A run with
