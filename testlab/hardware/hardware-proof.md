@@ -250,9 +250,9 @@ is the next line, read only when row 4 runs. Stdin is then closed.
   above 10 is a STOP before any transmission. After the run, each radio's frames sent since the start (its RF logs,
   each frame counted once, the stack's own included, plus a send the daemon reported as failed; a radio's Reticulum log
   counts as the daemon's frames again where the row read its backend as `daemon`) must also be at most 10.
-  A count that is missing or unreadable is a FAIL as well, for example when an RF log of the start is gone or kept none
-  of its dated lines from before the run, or when a daemon's run log was cut. An RF log without a dated line at the
-  start can lose lines unseen: do not clear or rotate a log during a run. Which lines count is in
+  A count that is missing or unreadable is a FAIL as well, for example when an RF log of the start is gone, when one that
+  had records with a time at the start has none left from that second or earlier, or when a daemon's run log is shorter
+  than at the start. Not every lost line shows: do not clear or rotate a log during a run. Which lines count is in
   [MeshCore and Meshtastic](#meshcore-and-meshtastic-rows-3-4-14-15); a log that already at the start ends with a line
   that would count wrongly is a STOP that names it.
 - Every change is undone after its row, the undo recorded before the change. An unplanned reboot stops the run.
