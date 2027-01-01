@@ -1876,7 +1876,7 @@ def test_a_reset_that_nginx_did_not_follow_hides_no_open_page(tmp_path, monkeypa
     svc = ControllerService(paths=svc._paths, system=FakeSystem(commands=dict(svc._system.runner.commands), owner_incomplete=set(held),
                             listeners=[Listener("ipv4", ip, port, port) for port, ip in held.items()]).system)
     res = svc.webserver_reset_defaults()
-    assert not res.ok and all(any(f"port {port}" in d for d in res.details) for port in (8445, 9300)), (res.summary, res.details)
+    assert not res.ok and all(any(re.search(rf"port {port}\b", d) for d in res.details) for port in (8445, 9300)), (res.summary, res.details)
     view = svc.stack_web_view("meshtastic@r1")
     assert (view["live_port"], view["listen_scope"], view["pending"]) == (8445, "exposed", True)
 

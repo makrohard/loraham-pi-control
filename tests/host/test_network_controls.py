@@ -283,6 +283,10 @@ def test_ap_switch_texts_name_the_configured_scheme_and_port(tmp_path, monkeypat
     assert res.ok and "http://10.42.0.1:9443" in res.summary and ":8443" not in res.summary, res.summary
 
 
+def _to_open(text):
+    return re.findall(r"\bopen (\S+://\S+)", text)
+
+
 @pytest.mark.parametrize("allowed, shut", [
     ("10.42.0.0/24", False), ("10.42.0.7/32", False),                     # the whole network, one device of it
     ("", True), ("192.168.0.0/24", True)], ids=["open", "one-device", "only-this-box", "another-network"])
@@ -302,7 +306,7 @@ def test_an_ap_start_says_when_the_console_is_not_open_to_it(tmp_path, monkeypat
     done = svc.network_ap_now(apply=True)
     assert done.ok, done.summary
     for text in (asked, done.summary):
-        assert "open https://10.42.0.1:8443" in text and ("only once the console is open to it" in text) == shut, text
+        assert _to_open(text) == ["https://10.42.0.1:8443"] and ("only once the console is open to it" in text) == shut, text
 
 
 @pytest.mark.parametrize("allowed, lost, wrong, url", [
@@ -329,7 +333,7 @@ def test_an_ap_start_names_the_address_where_the_console_answers_now(tmp_path, a
                                      active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
                       AP_PROFILE_Q: (0, "wlan0\nshared\n10.42.0.1/24\n", "")})
     asked = next(d for d in svc.network_ap_now(apply=False).details if "[your device]" in d)
-    assert f"open {url}" in asked and ("only once the console is open to it" in asked) == (":9100" in url), asked
+    assert _to_open(asked) == [url] and ("only once the console is open to it" in asked) == (":9100" in url), asked
 
 
 def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypatch):
