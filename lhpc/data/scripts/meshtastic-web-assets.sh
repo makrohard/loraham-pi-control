@@ -25,6 +25,10 @@ set -euo pipefail
 DEST="${1:?usage: meshtastic-web-assets.sh <dest_dir> <web_version> <sha256>}"
 VERSION="${2:?missing <web_version>}"
 EXPECTED="${3:?missing <sha256>}"
+PROV="$(dirname "$DEST")/web.provenance"
+
+# An earlier run was stopped between the two moves below: its old page comes back.
+if [ ! -e "$DEST" ] && [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
 
 if ! printf '%s' "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+-g[0-9a-f]{7,40})?$'; then
 	echo "ERROR: unexpected web version '$VERSION' (want MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCH.COMMITS-gCOMMIT)" >&2
@@ -106,20 +110,25 @@ if [ ! -s "$STAGE/index.html" ]; then
 	exit 3
 fi
 
+# Provenance next to the assets: which version is installed and the digest that was verified. It and the new page are
+# written before the first move: from here on only they need room on the disk.
 mkdir -p "$(dirname "$DEST")"
-rm -rf "$DEST.new"
+rm -rf "$DEST.new" "$DEST.old"
 mv "$STAGE" "$DEST.new"
-rm -rf "$DEST.old"
-[ -e "$DEST" ] && mv "$DEST" "$DEST.old"
-mv "$DEST.new" "$DEST"
-rm -rf "$DEST.old"
-
-# Provenance next to the assets: which version is installed and the digest that was verified.
-cat > "$(dirname "$DEST")/web.provenance" <<PROV
+cat > "$PROV.new" <<PROV
 web_version=$VERSION
 web_sha256=$ACTUAL
 pinned=yes
 source=lhpc-manifest
 PROV
 
-echo "[meshtastic] web client v$VERSION installed at $DEST"
+if [ -e "$DEST" ]; then mv "$DEST" "$DEST.old"; fi
+if ! mv "$DEST.new" "$DEST"; then
+	if [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
+	echo "ERROR: the web client v$VERSION could not be moved to $DEST" >&2
+	exit 1
+fi
+mv "$PROV.new" "$PROV"
+rm -rf "$DEST.old"
+
+echo "[meshtastic] web client v$VERSION installed at $DEST" || true

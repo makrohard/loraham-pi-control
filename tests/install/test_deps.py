@@ -949,12 +949,12 @@ def _fake_tar(tmp_path, name="index.html", body="<html>ok</html>"):
     return tar, hashlib.sha256(tar.read_bytes()).hexdigest()
 
 
-def _run_web(tmp_path, dest, tar, version="2.7.2", sha=""):
+def _run_web(tmp_path, dest, tar, version="2.7.2", sha="", **env):
     import os
     import subprocess
     return subprocess.run(
         ["bash", str(_scripts() / "meshtastic-web-assets.sh"), str(dest), version, sha],
-        env={**os.environ, "LHPC_MESHTASTIC_WEB_TARBALL": str(tar)},
+        env={**os.environ, "LHPC_MESHTASTIC_WEB_TARBALL": str(tar), **env},
         capture_output=True, text=True, timeout=60)
 
 
@@ -1079,6 +1079,41 @@ def test_a_web_client_that_does_not_come_whole_keeps_the_old_ui(tmp_path, files)
     assert r.returncode != 0 and "VERIFIED" in r.stdout, r.stderr
     assert [f.name for f in dest.iterdir()] == ["index.html"] and (dest / "index.html").read_text() == "PREVIOUS"
     assert prov.read_text() == "web_version=2.7.1\n"
+
+
+def _with_tool(tmp_path, tool, when, then):
+    """The environment of a run whose `tool` does `then` when its arguments fit the shell pattern `when`."""
+    import os
+    import shutil
+    own = tmp_path / "bin" / tool
+    own.parent.mkdir()
+    own.write_text(f"""#!/bin/bash
+real() {{ {shutil.which(tool)} "$@"; }}
+case "$*" in {when}) {then} ;; *) real "$@" ;; esac
+""")
+    own.chmod(0o755)
+    return {"PATH": f"{own.parent}:{os.environ['PATH']}"}
+
+
+@pytest.mark.parametrize("tool, when, then", [
+    ("cat", "*", "exit 1"), ("mv", "*'web.new '*", "exit 1"), ("mv", "*web.old", 'real "$@"; kill -KILL $PPID')],
+    ids=["no room for the record", "the new page is not moved", "stopped between the two moves"])
+def test_a_web_client_that_is_not_put_in_place_keeps_the_old_ui(tmp_path, tool, when, then):
+    """A stopped run leaves the old page aside; the next one puts it back before anything else."""
+    page, record = tmp_path / "home" / "web", tmp_path / "home" / "web.provenance"
+    page.mkdir(parents=True)
+    (page / "index.html").write_text("PREVIOUS")
+    record.write_text("web_version=2.7.1\n")
+    tar, digest = _fake_tar(tmp_path)
+    r = _run_web(tmp_path, page, tar, sha=digest, **_with_tool(tmp_path, tool, when, then))
+    assert r.returncode != 0 and "VERIFIED" in r.stdout, r.stderr
+    if "KILL" in then:
+        assert _run_web(tmp_path, page, tar, sha="no sha").returncode == 2
+    assert (page / "index.html").read_text() == "PREVIOUS" and record.read_text() == "web_version=2.7.1\n"
+    assert _run_web(tmp_path, page, tar, sha=digest).returncode == 0
+    assert sorted(str(f.relative_to(page.parent)) for f in page.parent.rglob("*")) == [
+        "web", "web.provenance", "web/index.html"]
+    assert record.read_text() == f"web_version=2.7.2\nweb_sha256={digest}\npinned=yes\nsource=lhpc-manifest\n"
 
 
 def test_web_client_refuses_a_malformed_pin(tmp_path):
