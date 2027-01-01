@@ -80,6 +80,17 @@ def test_a_network_that_the_box_only_tries_to_join_is_not_called_connected(panel
     assert ("HomeWiFi is lost" in " ".join(auto.text.split())) is not joining
 
 
+@pytest.mark.parametrize("joining", [True, False])
+def test_a_second_wifi_that_has_an_address_before_its_join_is_done_is_still_joining(panel, joining):
+    # NetworkManager gives the address some moments before the join is done.
+    seg = panel(_view(mode="ap", active={"uuid": "A1", "name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"}, home=True, ap="lhpc-ap",
+                      devices=[_row("wifi", "wlan0", "10.42.0.1/24", network="lhpc-ap"),
+                               {**_row("wifi", "wlan1", "192.168.1.40/24", network="HomeWiFi"), "joining": joining}]))
+    green = [p.text for p in seg.within(seg.find("summary")[0]).find("span", class_="pill-ok")]
+    assert ("HomeWiFi" in green) is not joining
+    assert ("use the internet of HomeWiFi" in " ".join(seg.text.split())) is not joining
+
+
 def test_two_cards_have_a_row_each_and_the_access_points_card_says_so(panel):
     table = _table(panel(_view(home=True, mode="ap", active={"name": "lhpc-ap", "device": "wlan0", "address": "10.42.0.1/24"},
                                devices=[_row("wifi", "wlan0", "10.42.0.1/24", network="lhpc-ap"), _row("wifi", "wlan1")])))
