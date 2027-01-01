@@ -189,12 +189,16 @@ def test_a_live_run_ends_with_0_only_when_every_direction_passed(tmp_path, passe
         (bin_ / name).chmod(0o755)
     hw = tmp_path / "testlab" / "hardware"
     shutil.copytree(HW, hw)
+    text = (hw / "rf-proof.sh").read_text()
+    no_tmp = '/tmp|/tmp/*) stop "EVD_ROOT is under /tmp: the evidence lives under /home";; '
+    assert text.count(no_tmp) == 1
+    text = text.replace(no_tmp, "")                  # a runner's tmp_path is under /tmp
     if passed:
-        text = (hw / "rf-proof.sh").read_text()
         row = '"== ROW RS"; row_RS;'
         assert text.count(row) == 1
         both = "printf '%s\\n' " + " ".join(f"'6|{d}|PASS'" for d in passed) + " >> \"$EVD/results.txt\";"
-        (hw / "rf-proof.sh").write_text(text.replace(row, f"{row} {both}"))
+        text = text.replace(row, f"{row} {both}")
+    (hw / "rf-proof.sh").write_text(text)
     lab = tmp_path / "lab.env"
     lab.write_text(re.sub(r"(?m)^EVD_ROOT=.*", f"EVD_ROOT={tmp_path}/evd", (HW / "lab.example.env").read_text()))
     forms = " ".join(re.findall(r"(?m)^ *\[([a-z_0-9]+)\]=", (HW / "rf-proof.sh").read_text()))
@@ -202,7 +206,8 @@ def test_a_live_run_ends_with_0_only_when_every_direction_passed(tmp_path, passe
                        env=_env(tmp_path, LAB_ENV=str(lab), LANE="full", ROWS_ONLY="6", OPERATOR_CALL="AB1CD",
                                 INTHEAD=head, INTCI="1", FORMS_OK=forms, FORMS_HEAD=head,
                                 PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}"), capture_output=True, text=True)
-    subprocess.run(["chmod", "-R", "u+w", str(tmp_path / "evd")], check=True)   # the kit closes its evidence read-only
+    if (tmp_path / "evd").exists():
+        subprocess.run(["chmod", "-R", "u+w", str(tmp_path / "evd")], check=True)   # the kit closes its evidence read-only
     assert verdict in r.stdout, r.stdout[-2000:] + r.stderr
     assert r.returncode == rc, r.stdout[-2000:] + r.stderr
     assert ("DONE (live)" in r.stdout) == (rc == 0)
