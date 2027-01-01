@@ -331,12 +331,12 @@ def _lets_a_device_in(n: ipaddress.IPv4Network, own: ipaddress.IPv4Interface) ->
     return net.overlaps(n) and both.num_addresses > sum(a in both for a in none)
 
 
-def console_open_to(svc, address: str, *, any_device: bool = False) -> bool:
+def console_open_to(svc, address: str, *, any_device: bool = False, applied: dict | None = None) -> bool:
     """Whether the console, as nginx was last proven to run it, answers the whole network of this address of the box, or
-    with `any_device` at least one device there."""
+    with `any_device` at least one device there. `applied`: the record of it, when the caller has read it."""
     own = ipaddress.ip_interface(address)
     try:
-        ran = webserver.read_applied(svc._paths)["console"]
+        ran = (webserver.read_applied(svc._paths) if applied is None else applied)["console"]
         bind, allowed = ipaddress.ip_address(ran["bind"]), [ipaddress.ip_network(c) for c in ran["allowed_cidrs"]]
     except (KeyError, TypeError, ValueError):       # not known, or bound to a name
         return False
@@ -527,12 +527,13 @@ def _new_subnet_notes(svc) -> list[str]:
 
 
 def way_in(svc) -> str:
-    """`open <the console's address>` for a device on the access point, with the condition while nginx was not last proven
-    to let any device there in."""
-    there = ap_subnet.ap_address(ap_subnet.validate(effective(svc)))
-    return f"open {svc._console_url(first_host(svc))}" + (
-        "" if console_open_to(svc, there, any_device=True) else
-        " (only once the console is open to it: see the Webserver page)")
+    """`open <the console's address>` for a device on the access point: the one nginx was last proven to run when it lets a
+    device there in, else the saved one, with the condition."""
+    there, applied = ap_subnet.ap_address(ap_subnet.validate(effective(svc))), webserver.read_applied(svc._paths)
+    ran = applied.get("console", {})
+    if {"scheme", "port"} <= ran.keys() and console_open_to(svc, there, any_device=True, applied=applied):
+        return f"open {ran['scheme']}://{first_host(svc)}:{ran['port']}"
+    return f"open {svc._console_url(first_host(svc))} (only once the console is open to it: see the Webserver page)"
 
 
 SHARES = "  [note] devices on the access point also reach the networks this box is in, for example over its cable"

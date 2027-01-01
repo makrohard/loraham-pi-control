@@ -17,7 +17,7 @@ import pytest
 import radios_fixture
 import settings_fixture
 
-from lhpc.core import ap_fallback, ap_network, config, firewall_auto, open_network
+from lhpc.core import ap_fallback, ap_network, config, firewall_auto, open_network, webserver
 from lhpc.core import deps as deps_mod
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
@@ -303,6 +303,27 @@ def test_an_ap_start_says_when_the_console_is_not_open_to_it(tmp_path, monkeypat
     assert done.ok, done.summary
     for text in (asked, done.summary):
         assert "open https://10.42.0.1:8443" in text and ("only once the console is open to it" in text) == shut, text
+
+
+@pytest.mark.parametrize("allowed, lost, url", [
+    ("10.42.0.0/24", "", "https://10.42.0.1:8443"), ("192.168.0.0/24", "", "http://10.42.0.1:9100"),
+    ("10.42.0.0/24", "port", "http://10.42.0.1:9100"), ("10.42.0.0/24", "scheme", "http://10.42.0.1:9100")],
+    ids=["open", "not-open", "record-without-port", "record-without-scheme"])
+def test_an_ap_start_names_the_address_where_the_console_answers_now(tmp_path, allowed, lost, url):
+    # 9100 with http is saved and not applied. Open to the access point, the console is still on https and 8443, and another
+    # program may have 9100. Not open yet, the address is the one after the Apply that opens it.
+    svc = _svc(tmp_path)
+    nginx_fixture.console_open(svc, allowed)
+    ran = webserver.read_applied(svc._paths)
+    ran["console"].pop(lost, None)
+    webserver.write_evidence(svc._paths, {"applied_snapshot": ran})
+    config.save_webserver_config(svc._paths, scheme="http", port=9100, access_mode="no-auth")
+    svc._invalidate_config()
+    _fake_nmcli(svc, {**_std_replies(conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
+                                     active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
+                      AP_PROFILE_Q: (0, "wlan0\nshared\n10.42.0.1/24\n", "")})
+    asked = next(d for d in svc.network_ap_now(apply=False).details if "[your device]" in d)
+    assert f"open {url}" in asked and ("only once the console is open to it" in asked) == (":9100" in url), asked
 
 
 def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypatch):
