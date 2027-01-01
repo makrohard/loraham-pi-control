@@ -192,7 +192,7 @@ each from the release its index entry names, `binaries` or `binaries-2`
 `LHPC_BINARY_MIRROR`, which fails closed; the release lane only with
 [`waiting`](#builds-that-wait-for-the-lab)); the testlab lane's Python packages, Chromium and the
 Meshtastic web client's archive (`.github/scripts/lab-lane-install.sh`). Release-verify's
-Python packages are fetched at the start of its lane's step, and its dev lane clones the commit
+Python packages and its Chromium are fetched at the start of its lane's step, and its dev lane clones the commit
 in `testlab/meshtastic-develop.sha` (`mirror-sources.py pin-dev`; a commit the mirror lacks stops
 the job there). The product's own pip steps, a
 pinned release download and a build step's packages still fetch, as for a user: an install or a
@@ -213,7 +213,9 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
   reason; under `CI`, which provides them, it fails instead.
 - **release** is the evidence a pin release needs. On a fresh lab root it installs every stack
   on its default channel (published binary, else the pin),
-  builds, starts and verifies it by its own state (port, client tool, node info); interactive
+  builds, starts and verifies it by its own state (port, client tool, node info); Meshtastic's web
+  client is opened in a browser too and has to show the node as connected
+  (`testlab/lhpc_testlab/smoke_web.py`, the check of our own builder); interactive
   components must draw, stay up and exit on a real terminal, GUI ones run where LHPC's GUI
   predicate allows. It then re-proves every managed checkout with the production identity
   verifier against the candidate manifest's pin, and every artifact against its receipt. Last,
@@ -238,7 +240,9 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
     an interactive program exited or drew a traceback or an exception line; otherwise it is unmarked, carries the logs'
     tails and is never retried (`readiness_failed`); its timeout captures the program's stack (SIGABRT
     with Python's faulthandler), and NomadNet's case also records every Reticulum process's stack
-    (`reticulum_peers_snapshot`). A regression that only hangs is therefore unmarked: the release stops at its proof, nothing is released and nothing frozen. An automation
+    (`reticulum_peers_snapshot`). A regression that only hangs is therefore unmarked: the release stops at its proof, nothing is released and nothing frozen.
+    One part has a name of its own there, for it moves by itself: `stack=meshtastic-web` marks Meshtastic's web client when a
+    file that it names is missing or when the browser does not get it connected, a step that is not done in 120 s included. An automation
     may freeze a stack only on a marked failure.
   - **No fail-fast (`-x`):** every case is evaluated; the cases chain over one radio pair, so a case
     that depends on an earlier one is skipped when that one did not pass. A failing case's cleanup

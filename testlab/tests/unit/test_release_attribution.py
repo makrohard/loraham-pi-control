@@ -2005,3 +2005,61 @@ def test_the_daemon_leg_names_a_socket_that_is_not_there(conf_socket, monkeypatc
     sock.unlink()
     with pytest.raises(AssertionError, match=f"conf socket is not there: {re.escape(str(sock))}"):
         _run_daemon_case(root, monkeypatch)
+
+
+# ---- Meshtastic's web client: blamed by its own name, for what it is, not for how it got here
+
+
+@pytest.fixture
+def web_client(tmp_path):
+    """`web_client(**changes)` runs the lane's `_web_client_is_the_pinned_one` over an installed client and returns what
+    it says, "" when it passes. `changes`: a provenance value, or `files` = the files its script names."""
+    def check(files=("/a.wasm", "/b.woff2"), have=("/a.wasm", "/b.woff2"), **got):
+        web = tmp_path / "web"
+        web.mkdir()
+        (web / "index.js").write_text(" ".join(f'"{f}"' for f in files))
+        for name in have:
+            (web / name[1:]).write_bytes(b"")
+        (tmp_path / "web.provenance").write_text("".join(
+            f"{k}={v}\n" for k, v in {"web_version": "2.8.3", "web_sha256": "a" * 64, **got}.items()))
+        case = _rv_function("_web_client_is_the_pinned_one", Path=Path, files_named_in=rel.files_named_in,
+                            stack_regression=rel.stack_regression, fetch_argv=lambda script: (
+                                "meshtastic-web", ("bash", script, "{runtime}/web", "2.8.3", "a" * 64)))
+        try:
+            assert case({"LHPC_RUNTIME_ROOT": str(tmp_path)}) == web
+        except AssertionError as exc:
+            return str(exc)
+        return ""
+    return check
+
+
+@pytest.mark.parametrize("changes, marked, said", [
+    ({}, False, ""),
+    ({"web_version": "2.8.2"}, False, "the manifest pins 2.8.3"),
+    ({"web_sha256": "b" * 64}, False, "the manifest pins aaaa"),
+    ({"have": ("/a.wasm",)}, True, "does not have: ['/b.woff2']"),
+    ({"files": ("/a.wasm",)}, True, "does not see both kinds"),
+], ids=["as-pinned", "another-version", "another-sha256", "a-file-missing", "one-kind-not-named"])
+def test_the_web_client_is_blamed_for_its_files_and_not_for_its_version(web_client, changes, marked, said):
+    text = web_client(**changes)
+    assert said in text and bool(text) is bool(said)
+    assert text.startswith("STACK-REGRESSION stack=meshtastic-web phase=readiness\n") is marked
+    assert ("STACK-REGRESSION" in text) is marked
+
+
+def test_the_meshtastic_case_opens_the_page_in_a_browser_once_the_node_and_the_page_answered(tmp_path):
+    (tmp_path / "index.html").write_bytes(b"<html>")
+    done, noop = [], lambda *a, **k: None
+    answered = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    case = _rv_function(
+        "test_release_meshtastic", install_build=noop, _artifact_intact=noop, _start=noop, readiness_failed=noop,
+        wait_tcp=lambda *a: done.append("port") or True, run_lhpc=lambda *a, **k: done.append("cli") or answered,
+        port_of=lambda env, stack, base: base, stack_regression=rel.stack_regression,
+        MESHTASTIC_API=rel.MESHTASTIC_API, MESHTASTIC_WEB=rel.MESHTASTIC_WEB,
+        _web_client_is_the_pinned_one=lambda env: tmp_path, _artifact_records_the_manifest_inputs=noop,
+        assert_web_ui=lambda env, stack, component, url, **k: done.append(("page", url)),
+        assert_web_client_connects=lambda env, url: done.append(("browser", url)),
+        stop=lambda *a: done.append("stop"))
+    case({}, None)
+    url = f"https://127.0.0.1:{rel.MESHTASTIC_WEB}/"
+    assert done == ["port", "cli", ("page", url), ("browser", url), "stop"]

@@ -369,7 +369,13 @@ jobs:
           backoff pip install -q -e .
           python3 .github/scripts/mirror-sources.py resolved /srcmirror
           backoff pip install -q -e ./testlab
-          backoff pip install -q pytest
+          backoff pip install -q pytest playwright
+          backoff python -m playwright install chromium
+          # The browser that checks the Meshtastic web client (testlab/lhpc_testlab/smoke_web.py). One that does not start
+          # ends the job here, before any case: no JUnit, so no stack is blamed. The export has a line of its own, for
+          # it would hide the failed command from set -e.
+          SMOKE_BROWSER=$(python -c 'from playwright.sync_api import sync_playwright as s; p = s().start(); b = p.chromium.executable_path; p.chromium.launch(executable_path=b).close(); print(b); p.stop()')
+          export SMOKE_BROWSER
           # EVERY case runs and every failure is reported (no -x); the job fails when any case
           # does, and the publication gate needs every required case to have passed. The
           # automated release reads this JUnit to decide which stack to freeze, so a later case

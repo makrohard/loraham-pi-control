@@ -333,7 +333,7 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
 - **Every release is followed by an image** of the same version ([Moving a pin](#moving-a-pin), step 5).
 - **The release bot** runs the pin patch (watch, repin, binaries, proof, release, image) and opens
   an issue instead of releasing when anything is red. When the release lane blames one stack, the
-  bot holds that stack's pins and retries once; the hold is lifted by hand. What it moves, pausing,
+  bot holds that stack's pins and retries; the hold ends on the next Monday. What it moves, pausing,
   retrying, recovery: [`lhpc-release-bot`](https://github.com/makrohard/lhpc-release-bot).
 - **GitHub rulesets** (repository settings, not in the tree): `main`: no force push, no deletion,
   linear history, required checks `test (3.11)`, `test (3.12)`, `test (3.13)`, `pin-validation`,
@@ -403,7 +403,7 @@ warning after it that the plugin-manager marker could not be cleared. "Plugin ma
 unclean: check the handler first. Plugins stay blocked until a reboot.
 
 **The Meshtastic web client's pin is a version and a sha256** in the `meshtastic-web-assets.sh` step, for a commit of
-meshtastic/web or for a release. It is moved by hand.
+meshtastic/web or for a release. The release bot moves it to the newest commit that has a package of ours. By hand:
 
 *A commit* is pinned as a pair: the full commit and the sha256 of its public Development package in lhpc-binaries, never a
 commit without a package. Both stand in the package's entry in `index-v3.json` (`components` and `sha256`). In a checkout of

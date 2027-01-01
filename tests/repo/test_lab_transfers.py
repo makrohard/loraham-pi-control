@@ -229,6 +229,30 @@ def test_the_slow_build_lane_reads_the_binaries_from_the_same_mirror():
     assert "export LHPC_BINARY_MIRROR=/binmirror" in [line.strip() for line in lane.splitlines()]
 
 
+@pytest.mark.parametrize("starts", [True, False])
+def test_a_browser_that_does_not_start_ends_the_release_lane_before_its_cases(tmp_path, starts):
+    """The lane's own lines, from the browser's install to pytest, with a `python` that prints the browser's path or
+    fails at its start. A red lane without a case has no JUnit, so the release bot blames no stack."""
+    script = next(s for s in _jobs()["release-verify"]["steps"] if s.get("name") == "Release verification")["run"]
+    lane = script.split("<<'LANE'\n")[1].split("\nLANE\n")[0]
+    assert lane.startswith("set -e\n")
+    at = lane.index("backoff python -m playwright install chromium\n")
+    assert "backoff pip install -q pytest playwright\n" in lane[:at]
+    fake = tmp_path / "python"
+    fake.write_text(f"""#!/bin/sh
+case "$*" in
+  "-m playwright install chromium") echo installed >> {tmp_path}/did;;
+  -c*) {"echo /its/browser" if starts else "exit 1"};;
+  "-m pytest "*) echo "cases with $SMOKE_BROWSER" >> {tmp_path}/did;;
+esac
+""")
+    fake.chmod(0o755)
+    r = subprocess.run(["bash", "-c", 'set -e\nbackoff() { "$@"; }\n' + lane[at:]], cwd=tmp_path, capture_output=True,
+                       text=True, env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+    assert (r.returncode == 0) is starts, r.stderr
+    assert (tmp_path / "did").read_text() == "installed\n" + ("cases with /its/browser\n" if starts else "")
+
+
 def test_the_release_jobs_fail_when_a_required_case_did_not_pass():
     """pytest exits 0 with skipped cases, so the step right after the lane judges the JUnit against the required list
     and fails the job unless every required case passed; no `if:` and no continue-on-error, so the job's conclusion

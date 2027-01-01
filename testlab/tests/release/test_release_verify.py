@@ -33,6 +33,7 @@ from lhpc_testlab.release import (
     assert_graywolf_web_ui,
     assert_meshcom_web_ui,
     assert_plugin_manager_running,
+    assert_web_client_connects,
     assert_web_ui,
     binaries_at_the_pins,
     binaries_installed,
@@ -549,9 +550,10 @@ def test_release_meshtastic(env, svc):
     web = _web_client_is_the_pinned_one(env)
     # meshtasticd serves that installed client itself, over its own self-signed TLS, and the
     # client's own poll path answers (PiWebServer.cpp at the firmware pin: no login on either).
-    assert_web_ui(env, "meshtastic", "meshtastic", f"https://127.0.0.1:{port_of(env, 'meshtastic', MESHTASTIC_WEB)}/",
-                  timeout=180, page=(web / "index.html").read_bytes(), api=("/api/v1/fromradio?all=false", None),
-                  tls=True)
+    url = f"https://127.0.0.1:{port_of(env, 'meshtastic', MESHTASTIC_WEB)}/"
+    assert_web_ui(env, "meshtastic", "meshtastic", url, timeout=180, page=(web / "index.html").read_bytes(),
+                  api=("/api/v1/fromradio?all=false", None), tls=True)
+    assert_web_client_connects(env, url)
     _artifact_records_the_manifest_inputs(svc, "meshtastic")
     stop(env, "meshtastic")
 
@@ -585,9 +587,11 @@ def _web_client_is_the_pinned_one(env) -> Path:
         f"the installed web client hashes {got.get('web_sha256')}, the manifest pins {want_sha}")
     web = Path(dest.replace("{runtime}", env["LHPC_RUNTIME_ROOT"]))
     named, missing = files_named_in(web)
+    mark = stack_regression("meshtastic-web", "readiness")
     # both kinds: a client that names one of them in another way would pass here without that file
-    assert {Path(n).suffix for n in named} == {".wasm", ".woff2"}, f"the check does not see both kinds of files any more: {named}"
-    assert not missing, f"the installed web client asks for files that it does not have: {missing}"
+    assert {Path(n).suffix for n in named} == {".wasm", ".woff2"}, (
+        f"{mark}\nthe check does not see both kinds of files any more: {named}")
+    assert not missing, f"{mark}\nthe installed web client asks for files that it does not have: {missing}"
     return web
 
 

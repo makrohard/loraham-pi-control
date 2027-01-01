@@ -18,6 +18,7 @@ import signal
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -66,7 +67,8 @@ def stack_regression(stack: str, phase: str) -> str:
             "the node's interface list names no LoRa interface")
 
     A wait-based readiness check (a port or page that never answered) does not write it
-    itself: `readiness_failed` adds it only when LHPC reports the component gone.
+    itself: `readiness_failed` adds it only when LHPC reports the component gone. The browser check
+    of Meshtastic's web client does (`assert_web_client_connects`).
 
     **Grammar — a separate program parses this, so do not reformat it:**
 
@@ -74,8 +76,9 @@ def stack_regression(stack: str, phase: str) -> str:
 
     The literal word, then two ``key=value`` fields in this fixed order, one space between
     fields, no space around ``=``, and NOTHING after the phase on that line. ``<stack-id>`` is
-    the manifest's STACK id (``[a-z0-9][a-z0-9_-]*``), never a component id, because a stack is
-    what a release freezes. What this function returns is exactly::
+    the manifest's STACK id (``[a-z0-9][a-z0-9_-]*``), because a stack is what a release freezes.
+    The one component id is ``meshtastic-web``: Meshtastic's web client moves by itself, so the
+    release bot holds it by itself. What this function returns is exactly::
 
         ^STACK-REGRESSION stack=([a-z0-9][a-z0-9_-]*) phase=(install|build|start|readiness)$
 
@@ -122,6 +125,9 @@ def stack_regression(stack: str, phase: str) -> str:
     - the readiness evidence of the stack under test (`phase=readiness`): its own port
       (`wait_tcp`/`wait_http`), `alive()` on its own component, `lhpc meshtastic --info`, and
       the node's interface list naming Reticulum's LoRa interface.
+    - Meshtastic's web client, under its own name (`phase=readiness`): a file that its scripts
+      name is missing, or a browser does not get it connected (`assert_web_client_connects`).
+      There the node has answered its CLI and its API before.
     - `pty_readiness()` when the caller names the stack (`phase=readiness`) and the program
       shows it is broken: it exited on its own, or drew a traceback or an exception line
       (`_DREW_AN_ERROR`).
@@ -144,9 +150,10 @@ def stack_regression(stack: str, phase: str) -> str:
     - `_meshcore_mode()`: writing a config value exercises LHPC's own config path.
     - `_artifact_intact()`: it compares installed files with the hashes recorded AT INSTALL, so
       a mismatch is local corruption of what was installed, not an upstream change.
-    - `_web_client_is_the_pinned_one()` and `_artifact_records_the_manifest_inputs()`: these
-      fail when a web/CLI pin moved and the artifact was not republished. The remedy is a
-      republish; freezing the stack would hide the real cause.
+    - the version and sha256 in `_web_client_is_the_pinned_one()` and
+      `_artifact_records_the_manifest_inputs()`: these fail when a web/CLI pin moved and the
+      artifact was not republished. The remedy is a republish; freezing the stack would hide the
+      real cause.
     - the `gui_startable()` assertions (the Voice GTK variant, Sideband) and the lane's
       display-state preconditions: they depend on this box's display and toolkit as well as on
       the stack, so a lab that lost its display would freeze an innocent stack.
@@ -1325,6 +1332,31 @@ def assert_graywolf_web_ui(env: dict, url: str, version: str, *, timeout: float)
     (the right version alone proves the API server, not the page)."""
     assert_web_ui(env, "graywolf", "graywolf", url, timeout=timeout, page=GRAYWOLF_TITLE,
                   api=("/api/version", version_is(version)))
+
+
+WEB_CLIENT_CHECK = Path(__file__).with_name("smoke_web.py")      # lhpc-binaries' builders/smoke_web.py, as it is there
+WEB_CLIENT_CHECK_S = 150.0               # s: the check's own limit is 120, the rest is the browser's start and end
+
+
+def assert_web_client_connects(env: dict, url: str, *, limit: float = WEB_CLIENT_CHECK_S) -> None:
+    """Meshtastic's web client works: a browser opens it at `url`, adds the node behind the same address in the
+    client's own dialog, and the client shows the node as connected, by the name that the node wrote into its start log.
+    The check reads a log's first name, and a slow start writes the name from before LHPC set it: it gets the last one.
+
+    Call it after the node answered its CLI and `assert_web_ui`. Then a red is the client's own, and the mark names it,
+    also when a step is not done in time. Without the node's name in a log there is nothing to compare: unmarked.
+    The browser is SMOKE_BROWSER's, which the lane starts once before its cases."""
+    logs = sorted(Path(env["LHPC_RUNTIME_ROOT"], "logs").glob("start-meshtastic-[0-9]*.log"), key=lambda p: p.stat().st_mtime)
+    names = [line for p in logs for line in p.read_text(errors="replace").splitlines() if "Send owner " in line]
+    assert names, f"no start log of meshtasticd has the node's name: {[p.name for p in logs]}"
+    name = Path(env["LHPC_RUNTIME_ROOT"], "logs", "web-client-check.log")
+    name.write_text(names[-1] + "\n")
+    r = subprocess.run(["timeout", "-k", "5", str(limit), sys.executable, str(WEB_CLIENT_CHECK), url,
+                        urllib.parse.urlsplit(url).netloc, str(name)],
+                       env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, (f"{stack_regression('meshtastic-web', 'readiness')}\n"
+                               f"a browser did not get the web client connected (rc {r.returncode}): "
+                               f"{r.stdout[-1500:]}\n{r.stderr[-1500:]}")
 
 
 def files_named_in(client: Path) -> tuple:

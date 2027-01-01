@@ -5,9 +5,11 @@ because what is under test is the reading of the answers, not the process table.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import http.server
 import ipaddress
 import json
+import os
 import re
 import socket
 import ssl
@@ -332,3 +334,65 @@ def test_a_web_client_that_names_files_it_does_not_have_is_found(tmp_path):
     (tmp_path / "sqlite3-x.wasm").write_bytes(b"")
     (tmp_path / "fonts" / "A.woff2").write_bytes(b"")
     assert rel.files_named_in(tmp_path)[1] == []
+
+
+# ---- a browser in Meshtastic's web client: lhpc-binaries' own check, run by the release lane
+
+
+def test_the_web_clients_check_is_the_one_that_its_builder_runs():
+    """A copy of https://github.com/makrohard/lhpc-binaries/blob/main/builders/smoke_web.py, never edited here: change it
+    there, copy it, and put its sha256 here."""
+    assert hashlib.sha256(rel.WEB_CLIENT_CHECK.read_bytes()).hexdigest() == \
+        "b4d21dfc192db84361db9c9f75bbb10af11356dadaa78cc324442e82aa9945aa"
+
+
+WEB_CLIENT_MARK = "STACK-REGRESSION stack=meshtastic-web phase=readiness\n"
+CLIENT = "https://127.0.0.1:9443/"
+
+
+@pytest.fixture
+def client_check(monkeypatch, tmp_path):
+    """`client_check(body)` runs `assert_web_client_connects` with the lines `body` in place of the browser check. The lab
+    has three start logs: two of meshtasticd, the newer one with the name from before and after LHPC set it, and the
+    radio bridge's."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    for at, (name, text) in enumerate([("start-meshtastic-868-r2.log", "Send owner !1/An earlier start/E\n"),
+                                       ("start-meshtastic-433-r1.log", "INFO Send owner !0b9e9e7d/Meshtastic 9e7d/9e7d\n"
+                                                                       "INFO Send owner !0b9e9e7d/LHPC Lab/LAB\nINFO on\n"),
+                                       ("start-meshtastic-bridge-433-r1.log", "Send owner !1/the bridge/B\n")]):
+        (logs / name).write_text(text)
+        os.utime(logs / name, (1000 + at, 1000 + at))
+
+    def run(body, **kw):
+        script = tmp_path / "check.py"
+        script.write_text(f"import os, pathlib, sys, time\n{body}\n")
+        monkeypatch.setattr(rel, "WEB_CLIENT_CHECK", script)
+        rel.assert_web_client_connects({**os.environ, "LHPC_RUNTIME_ROOT": str(tmp_path), "SMOKE_BROWSER": "/b"}, CLIENT, **kw)
+    run.root = tmp_path
+    return run
+
+
+def test_the_browser_check_gets_the_page_its_address_and_the_nodes_last_name(client_check):
+    got = client_check.root / "got"
+    client_check(f"pathlib.Path({str(got)!r}).write_text(repr([*sys.argv[1:3], pathlib.Path(sys.argv[3]).read_text(), "
+                 "os.environ['SMOKE_BROWSER']]))")
+    assert got.read_text() == repr([CLIENT, "127.0.0.1:9443", "INFO Send owner !0b9e9e7d/LHPC Lab/LAB\n", "/b"])
+
+
+@pytest.mark.parametrize("body, limit, said", [
+    ("print('SMOKE: FAIL after 120 s', file=sys.stderr); sys.exit(10)", 60, "(rc 10): \nSMOKE: FAIL after 120 s"),
+    ("print('SMOKE: HTTPS switch', flush=True); time.sleep(10)", 1, "(rc 124): SMOKE: HTTPS switch"),
+], ids=["a-step-not-done", "the-check-itself-hangs"])
+def test_a_web_client_that_does_not_connect_is_blamed_by_its_own_name(client_check, body, limit, said):
+    with pytest.raises(AssertionError) as exc:
+        client_check(body, limit=limit)
+    assert str(exc.value).startswith(WEB_CLIENT_MARK) and said in str(exc.value)
+
+
+def test_without_the_nodes_name_in_a_log_nobody_is_blamed(client_check):
+    for log in (client_check.root / "logs").glob("start-meshtastic-[0-9]*.log"):
+        log.write_text("INFO booting\n")
+    with pytest.raises(AssertionError, match="no start log of meshtasticd has the node's name") as exc:
+        client_check("")
+    assert "STACK-REGRESSION" not in str(exc.value)
