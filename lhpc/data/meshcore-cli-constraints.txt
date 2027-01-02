@@ -1,10 +1,10 @@
 # meshcore-cli dependency constraints — the RESOLVED closure of `pip install .` for meshcore-cli
-# 6648f54 (v1.6.20, needs meshcore >= 2.3.26), frozen (`pip freeze`, minus pip/setuptools and
-# meshcore-cli itself) from a clean venv on 2026-12-31 (Python 3.11 and 3.13, aarch64 and x86_64;
-# typing_extensions is the 3.11-only extra). Pins EVERY package so a new upstream release cannot
-# change what the build installs, complementing the source pin_commit. dbus-fast is held at the same
-# version as meshcore-webui-constraints.txt, so one cached wheel serves both venvs; a second clean
-# install against this file resolved exactly this set. zeroconf needs Python >= 3.11 (LHPC's floor).
+# 6d8dade (v1.6.20-2, with v1.6.20's dependencies; needs meshcore >= 2.3.26), frozen (`pip freeze`,
+# minus pip/setuptools and meshcore-cli itself) from a clean venv on 2026-12-31 (Python 3.11 and 3.13,
+# aarch64 and x86_64; typing_extensions is the 3.11-only extra). Pins EVERY package so a new upstream
+# release cannot change what the build installs, complementing the source pin_commit. dbus-fast is held
+# at the same version as meshcore-webui-constraints.txt, so one cached wheel serves both venvs; a second
+# clean install against this file resolved exactly this set. zeroconf needs Python >= 3.11 (LHPC's floor).
 # Regenerate deliberately when the pinned meshcore-cli SHA moves.
 bleak==3.1.0
 certifi==2026.11.20
