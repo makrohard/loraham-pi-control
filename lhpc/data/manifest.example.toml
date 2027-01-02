@@ -3451,12 +3451,12 @@ main = "meshcore-node"
 
     [stack.component.source]
     path = "src/meshcore-cli"
-    # The pin is a tag reachable from main, and the four flags THIS manifest renders
+    # The pin is a commit of main, and the four flags THIS manifest renders
     # (-t -p -j -D) are all present; it byte-compiles under Python 3.11 (LHPC supports >=3.11),
     # and the byte-compile build step above fails the BUILD with file+line if a future pin
     # regresses on 3.11.
-    pin_commit = "6648f54466fd0c512297cbd1279acde37258e0a3"
-    pin_tag = "v1.6.20"
+    pin_commit = "6d8dade8e39881a173264842880b07678c6bcc17"
+    pin_tag = "v1.6.20-2-g6d8dade"
     remote = "https://github.com/meshcore-dev/meshcore-cli.git"
     branch = "main"
 
