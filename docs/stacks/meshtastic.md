@@ -82,7 +82,8 @@ A USB radio runs `daemon`, its only backend. An unsaved SPI radio's backend is d
 with transparent radio (the binary has it) while it is stopped (a restart of the running instance keeps `spi`): it is then saved `daemon`.
 Until then it runs `spi`. `lhpc config meshtastic@<rid> backend spi` keeps `spi`, before or
 after the first start; the web form keeps a choice made after the first start (before it, the shown `spi` saves
-nothing). A running instance's backend is not changed: stop it, save, start it (here to `spi`; `daemon` the other way):
+nothing; where the next start takes `daemon`, a note beside it says so). A running instance's backend is not changed:
+stop it, save, start it (here to `spi`; `daemon` the other way):
 
 ```
 lhpc stack stop meshtastic@<rid> --yes
