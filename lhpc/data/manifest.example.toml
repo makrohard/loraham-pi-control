@@ -1441,8 +1441,8 @@ main = "meshtastic"
     # cloned merely to read a yaml.
     [stack.component.source]
     path = "src/meshtastic-firmware"
-    pin_commit = "e964564131ca1b92ee9f506ee839758b8a8090f1"
-    pin_tag = "v2.8.3.65961e2-134-ge96456413"
+    pin_commit = "127868934d1a10f7fcd6e3bccb2c03f75de2c33a"
+    pin_tag = "v2.8.3.65961e2-146-g12786893"
     remote = "https://github.com/meshtastic/firmware.git"
     branch = "develop"
     dev_branch = "develop"
@@ -2576,8 +2576,8 @@ lane_note = "MeshCom: Development and Latest stable move the emulator and the br
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
-    pin_commit = "c009a4303992225823b33c3c2469d4b1bbb0be04"
-    pin_tag = "v4.41a.12.24-32-gc009a43"
+    pin_commit = "b6bdc674473ab6b3c21542270c8c90ecaa29452b"
+    pin_tag = "v4.42a-0-gb6bdc67"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 
