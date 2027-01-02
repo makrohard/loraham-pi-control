@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.18.1
+
+How to fix
+
+If you use Meshtastic and `zstd` is missing, install it before any other step: `sudo apt install -y zstd`. Its web page
+is packed with it, and a build from source installs that page at its end.
+
+Upgrading from 0.17.5 or older: do the steps under 0.18.0 below.
+
+Upgrading from 0.18.0: update LHPC first, `lhpc self-update --apply`. Then what you use, each with its stack stopped on
+every radio:
+
+- Radios on the daemon: `lhpc update daemon --yes`
+- Meshtastic: `lhpc update meshtastic --yes`. From source this builds the new version, about 2¾ hours on a Pi Zero 2W;
+  until then it can say *Rebuild available*, and it still starts as built
+- Meshtastic's web page: `lhpc update meshtastic-web --yes`
+- MeshCom: `lhpc update meshcom --yes`
+
+Main features
+
+- New Known working: Meshtastic 2.8.5, its development version of 2027-01-02, its web page at that of 2026-12-25, and
+  MeshCom's firmware v4.42a
+- A failed update of Meshtastic's web page keeps the old page
+
 ## 0.18.0
 
 Breaking release!
